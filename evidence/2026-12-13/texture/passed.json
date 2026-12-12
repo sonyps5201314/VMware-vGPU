@@ -1,0 +1,106 @@
+{
+  "revision": "bc6e1d8721c91552ac2f8e63a1267dd4cbcfd3df",
+  "worktree": [],
+  "gpu": [
+    "NVIDIA",
+    "Intel"
+  ],
+  "loops": 100,
+  "wire": true,
+  "tahoeInitial": true,
+  "hashes": [
+    {
+      "Path": "target/release/guest-host.exe",
+      "Hash": "C7EB2E717CFEA56EDEB44DBA015C68B5F506542FCB7A04C5E108389C570A47E4"
+    },
+    {
+      "Path": "target/release/bridge.exe",
+      "Hash": "26A98345277BE5BE2444A5E4463ED7710C0AA727CE182210AED21CFB4AACB285"
+    },
+    {
+      "Path": "target/release/offscreen.exe",
+      "Hash": "98CB79BA0A0A2A15E1A2625B4723D9A79230F8DAC50962239B7850A4ACABFB10"
+    },
+    {
+      "Path": "target/release/ring.exe",
+      "Hash": "C73FA94B229F84A98CD76EDC43E4985D0A39FC0F76F9DEC8266D752125FB508C"
+    },
+    {
+      "Path": "target/reims/release/reims_vgpu_c.dll",
+      "Hash": "FF2A0A9F509DEC10ABF3CE74558375376797720153203FBEC6A46B8E56618552"
+    },
+    {
+      "Path": "target/guest/release/vgpu-guest.exe",
+      "Hash": "3E6A6AA79550AD1BDF774E0A7F40733F89633ED1DE05A7683B35BF81A5DC268F"
+    },
+    {
+      "Path": "target/efi/x86_64-unknown-uefi/release/vgpu-efi-probe.efi",
+      "Hash": "706A0E63E492589ED0D4942C5A3BBBE645A1664CA29E414B8A18BFF0C46C4A97"
+    },
+    {
+      "Path": "Tahoe-Client.iso",
+      "Hash": "B788466B02C49DA6C98FB1FD75E60AA44039B75FEC315533F89BFA9FD4E6C059"
+    },
+    {
+      "Path": "target/guest/x86_64-apple-darwin/release/vgpu-guest",
+      "Hash": "10AB9FF76F737B8D4774F450741E8850B86FED370ACBA38C44170D35F6D8DB50"
+    }
+  ],
+  "tests": [
+    "test native::guest::tests::decode_guest_wire ... ok",
+    "test native::render::checks::texture_wire_matches_reims ... ok",
+    "test native::render::checks::wire_matches_reims ... ok",
+    "test tests::reject_broken_records ... ok",
+    "test tests::sequence_and_capacity ... ok",
+    "test tests::bounds ... ok",
+    "test tests::check_each_response_field ... ok",
+    "test texture::tests::bounds_include_alpha_and_bottom_edge ... ok"
+  ],
+  "vm": [
+    "Reims 已就绪，设备区域 1073741824 字节，显示模式 RgfxModeEntry { width: 128, height: 96, refresh_mhz: 60000 }",
+    "RGFX03 连接成功，种子 63",
+    "序列 1 对象 201 值 92 GPU 324599949610036..324599949623348 已校验 65536 字节，客体确认",
+    "Reims 图形管线已就绪 cover + paint",
+    "DRAW 2 128x128 BGRA8 4 次绘制 分界 64,65 摘要 2920e7a2acc30ca5",
+    "序列 2 对象 202 值 121 GPU 324599979086900..324599979111988 已校验 65536 字节，客体确认",
+    "DRAW 3 128x128 BGRA8 4 次绘制 分界 93,42 摘要 db42375c62ef8b95",
+    "序列 3 对象 203 值 150 GPU 324600004815924..324600004839380 已校验 65536 字节，客体确认",
+    "DRAW 4 128x128 BGRA8 4 次绘制 分界 41,100 摘要 9e592ea3b283bcfd",
+    "序列 4 对象 204 值 179 GPU 324600034896948..324600034919348 已校验 65536 字节，客体确认",
+    "Reims 图形管线已就绪 displayPresentVertex + displayPresentFragment",
+    "UPLOAD 5 矩形 [0, 0, 128, 128] 像素 65536 命令 696",
+    "TEXTURE 5 128x128 BGRA8 摘要 bc625ae0b4272565",
+    "序列 5 对象 205 值 208 GPU 324600843976084..324600844012116 已校验 65536 字节，客体确认",
+    "UPLOAD 6 矩形 [39, 51, 37, 23] 像素 3404 命令 696",
+    "TEXTURE 6 128x128 BGRA8 摘要 06a2d7743484b3da",
+    "序列 6 对象 206 值 237 GPU 324600909011348..324600909040148 已校验 65536 字节，客体确认",
+    "UPLOAD 7 矩形 [0, 0, 0, 0] 像素 0 命令 568",
+    "TEXTURE 7 128x128 BGRA8 摘要 06a2d7743484b3da",
+    "序列 7 对象 207 值 10 GPU 324600930007444..324600930030068 已校验 65536 字节，客体确认",
+    "RGFXPASS"
+  ],
+  "client": [
+    "Reims 已就绪，设备区域 1073741824 字节，显示模式 RgfxModeEntry { width: 128, height: 96, refresh_mhz: 60000 }",
+    "RGFX03 连接成功，种子 32",
+    "序列 1 对象 201 值 61 GPU 324583742108596..324583742121908 已校验 65536 字节，客体确认",
+    "Reims 图形管线已就绪 cover + paint",
+    "DRAW 2 128x128 BGRA8 4 次绘制 分界 33,72 摘要 e519c8cdd617f845",
+    "序列 2 对象 202 值 90 GPU 324583748429748..324583748454932 已校验 65536 字节，客体确认",
+    "DRAW 3 128x128 BGRA8 4 次绘制 分界 62,49 摘要 f18df982054ee1a9",
+    "序列 3 对象 203 值 119 GPU 324583749117876..324583749141556 已校验 65536 字节，客体确认",
+    "DRAW 4 128x128 BGRA8 4 次绘制 分界 91,26 摘要 d46b3cc83f9892a1",
+    "序列 4 对象 204 值 148 GPU 324583749734324..324583749757012 已校验 65536 字节，客体确认",
+    "Reims 图形管线已就绪 displayPresentVertex + displayPresentFragment",
+    "UPLOAD 5 矩形 [0, 0, 128, 128] 像素 65536 命令 696",
+    "TEXTURE 5 128x128 BGRA8 摘要 bc625ae0b4272565",
+    "序列 5 对象 205 值 177 GPU 324583758160820..324583758196660 已校验 65536 字节，客体确认",
+    "UPLOAD 6 矩形 [39, 51, 37, 23] 像素 3404 命令 696",
+    "TEXTURE 6 128x128 BGRA8 摘要 62d81f8a2938c3f7",
+    "序列 6 对象 206 值 206 GPU 324583759013812..324583759042644 已校验 65536 字节，客体确认",
+    "UPLOAD 7 矩形 [0, 0, 0, 0] 像素 0 命令 568",
+    "TEXTURE 7 128x128 BGRA8 摘要 62d81f8a2938c3f7",
+    "序列 7 对象 207 值 235 GPU 324583759638452..324583759661364 已校验 65536 字节，客体确认",
+    "RGFXPASS"
+  ],
+  "stream_log_sha256": "1acacdbab15cc90dca9ab430269768f369ea9ba86b40359a2dd7b58eee2a79ce"
+}
