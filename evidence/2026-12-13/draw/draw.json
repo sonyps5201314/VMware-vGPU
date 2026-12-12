@@ -1,0 +1,44 @@
+{
+  "run": "wire-1797114794483528900",
+  "seed": 12,
+  "frames": [
+    {
+      "sequence": 2,
+      "split": [
+        94,
+        74
+      ],
+      "fnv64": "9e9a3786cd10ae45",
+      "bgra_sha256": "7c7c6ad80385beca7210e7ca9b4398925a8c7bc6511cd7ca8c43329df5525782",
+      "gpu_ns": 25920
+    },
+    {
+      "sequence": 3,
+      "split": [
+        42,
+        51
+      ],
+      "fnv64": "f68dffab0db70439",
+      "bgra_sha256": "f109002119e0ffabb0b1166dc3c430c3b037048ef1d9d394f4742a35360b0400",
+      "gpu_ns": 22688
+    },
+    {
+      "sequence": 4,
+      "split": [
+        71,
+        28
+      ],
+      "fnv64": "8a1f2e2c8a3372cd",
+      "bgra_sha256": "25e17a93afe8f7b4edf7fc14352b4264715c83031f24475e9b6b6db5b7472abe",
+      "gpu_ns": 22624
+    }
+  ],
+  "boot": [
+    "2026-12-12T22:33:15.162Z -INFO vmware-vmx.exe 19624 [ws@4413 threadName=\"vmx\"] Log for VMware Workstation pid=19624 version=26.0.1 build=25688693 option=Release",
+    "2026-12-12T22:33:15.800Z -INFO vmware-vmx.exe 19624 [ws@4413 threadName=\"vmx\"] Monitor Mode: CPL0",
+    "2026-12-12T22:33:16.787Z -INFO vmware-vmx.exe 19624 [ws@4413 threadName=\"vcpu-0\"] Guest: About to do EFI boot: EFI VMware Virtual SATA Hard Drive (0.0)",
+    "2026-12-12T22:33:17.710Z -INFO vmware-vmx.exe 19624 [ws@4413 threadName=\"vmx\"] VMX exit (0)."
+  ],
+  "host_sha256": "c116bc0f2d111762e5f719564b95fdf18a5fd73612f24d5b543acf91e5edaf37",
+  "vmware_sha256": "c4d98d7ccb0692f44382610ccbd255e66b6380fd21f7c1d43936909abefcb09f"
+}

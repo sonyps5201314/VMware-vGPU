@@ -1,0 +1,80 @@
+{
+  "revision": "c33dee797d4b35677056d87f8b6b190f4f0bd332",
+  "worktree": [],
+  "gpu": [
+    "NVIDIA",
+    "Intel"
+  ],
+  "loops": 100,
+  "wire": true,
+  "tahoeInitial": true,
+  "hashes": [
+    {
+      "Path": "target/release/guest-host.exe",
+      "Hash": "864676612E2246B6BF46090C1671FCF7750BF915A83434814FD58816F04264D5"
+    },
+    {
+      "Path": "target/release/bridge.exe",
+      "Hash": "6D32ED16524620EC47B449F907A83D1CAE69CB8A2B6517EAE2E442E5F22E9FA8"
+    },
+    {
+      "Path": "target/release/offscreen.exe",
+      "Hash": "38DD5B85C55281DE11FF2ACD9245F9F6CB37FF59711A62C2C3EFA7D3DD22714C"
+    },
+    {
+      "Path": "target/release/ring.exe",
+      "Hash": "CC634922BEE16855BE61D7C0599E437133B6441CACFF3A925211E9736C1435BE"
+    },
+    {
+      "Path": "target/reims/release/reims_vgpu_c.dll",
+      "Hash": "FF2A0A9F509DEC10ABF3CE74558375376797720153203FBEC6A46B8E56618552"
+    },
+    {
+      "Path": "target/guest/release/vgpu-guest.exe",
+      "Hash": "A5CCCAFA07412414F04C0DD757828D4740D27852AAC39C99AC92F71AAB5D62B5"
+    },
+    {
+      "Path": "target/efi/x86_64-unknown-uefi/release/vgpu-efi-probe.efi",
+      "Hash": "2E77281265C97C2D93AF0D8774F8278897ECB5D47783375EF078D35C80E005CF"
+    },
+    {
+      "Path": "Tahoe-Client.iso",
+      "Hash": "096BF9FC6EB4F823DFF5CCE79F7BB16E4801EA94E4209572F16C4165EAFDDB2B"
+    },
+    {
+      "Path": "target/guest/x86_64-apple-darwin/release/vgpu-guest",
+      "Hash": "B42BD6A9101D86B1C9BFF2885D6FA3443A667132112B46BECCE4F9D97833109A"
+    }
+  ],
+  "client": [
+    "RGFX02 连接成功，种子 62",
+    "序列 1 对象 201 值 91 GPU 324090042990540..324090043003852 已校验 65536 字节，客体确认",
+    "DRAW 2 128x128 BGRA8 4 次绘制 分界 63,57 摘要 8f9d9f33022b0f96",
+    "序列 2 对象 202 值 120 GPU 324090049746892..324090049772108 已校验 65536 字节，客体确认",
+    "DRAW 3 128x128 BGRA8 4 次绘制 分界 92,34 摘要 8f0789f689ab8935",
+    "序列 3 对象 203 值 149 GPU 324090050618316..324090050641292 已校验 65536 字节，客体确认",
+    "DRAW 4 128x128 BGRA8 4 次绘制 分界 40,92 摘要 52d82241b307dd25",
+    "序列 4 对象 204 值 178 GPU 324090051556300..324090051579212 已校验 65536 字节，客体确认",
+    "RGFXPASS"
+  ],
+  "vm": [
+    "RGFX02 连接成功，种子 12",
+    "序列 1 对象 201 值 41 GPU 324100854479240..324100854491528 已校验 65536 字节，客体确认",
+    "DRAW 2 128x128 BGRA8 4 次绘制 分界 94,74 摘要 9e9a3786cd10ae45",
+    "序列 2 对象 202 值 70 GPU 324100881005960..324100881031880 已校验 65536 字节，客体确认",
+    "DRAW 3 128x128 BGRA8 4 次绘制 分界 42,51 摘要 f68dffab0db70439",
+    "序列 3 对象 203 值 99 GPU 324100901443976..324100901466664 已校验 65536 字节，客体确认",
+    "DRAW 4 128x128 BGRA8 4 次绘制 分界 71,28 摘要 8a1f2e2c8a3372cd",
+    "序列 4 对象 204 值 128 GPU 324100924639624..324100924662248 已校验 65536 字节，客体确认",
+    "RGFXPASS"
+  ],
+  "tests": [
+    "test native::guest::tests::decode_guest_wire ... ok",
+    "test native::render::checks::wire_matches_reims ... ok",
+    "test tests::bounds ... ok",
+    "test tests::sequence_and_capacity ... ok",
+    "test tests::reject_broken_records ... ok",
+    "test tests::check_each_response_field ... ok"
+  ],
+  "frame_preview_sha256": "6c8ec94eed46ce020df2fdd21d67df42c2df0f50c9c9527a9cf6fdd41e7222b4"
+}

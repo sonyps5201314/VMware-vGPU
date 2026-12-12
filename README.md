@@ -2,22 +2,29 @@
 
 在 Windows Workstation 上验证 macOS 26 客体向独立 Reims 后端提交 Metal 工作的可行性。
 
-**截至 2026-12-13，UEFI 客体的 GPU 命令往返已通过，macOS 26 的安装、客户端实跑、Metal 插件与桌面加速仍未验收。** 当前没有对 VMX 进程或宿主注册表做改动。
+**截至 2026-12-13，VMware 的 UEFI 客体已提交实际绘制批次，宿主 GPU 的三帧回读均通过逐像素验证。macOS 26 的安装、客户端实跑、Metal 插件与桌面加速仍未验收。** 当前没有对 VMX 进程或宿主注册表做改动。
 
 ## 已跑通的路径
 
 ```text
 新建的 WireProbe 虚拟机
-  UEFI x86-64 客体按 Reims 格式生成 104 字节的 COMMAND_BUFFER
+  UEFI x86-64 客体生成一条填充命令和三帧 Reims 绘制命令
     → VMware 虚拟 COM1 → Windows 本地命名管道
     → guest-host.exe 核对对象、序号、操作和范围
     → Reims 宿主库的提交环、门铃、真实 Vulkan 设备
     ← CB_SUBMITTED
-    ← CB_COMPLETE 和 8 字节 GPU 读回样本
-  客体核对两次事件、对象、状态和样本，回复确认后关机
+    ← CB_COMPLETE 和 8 字节的填充样本或整帧摘要
+  客体核对事件顺序、对象、状态及回读结果，回复确认后关机
 ```
 
-命令由客体编码，宿主只接受当前实验约定的填充批次。宿主为每次运行生成测试种子，客体按种子和序列号选填充值。宿主验证完整的 64 KiB 数据，客体独立核对回包。四次冷启动分别处理四条命令，每次均收到 RGFXPASS，日志均包含 EFI 硬盘启动和 VMX 正常退出。串口只用于验证执行顺序和数据正确性，未用于评估交互帧率。
+第一版 RGFX01 在四次冷启动中验证了 GPU 缓冲填充。第二版 RGFX02 保留第一条 104 字节填充命令，随后由客体按运行种子和序号生成三帧图形请求。每帧传输 896 字节的原生 Reims 命令和 16 字节的颜色。宿主只接收约定的命令序列。串口用于验证执行顺序和数据正确性，未用于评估交互帧率。
+
+![按原始 GPU 读回数据从左到右排列的三帧](evidence/2026-12-13/draw/readback.png)
+
+每帧有四个剪裁矩形和四次三角形绘制。[图形管线](src/native/render.rs)加载上游 Reims 自带的 depth_denormals.metallib，使用 cover 和 paint 两个 Metal 函数。GPU 将 BGRA8 纹理复制到 64 KiB 回读缓冲区，宿主收到完成事件后检查每个像素。客体按自己的预期画面检查 64 位摘要。[独立 Python 校验](scripts/verify_draw.py)另行按行构造预期字节，复核原始数据和日志，直接用读回字节编码预览。测试中没有在 macOS 内调用 Metal API。
+
+- [第二版构建哈希和来回消息](evidence/2026-12-13/draw/passed.json)、[逐帧摘要、GPU 时间和 VMware 日志摘录](evidence/2026-12-13/draw/draw.json)。时间值是 GPU 开始与结束时间戳之差，不含传输和完整回读。
+- [客体绘制编码](guest-wire/draw.rs)与[上游结构对照测试](src/native/render_checks.rs)。后者检查全部 256 种输入值下的操作顺序、范围、资源编号和画面覆盖。
 
 - [客体共用编码及事件核对](guest-wire/packet.rs)、[UEFI 探针](guest-probe/src/main.rs)、[macOS 用户态探针](guest-macos/src/main.rs)。
 - [宿主通道](src/bin/guest-host.rs)、[命令校验和回复](src/native/guest.rs)、[Reims 设备和队列](src/native.rs)。
@@ -62,7 +69,7 @@ shasum -a 256 -c SHA256.txt
 ./vgpu-guest 192.168.100.1:43726
 ```
 
-Windows 回环验证使用相同客户端源码和临时端口。两端均须报告 RGFXPASS。这一步只测试一条用户态命令路径。Reims 原有的图形服务依赖 PCI 设备、命令环和完成通知，当前尚无可替代该服务的 macOS 驱动。
+Windows 回环验证使用相同客户端源码和临时端口。两端均须报告 RGFXPASS，宿主记录三个 DRAW 事件。此时只验证了测试程序的用户态命令路径。Reims 原有的图形服务依赖 PCI 设备、命令环和完成通知，当前尚无可替代该服务的 macOS 驱动。
 
 ## 结果和限制
 
