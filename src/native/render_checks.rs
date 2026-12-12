@@ -17,6 +17,97 @@ fn op<'a>(s: &mut &'a [u8], tag: u16) -> &'a [u8] {
 }
 
 #[test]
+fn texture_wire_matches_reims() {
+    for rect in [FULL, [127, 127, 1, 1], [39, 51, 37, 23], [0; 4]] {
+        let (encoded, n) = draw::texture(257, rect);
+        let mut bytes = &encoded[..n];
+        let header = take::<ops::RgfxCommandBuffer>(&mut bytes);
+        assert_eq!(header.header.r#type, RGFX_CMD_COMMAND_BUFFER);
+        assert_eq!(header.header.seqno, 257);
+        assert_eq!(header.header.size as usize, n);
+        assert_eq!((header.queue_obj_id, header.cb_obj_id), (QUEUE, 457));
+        assert_eq!(header.op_bytes as usize, bytes.len());
+        if rect != [0; 4] {
+            assert!(op(&mut bytes, ops::RGFX_OP_ENCODER_BEGIN_BLIT).is_empty());
+            let copy = RgfxBlitOpCopyBufferToTexture::read_from_bytes(op(
+                &mut bytes,
+                RGFX_OP_BLIT_COPY_BUFFER_TO_TEXTURE,
+            ))
+            .unwrap();
+            assert_eq!(
+                (copy.source_buffer_obj_id, copy.destination_texture_obj_id),
+                (STAGING, SOURCE)
+            );
+            assert_eq!(
+                (copy.source_bytes_per_row, copy.source_bytes_per_image),
+                (512, 65536)
+            );
+            assert_eq!(
+                [
+                    copy.destination_origin_x,
+                    copy.destination_origin_y,
+                    copy.source_size_width,
+                    copy.source_size_height
+                ],
+                rect.map(u64::from)
+            );
+            assert!(op(&mut bytes, ops::RGFX_OP_ENCODER_END).is_empty());
+        }
+        let mut pass = op(&mut bytes, ops::RGFX_OP_ENCODER_BEGIN_RENDER);
+        assert_eq!(take::<ops::RgfxRenderPassDesc>(&mut pass).color_count, 1);
+        assert_eq!(
+            take::<ops::RgfxRenderPassColorAttachment>(&mut pass).texture_obj_id,
+            TARGET
+        );
+        assert!(pass.is_empty());
+        let pipeline = RgfxOpSetRenderPipelineState::read_from_bytes(op(
+            &mut bytes,
+            RGFX_OP_RENDER_SET_RENDER_PIPELINE_STATE,
+        ))
+        .unwrap();
+        assert_eq!(pipeline.pipeline_obj_id, TEX_PIPELINE);
+        for i in 0..2 {
+            let attr = RgfxOpSetVertexBuffer::read_from_bytes(op(
+                &mut bytes,
+                RGFX_OP_RENDER_SET_VERTEX_BUFFER,
+            ))
+            .unwrap();
+            assert_eq!(
+                (attr.buffer_obj_id, attr.index, attr.offset),
+                (UNIFORMS, i, i * 256)
+            );
+        }
+        let source = RgfxOpSetFragmentTexture::read_from_bytes(op(
+            &mut bytes,
+            RGFX_OP_RENDER_SET_FRAGMENT_TEXTURE,
+        ))
+        .unwrap();
+        assert_eq!((source.texture_obj_id, source.index), (SOURCE, 0));
+        let draw =
+            RgfxOpDrawPrimitives::read_from_bytes(op(&mut bytes, RGFX_OP_RENDER_DRAW_PRIMITIVES))
+                .unwrap();
+        assert_eq!(
+            (draw.primitive_type, draw.vertex_start, draw.vertex_count),
+            (4, 0, 4)
+        );
+        assert!(op(&mut bytes, ops::RGFX_OP_ENCODER_END).is_empty());
+        assert!(op(&mut bytes, ops::RGFX_OP_ENCODER_BEGIN_BLIT).is_empty());
+        let copy = RgfxBlitOpCopyTextureToBuffer::read_from_bytes(op(
+            &mut bytes,
+            RGFX_OP_BLIT_COPY_TEXTURE_TO_BUFFER,
+        ))
+        .unwrap();
+        assert_eq!(
+            (copy.source_texture_obj_id, copy.destination_buffer_obj_id),
+            (TARGET, OUTPUT)
+        );
+        assert!(op(&mut bytes, ops::RGFX_OP_ENCODER_END).is_empty());
+        assert!(op(&mut bytes, ops::RGFX_OP_SUBMITTED).is_empty());
+        assert!(bytes.is_empty());
+    }
+}
+
+#[test]
 fn wire_matches_reims() {
     for value in 0..=255u8 {
         let encoded = draw::encode(4, value);

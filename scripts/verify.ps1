@@ -34,8 +34,9 @@ try {
     }
     Invoke-VgpuCheck 'ring' '.\target\release\ring.exe' @()
     Invoke-VgpuCheck 'loopback' python @('-X','utf8','scripts/client_test.py')
+    Invoke-VgpuCheck 'stream' python @('-X','utf8','scripts/stream_test.py')
     Invoke-VgpuCheck 'transport' python @('-X','utf8','scripts/transport_test.py','--profile','release','--loops',"$Loops")
-    Copy-Item -LiteralPath 'artifacts\transport.json','artifacts\client-test.log' -Destination $run
+    Copy-Item -LiteralPath 'artifacts\transport.json','artifacts\client-test.log','artifacts\stream.json','artifacts\stream-host.log' -Destination $run
     if ($CheckTahoe) {
         Invoke-VgpuCheck 'tahoe' python @('-X','utf8','scripts/prepare_tahoe.py','--verify')
         Invoke-VgpuCheck 'guest-iso' '.\artifacts\cross\Scripts\python.exe' @('-X','utf8','scripts/guest_iso.py','--verify')
@@ -46,7 +47,7 @@ try {
         Invoke-VgpuCheck 'wire' python @('-X','utf8','scripts/wire_vm.py')
         $wire = Get-Content -LiteralPath (Join-Path $run 'wire.log') | Where-Object { $_ -match '\\artifacts\\wire-[0-9]+$' } | Select-Object -First 1
         if (-not $wire) { throw '找不到该次启动的回读文件夹' }
-        foreach ($item in 'readback.png','draw.json','frame-2.bgra','frame-3.bgra','frame-4.bgra') {
+        foreach ($item in 'readback.png','texture.png','draw.json','frame-2.bgra','frame-3.bgra','frame-4.bgra','frame-5.bgra','frame-6.bgra','frame-7.bgra') {
             Copy-Item -LiteralPath (Join-Path $wire $item) -Destination $run
         }
     }

@@ -5,8 +5,11 @@ use std::{
 };
 #[path = "../../guest-wire/draw.rs"]
 mod draw;
+#[path = "../../guest-wire/frames.rs"]
+mod frames;
 #[path = "../../guest-wire/packet.rs"]
 mod packet;
+mod texture;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let addr = std::env::args()
@@ -16,21 +19,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if !addr.ip().is_private() && !addr.ip().is_loopback() {
         return Err("测试只允许回环或私有地址".into());
     }
+    let mut textures = texture::Stream::open(std::env::args_os().nth(2))?;
     let deadline = Duration::from_secs(15);
     let mut stream = TcpStream::connect_timeout(&addr.into(), deadline)?;
     stream.set_nodelay(true)?;
     stream.set_read_timeout(Some(deadline))?;
     stream.set_write_timeout(Some(deadline))?;
-    stream.write_all(b"RGFX02\n")?;
+    stream.write_all(b"RGFX03\n")?;
     let mut seed = [0];
     stream.read_exact(&mut seed)?;
     if seed[0] == 0 {
         return Err("种子错误".into());
     }
-    for seq in 1..=4u64 {
+    stream.write_all(&textures.count.to_le_bytes())?;
+    for seq in 1..=4u64 + u64::from(textures.count) {
         let start = Instant::now();
-        let value = seed[0].wrapping_add(seq as u8 * 29);
-        let sample = if seq == 1 {
+        let value = seed[0].wrapping_add((seq as u8).wrapping_mul(29));
+        let sample = if seq > 4 {
+            let (batch, hash) = textures.batch(seq, seed[0])?;
+            stream.write_all(&batch)?;
+            hash
+        } else if seq == 1 {
             stream.write_all(&packet::fill(seq, value))?;
             [value; 8]
         } else {

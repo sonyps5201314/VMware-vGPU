@@ -47,9 +47,10 @@ def generate():
         ("/SHA256.TXT;1", "SHA256.txt", f"{digest}  vgpu-guest\n".encode(), 0o100644),
         ("/README.TXT;1", "README.txt", (
             "VMware-vGPU 客户端实验，x86-64 macOS。\n"
-            "RGFX02 客体提交 1 条填充和 3 帧绘制命令，验证宿主回传的事件与整帧摘要。此程序不安装驱动。\n"
+            "RGFX03 验证 GPU 填充、绘制、纹理上传、局部更新和不变帧复用。此程序不安装驱动。\n"
             "cd /Volumes/VGPUCLIENT\nshasum -a 256 -c SHA256.txt\n"
-            "./vgpu-guest 宿主VMnet地址:端口\n").encode(), 0o100644),
+            "./vgpu-guest 宿主VMnet地址:端口 [帧文件]\n"
+            "可选文件为 1 到 1024 帧连续无头 128x128 BGRA8，每行 512 字节。\n").encode(), 0o100644),
     ]
     tmp = ISO.with_suffix(".partial")
     iso = pycdlib.PyCdlib()

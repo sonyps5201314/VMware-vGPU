@@ -29,10 +29,11 @@ def verify(folder):
     vmware = (folder / "vmware.log").read_text(encoding="utf-8", errors="replace")
     boot = [ln for ln in vmware.splitlines() if any(s in ln for s in
             ("Log for VMware Workstation pid=", "Monitor Mode:", "About to do EFI boot:", "VMX exit (0)."))]
+    textured = "RGFX03 连接成功" in log
     if (len(boot) != 4 or "About to do EFI boot:" not in boot[2] or "VMX exit (0)." not in boot[3]
-            or log.count("客体确认") != 4 or "RGFXPASS" not in log.splitlines()):
+            or log.count("客体确认") != (7 if textured else 4) or "RGFXPASS" not in log.splitlines()):
         raise ValueError("缺少完整的虚拟机启动、客体确认或退出记录")
-    seed = int(re.search(r"RGFX02 连接成功，种子 (\d+)", log)[1])
+    seed = int(re.search(r"RGFX0[23] 连接成功，种子 (\d+)", log)[1])
     records, frames = [], []
     for seq in (2, 3, 4):
         data = (folder / f"frame-{seq}.bgra").read_bytes()
@@ -57,11 +58,43 @@ def verify(folder):
     if len(set(frames)) != 3:
         raise ValueError("存在重复画面")
     (folder/"readback.png").write_bytes(png(frames))
+    if textured:
+        texture_frames = []
+        for i, (size, cmd) in enumerate(((65536,696),(3404,696),(0,568))):
+            seq = i+5
+            pixels = (folder / f"frame-{seq}.bgra").read_bytes()
+            expected = bytearray()
+            for row in range(128):
+                for col in range(128):
+                    if i and 39 <= col <= 75 and 51 <= row <= 73:
+                        color = (255,)*4 if col in (39,75) or row in (51,73) else (20,seed,248,255)
+                    else:
+                        distance = (row-64)**2+(col-64)**2
+                        color = (222 if distance % 256 < 128 else 60, row*2, col*2, 255)
+                    expected.extend(color)
+            if pixels != expected:
+                raise ValueError(f"第 {seq} 帧的采样结果不同")
+            digest = 0xcbf29ce484222325
+            for v in pixels:
+                digest = ((digest ^ v)*0x100000001b3) % (1<<64)
+            if (f"TEXTURE {seq} 128x128 BGRA8 摘要 {digest:016x}" not in log
+                    or not re.search(fr"UPLOAD {seq} 矩形 .* 像素 {size} 命令 {cmd}$",log,re.M)):
+                raise ValueError("纹理传输量、命令长度或 GPU 结果不符")
+            done = re.search(fr"序列 {seq} 对象 {seq+200} 值 \d+ GPU (\d+)\.\.(\d+) 已校验 65536 字节，客体确认",log)
+            if not done or int(done[2])<=int(done[1]):
+                raise ValueError("缺少对应 GPU 完成及客体确认")
+            records.append(dict(sequence=seq, upload_bytes=size, commands=cmd, fnv64=f"{digest:016x}",
+                                bgra_sha256=hashlib.sha256(pixels).hexdigest(), gpu_ns=int(done[2])-int(done[1])))
+            texture_frames.append(pixels)
+        if texture_frames[0]==texture_frames[1] or texture_frames[1]!=texture_frames[2]:
+            raise ValueError("局部更新或零上传复用失败")
+        (folder/"texture.png").write_bytes(png(texture_frames))
+        frames.extend(texture_frames)
     evidence = dict(run=folder.name, seed=seed, frames=records, boot=boot,
                     host_sha256=hashlib.sha256((folder/"host.log").read_bytes()).hexdigest(),
                     vmware_sha256=hashlib.sha256((folder/"vmware.log").read_bytes()).hexdigest())
     (folder/"draw.json").write_text(json.dumps(evidence,indent=2)+"\n",encoding="utf-8",newline="\n")
-    print(f"三帧共 {sum(map(len,frames))} 字节验证通过，已输出 {folder / 'readback.png'}")
+    print(f"{len(frames)} 帧共 {sum(map(len,frames))} 字节验证通过，输出目录 {folder}")
 
 
 if __name__ == "__main__":

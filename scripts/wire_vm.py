@@ -136,8 +136,8 @@ def run():
                 time.sleep(1)
             data=log.read_text(encoding="utf8",errors="replace")
             print("\n".join(x for x in data.splitlines() if not x.startswith("reims-vgpu:"))[:1500])
-            if (rc or "RGFXPASS" not in data or running() or data.count("客体确认") != 4
-                    or data.count("DRAW ") != 3 or "RGFX02" not in data):
+            if (rc or "RGFXPASS" not in data or running() or data.count("客体确认") != 7
+                    or data.count("DRAW ") != 3 or "RGFX03" not in data or data.count("TEXTURE ")!=3):
                 raise RuntimeError(f"跨 VM 测试未通过，宿主返回 {rc}，请核对 {log}")
         finally:
             if proc.poll() is None:

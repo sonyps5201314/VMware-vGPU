@@ -24,12 +24,12 @@ pub fn palette(value: u8) -> [[u8; 4]; 4] {
     ]
 }
 
-struct Writer {
-    bytes: [u8; BYTES],
+struct Writer<const N: usize> {
+    bytes: [u8; N],
     at: usize,
 }
 
-impl Writer {
+impl<const N: usize> Writer<N> {
     fn word(&mut self, n: u64) {
         self.bytes[self.at..self.at + 8].copy_from_slice(&n.to_le_bytes());
         self.at += 8;
@@ -41,6 +41,96 @@ impl Writer {
             self.word(n);
         }
     }
+}
+
+pub const TEX_PIPELINE: u64 = CONTEXT + 9;
+pub const STAGING: u64 = CONTEXT + 10;
+pub const SOURCE: u64 = CONTEXT + 11;
+pub const IMAGE_BYTES: usize = (SIDE * SIDE * 4) as usize;
+pub const TEXTURE_BYTES: usize = 696;
+pub const STREAM_LIMIT: u32 = 1024;
+pub const FULL: [u16; 4] = [0, 0, SIDE as u16, SIDE as u16];
+
+pub fn payload_len(rect: [u16; 4]) -> Option<usize> {
+    let [x, y, w, h] = rect.map(u64::from);
+    if x + w > SIDE || y + h > SIDE || ((w == 0 || h == 0) && rect != [0; 4]) {
+        return None;
+    }
+    Some((w * h * 4) as usize)
+}
+
+pub fn texture(seq: u64, rect: [u16; 4]) -> ([u8; TEXTURE_BYTES], usize) {
+    let [x, y, w, h] = rect.map(u64::from);
+    let len = if w == 0 {
+        TEXTURE_BYTES - 128
+    } else {
+        TEXTURE_BYTES
+    };
+    let mut msg = Writer {
+        bytes: [0; TEXTURE_BYTES],
+        at: 0,
+    };
+    msg.word(0x300 | ((len as u64) << 32));
+    msg.word(seq);
+    msg.word(QUEUE);
+    msg.word(200 + seq);
+    msg.word((len - 40) as u64);
+    if w != 0 {
+        msg.op(3, &[]);
+        msg.op(
+            0x3001,
+            &[
+                STAGING,
+                SOURCE,
+                0,
+                SIDE * 4,
+                IMAGE_BYTES as u64,
+                w,
+                h,
+                1,
+                0,
+                0,
+                x,
+                y,
+                0,
+            ],
+        );
+        msg.op(4, &[]);
+    }
+    let mut pass = [0; 30];
+    pass[0] = 1;
+    pass[19] = TARGET;
+    pass[25] = 2 | (1 << 32);
+    msg.op(1, &pass);
+    msg.op(0x1000, &[TEX_PIPELINE]);
+    msg.op(0x1001, &[UNIFORMS, 0, 0]);
+    msg.op(0x1001, &[UNIFORMS, 256, 1]);
+    msg.op(0x1003, &[SOURCE, 0]);
+    msg.op(0x1006, &[4, 0, 4]);
+    msg.op(4, &[]);
+    msg.op(3, &[]);
+    msg.op(
+        0x3003,
+        &[
+            TARGET,
+            OUTPUT,
+            0,
+            0,
+            0,
+            0,
+            0,
+            SIDE,
+            SIDE,
+            1,
+            0,
+            SIDE * 4,
+            IMAGE_BYTES as u64,
+        ],
+    );
+    msg.op(4, &[]);
+    msg.op(8, &[]);
+    assert_eq!(msg.at, len);
+    (msg.bytes, len)
 }
 
 pub fn encode(seq: u64, value: u8) -> [u8; BYTES] {

@@ -63,20 +63,62 @@ impl Native {
         let mut ring = self.setup_queue(0)?;
         let mut hello = [0; 7];
         input.read_exact(&mut hello)?;
-        let graphics = &hello == b"RGFX02\n";
+        let textures = &hello == b"RGFX03\n";
+        let graphics = textures || &hello == b"RGFX02\n";
         if !graphics && &hello != b"RGFX01\n" {
             return Err(format!("未识别的客体消息 {hello:?}").into());
         }
         eprintln!(
             "{} 连接成功，种子 {seed}",
-            if graphics { "RGFX02" } else { "RGFX01" }
+            if textures {
+                "RGFX03"
+            } else if graphics {
+                "RGFX02"
+            } else {
+                "RGFX01"
+            }
         );
         output.write_all(&[seed])?;
         output.flush()?;
-        for seq in 1..=4u64 {
-            let value = seed.wrapping_add(seq as u8 * 29);
+        let count = if textures {
+            let mut n = [0; 4];
+            input.read_exact(&mut n)?;
+            let n = u32::from_le_bytes(n);
+            if !(1..=draw::STREAM_LIMIT).contains(&n) {
+                return Err("帧数超出范围".into());
+            }
+            u64::from(n)
+        } else {
+            0
+        };
+        let mut shadow = vec![0; draw::IMAGE_BYTES];
+        for seq in 1..=4 + count {
+            let value = seed.wrapping_add((seq as u8).wrapping_mul(29));
             let drawing = graphics && seq > 1;
-            let (frame, id) = if drawing {
+            let (frame, id) = if seq > 4 {
+                let mut head = [0u8; 8];
+                input.read_exact(&mut head)?;
+                let rect =
+                    std::array::from_fn(|i| u16::from_le_bytes([head[i * 2], head[i * 2 + 1]]));
+                if seq == 5 && rect != draw::FULL {
+                    return Err("首帧必须初始化完整纹理".into());
+                }
+                let n = draw::payload_len(rect).ok_or("纹理范围无效")?;
+                let mut pixels = vec![0; n];
+                input.read_exact(&mut pixels)?;
+                let (expected, len) = draw::texture(seq, rect);
+                let mut cmd = vec![0; len];
+                input.read_exact(&mut cmd)?;
+                if cmd != expected[..len] {
+                    return Err("纹理批次与区域不符".into());
+                }
+                if seq == 5 {
+                    self.setup_texture()?;
+                }
+                self.upload(rect, &pixels, &mut shadow)?;
+                eprintln!("UPLOAD {seq} 矩形 {rect:?} 像素 {n} 命令 {len}");
+                (cmd, 200 + seq)
+            } else if drawing {
                 let mut colors = [[0u8; 4]; 4];
                 input.read_exact(colors.as_mut_bytes())?;
                 let mut packet = [0; draw::BYTES];
@@ -136,7 +178,25 @@ impl Native {
                                 SIZE,
                             )
                         }
-                        let sample = if drawing {
+                        let sample = if seq > 4 {
+                            if let Some(i) =
+                                data.iter().zip(&shadow).position(|(got, want)| got != want)
+                            {
+                                return Err(format!(
+                                    "第 {seq} 帧纹理偏移 {i} 预期 {} 实际 {}",
+                                    shadow[i], data[i]
+                                )
+                                .into());
+                            }
+                            let hash = draw::digest(data.iter().copied());
+                            if let Some(path) = std::env::var_os("VGPU_CAPTURE_DIR") {
+                                let file =
+                                    std::path::Path::new(&path).join(format!("frame-{seq}.bgra"));
+                                std::fs::File::create_new(file)?.write_all(&data)?;
+                            }
+                            eprintln!("TEXTURE {seq} 128x128 BGRA8 摘要 {hash:016x}");
+                            hash.to_le_bytes()
+                        } else if drawing {
                             let (sx, sy) = draw::split(value);
                             let palette = draw::palette(value);
                             for (i, &px) in data.as_chunks::<4>().0.iter().enumerate() {

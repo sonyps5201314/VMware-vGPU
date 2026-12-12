@@ -49,6 +49,8 @@ fn read(data: &mut [u8], mut ticks: u32) -> bool {
 
 #[path = "../../guest-wire/draw.rs"]
 mod draw;
+#[path = "../../guest-wire/frames.rs"]
+mod frames;
 #[path = "../../guest-wire/packet.rs"]
 mod packet;
 
@@ -62,7 +64,7 @@ fn test() -> bool {
     put(4, 0xb);
     let mut token = [0u8; 1];
     for _ in 0..120 {
-        write(b"RGFX02\n");
+        write(b"RGFX03\n");
         if read(&mut token, 2500) && token[0] != 0 {
             break;
         }
@@ -70,9 +72,27 @@ fn test() -> bool {
     if token[0] == 0 {
         return false;
     }
-    for seq in 1..=4u64 {
+    const _: () = assert!(frames::COUNT <= draw::STREAM_LIMIT);
+    write(&frames::COUNT.to_le_bytes());
+    for seq in 1..=4u64 + u64::from(frames::COUNT) {
         let value = token[0].wrapping_add(seq as u8 * 29);
-        let sample = if seq == 1 {
+        let sample = if seq > 4 {
+            let index = (seq - 5) as u32;
+            let rect = frames::bounds(index);
+            let [left, top, width, height] = rect;
+            if draw::payload_len(rect).is_none() {
+                return false;
+            }
+            write(&frames::header(rect));
+            for y in top..top + height {
+                for x in left..left + width {
+                    write(&frames::reference(token[0], index, x, y));
+                }
+            }
+            let (bytes, n) = draw::texture(seq, rect);
+            write(&bytes[..n]);
+            frames::sample(token[0], index).to_le_bytes()
+        } else if seq == 1 {
             write(&packet::fill(seq, value));
             [value; 8]
         } else {
