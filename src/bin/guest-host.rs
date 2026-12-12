@@ -10,6 +10,38 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let seed = args.next().ok_or("需要种子")?.parse::<u8>()?;
     let mut device = Native::open(128, 96)?;
     match args.next().as_deref() {
+        Some("--listen") => {
+            let addr = args
+                .next()
+                .ok_or("需要指定宿主 VMnet 的 IPv4 地址和端口")?
+                .parse::<std::net::SocketAddrV4>()?;
+            if !addr.ip().is_private() && !addr.ip().is_loopback() {
+                return Err("只允许指定私有接口或回环地址".into());
+            }
+            let listener = std::net::TcpListener::bind(addr)?;
+            println!("LISTEN {}", listener.local_addr()?);
+            listener.set_nonblocking(true)?;
+            let deadline = Instant::now() + Duration::from_secs(90);
+            let (mut input, peer) = loop {
+                match listener.accept() {
+                    Ok(pair) => break pair,
+                    Err(e)
+                        if e.kind() == io::ErrorKind::WouldBlock && Instant::now() < deadline =>
+                    {
+                        thread::sleep(Duration::from_millis(20))
+                    }
+                    Err(e) => return Err(e.into()),
+                }
+            };
+            drop(listener);
+            eprintln!("接入 {peer}");
+            input.set_nonblocking(false)?;
+            input.set_nodelay(true)?;
+            input.set_read_timeout(Some(Duration::from_secs(15)))?;
+            input.set_write_timeout(Some(Duration::from_secs(15)))?;
+            let mut output = input.try_clone()?;
+            device.serve_probe(&mut input, &mut output, seed)
+        }
         Some("--vmware") => {
             let deadline = Instant::now() + Duration::from_secs(45);
             let mut pipe = loop {
@@ -34,6 +66,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some("--stdio") => {
             device.serve_probe(&mut io::stdin().lock(), &mut io::stdout().lock(), seed)
         }
-        _ => Err("需要选择 --vmware 或 --stdio".into()),
+        _ => Err("需要选择 --vmware、--listen 或 --stdio".into()),
     }
 }

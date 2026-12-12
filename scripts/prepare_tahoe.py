@@ -23,6 +23,11 @@ LIST_HASH = "06f7c498f856341f467ba1faedf2717fb2c172ae0aff4658a1467cbf46b711f9"
 VDISK = Path(r"C:\Program Files\VMware\VMware Workstation\vmware-vdiskmanager.exe")
 NAME = "VMware-vGPU-Tahoe26"
 TEMPLATE = ("macos.nvram", "macos.vmdk", "macos.vmx", "opencore.iso", "opencore.vmdk")
+CLIENT = CACHE / "Tahoe-Client.iso"
+DISC = ('sata0:2.present = "TRUE"\n'
+        'sata0:2.deviceType = "cdrom-image"\n'
+        'sata0:2.fileName = "Tahoe-Client.iso"\n'
+        'sata0:2.startConnected = "TRUE"\n')
 
 
 def check(ok, message):
@@ -103,6 +108,35 @@ def expand(target):
     return sectors
 
 
+def attach(vm):
+    check(not any(vm.glob("*.lck")) and not any(vm.glob("*.vmss")), "已有虚拟机锁或挂起状态")
+    check(CLIENT.is_file(), "请先构建客户端镜像")
+    vmx = vm / "macos.vmx"
+    stamp = vm / "initial-sha256.json"
+    iso = vm / CLIENT.name
+    settings = vmx.read_bytes()
+    if stamp.exists():
+        verify(vm)
+    if b"sata0:2." in settings:
+        check(DISC.encode() in settings.replace(b"\r\n", b"\n") and digest(iso) == digest(CLIENT),
+              "已有光盘配置或介质与当前版本不同，保留原件")
+        return
+    check(not iso.exists(), "已有同名介质")
+    if stamp.exists():
+        backup = CACHE / "initial-without-client"
+        backup.mkdir(exist_ok=False)
+        for p in (stamp, vmx):
+            shutil.copy2(p, backup / p.name)
+    shutil.copyfile(CLIENT, iso)
+    check(digest(iso) == digest(CLIENT), "客户端介质复制失败")
+    vmx.write_bytes(settings + DISC.encode())
+    if stamp.exists():
+        hashes = json.loads(stamp.read_text())
+        hashes.update({p.name: digest(p) for p in (vmx, iso)})
+        stamp.write_text(json.dumps(hashes, indent=2), encoding="utf-8")
+        verify(vm)
+
+
 def create(vm):
     cache()
     check(not vm.exists(), f"已有目录，拒绝覆盖 {vm}")
@@ -119,6 +153,8 @@ def create(vm):
                   'sata0:1.fileName = "Tahoe-Recovery.vmdk"', 'sata0:1.mode = "independent-nonpersistent"',
                   'sata0:1.startConnected = "TRUE"'])
     vmx.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    if CLIENT.is_file():
+        attach(staging)
     sectors = expand(staging / "Tahoe-Recovery-flat.vmdk")
     (staging / "Tahoe-Recovery.vmdk").write_text(
         '# Disk DescriptorFile\nversion=1\nencoding="UTF-8"\nCID=26060200\nparentCID=ffffffff\n'
@@ -136,6 +172,9 @@ def create(vm):
 
 def verify(vm):
     manifest = json.loads((vm / "initial-sha256.json").read_text(encoding="utf-8"))
+    vmx = (vm / "macos.vmx").read_text(encoding="utf-8")
+    if CLIENT.name in manifest or "sata0:2." in vmx:
+        check(DISC in vmx and digest(vm / CLIENT.name) == manifest[CLIENT.name], "客户端光盘校验失败")
     for file in (*TEMPLATE, "Tahoe-Recovery.vmdk", "Tahoe-Recovery-flat.vmdk"):
         check(digest(vm / file) == manifest[file], f"初始文件已改变 {file}")
     with (vm / "Tahoe-Recovery-flat.vmdk").open("rb") as disk:
@@ -153,6 +192,8 @@ def verify(vm):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--vm", type=Path, default=Path(r"F:\Virtual Machines") / NAME)
-    parser.add_argument("--verify", action="store_true", help="仅核对首次启动前的文件")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--verify", action="store_true", help="仅核对首次启动前的文件")
+    mode.add_argument("--attach-client", action="store_true", help="在首次启动前挂载只读客户端光盘")
     args = parser.parse_args()
-    (verify if args.verify else create)(args.vm.resolve())
+    (verify if args.verify else attach if args.attach_client else create)(args.vm.resolve())

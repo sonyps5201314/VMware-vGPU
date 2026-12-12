@@ -144,3 +144,25 @@ impl Native {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "../../guest-wire/packet.rs"]
+mod packet;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn decode_guest_wire() {
+        let msg = packet::fill(3, 127);
+        assert_eq!(validate(&msg, 3, 127).unwrap(), 203);
+        assert!(validate(&msg, 2, 127).is_err());
+        assert!(validate(&msg, 3, 128).is_err());
+        for index in 0..LEN {
+            let mut bad = msg;
+            bad[index] ^= 1;
+            assert!(validate(&bad, 3, 127).is_err(), "偏移 {index}");
+        }
+        assert!(!packet::verify(3, 127, &[0; 80]));
+    }
+}

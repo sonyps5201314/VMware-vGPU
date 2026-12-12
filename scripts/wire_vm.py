@@ -95,8 +95,24 @@ def prepare():
         stamp.write_text(json.dumps({"efi_sha256": hashlib.sha256(efi).hexdigest(),
                                      "image_sha256": hashlib.sha256((VM / "wire-flat.vmdk").read_bytes()).hexdigest()}))
     info = json.loads(stamp.read_text())
-    if info["efi_sha256"] != hashlib.sha256(efi).hexdigest() or info["image_sha256"] != hashlib.sha256((VM / "wire-flat.vmdk").read_bytes()).hexdigest():
-        raise RuntimeError("测试镜像与构建版本不同，保留已有目录")
+    flat = VM / "wire-flat.vmdk"
+    if info["image_sha256"] != hashlib.sha256(flat.read_bytes()).hexdigest():
+        raise RuntimeError("已有启动盘改动，保留原文件")
+    if info["efi_sha256"] != hashlib.sha256(efi).hexdigest():
+        if any(VM.glob("*.lck")) or any(VM.glob("*.vmss")) or any(VM.glob("*.vmsn")):
+            raise RuntimeError("虚拟机有锁、挂起状态或快照，保留原文件")
+        saved = ROOT / "artifacts" / f"prior-efi-{time.time_ns()}"
+        saved.mkdir()
+        (saved / stamp.name).write_bytes(stamp.read_bytes())
+        (saved / flat.name).write_bytes(flat.read_bytes())
+        raw = image(efi)
+        info = {"efi_sha256": hashlib.sha256(efi).hexdigest(),
+                "image_sha256": hashlib.sha256(raw).hexdigest()}
+        tmp = VM / "wire-new.tmp"
+        with tmp.open("xb") as f:
+            f.write(raw)
+        tmp.replace(flat)
+        stamp.write_text(json.dumps(info))
     print(VMX, info, flush=True)
 
 
@@ -117,7 +133,7 @@ def run():
                 time.sleep(1)
             data=log.read_text(encoding="utf8",errors="replace")
             print("\n".join(x for x in data.splitlines() if not x.startswith("reims-vgpu:"))[:1500])
-            if rc or "RGFXPASS" not in data or running():
+            if rc or "RGFXPASS" not in data or running() or data.count("客体确认") != 4:
                 raise RuntimeError(f"跨 VM 测试未通过，宿主返回 {rc}，请核对 {log}")
         finally:
             if proc.poll() is None:
