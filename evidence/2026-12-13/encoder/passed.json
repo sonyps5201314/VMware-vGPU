@@ -1,0 +1,180 @@
+{
+  "revision": "070b02fab814047849cb5aa08e8fc5b65b5bd92c",
+  "worktree": [],
+  "gpu": [
+    "NVIDIA",
+    "Intel"
+  ],
+  "loops": 100,
+  "wire": true,
+  "tahoeInitial": true,
+  "hashes": [
+    {
+      "Path": "target/release/guest-host.exe",
+      "Hash": "C7EB2E717CFEA56EDEB44DBA015C68B5F506542FCB7A04C5E108389C570A47E4"
+    },
+    {
+      "Path": "target/release/bridge.exe",
+      "Hash": "26A98345277BE5BE2444A5E4463ED7710C0AA727CE182210AED21CFB4AACB285"
+    },
+    {
+      "Path": "target/release/offscreen.exe",
+      "Hash": "98CB79BA0A0A2A15E1A2625B4723D9A79230F8DAC50962239B7850A4ACABFB10"
+    },
+    {
+      "Path": "target/release/ring.exe",
+      "Hash": "C73FA94B229F84A98CD76EDC43E4985D0A39FC0F76F9DEC8266D752125FB508C"
+    },
+    {
+      "Path": "target/reims/release/reims_vgpu_c.dll",
+      "Hash": "FF2A0A9F509DEC10ABF3CE74558375376797720153203FBEC6A46B8E56618552"
+    },
+    {
+      "Path": "target/guest/release/vgpu-guest.exe",
+      "Hash": "B8CE9D9D7638FE4BA8B66ED8881FD075B257CC3C00C9CCD5E835EBD8E64974FA"
+    },
+    {
+      "Path": "target/encoder/windows/vgpu_encoder.lib",
+      "Hash": "08508574541CFDBB26EAC8FAE5062F78B0EF1F17705B35AED710E4EB1030C3B1"
+    },
+    {
+      "Path": "reims-vgpu/guest/bundle/src/RgfxEncoder.cpp",
+      "Hash": "F01A76C64968A1FAEE2A9E3ACFD139B71A19D11B6DADB7F885767D1689D512E0"
+    },
+    {
+      "Path": "target/encoder/darwin/libvgpu_encoder.a",
+      "Hash": "DE4097A25566F83C344E11007113EB774F7DEA6884795C408E3EB7CC44D40978"
+    },
+    {
+      "Path": "target/efi/x86_64-unknown-uefi/release/vgpu-efi-probe.efi",
+      "Hash": "706A0E63E492589ED0D4942C5A3BBBE645A1664CA29E414B8A18BFF0C46C4A97"
+    },
+    {
+      "Path": "Tahoe-Client.iso",
+      "Hash": "E1F3A25245E4B7A61E3CBE1781F94E832D7DADD62D8182ABCA92819E0DE20AB3"
+    },
+    {
+      "Path": "target/guest/x86_64-apple-darwin/release/vgpu-guest",
+      "Hash": "9BBBF0A850BC0CFE6B39663B43E4B80313886773D6388728A462B75A69061014"
+    }
+  ],
+  "upstream": "d06718de7bf23fa45668bd84c056a1ec6045c893",
+  "darwin_objects": {
+    "encoder.o": "ef2914765ca027f7d39eb9ba0bdfdf5874614a8cd2e2cfb348faa8e35cfa1224",
+    "transport.o": "b7f416da9da2f691571d1a79bf677e48497467180c30a219a306015888c3f2eb"
+  },
+  "tests": [
+    "test native::guest::tests::decode_guest_wire ... ok",
+    "test native::render::checks::texture_wire_matches_reims ... ok",
+    "test native::render::checks::wire_matches_reims ... ok",
+    "test tests::bounds ... ok",
+    "test tests::sequence_and_capacity ... ok",
+    "test tests::reject_broken_records ... ok",
+    "test encoder::tests::original_encoder_matches_guest ... ok",
+    "test texture::tests::bounds_include_alpha_and_bottom_edge ... ok",
+    "test encoder::tests::invalid_commands_are_rejected ... ok",
+    "test tests::check_each_response_field ... ok"
+  ],
+  "combinations": 2560,
+  "stream": {
+    "mode": "Windows loopback",
+    "frames": 300,
+    "full_bytes": 19660800,
+    "updated_bytes": 1625888,
+    "command_bytes": 201248,
+    "rect_headers": 2400,
+    "unchanged": 59,
+    "full": 9,
+    "input_sha256": "513cdc06bfd89bffa5db7b9247b73616bcca7d4b12815c83d73fe4f323ab3051",
+    "output_sha256": "513cdc06bfd89bffa5db7b9247b73616bcca7d4b12815c83d73fe4f323ab3051"
+  },
+  "windows": [
+    "RGFX03 连接成功，种子 46",
+    "序列 1 对象 201 值 75 GPU 325102909461024..325102909473312 已校验 65536 字节，客体确认",
+    "DRAW 2 128x128 BGRA8 4 次绘制 分界 47,91 摘要 70e2c5659afed432",
+    "序列 2 对象 202 值 104 GPU 325102915614240..325102915639872 已校验 65536 字节，客体确认",
+    "DRAW 3 128x128 BGRA8 4 次绘制 分界 76,68 摘要 92c3dc23524739c5",
+    "序列 3 对象 203 值 133 GPU 325102916386336..325102916409056 已校验 65536 字节，客体确认",
+    "DRAW 4 128x128 BGRA8 4 次绘制 分界 24,45 摘要 6467fbdfa176eb45",
+    "序列 4 对象 204 值 162 GPU 325102917155360..325102917177568 已校验 65536 字节，客体确认",
+    "UPLOAD 5 矩形 [0, 0, 128, 128] 像素 65536 命令 696",
+    "TEXTURE 5 128x128 BGRA8 摘要 bc625ae0b4272565",
+    "序列 5 对象 205 值 191 GPU 325102923975200..325102924011072 已校验 65536 字节，客体确认",
+    "UPLOAD 6 矩形 [39, 51, 37, 23] 像素 3404 命令 696",
+    "TEXTURE 6 128x128 BGRA8 摘要 625ee1061435cea1",
+    "序列 6 对象 206 值 220 GPU 325102924941856..325102924970208 已校验 65536 字节，客体确认",
+    "UPLOAD 7 矩形 [0, 0, 0, 0] 像素 0 命令 568",
+    "TEXTURE 7 128x128 BGRA8 摘要 625ee1061435cea1",
+    "序列 7 对象 207 值 249 GPU 325102926033440..325102926056224 已校验 65536 字节，客体确认",
+    "RGFXPASS"
+  ],
+  "firmware": {
+    "run": "wire-1797115808789958500",
+    "seed": 44,
+    "frames": [
+      {
+        "sequence": 2,
+        "split": [
+          45,
+          75
+        ],
+        "fnv64": "60b2609358ab1fd2",
+        "bgra_sha256": "c9b3a9917a993ea5e93392bc14ab592f46816b2cac19dd1639c272427da544af",
+        "gpu_ns": 25664
+      },
+      {
+        "sequence": 3,
+        "split": [
+          74,
+          52
+        ],
+        "fnv64": "22cf1ef9d1fe0095",
+        "bgra_sha256": "4e72419d5d7d69040f2fce2d8bebea35c33b9269257978de4764b1472483f838",
+        "gpu_ns": 22944
+      },
+      {
+        "sequence": 4,
+        "split": [
+          103,
+          29
+        ],
+        "fnv64": "259110629e1c797e",
+        "bgra_sha256": "f89fffd5ca92d2be62a6189894abe4fe0d3fe6dab302a627e0a80057fe99d7d6",
+        "gpu_ns": 22528
+      },
+      {
+        "sequence": 5,
+        "upload_bytes": 65536,
+        "commands": 696,
+        "fnv64": "bc625ae0b4272565",
+        "bgra_sha256": "6b0d33786422f4c691a20525f20d00020713ccbcbc15a5aff43faef58229de63",
+        "gpu_ns": 34432
+      },
+      {
+        "sequence": 6,
+        "upload_bytes": 3404,
+        "commands": 696,
+        "fnv64": "55150f0ce928d2e3",
+        "bgra_sha256": "c3442bc1d6dbe6f33d5e1bc5d36332cbe4a2ada85011dd377262f4109a1e43bb",
+        "gpu_ns": 29696
+      },
+      {
+        "sequence": 7,
+        "upload_bytes": 0,
+        "commands": 568,
+        "fnv64": "55150f0ce928d2e3",
+        "bgra_sha256": "c3442bc1d6dbe6f33d5e1bc5d36332cbe4a2ada85011dd377262f4109a1e43bb",
+        "gpu_ns": 23520
+      }
+    ],
+    "boot": [
+      "2026-12-12T22:50:09.378Z -INFO vmware-vmx.exe 32876 [ws@4413 threadName=\"vmx\"] Log for VMware Workstation pid=32876 version=26.0.1 build=25688693 option=Release",
+      "2026-12-12T22:50:09.864Z -INFO vmware-vmx.exe 32876 [ws@4413 threadName=\"vmx\"] Monitor Mode: CPL0",
+      "2026-12-12T22:50:10.591Z -INFO vmware-vmx.exe 32876 [ws@4413 threadName=\"vcpu-0\"] Guest: About to do EFI boot: EFI VMware Virtual SATA Hard Drive (0.0)",
+      "2026-12-12T22:50:12.414Z -INFO vmware-vmx.exe 32876 [ws@4413 threadName=\"vmx\"] VMX exit (0)."
+    ],
+    "host_sha256": "7ea1b681b6722e15d87ac6ebca19b2dec8a8e98309e631f01f83db7ed42d5cec",
+    "vmware_sha256": "8fe3de4252320f35aeaa486aed8a514b4b1bfaf679dd32d8e0dab35f119c4fe0"
+  },
+  "notes": "Windows 用户态程序使用上游 C++ 编码；UEFI 客体使用独立的 Rust 编码。Darwin 仅验证 Mach-O 格式及光盘，未运行。"
+}

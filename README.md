@@ -4,6 +4,14 @@
 
 **截至 2026-12-13，VMware 的 UEFI 客体已验证实际绘制、局部纹理上传和跨帧复用，宿主 GPU 的六帧回读均通过逐像素检查。macOS 26 的安装、客户端实跑、Metal 插件与桌面加速仍未验收。** 当前没有对 VMX 进程或宿主注册表做改动。
 
+## Reims 客体编码器
+
+Windows 对照程序和 Intel macOS 用户态客户端直接编译上游 `guest/bundle/src/RgfxEncoder.cpp`。提交时由[转发适配层](guest-encoder/transport.cpp)收集完整的命令缓冲，交给 [Rust 客户端](guest-macos/src/encoder.rs)。当前只支持填充、四区域绘制和纹理采样这三种约定布局。Reims 的 IOKit、原生内存映射和系统级 Metal 插件还未接入。UEFI 保留独立 Rust 实现，便于发现两种编码的差异。
+
+Windows 上对照了 256 组填充、256 组几何绘制和 2,048 组纹理命令，全部字节一致。使用 C++ 编码器重跑 300 帧跨进程测试，输入与读回摘要相同。Darwin 构建产生的两个 x86-64 Mach-O 目标文件和最终客户端已核对，未在 macOS 上执行。见[本轮产物与测试记录](evidence/2026-12-13/encoder/passed.json)。
+
+真实图形服务还有两个必须在目标系统上验证的条件。上游 `guest/kext/src/ReimsGraphics.cpp` 的 `start` 要求 IOPCIDevice，匹配表指定 1234:5247。上游 `guest/bundle/src/RgfxMetalDevice.mm` 的 `initWithAcceleratorPort:` 依赖 IOGPU 初始化及 IOKit 用户客户端。因此，仅让用户程序提交命令并不能使应用通过 `MTLCreateSystemDefaultDevice` 发现加速器。修改和验证这些组件需要具备 Xcode 和 macOS SDK 的 Mac 构建环境，以及可启动的目标客体。上游的导入与对象布局检查另需匹配版本的 KDK。
+
 ## RGFX03 纹理试验
 
 ![三帧 GPU 实际回读，依次为整帧、局部修改、无变化时复用](evidence/2026-12-13/texture/texture.png)
@@ -44,7 +52,7 @@ Reims 的 displayPresentVertex 和 displayPresentFragment 经 Vulkan 采样保�
 
 ## 构建和验证
 
-环境为 Windows x64、PowerShell 7、Python 3.13、Git 2.56、带 MSVC 工具链的 Rust 1.100、CMake、Ninja、Vulkan 驱动及 Workstation 26.0.1。仓库项目使用 Cargo。构建 SDL 依赖时使用 Ninja。独立克隆的代码放在根目录的 OC4VM、open-vm-tools、reims-vgpu 和 metal2vulkan 下。[bootstrap.ps1](scripts/bootstrap.ps1) 固定各自提交，遇到不同版本会保留检出并退出。
+环境为 Windows x64、PowerShell 7、Python 3.13、Git 2.56、Visual Studio 18 Enterprise、Rust 1.100 MSVC、CMake、Ninja、Vulkan 驱动及 Workstation 26.0.1。[GuestEncoder.sln](GuestEncoder.sln) 通过 [build-encoder.ps1](scripts/build-encoder.ps1) 调用 devenv.com 重建 Release|x64。启用 Darwin 时同一项目还用 Zig 生成 macOS 静态库。Rust 项目使用 Cargo，构建 SDL 依赖时使用 Ninja。独立克隆的代码放在根目录的 OC4VM、open-vm-tools、reims-vgpu 和 metal2vulkan 下。[bootstrap.ps1](scripts/bootstrap.ps1) 固定各自提交，遇到不同版本会保留检出并退出。
 
 ```powershell
 & ".\scripts\bootstrap.ps1"
