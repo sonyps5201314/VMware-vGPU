@@ -1,3 +1,4 @@
+param([switch]$Finder)
 $ErrorActionPreference = 'Stop'
 Push-Location (Split-Path -Parent $PSScriptRoot)
 $old = @{}
@@ -28,7 +29,13 @@ try {
     if ($LASTEXITCODE) { throw '本机对照程序编译失败' }
     cargo +stable build --manifest-path guest-probe/Cargo.toml --target-dir target/efi --target x86_64-unknown-uefi --locked --release
     if ($LASTEXITCODE) { throw 'UEFI 探针编译失败' }
-    & $python -X utf8 scripts\guest_iso.py
+    if ($Finder) {
+        $addresses = @(Get-NetIPAddress -InterfaceAlias 'VMware Network Adapter VMnet8' -AddressFamily IPv4 | Select-Object -ExpandProperty IPAddress)
+        if ($addresses.Count -ne 1) { throw '无法唯一确定 VMnet8 宿主地址' }
+        & $python -X utf8 scripts\finder_iso.py "$($addresses[0]):43726"
+    } else {
+        & $python -X utf8 scripts\guest_iso.py
+    }
     if ($LASTEXITCODE) { throw '客体介质生成或回读失败' }
 } finally {
     foreach ($name in $old.Keys) { [Environment]::SetEnvironmentVariable($name, $old[$name]) }

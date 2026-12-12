@@ -1,6 +1,7 @@
 param(
     [switch]$WithWireVM,
     [switch]$CheckTahoe,
+    [switch]$CheckRunningTahoe,
     [string[]]$Gpu = @("NVIDIA","Intel"),
     [ValidateRange(1,10000)][int]$Loops = 100
 )
@@ -16,6 +17,7 @@ function Invoke-VgpuCheck([string]$Label, [string]$Exe, [string[]]$Arguments) {
     if ($LASTEXITCODE -ne 0) { throw "$Label 失败，见 $log" }
 }
 try {
+    if ($CheckRunningTahoe -and $CheckTahoe) { throw '首次启动前检查和运行中检查不可同时指定' }
     $env:TEMP = (New-Item -ItemType Directory -Force '.\artifacts\tmp').FullName
     $env:TMP = $env:TEMP
     $run = (New-Item -ItemType Directory -Path ("artifacts\verify-" + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))).FullName
@@ -43,6 +45,13 @@ try {
         Invoke-VgpuCheck 'tahoe' python @('-X','utf8','scripts/prepare_tahoe.py','--verify')
         Invoke-VgpuCheck 'guest-iso' '.\artifacts\cross\Scripts\python.exe' @('-X','utf8','scripts/guest_iso.py','--verify')
     }
+    if ($CheckRunningTahoe) {
+        Invoke-VgpuCheck 'tahoe-runtime' python @('-X','utf8','scripts/tahoe_runtime.py','--require-running')
+        Invoke-VgpuCheck 'darwin-clippy' cargo @('clippy','--manifest-path','guest-macos/Cargo.toml','--target-dir','target/guest','--target','x86_64-apple-darwin','--release','--locked','--','-D','warnings')
+        $addresses = @(Get-NetIPAddress -InterfaceAlias 'VMware Network Adapter VMnet8' -AddressFamily IPv4 | Select-Object -ExpandProperty IPAddress)
+        if ($addresses.Count -ne 1) { throw '无法唯一确定 VMnet8 宿主地址' }
+        Invoke-VgpuCheck 'finder-iso' '.\artifacts\cross\Scripts\python.exe' @('-X','utf8','scripts/finder_iso.py','--verify',"$($addresses[0]):43726")
+    }
     if ($WithWireVM) {
         Invoke-VgpuCheck 'efi-clippy' cargo @('clippy','--locked','--release','--manifest-path','guest-probe/Cargo.toml','--target','x86_64-unknown-uefi','--target-dir','target/efi','--','-D','warnings')
         Invoke-VgpuCheck 'firmware' cargo @('build','--locked','--release','--manifest-path','guest-probe/Cargo.toml','--target','x86_64-unknown-uefi','--target-dir','target/efi')
@@ -55,11 +64,12 @@ try {
     }
     $files = @('target\release\guest-host.exe','target\release\bridge.exe','target\release\offscreen.exe','target\release\ring.exe','target\reims\release\reims_vgpu_c.dll','target\guest\release\vgpu-guest.exe')
     $files += 'target\encoder\windows\vgpu_encoder.lib','reims-vgpu\guest\bundle\src\RgfxEncoder.cpp'
-    if ($CheckTahoe) { $files += 'target\encoder\darwin\libvgpu_encoder.a' }
+    if ($CheckTahoe -or $CheckRunningTahoe) { $files += 'target\encoder\darwin\libvgpu_encoder.a' }
+    if ($CheckRunningTahoe) { $files += 'artifacts\Tahoe-Probe.iso','target\guest\x86_64-apple-darwin\release\vgpu-guest' }
     if ($WithWireVM) { $files += 'target\efi\x86_64-unknown-uefi\release\vgpu-efi-probe.efi' }
     if ($CheckTahoe) { $files += 'F:\Virtual Machines\VMware-vGPU-Tahoe26\Tahoe-Client.iso','target\guest\x86_64-apple-darwin\release\vgpu-guest' }
     $hashes = Get-FileHash -LiteralPath $files | Select-Object Path,Hash
-    [ordered]@{revision=(git rev-parse HEAD); worktree=@(git status --short); gpu=$Gpu; loops=$Loops; wire=[bool]$WithWireVM; tahoeInitial=[bool]$CheckTahoe; hashes=$hashes} |
+    [ordered]@{revision=(git rev-parse HEAD); worktree=@(git status --short); gpu=$Gpu; loops=$Loops; wire=[bool]$WithWireVM; tahoeInitial=[bool]$CheckTahoe; tahoeRunning=[bool]$CheckRunningTahoe; hashes=$hashes} |
         ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $run 'passed.json') -Encoding utf8
     Write-Output "检查通过，记录在 $run"
 } finally {

@@ -8,19 +8,35 @@ mod draw;
 mod encoder;
 #[path = "../../guest-wire/frames.rs"]
 mod frames;
+#[cfg(target_os = "macos")]
+mod macos;
 #[path = "../../guest-wire/packet.rs"]
 mod packet;
 mod texture;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    #[cfg(target_os = "macos")]
+    if std::env::args_os()
+        .nth(1)
+        .is_none_or(|v| v.to_string_lossy().starts_with("-psn_"))
+    {
+        return macos::launch();
+    }
     let addr = std::env::args()
         .nth(1)
         .ok_or("请指定宿主的 VMnet IPv4 地址及端口")?
         .parse::<SocketAddrV4>()?;
+    let textures = texture::Stream::open(std::env::args_os().nth(2))?;
+    run(addr, textures)
+}
+
+fn run(
+    addr: SocketAddrV4,
+    mut textures: texture::Stream,
+) -> Result<(), Box<dyn std::error::Error>> {
     if !addr.ip().is_private() && !addr.ip().is_loopback() {
         return Err("测试只允许回环或私有地址".into());
     }
-    let mut textures = texture::Stream::open(std::env::args_os().nth(2))?;
     let deadline = Duration::from_secs(15);
     let mut stream = TcpStream::connect_timeout(&addr.into(), deadline)?;
     stream.set_nodelay(true)?;
