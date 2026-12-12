@@ -7,7 +7,8 @@ publish = false
 
 [dependencies]
 metal2vulkan-runtime = { path = "metal2vulkan/crates/metal2vulkan-runtime" }
-metal2vulkan = { path = "metal2vulkan/crates/metal2vulkan" }
+libloading = "0.8"
+memmap2 = "0.9"
 reims-vgpu-graphics = { path = "reims-vgpu/crates/reims-vgpu-graphics" }
 zerocopy = { version = "0.8", features = ["derive"] }
 
