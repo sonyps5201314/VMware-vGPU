@@ -1,11 +1,13 @@
 """仅启动自有 UEFI 测试机，串口对接本地 Reims 宿主，客体自行关机。"""
 import hashlib
 import json
+import os
 from pathlib import Path
 import secrets
 import struct
 import subprocess
 import time
+from verify_draw import verify
 
 ROOT = Path(__file__).resolve().parents[1]
 VM = Path(r"F:\Virtual Machines\VMware-vGPU-WireProbe")
@@ -123,7 +125,8 @@ def run():
     folder.mkdir(parents=True)
     print(folder, flush=True)
     log=folder / "host.log"
-    with log.open("wb") as out, subprocess.Popen([HOST,str(seed),"--vmware"],stderr=out,stdout=out) as proc:
+    with log.open("wb") as out, subprocess.Popen([HOST,str(seed),"--vmware"],stderr=out,stdout=out,
+            env={**os.environ, "VGPU_CAPTURE_DIR":str(folder)}) as proc:
         try:
             subprocess.run([RUN,"-T","ws","start",VMX,"nogui"],check=True,timeout=60)
             rc=proc.wait(timeout=75)
@@ -133,13 +136,15 @@ def run():
                 time.sleep(1)
             data=log.read_text(encoding="utf8",errors="replace")
             print("\n".join(x for x in data.splitlines() if not x.startswith("reims-vgpu:"))[:1500])
-            if rc or "RGFXPASS" not in data or running() or data.count("客体确认") != 4:
+            if (rc or "RGFXPASS" not in data or running() or data.count("客体确认") != 4
+                    or data.count("DRAW ") != 3 or "RGFX02" not in data):
                 raise RuntimeError(f"跨 VM 测试未通过，宿主返回 {rc}，请核对 {log}")
         finally:
             if proc.poll() is None:
                 proc.kill()
             if (VM/"vmware.log").exists():
                 (folder/"vmware.log").write_bytes((VM/"vmware.log").read_bytes())
+    verify(folder)
 
 
 if __name__ == "__main__":

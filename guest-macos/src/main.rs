@@ -3,6 +3,8 @@ use std::{
     net::{SocketAddrV4, TcpStream},
     time::{Duration, Instant},
 };
+#[path = "../../guest-wire/draw.rs"]
+mod draw;
 #[path = "../../guest-wire/packet.rs"]
 mod packet;
 
@@ -19,7 +21,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     stream.set_nodelay(true)?;
     stream.set_read_timeout(Some(deadline))?;
     stream.set_write_timeout(Some(deadline))?;
-    stream.write_all(b"RGFX01\n")?;
+    stream.write_all(b"RGFX02\n")?;
     let mut seed = [0];
     stream.read_exact(&mut seed)?;
     if seed[0] == 0 {
@@ -28,12 +30,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for seq in 1..=4u64 {
         let start = Instant::now();
         let value = seed[0].wrapping_add(seq as u8 * 29);
-        stream.write_all(&packet::fill(seq, value))?;
+        let sample = if seq == 1 {
+            stream.write_all(&packet::fill(seq, value))?;
+            [value; 8]
+        } else {
+            let mut batch = draw::palette(value).as_flattened().to_vec();
+            batch.extend_from_slice(&draw::encode(seq, value));
+            stream.write_all(&batch)?;
+            draw::expected(value).to_le_bytes()
+        };
         let mut reply = [0u8; 80];
         stream.read_exact(&mut reply[..24])?;
         let accepted = start.elapsed();
         stream.read_exact(&mut reply[24..])?;
-        if !packet::verify(seq, value, &reply) {
+        if !packet::verify(seq, sample, &reply) {
             return Err("Reims 返回内容错误".into());
         }
         println!(
@@ -60,11 +70,11 @@ mod tests {
             r[at + 16..at + 24].copy_from_slice(&201u64.to_le_bytes());
         }
         r[72..].fill(68);
-        assert!(packet::verify(1, 68, &r));
+        assert!(packet::verify(1, [68; 8], &r));
         for i in (0..48).chain(64..80) {
             let mut bad = r;
             bad[i] ^= 1;
-            assert!(!packet::verify(1, 68, &bad));
+            assert!(!packet::verify(1, [68; 8], &bad));
         }
     }
 }

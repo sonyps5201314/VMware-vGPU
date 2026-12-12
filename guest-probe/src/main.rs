@@ -47,6 +47,8 @@ fn read(data: &mut [u8], mut ticks: u32) -> bool {
     true
 }
 
+#[path = "../../guest-wire/draw.rs"]
+mod draw;
 #[path = "../../guest-wire/packet.rs"]
 mod packet;
 
@@ -60,7 +62,7 @@ fn test() -> bool {
     put(4, 0xb);
     let mut token = [0u8; 1];
     for _ in 0..120 {
-        write(b"RGFX01\n");
+        write(b"RGFX02\n");
         if read(&mut token, 2500) && token[0] != 0 {
             break;
         }
@@ -70,12 +72,19 @@ fn test() -> bool {
     }
     for seq in 1..=4u64 {
         let value = token[0].wrapping_add(seq as u8 * 29);
-        write(&packet::fill(seq, value));
+        let sample = if seq == 1 {
+            write(&packet::fill(seq, value));
+            [value; 8]
+        } else {
+            write(draw::palette(value).as_flattened());
+            write(&draw::encode(seq, value));
+            draw::expected(value).to_le_bytes()
+        };
         let mut r = [0u8; 80];
         if !read(&mut r, 80000) {
             return false;
         }
-        if !packet::verify(seq, value, &r) {
+        if !packet::verify(seq, sample, &r) {
             return false;
         }
         println!("Reims sequence {} complete, value {}", seq, value);

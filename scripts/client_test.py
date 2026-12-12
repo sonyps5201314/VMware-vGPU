@@ -27,7 +27,7 @@ def main():
             if p.poll() is None:
                 p.kill()
     text = log.read_text(encoding="utf8", errors="replace")
-    if text.count("客体确认") != 4 or "RGFXPASS" not in text:
+    if text.count("客体确认") != 4 or "RGFXPASS" not in text or text.count("DRAW ")!=3 or "RGFX02" not in text:
         raise RuntimeError("宿主未收到全部确认")
 
 

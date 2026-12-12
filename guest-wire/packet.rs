@@ -16,7 +16,7 @@ pub fn fill(seq: u64, value: u8) -> [u8; 104] {
     buf[80] = value;
     buf
 }
-pub fn verify(seq: u64, value: u8, r: &[u8; 80]) -> bool {
+pub fn verify(seq: u64, sample: [u8; 8], r: &[u8; 80]) -> bool {
     for (at, tag, size) in [(0, 0x406u32, 24u32), (24, 0x400, 48)] {
         if r[at..at + 4] != tag.to_le_bytes()
             || r[at + 4..at + 8] != size.to_le_bytes()
@@ -28,5 +28,5 @@ pub fn verify(seq: u64, value: u8, r: &[u8; 80]) -> bool {
     }
     let start = u64::from_le_bytes(r[48..56].try_into().unwrap());
     let end = u64::from_le_bytes(r[56..64].try_into().unwrap());
-    end >= start && r[64..72] == [0; 8] && r[72..] == [value; 8]
+    end >= start && r[64..72] == [0; 8] && r[72..] == sample
 }

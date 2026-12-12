@@ -24,6 +24,7 @@ try {
     Invoke-VgpuCheck 'clippy' cargo @('clippy','--locked','--all-targets','--','-D','warnings')
     Invoke-VgpuCheck 'tests' cargo @('test','--locked','--all-targets')
     Invoke-VgpuCheck 'guest-tests' cargo @('test','--locked','--manifest-path','guest-macos/Cargo.toml','--target-dir','target/guest')
+    Invoke-VgpuCheck 'guest-clippy' cargo @('clippy','--locked','--manifest-path','guest-macos/Cargo.toml','--target-dir','target/guest','--all-targets','--','-D','warnings')
     Invoke-VgpuCheck 'release' cargo @('build','--locked','--release')
     Invoke-VgpuCheck 'client' cargo @('build','--locked','--release','--manifest-path','guest-macos/Cargo.toml','--target-dir','target/guest')
     $i=0
@@ -37,14 +38,21 @@ try {
     Copy-Item -LiteralPath 'artifacts\transport.json','artifacts\client-test.log' -Destination $run
     if ($CheckTahoe) {
         Invoke-VgpuCheck 'tahoe' python @('-X','utf8','scripts/prepare_tahoe.py','--verify')
+        Invoke-VgpuCheck 'guest-iso' '.\artifacts\cross\Scripts\python.exe' @('-X','utf8','scripts/guest_iso.py','--verify')
     }
     if ($WithWireVM) {
+        Invoke-VgpuCheck 'efi-clippy' cargo @('clippy','--locked','--release','--manifest-path','guest-probe/Cargo.toml','--target','x86_64-unknown-uefi','--target-dir','target/efi','--','-D','warnings')
         Invoke-VgpuCheck 'firmware' cargo @('build','--locked','--release','--manifest-path','guest-probe/Cargo.toml','--target','x86_64-unknown-uefi','--target-dir','target/efi')
         Invoke-VgpuCheck 'wire' python @('-X','utf8','scripts/wire_vm.py')
+        $wire = Get-Content -LiteralPath (Join-Path $run 'wire.log') | Where-Object { $_ -match '\\artifacts\\wire-[0-9]+$' } | Select-Object -First 1
+        if (-not $wire) { throw '找不到该次启动的回读文件夹' }
+        foreach ($item in 'readback.png','draw.json','frame-2.bgra','frame-3.bgra','frame-4.bgra') {
+            Copy-Item -LiteralPath (Join-Path $wire $item) -Destination $run
+        }
     }
     $files = @('target\release\guest-host.exe','target\release\bridge.exe','target\release\offscreen.exe','target\release\ring.exe','target\reims\release\reims_vgpu_c.dll','target\guest\release\vgpu-guest.exe')
     if ($WithWireVM) { $files += 'target\efi\x86_64-unknown-uefi\release\vgpu-efi-probe.efi' }
-    if ($CheckTahoe) { $files += 'F:\Virtual Machines\VMware-vGPU-Tahoe26\Tahoe-Client.iso' }
+    if ($CheckTahoe) { $files += 'F:\Virtual Machines\VMware-vGPU-Tahoe26\Tahoe-Client.iso','target\guest\x86_64-apple-darwin\release\vgpu-guest' }
     $hashes = Get-FileHash -LiteralPath $files | Select-Object Path,Hash
     [ordered]@{revision=(git rev-parse HEAD); worktree=@(git status --short); gpu=$Gpu; loops=$Loops; wire=[bool]$WithWireVM; tahoeInitial=[bool]$CheckTahoe; hashes=$hashes} |
         ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $run 'passed.json') -Encoding utf8

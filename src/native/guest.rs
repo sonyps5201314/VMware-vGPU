@@ -1,3 +1,4 @@
+use super::render::draw;
 use super::*;
 use std::io::{Read, Write};
 
@@ -62,17 +63,38 @@ impl Native {
         let mut ring = self.setup_queue(0)?;
         let mut hello = [0; 7];
         input.read_exact(&mut hello)?;
-        if &hello != b"RGFX01\n" {
+        let graphics = &hello == b"RGFX02\n";
+        if !graphics && &hello != b"RGFX01\n" {
             return Err(format!("未识别的客体消息 {hello:?}").into());
         }
-        eprintln!("RGFX01 连接成功，种子 {seed}");
+        eprintln!(
+            "{} 连接成功，种子 {seed}",
+            if graphics { "RGFX02" } else { "RGFX01" }
+        );
         output.write_all(&[seed])?;
         output.flush()?;
         for seq in 1..=4u64 {
             let value = seed.wrapping_add(seq as u8 * 29);
-            let mut frame = [0; LEN];
-            input.read_exact(&mut frame)?;
-            let id = validate(&frame, seq, value)?;
+            let drawing = graphics && seq > 1;
+            let (frame, id) = if drawing {
+                let mut colors = [[0u8; 4]; 4];
+                input.read_exact(colors.as_mut_bytes())?;
+                let mut packet = [0; draw::BYTES];
+                input.read_exact(&mut packet)?;
+                if colors != draw::palette(value) || packet != draw::encode(seq, value) {
+                    return Err("图形批次与测试约定不符".into());
+                }
+                if seq == 2 {
+                    self.setup_render()?;
+                }
+                self.set_colors(colors);
+                (packet.to_vec(), 200 + seq)
+            } else {
+                let mut frame = [0; LEN];
+                input.read_exact(&mut frame)?;
+                let id = validate(&frame, seq, value)?;
+                (frame.to_vec(), id)
+            };
             self.post(
                 &mut ring,
                 RGFX_CMD_COMMAND_BUFFER,
@@ -114,11 +136,42 @@ impl Native {
                                 SIZE,
                             )
                         }
-                        if data.iter().any(|&b| b != value) {
-                            return Err("GPU 缓冲区数据不匹配".into());
-                        }
+                        let sample = if drawing {
+                            let (sx, sy) = draw::split(value);
+                            let palette = draw::palette(value);
+                            for (i, &px) in data.as_chunks::<4>().0.iter().enumerate() {
+                                let (x, y) = (i as u64 % draw::SIDE, i as u64 / draw::SIDE);
+                                let [r, g, b, a] =
+                                    palette[usize::from(x >= sx) + 2 * usize::from(y >= sy)];
+                                if px != [b, g, r, a] {
+                                    return Err(format!(
+                                        "GPU 像素 ({x},{y}) 预期 {:?} 实际 {px:?}",
+                                        [b, g, r, a]
+                                    )
+                                    .into());
+                                }
+                            }
+                            let hash = draw::digest(data.iter().copied());
+                            if hash != draw::expected(value) {
+                                return Err("整帧摘要不一致".into());
+                            }
+                            if let Some(path) = std::env::var_os("VGPU_CAPTURE_DIR") {
+                                let file =
+                                    std::path::Path::new(&path).join(format!("frame-{seq}.bgra"));
+                                std::fs::File::create_new(file)?.write_all(&data)?;
+                            }
+                            eprintln!(
+                                "DRAW {seq} 128x128 BGRA8 4 次绘制 分界 {sx},{sy} 摘要 {hash:016x}"
+                            );
+                            hash.to_le_bytes()
+                        } else {
+                            if data.iter().any(|&b| b != value) {
+                                return Err("GPU 缓冲区数据不匹配".into());
+                            }
+                            data[SIZE - 8..].try_into()?
+                        };
                         output.write_all(&reply)?;
-                        output.write_all(&data[SIZE - 8..])?;
+                        output.write_all(&sample)?;
                         output.flush()?;
                         let mut confirm = [0; 3];
                         input.read_exact(&mut confirm)?;
@@ -163,6 +216,6 @@ mod tests {
             bad[index] ^= 1;
             assert!(validate(&bad, 3, 127).is_err(), "偏移 {index}");
         }
-        assert!(!packet::verify(3, 127, &[0; 80]));
+        assert!(!packet::verify(3, [127; 8], &[0; 80]));
     }
 }

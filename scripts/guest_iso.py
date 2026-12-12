@@ -1,5 +1,6 @@
 """生成供 x86-64 Tahoe 测试机挂载的只读数据光盘。"""
 import hashlib
+import argparse
 import io
 from pathlib import Path
 import struct
@@ -46,7 +47,7 @@ def generate():
         ("/SHA256.TXT;1", "SHA256.txt", f"{digest}  vgpu-guest\n".encode(), 0o100644),
         ("/README.TXT;1", "README.txt", (
             "VMware-vGPU 客户端实验，x86-64 macOS。\n"
-            "此程序只验证 Reims 命令往返，尚未安装 Metal 驱动。\n"
+            "RGFX02 客体提交 1 条填充和 3 帧绘制命令，验证宿主回传的事件与整帧摘要。此程序不安装驱动。\n"
             "cd /Volumes/VGPUCLIENT\nshasum -a 256 -c SHA256.txt\n"
             "./vgpu-guest 宿主VMnet地址:端口\n").encode(), 0o100644),
     ]
@@ -70,5 +71,28 @@ def generate():
     print(f"已验证光盘中的 Mach-O {digest}")
 
 
+def verify_attached():
+    path = Path(r"F:\Virtual Machines\VMware-vGPU-Tahoe26\Tahoe-Client.iso")
+    if path.read_bytes() != ISO.read_bytes():
+        raise ValueError("挂载光盘与构建光盘不同")
+    payload = CLIENT.read_bytes()
+    verify_macho(payload)
+    expected = hashlib.sha256(payload).hexdigest()
+    iso = pycdlib.PyCdlib()
+    iso.open(str(path))
+    try:
+        for view in ("joliet_path", "rr_path"):
+            for filename, data in (("vgpu-guest", payload), ("SHA256.txt", f"{expected}  vgpu-guest\n".encode())):
+                result = io.BytesIO()
+                iso.get_file_from_iso_fp(result, **{view:"/"+filename})
+                if result.getvalue() != data:
+                    raise ValueError(f"客体光盘内容不符 {filename} {view}")
+    finally:
+        iso.close()
+    print("已核对挂载光盘、Mach-O 和两个文件系统视图", expected)
+
+
 if __name__ == "__main__":
-    generate()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--verify", action="store_true")
+    (verify_attached if parser.parse_args().verify else generate)()

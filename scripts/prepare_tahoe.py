@@ -118,8 +118,32 @@ def attach(vm):
     if stamp.exists():
         verify(vm)
     if b"sata0:2." in settings:
-        check(DISC.encode() in settings.replace(b"\r\n", b"\n") and digest(iso) == digest(CLIENT),
-              "已有光盘配置或介质与当前版本不同，保留原件")
+        check(DISC.encode() in settings.replace(b"\r\n", b"\n") and stamp.exists(),
+              "已有光盘配置不属于测试机，保留原件")
+        if digest(iso) != digest(CLIENT):
+            hashes = json.loads(stamp.read_text(encoding="utf-8"))
+            backup = CACHE / "client-backups" / hashes[CLIENT.name]
+            backup.mkdir(parents=True, exist_ok=True)
+            for original in (stamp, iso):
+                saved = backup / original.name
+                if not saved.exists():
+                    shutil.copy2(original, saved)
+                check(digest(saved) == digest(original), "旧光盘备份核对失败")
+            hashes[CLIENT.name] = digest(CLIENT)
+            tmp = iso.with_suffix(".new")
+            with tmp.open("xb") as out:
+                out.write(CLIENT.read_bytes())
+            check(digest(tmp) == hashes[CLIENT.name], "新光盘复制失败")
+            temp_stamp = stamp.with_suffix(".new")
+            with temp_stamp.open("x", encoding="utf-8") as out:
+                json.dump(hashes, out, indent=2)
+            tmp.replace(iso)
+            try:
+                temp_stamp.replace(stamp)
+            except OSError:
+                shutil.copyfile(backup / iso.name, iso)
+                raise
+            verify(vm)
         return
     check(not iso.exists(), "已有同名介质")
     if stamp.exists():
