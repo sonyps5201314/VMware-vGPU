@@ -1,0 +1,162 @@
+[
+  {
+    "mode": "inline",
+    "width": 128,
+    "changed": 65536,
+    "request": 65592,
+    "readback": 65536,
+    "samples": 100,
+    "roundtrip_us": {
+      "p50": 188.7,
+      "p99": 422.5
+    },
+    "host_us": {
+      "p50": 157.3,
+      "p99": 385.4
+    }
+  },
+  {
+    "mode": "inline",
+    "width": 128,
+    "changed": 0,
+    "request": 24,
+    "readback": 65536,
+    "samples": 100,
+    "roundtrip_us": {
+      "p50": 171.9,
+      "p99": 257.5
+    },
+    "host_us": {
+      "p50": 154.8,
+      "p99": 232.0
+    }
+  },
+  {
+    "mode": "inline",
+    "width": 128,
+    "changed": 4096,
+    "request": 4152,
+    "readback": 65536,
+    "samples": 100,
+    "roundtrip_us": {
+      "p50": 195.3,
+      "p99": 377.6
+    },
+    "host_us": {
+      "p50": 160.4,
+      "p99": 327.9
+    }
+  },
+  {
+    "mode": "inline",
+    "width": 128,
+    "changed": 32768,
+    "request": 32824,
+    "readback": 65536,
+    "samples": 100,
+    "roundtrip_us": {
+      "p50": 191.6,
+      "p99": 258.2
+    },
+    "host_us": {
+      "p50": 161.9,
+      "p99": 219.1
+    }
+  },
+  {
+    "mode": "mapping",
+    "width": 128,
+    "changed": 65536,
+    "request": 56,
+    "readback": 65536,
+    "samples": 100,
+    "roundtrip_us": {
+      "p50": 190.2,
+      "p99": 403.7
+    },
+    "host_us": {
+      "p50": 166.5,
+      "p99": 369.6
+    }
+  },
+  {
+    "mode": "mapping",
+    "width": 128,
+    "changed": 0,
+    "request": 24,
+    "readback": 65536,
+    "samples": 100,
+    "roundtrip_us": {
+      "p50": 175.3,
+      "p99": 236.0
+    },
+    "host_us": {
+      "p50": 158.0,
+      "p99": 204.2
+    }
+  },
+  {
+    "mode": "mapping",
+    "width": 128,
+    "changed": 4096,
+    "request": 56,
+    "readback": 65536,
+    "samples": 100,
+    "roundtrip_us": {
+      "p50": 180.7,
+      "p99": 218.1
+    },
+    "host_us": {
+      "p50": 160.2,
+      "p99": 173.1
+    }
+  },
+  {
+    "mode": "mapping",
+    "width": 128,
+    "changed": 32768,
+    "request": 56,
+    "readback": 65536,
+    "samples": 100,
+    "roundtrip_us": {
+      "p50": 183.8,
+      "p99": 443.9
+    },
+    "host_us": {
+      "p50": 161.5,
+      "p99": 406.6
+    }
+  },
+  {
+    "mode": "inline",
+    "width": 1024,
+    "changed": 4194304,
+    "request": 4194360,
+    "readback": 4194304,
+    "samples": 100,
+    "roundtrip_us": {
+      "p50": 6537.5,
+      "p99": 14669.3
+    },
+    "host_us": {
+      "p50": 2392.0,
+      "p99": 3610.0
+    }
+  },
+  {
+    "mode": "mapping",
+    "width": 1024,
+    "changed": 4194304,
+    "request": 56,
+    "readback": 4194304,
+    "samples": 100,
+    "roundtrip_us": {
+      "p50": 5686.6,
+      "p99": 9520.2
+    },
+    "host_us": {
+      "p50": 2722.6,
+      "p99": 4953.3
+    }
+  }
+]

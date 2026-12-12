@@ -1,0 +1,186 @@
+{
+  "revision": "d0879f47f28007dc98b0d28a28236c2b36c1d353",
+  "worktree": [],
+  "gpu": [
+    "NVIDIA",
+    "Intel"
+  ],
+  "loops": 100,
+  "wire": true,
+  "tahoeInitial": true,
+  "hashes": [
+    {
+      "Path": "target/release/guest-host.exe",
+      "Hash": "147F3FA78AAEEC1B7ED2D18793AE881823CAF99C0A0EE356023C6465EB9866EC"
+    },
+    {
+      "Path": "target/release/bridge.exe",
+      "Hash": "CFC707952FB750A6EFB211D0CB74A04F31EDBF50259716597BF7BCBDAC198C41"
+    },
+    {
+      "Path": "target/release/offscreen.exe",
+      "Hash": "3D0AD2455FD8150DA97BCC906B61C9ECA529A0960FA63B18477CDC243B8BAA13"
+    },
+    {
+      "Path": "target/release/ring.exe",
+      "Hash": "9699F8314A725E2AE3CED62660E1C9062E5D2845DD37FFB422C39C879249575D"
+    },
+    {
+      "Path": "target/reims/release/reims_vgpu_c.dll",
+      "Hash": "FF2A0A9F509DEC10ABF3CE74558375376797720153203FBEC6A46B8E56618552"
+    },
+    {
+      "Path": "target/guest/release/vgpu-guest.exe",
+      "Hash": "7DF50A02A90AB6EADC23E3F1C2F8FF8A569E4C6FFCCA099881C98108A93988A0"
+    },
+    {
+      "Path": "target/efi/x86_64-unknown-uefi/release/vgpu-efi-probe.efi",
+      "Hash": "BD8C98D12CE61B3F19F04DE85A88725653740F1CAD49CEE6763A3F8324697238"
+    },
+    {
+      "Path": "Tahoe-Client.iso",
+      "Hash": "119E22D8F304AFA8BAC5473E58505A28CA198446AEF8BE6675E3A9560BAD78B5"
+    }
+  ],
+  "guest_macho_sha256": "ec3d93f66b1185f6317ad53ae09333ced08d9f014b2531ebfeb0e66130eb361f",
+  "notes": "四次 WireProbe 启动。前三次在开发过程中执行，最后一次对应本清单的代码提交。",
+  "wire_runs": [
+    {
+      "directory": "wire-1797113735418760500",
+      "vmware_sha256": "0058bfa2a2e62960000300b4ee59f3375494cda7824ed2e4df063970841a8172",
+      "host_sha256": "24548b6ee3ee28285b49b4651199e042272db1aba65b2d16f043b2689135b6e1",
+      "vmware": [
+        "2026-12-12T22:15:36.150Z -INFO vmware-vmx.exe 38132 [ws@4413 threadName=\"vmx\"] Log for VMware Workstation pid=38132 version=26.0.1 build=25688693 option=Release",
+        "2026-12-12T22:15:37.553Z -INFO vmware-vmx.exe 38132 [ws@4413 threadName=\"vmx\"] Monitor Mode: CPL0",
+        "2026-12-12T22:15:38.334Z -INFO vmware-vmx.exe 38132 [ws@4413 threadName=\"vcpu-0\"] Guest: About to do EFI boot: EFI VMware Virtual SATA Hard Drive (0.0)",
+        "2026-12-12T22:15:39.197Z -INFO vmware-vmx.exe 38132 [ws@4413 threadName=\"vmx\"] VMX exit (0)."
+      ],
+      "guest": [
+        "RGFX01 连接成功，种子 52",
+        "序列 1 对象 201 值 81 GPU 323042372090588..323042372102940 已校验 65536 字节，客体确认",
+        "序列 2 对象 202 值 110 GPU 323042383034076..323042383045340 已校验 65536 字节，客体确认",
+        "序列 3 对象 203 值 139 GPU 323042393704156..323042393715420 已校验 65536 字节，客体确认",
+        "序列 4 对象 204 值 168 GPU 323042405702364..323042405713724 已校验 65536 字节，客体确认",
+        "RGFXPASS"
+      ]
+    },
+    {
+      "directory": "wire-1797113771885375800",
+      "vmware_sha256": "fed0be1017fced3cdea4e4a86c49731b3b76be47b7600a2480f4a1504f3dfe3e",
+      "host_sha256": "ee36423f9ca21e43df1c00ec7b98787260bf0b4c0898ecea6267a04b8aaff219",
+      "vmware": [
+        "2026-12-12T22:16:12.394Z -INFO vmware-vmx.exe 20420 [ws@4413 threadName=\"vmx\"] Log for VMware Workstation pid=20420 version=26.0.1 build=25688693 option=Release",
+        "2026-12-12T22:16:13.593Z -INFO vmware-vmx.exe 20420 [ws@4413 threadName=\"vmx\"] Monitor Mode: CPL0",
+        "2026-12-12T22:16:14.308Z -INFO vmware-vmx.exe 20420 [ws@4413 threadName=\"vcpu-0\"] Guest: About to do EFI boot: EFI VMware Virtual SATA Hard Drive (0.0)",
+        "2026-12-12T22:16:15.197Z -INFO vmware-vmx.exe 20420 [ws@4413 threadName=\"vmx\"] VMX exit (0)."
+      ],
+      "guest": [
+        "RGFX01 连接成功，种子 99",
+        "序列 1 对象 201 值 128 GPU 323078374660988..323078374674300 已校验 65536 字节，客体确认",
+        "序列 2 对象 202 值 157 GPU 323078382594940..323078382606268 已校验 65536 字节，客体确认",
+        "序列 3 对象 203 值 186 GPU 323078393626492..323078393637756 已校验 65536 字节，客体确认",
+        "序列 4 对象 204 值 215 GPU 323078406104956..323078406116220 已校验 65536 字节，客体确认",
+        "RGFXPASS"
+      ]
+    },
+    {
+      "directory": "wire-1797113957372702500",
+      "vmware_sha256": "2fef460bc15b2a2441fa5520c177ddec09b08ed09eb75454809424ab89dd0cce",
+      "host_sha256": "b8c89da6433a874bd3105d151405242b0c7d61592ce3615c1ccf244185a971c0",
+      "vmware": [
+        "2026-12-12T22:19:17.882Z -INFO vmware-vmx.exe 25900 [ws@4413 threadName=\"vmx\"] Log for VMware Workstation pid=25900 version=26.0.1 build=25688693 option=Release",
+        "2026-12-12T22:19:21.225Z -INFO vmware-vmx.exe 25900 [ws@4413 threadName=\"vmx\"] Monitor Mode: CPL0",
+        "2026-12-12T22:19:21.945Z -INFO vmware-vmx.exe 25900 [ws@4413 threadName=\"vcpu-0\"] Guest: About to do EFI boot: EFI VMware Virtual SATA Hard Drive (0.0)",
+        "2026-12-12T22:19:22.831Z -INFO vmware-vmx.exe 25900 [ws@4413 threadName=\"vmx\"] VMX exit (0)."
+      ],
+      "guest": [
+        "RGFX01 连接成功，种子 85",
+        "序列 1 对象 201 值 114 GPU 323266014660376..323266014673688 已校验 65536 字节，客体确认",
+        "序列 2 对象 202 值 143 GPU 323266023360280..323266023372568 已校验 65536 字节，客体确认",
+        "序列 3 对象 203 值 172 GPU 323266034145048..323266034157336 已校验 65536 字节，客体确认",
+        "序列 4 对象 204 值 201 GPU 323266041705240..323266041716504 已校验 65536 字节，客体确认",
+        "RGFXPASS"
+      ]
+    },
+    {
+      "directory": "wire-1797114156080248100",
+      "vmware_sha256": "1bd76eb35d5e6195ef7115ab5a5a6fd37abbc25081bc2fafe12032a8fa588d66",
+      "host_sha256": "4003458ce96930b59022e92d49490ac26411344263d4744611bdc1352e5241f8",
+      "vmware": [
+        "2026-12-12T22:22:36.633Z -INFO vmware-vmx.exe 8844 [ws@4413 threadName=\"vmx\"] Log for VMware Workstation pid=8844 version=26.0.1 build=25688693 option=Release",
+        "2026-12-12T22:22:37.148Z -INFO vmware-vmx.exe 8844 [ws@4413 threadName=\"vmx\"] Monitor Mode: CPL0",
+        "2026-12-12T22:22:37.860Z -INFO vmware-vmx.exe 8844 [ws@4413 threadName=\"vcpu-0\"] Guest: About to do EFI boot: EFI VMware Virtual SATA Hard Drive (0.0)",
+        "2026-12-12T22:22:38.746Z -INFO vmware-vmx.exe 8844 [ws@4413 threadName=\"vmx\"] VMX exit (0)."
+      ],
+      "guest": [
+        "RGFX01 连接成功，种子 15",
+        "序列 1 对象 201 值 44 GPU 323461928120292..323461928132772 已校验 65536 字节，客体确认",
+        "序列 2 对象 202 值 73 GPU 323461935749092..323461935761380 已校验 65536 字节，客体确认",
+        "序列 3 对象 203 值 102 GPU 323461946550244..323461946561700 已校验 65536 字节，客体确认",
+        "序列 4 对象 204 值 131 GPU 323461957302244..323461957327844 已校验 65536 字节，客体确认",
+        "RGFXPASS"
+      ]
+    }
+  ],
+  "tahoe_initial": {
+    "macos.nvram": "f3e992df08729d55fcc594101c38b00a077cca4b62ba2a1e34afd44cdac082b6",
+    "macos.vmdk": "4a4146f27aa3b75258e62e0cef52c3d91df040f5eb5f5a941ebd27e36fdde25a",
+    "macos.vmx": "16687a9f3511f53337c8f9053f1b1d3a23d13e881bee3cda2884beecc5587030",
+    "opencore.iso": "dd6d0abc60087505681abe6bcedd6efd0dfa553d8e381032d5e3b264602e5b05",
+    "opencore.vmdk": "79fd7bc544bcd523a9bac1002063689835bde8f71fcad12afbd57311ab374cf8",
+    "Tahoe-Recovery-flat.vmdk": "4aec7443daa3851effb6ffbba97b34bf2896acf1a28ca152e0c3d0f073c3097e",
+    "Tahoe-Recovery.vmdk": "05552c8429d612f5113db37b6414b5bf6f43ab651a1ad2122db595603d123b6b",
+    "Tahoe-Client.iso": "119e22d8f304afa8bac5473e58505a28ca198446aef8be6675e3a9560bad78b5"
+  },
+  "checks": {
+    "offscreen-0": [
+      "Vulkan 设备 NVIDIA GeForce RTX 4060 Laptop GPU",
+      "提交 1 状态 Completed 错误 None GPU 时间戳 323451269455352..323451269463544",
+      "第 1 帧逐字节一致，共 49152 字节",
+      "提交 2 状态 Completed 错误 None GPU 时间戳 323451269880312..323451269887480",
+      "第 2 帧逐字节一致，共 49152 字节"
+    ],
+    "offscreen-1": [
+      "Vulkan 设备 NVIDIA GeForce RTX 4060 Laptop GPU",
+      "Vulkan 设备 Intel(R) RaptorLake-S Mobile Graphics Controller",
+      "提交 1 状态 Completed 错误 None GPU 时间戳 323451549275404..323451549292852",
+      "第 1 帧逐字节一致，共 49152 字节",
+      "提交 2 状态 Completed 错误 None GPU 时间戳 323451549895456..323451549911862",
+      "第 2 帧逐字节一致，共 49152 字节"
+    ],
+    "ring": [
+      "Reims 已就绪，设备区域 1073741824 字节，显示模式 RgfxModeEntry { width: 128, height: 96, refresh_mhz: 60000 }",
+      "队列 1 命令 11 收到提交与完成事件，65536 字节匹配，GPU 323452188372120..323452188383384",
+      "队列 0 命令 10 收到提交与完成事件，65536 字节匹配，GPU 323452188294296..323452188307608",
+      "队列 1 命令 21 收到提交与完成事件，65536 字节匹配，GPU 323452188694680..323452188706968",
+      "队列 0 命令 20 收到提交与完成事件，65536 字节匹配，GPU 323452188649624..323452188661912",
+      "队列 1 命令 31 收到提交与完成事件，65536 字节匹配，GPU 323452189156504..323452189168056",
+      "队列 0 命令 30 收到提交与完成事件，65536 字节匹配，GPU 323452188993688..323452189005976",
+      "队列 1 命令 41 收到提交与完成事件，65536 字节匹配，GPU 323452189568152..323452189579416",
+      "队列 0 命令 40 收到提交与完成事件，65536 字节匹配，GPU 323452189548696..323452189559960",
+      "Reims 控制环 1024 帧全部匹配"
+    ],
+    "tests": [
+      "test native::guest::tests::decode_guest_wire ... ok",
+      "test tests::sequence_and_capacity ... ok",
+      "test tests::bounds ... ok",
+      "test tests::reject_broken_records ... ok"
+    ],
+    "guest-tests": [
+      "test tests::check_each_response_field ... ok"
+    ],
+    "loopback": [
+      "命令 1 值 69 提交耗时 3.9825ms 完成往返 4.7603ms",
+      "命令 2 值 98 提交耗时 116.4µs 完成往返 559.2µs",
+      "命令 3 值 127 提交耗时 90.9µs 完成往返 485.4µs",
+      "命令 4 值 156 提交耗时 87.8µs 完成往返 395.4µs",
+      "RGFXPASS"
+    ],
+    "tahoe": [
+      "Disk chain is consistent.",
+      "Disk chain is consistent.",
+      "Disk chain is consistent.",
+      "初始文件、主备 GPT 和三条磁盘链已验证"
+    ]
+  }
+}

@@ -1,0 +1,79 @@
+# VMware-vGPU
+
+在 Windows Workstation 上验证 macOS 26 客体向独立 Reims 后端提交 Metal 工作的可行性。
+
+**截至 2026-12-13，UEFI 客体的 GPU 命令往返已通过，macOS 26 的安装、客户端实跑、Metal 插件与桌面加速仍未验收。** 当前没有对 VMX 进程或宿主注册表做改动。
+
+## 已跑通的路径
+
+```text
+新建的 WireProbe 虚拟机
+  UEFI x86-64 客体按 Reims 格式生成 104 字节的 COMMAND_BUFFER
+    → VMware 虚拟 COM1 → Windows 本地命名管道
+    → guest-host.exe 核对对象、序号、操作和范围
+    → Reims 宿主库的提交环、门铃、真实 Vulkan 设备
+    ← CB_SUBMITTED
+    ← CB_COMPLETE 和 8 字节 GPU 读回样本
+  客体核对两次事件、对象、状态和样本，回复确认后关机
+```
+
+命令由客体编码，宿主只接受当前实验约定的填充批次。宿主为每次运行生成测试种子，客体按种子和序列号选填充值。宿主验证完整的 64 KiB 数据，客体独立核对回包。四次冷启动分别处理四条命令，每次均收到 RGFXPASS，日志均包含 EFI 硬盘启动和 VMX 正常退出。串口只用于验证执行顺序和数据正确性，未用于评估交互帧率。
+
+- [客体共用编码及事件核对](guest-wire/packet.rs)、[UEFI 探针](guest-probe/src/main.rs)、[macOS 用户态探针](guest-macos/src/main.rs)。
+- [宿主通道](src/bin/guest-host.rs)、[命令校验和回复](src/native/guest.rs)、[Reims 设备和队列](src/native.rs)。
+- [初次验收的哈希、结果和日志摘录](evidence/2026-12-13/checks.json)及[跨进程采样结果](evidence/2026-12-13/transport.json)。原始工作目录下的 artifacts 不入库。
+
+## 构建和验证
+
+环境为 Windows x64、PowerShell 7、Python 3.13、Git 2.56、带 MSVC 工具链的 Rust 1.100、CMake、Ninja、Vulkan 驱动及 Workstation 26.0.1。仓库项目使用 Cargo。构建 SDL 依赖时使用 Ninja。独立克隆的代码放在根目录的 OC4VM、open-vm-tools、reims-vgpu 和 metal2vulkan 下。[bootstrap.ps1](scripts/bootstrap.ps1) 固定各自提交，遇到不同版本会保留检出并退出。
+
+```powershell
+& ".\scripts\bootstrap.ps1"
+& ".\scripts\build-reims.ps1"
+& ".\scripts\build-guest.ps1"
+& ".\scripts\verify.ps1" -WithWireVM
+```
+
+- `build-guest.ps1` 在 artifacts 下创建独立 Python 环境，生成 x86-64 Mach-O、Windows 对照程序、UEFI 客体和只读客户端光盘。交叉构建有找不到 xcrun 的警告。已检查 Mach-O 头、dyld 和 libSystem 加载项，实际运行仍须由 macOS 核验。
+- 默认验证使用 NVIDIA 和 Intel 两个设备名过滤器。仅有一种设备时可指定 `-Gpu NVIDIA`。Reims 设备库另行选择 GPU，不能凭显卡列表断言每条测试都使用独显。
+- `-WithWireVM` 只操作 `F:\Virtual Machines\VMware-vGPU-WireProbe`。测试机没有网卡，具有 1 vCPU、512 MiB 内存及 32 MiB FAT16 启动盘。若启动盘经外部改动，脚本拒绝覆盖。
+- [验证脚本](scripts/verify.ps1) 在 artifacts 下建立独立目录，全部检查成功才写入 passed.json。启用 `-CheckTahoe` 会额外核对未启动的 Tahoe 初始文件。首次开机后磁盘和 NVRAM 会变化，该项只适用于初始状态。
+
+## Tahoe 测试机
+
+[准备脚本](scripts/prepare_tahoe.py) 使用 [OC4VM 3.0.1](https://github.com/DrDonk/OC4VM/releases/tag/3.0.1) 的 Intel 模板和随包的 recoveryOS 下载工具。它校验发布包、恢复镜像和 92 个分块，展开恢复盘，检查主备 GPT 和 VMware 磁盘链。只对已核验的恢复镜像格式和摘要开放，Apple 更换下载内容时需要重新核实。它没有代替用户接受许可、安装系统或创建账号。
+
+```powershell
+python -X utf8 scripts\prepare_tahoe.py
+python -X utf8 scripts\prepare_tahoe.py --verify
+```
+
+本机已在 `F:\Virtual Machines\VMware-vGPU-Tahoe26` 建好测试机，不要重复创建。已经先建虚拟机的情况下，可用 `--attach-client` 在首次开机前将客户端光盘挂到 SATA 0:2。系统盘为模板的 500 GiB 稀疏盘，容量会随写入增长。恢复盘在 SATA 0:1，OpenCore 由模板的虚拟 USB 磁盘加载。恢复环境为 26.6.2 (25G83)，[Apple 公布的 26.7.3](https://support.apple.com/en-us/149719) 晚于该恢复版本。最终系统版本须以安装后的 sw_vers 和 Apple 更新目录为准。安装环境需符合[苹果 Tahoe 使用许可](https://www.apple.com/legal/sla/docs/macOSTahoe.pdf)。
+
+安装后，宿主单次验证程序可在指定的 VMnet 私有 IPv4 地址和端口监听，连接后停止监听。只在隔离测试网使用，程序不提供联网服务身份认证，不自动更改防火墙。客体从光盘打开 Terminal 执行下列命令，使用对应的宿主 VMnet 地址替换示例地址。光盘不可执行时把客户端复制到当前用户的目录，核验摘要后运行。
+
+```powershell
+& ".\target\release\guest-host.exe" 53 --listen "192.168.100.1:43726"
+```
+
+```sh
+cd /Volumes/VGPUCLIENT
+shasum -a 256 -c SHA256.txt
+./vgpu-guest 192.168.100.1:43726
+```
+
+Windows 回环验证使用相同客户端源码和临时端口。两端均须报告 RGFXPASS。这一步只测试一条用户态命令路径。Reims 原有的图形服务依赖 PCI 设备、命令环和完成通知，当前尚无可替代该服务的 macOS 驱动。
+
+## 结果和限制
+
+| 验证项 | 已核实的结果 |
+|---|---|
+| [离屏绘制](src/bin/offscreen.rs) | Reims 的 displayPresentVertex 和 displayPresentFragment 经 metal2vulkan-runtime 在 RTX 4060 Laptop 和 Intel 核显上各绘制两帧，第二帧只更新 7×5，逐帧核对 49,152 字节。 |
+| [本机队列](src/bin/ring.rs) | 两个队列共 8 条 GPU 填充命令通过提交与完成事件检查，随后 1,024 次 SET_SCANOUT 均逐字节一致。 |
+| [进程间测试](scripts/transport_test.py) | 两个 Windows 进程通过匿名管道交换命令。分别使用内联数据与本机文件映射，10 组各 100 个样本，另有预热。每次都完整读回图像。 |
+| 4 MiB 更新 | 内联数据的往返中位数为 6.538 ms，本地映射为 5.687 ms。两者均包含客户端生成数据及整帧回读。映射路径仍有拷贝，结果不能外推为 VMware 带宽、Backdoor 性能或桌面 FPS。 |
+| 已知差异 | Reims 记录了 sRGB 解码、颜色转换、插值和采样精度提示。当前测试图案精确匹配，其他输入需要独立验证。早期调试版宿主 DLL 链接时有 LNK4098，验收使用的发布版无该警告。 |
+
+后续首先在已确认的运行环境安装 Tahoe 并更新至 26 系列可用最新版本，验证用户态跨虚拟机命令收发。其后需要在 macOS 侧实现图形服务绑定、资源创建与更新、队列异步完成、显示接管和清理。最终必须用 Metal 应用和 WindowServer 的实际行为验证加速。当前没有证据表明 VMware Backdoor 已支持自定义 GPU 回调，亦没有 Windows 与 macOS 跨虚拟机共享内存的性能数据。
+
+研究背景见[传输方案比较](VMware-vGPU-transport.md)和[安装器通信的线程分析](VMware-Backdoor-RPC.md)。
