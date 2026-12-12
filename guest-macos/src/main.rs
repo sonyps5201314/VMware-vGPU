@@ -5,6 +5,7 @@ use std::{
 };
 #[path = "../../guest-wire/draw.rs"]
 mod draw;
+mod encoder;
 #[path = "../../guest-wire/frames.rs"]
 mod frames;
 #[path = "../../guest-wire/packet.rs"]
@@ -40,11 +41,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             stream.write_all(&batch)?;
             hash
         } else if seq == 1 {
-            stream.write_all(&packet::fill(seq, value))?;
+            stream.write_all(&encoder::fill(seq, value)?)?;
             [value; 8]
         } else {
             let mut batch = draw::palette(value).as_flattened().to_vec();
-            batch.extend_from_slice(&draw::encode(seq, value));
+            batch.extend_from_slice(&encoder::paint(seq, value)?);
             stream.write_all(&batch)?;
             draw::expected(value).to_le_bytes()
         };

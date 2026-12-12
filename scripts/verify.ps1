@@ -20,6 +20,8 @@ try {
     $env:TMP = $env:TEMP
     $run = (New-Item -ItemType Directory -Path ("artifacts\verify-" + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))).FullName
     Write-Output $run
+    & "$PSScriptRoot\build-encoder.ps1"
+    Copy-Item -LiteralPath 'artifacts\vs-encoder.log' -Destination $run
     Invoke-VgpuCheck 'format' cargo @('fmt','--check')
     Invoke-VgpuCheck 'clippy' cargo @('clippy','--locked','--all-targets','--','-D','warnings')
     Invoke-VgpuCheck 'tests' cargo @('test','--locked','--all-targets')
@@ -52,6 +54,8 @@ try {
         }
     }
     $files = @('target\release\guest-host.exe','target\release\bridge.exe','target\release\offscreen.exe','target\release\ring.exe','target\reims\release\reims_vgpu_c.dll','target\guest\release\vgpu-guest.exe')
+    $files += 'target\encoder\windows\vgpu_encoder.lib','reims-vgpu\guest\bundle\src\RgfxEncoder.cpp'
+    if ($CheckTahoe) { $files += 'target\encoder\darwin\libvgpu_encoder.a' }
     if ($WithWireVM) { $files += 'target\efi\x86_64-unknown-uefi\release\vgpu-efi-probe.efi' }
     if ($CheckTahoe) { $files += 'F:\Virtual Machines\VMware-vGPU-Tahoe26\Tahoe-Client.iso','target\guest\x86_64-apple-darwin\release\vgpu-guest' }
     $hashes = Get-FileHash -LiteralPath $files | Select-Object Path,Hash

@@ -84,7 +84,8 @@ impl Stream {
             assert_eq!(hash, frames::sample(seed, index));
         }
         let n = draw::payload_len(rect).expect("本地计算的更新矩形");
-        let (packet, len) = draw::texture(seq, rect);
+        let packet = crate::encoder::texture(seq, rect)?;
+        let len = packet.len();
         let mut batch = Vec::with_capacity(8 + len + n);
         batch.extend(frames::header(rect));
         for row in y..y + h {

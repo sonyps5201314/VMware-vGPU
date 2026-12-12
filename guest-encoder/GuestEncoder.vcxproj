@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{0EC6B46E-D242-43AA-BEB7-98BAFCDA6A38}</ProjectGuid>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+    <RootNamespace>GuestEncoder</RootNamespace>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <PlatformToolset>v145</PlatformToolset>
+    <UseDebugLibraries>false</UseDebugLibraries>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup>
+    <OutDir>$(ProjectDir)..\target\encoder\windows\</OutDir>
+    <IntDir>$(ProjectDir)..\target\encoder\obj\</IntDir>
+    <TargetName>vgpu_encoder</TargetName>
+    <Upstream>$(ProjectDir)..\reims-vgpu\guest\bundle\src</Upstream>
+    <Wire>$(ProjectDir)..\reims-vgpu\crates\reims-vgpu-graphics\include</Wire>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+      <ExceptionHandling>Sync</ExceptionHandling>
+      <RuntimeLibrary>MultiThreadedDLL</RuntimeLibrary>
+      <Optimization>MaxSpeed</Optimization>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalIncludeDirectories>$(Upstream);$(Wire);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <ForcedIncludeFiles>$(ProjectDir)platform.hpp;%(ForcedIncludeFiles)</ForcedIncludeFiles>
+      <PreprocessorDefinitions>NOMINMAX;NDEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="..\reims-vgpu\guest\bundle\src\RgfxEncoder.cpp" />
+    <ClCompile Include="transport.cpp" />
+    <ClInclude Include="platform.hpp" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <Target Name="DarwinArchive" AfterTargets="Build" Condition="'$(VGPU_DARWIN)'=='1'">
+    <PropertyGroup>
+      <Zig>$(ProjectDir)..\artifacts\cross\Lib\site-packages\ziglang\zig.exe</Zig>
+      <MacDest>$(ProjectDir)..\target\encoder\darwin</MacDest>
+      <MacFlags>-target x86_64-macos.13.0 -std=c++20 -O2 -DNDEBUG -fvisibility=hidden -include &quot;$(ProjectDir)platform.hpp&quot; -I&quot;$(Upstream)&quot; -I&quot;$(Wire)&quot; -c</MacFlags>
+    </PropertyGroup>
+    <MakeDir Directories="$(MacDest)" />
+    <Exec Command="&quot;$(Zig)&quot; c++ $(MacFlags) &quot;$(Upstream)\RgfxEncoder.cpp&quot; -o &quot;$(MacDest)\encoder.o&quot;" />
+    <Exec Command="&quot;$(Zig)&quot; c++ $(MacFlags) &quot;$(ProjectDir)transport.cpp&quot; -o &quot;$(MacDest)\transport.o&quot;" />
+    <Exec Command="&quot;$(Zig)&quot; ar rcs &quot;$(MacDest)\libvgpu_encoder.a&quot; &quot;$(MacDest)\encoder.o&quot; &quot;$(MacDest)\transport.o&quot;" />
+  </Target>
+</Project>

@@ -5,6 +5,7 @@ foreach ($name in 'TEMP','TMP','Path','MACOSX_DEPLOYMENT_TARGET','ZIG_LOCAL_CACH
     $old[$name] = [Environment]::GetEnvironmentVariable($name)
 }
 try {
+    & "$PSScriptRoot\bootstrap.ps1"
     $env:TEMP = (New-Item -ItemType Directory -Force '.\artifacts\tmp').FullName
     $env:TMP = $env:TEMP
     if (-not (Test-Path -LiteralPath 'artifacts\cross\Scripts\python.exe')) {
@@ -20,6 +21,7 @@ try {
     $env:ZIG_GLOBAL_CACHE_DIR = "$PWD\artifacts\zig-global"
     $env:ZIG_LOCAL_CACHE_DIR = "$PWD\artifacts\zig-local"
     $env:MACOSX_DEPLOYMENT_TARGET = '13.0'
+    & "$PSScriptRoot\build-encoder.ps1" -Darwin
     cargo +stable zigbuild --manifest-path guest-macos/Cargo.toml --target-dir target/guest --target x86_64-apple-darwin --locked --release
     if ($LASTEXITCODE) { throw 'macOS 客户端交叉编译失败' }
     cargo +stable build --manifest-path guest-macos/Cargo.toml --target-dir target/guest --locked --release
