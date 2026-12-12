@@ -1,0 +1,16 @@
+/.codegraph/
+/artifacts/
+/target/
+/OC4VM/
+/reims-vgpu/
+/metal2vulkan/
+/open-vm-tools/
+**/__pycache__/
+/.vs/
+*.user
+*.vmdk
+*.vmem
+*.vmss
+*.iso
+*.dmg
+*.pkg

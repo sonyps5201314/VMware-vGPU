@@ -1,0 +1,346 @@
+VMware Backdoor RPC 执行线程核对记录　2026-12-12
+原始会话　BlueScreen Diagnosis and SSH Issue
+会话标识　3356ea16-67c5-45e1-b17f-2cf2f37a3345
+取证来源　Antigravity SQLite 的 steps 表，使用 codex-history-viewer 的 decodeAntigravityStep 读取 generic.output。
+以下保留与本次问题相关的行。步骤号是 steps.idx，输出中的原行号仅对各自日志有效。Z 时间为 UTC。
+
+[steps.idx = 808]
+2026-12-07T13:24:34.801Z -INFO vmware-vmx.exe 33652 [ws@4413 threadName="vcpu-15"] TOOLS INSTALL entering installer is active.
+2026-12-07T13:24:34.801Z -INFO vmware-vmx.exe 33652 [ws@4413 threadName="vcpu-15"] VMXVmdbGuest_SetToolsInstallResults received "5"
+2026-12-07T13:24:34.816Z -NOTICE vmware-vmx.exe 33652 [ws@4413 threadName="vcpu-15"] ConfigDB: Setting toolsInstallManager.lastInstallError = "21004"
+
+[steps.idx = 1345]
+2026-12-10T02:43:05.062Z -INFO vmware-vmx.exe 13028 [ws@4413 threadName="vcpu-15"] TOOLS INSTALL entering installer is active.
+2026-12-10T02:43:05.062Z -INFO vmware-vmx.exe 13028 [ws@4413 threadName="vcpu-15"] VMXVmdbGuest_SetToolsInstallResults received "5"
+2026-12-10T02:43:05.066Z -NOTICE vmware-vmx.exe 13028 [ws@4413 threadName="vcpu-15"] ConfigDB: Setting toolsInstallManager.lastInstallError = "21004"
+
+[steps.idx = 1447]
+620: 2026-12-10T02:37:11.172Z -INFO vmware-vmx.exe 13028 [ws@4413 threadName="vmx"] Monitor Mode: CPL0
+
+[steps.idx = 1502]
+136: IFEO setup.exe wrapper invoked, hook removed
+137: msi.dll version before 1st setup.exe: 2.0.3790.0
+138: 1st setup.exe exited with code: 1601
+139: msi.dll version after 1st setup.exe: 3.1.4000.2435
+140: VMTools service not found after 1st setup.exe, waiting 3s and retrying once
+
+[steps.idx = 1504]
+2801: 2026-12-10T03:50:09.505Z -INFO vmware-vmx.exe 21232 [ws@4413 threadName="vcpu-5"] TOOLS INSTALL finished backdoor copy image operation.
+2802: 2026-12-10T03:50:09.505Z -INFO vmware-vmx.exe 21232 [ws@4413 threadName="vcpu-5"] TOOLS INSTALL Sending upgrader.run /s /v"/qr REBOOT=FORCE REBOOTPROMPT=S" to guest.
+2803: 2026-12-10T03:50:09.505Z -INFO vmware-vmx.exe 21232 [ws@4413 threadName="vcpu-5"] TOOLS INSTALL entering INSTALLING state.
+2804: 2026-12-10T03:50:09.512Z -INFO vmware-vmx.exe 21232 [ws@4413 threadName="vcpu-0"] Tools: Running status rpc handler: 0 => 1.
+2805: 2026-12-10T03:50:09.512Z -INFO vmware-vmx.exe 21232 [ws@4413 threadName="vcpu-0"] Tools: Changing running status: 0 => 1.
+2806: 2026-12-10T03:50:09.512Z -INFO vmware-vmx.exe 21232 [ws@4413 threadName="vcpu-0"] Tools: [RunningStatus] Last heartbeat value 17 (last received 0s ago)
+2807: 2026-12-10T03:50:10.769Z -INFO vmware-vmx.exe 21232 [ws@4413 threadName="vcpu-3"] TOOLS INSTALL entering installer is active.
+2808: 2026-12-10T03:50:16.405Z -INFO vmware-vmx.exe 21232 [ws@4413 threadName="vcpu-3"] TOOLS INSTALL entering installer is active.
+2809: 2026-12-10T03:50:16.405Z -INFO vmware-vmx.exe 21232 [ws@4413 threadName="vcpu-3"] VMXVmdbGuest_SetToolsInstallResults received "5"
+2810: 2026-12-10T03:50:16.405Z -INFO vmware-vmx.exe 21232 [ws@4413 threadName="vcpu-3"] TOOLS INSTALL entering IDLE state.
+2811: 2026-12-10T03:50:16.405Z -NOTICE vmware-vmx.exe 21232 [ws@4413 threadName="vcpu-3"] ConfigDB: Setting toolsInstallManager.updateCounter = "3"
+2812: 2026-12-10T03:50:16.405Z -NOTICE vmware-vmx.exe 21232 [ws@4413 threadName="vcpu-3"] ConfigDB: Setting extendedConfigFile = "test.vmxf"
+2813: 2026-12-10T03:50:16.421Z -NOTICE vmware-vmx.exe 21232 [ws@4413 threadName="vcpu-3"] ConfigDB: Setting toolsInstallManager.lastInstallError = "21004"
+2814: 2026-12-10T03:50:19.653Z -INFO vmware-vmx.exe 21232 [ws@4413 threadName="vcpu-3"] TOOLS INSTALL entering installer is active.
+
+客体　winPreVista.iso 内根目录 setup.exe，x86，首选基址 0x400000
+以下 IDA 记录按问题分组，仅摘录关键指令。地址有跳跃，各组均非连续执行轨迹。
+
+[G0  安装开始及静态字符串]
+0x4113fd push    offset aPerformingVmwa; "Performing VMware Tools style install/u"...
+0x411402 mov     byte_47B274, 1
+0x411409 mov     byte_47B271, 1
+0x411410 call    sub_4196E0
+0x411415 push    offset aInfoSetGuestin; "info-set guestinfo.toolsInstallErrCode "...
+0x41141a call    sub_40B270
+0x41141f push    offset aToolinstallIns; "toolinstall.installerActive 1"
+0x411424 call    sub_40B270
+0x411429 add     esp, 0Ch
+0x457e88 info-set guestinfo.toolsInstallErrCode %u
+0x457e68 toolinstall.installerActive 0
+0x457e54 toolinstall.end 0
+
+[G1  安装返回值和已调用 MSI 的标记]
+0x40a698 call    MsiInstallProductW
+0x413c3d call    sub_40A600
+0x413c42 mov     ebx, eax
+0x413c44 add     esp, 4
+0x413c47 mov     al, 1
+0x413c49 mov     [ebp+var_26B4], ebx
+0x413c4f mov     [ebp+var_26D3], al
+
+[G2  上报、条件跳转与最终返回值]
+0x414090 cmp     byte_47B271, 0
+0x414097 jz      short loc_4140DD
+0x414099 mov     ecx, [ebp+var_26B4]
+0x41409f push    ecx
+0x4140a0 push    offset aInfoSetGuestin_0; "info-set guestinfo.toolsInstallErrCode "...
+0x4140a5 push    0
+0x4140a7 call    sub_4228A0
+0x4140ac mov     esi, eax
+0x4140ae push    esi
+0x4140af call    sub_40B270
+0x4140b4 push    esi; Block
+0x4140b5 call    _free
+0x4140ba push    offset aToolinstallIns_0; "toolinstall.installerActive 0"
+0x4140bf call    sub_40B270
+0x4140c4 add     esp, 18h
+0x4140c7 cmp     [ebp+var_26D3], 0
+0x4140ce jnz     short loc_4140DD
+0x4140d0 push    offset aToolinstallEnd; "toolinstall.end 0"
+0x4140d5 call    sub_40B270
+0x4140da add     esp, 4
+0x414194 mov     edx, [ebp+var_26B4]
+0x41419a push    edx
+0x41419b push    offset aSetupExitCodeI; "Setup exit code is: %d"
+0x4141a0 call    sub_4196E0
+0x414258 mov     eax, [ebp+var_26B4]
+
+[G3  RPCI 调用点]
+0x40b2a3 call    sub_440E70
+0x440eea call    sub_440CE0
+0x440d17 push    49435052h
+0x440d1c call    sub_452CE0
+0x440d8d call    sub_440BD0
+0x440e06 call    sub_4531C0
+0x440be3 call    sub_452D80
+0x440c1e call    sub_452F30
+
+[G4  传输指令与端口]
+0x453236 mov     ecx, 5658h
+0x453246 call    sub_453290
+0x453256 mov     ecx, 5659h
+0x453266 call    sub_453320
+0x453276 mov     ecx, 5659h
+0x453286 call    sub_4532D0
+0x4532ab in      eax, dx
+0x453341 rep outsb
+0x4532f1 rep insb
+
+宿主　vmware-vmx.exe，x64，首选基址 0x140000000
+表项地址后列出表项的内容。__guard_dispatch_icall_fptr 出现处为间接调用点。
+
+[H1  vCPU 创建、线程入口及 RunVM 返回后的循环]
+0x1405fe2e9 lea     r8, aVcpuD; "vcpu-%d"
+0x140612f46 lea     rdx, aVcputhreadname; "vcpuThreadName"
+0x140612f6e lea     rcx, sub_1406131A0
+0x140612f75 call    sub_14064ADF0
+0x140840955 call    cs:CreateThread; KERNEL32
+0x140840968 lea     rcx, aMsgVthreadwin3; "@&!*@*@(msg.vthreadWin32.createThreadFa"...
+0x1406131cc call    sub_1400A0B30
+0x1406131fb call    sub_140636BD0
+0x14061321f call    sub_1400A0B30
+0x1400cf886 call    cs:DeviceIoControl; KERNEL32
+0x1400cf898 lea     rcx, aIoctlVmx86RunV; "IOCTL_VMX86_RUN_VM failed: %s\n"
+0x140636c20 mov     ecx, esi
+0x140636c22 call    sub_1400CF840
+0x140636c27 mov     rcx, cs:qword_14165B350
+0x140636c2e mov     ebx, eax
+0x140636c8d mov     rcx, cs:qword_141493CF0
+0x140636c94 mov     r8d, ebx
+0x140636c97 mov     rdx, rbp
+0x140636c9a call    sub_140613590
+0x140636c9f cmp     ebx, 131h
+0x140636ca5 jnz     loc_140636C20
+0x140636cab mov     rdi, [rsp+38h+arg_0]
+
+[H2  用户层分派表与 Backdoor 的两个入口]
+0x14061359f movsxd  rdi, r8d
+0x1406135a2 lea     rax, unk_140E6F070
+0x1406135a9 sub     rdi, 12Ch
+0x1406135b0 mov     rsi, rdx
+0x1406135b3 shl     rdi, 4
+0x1406135b7 add     rdi, rax
+0x1406135d8 mov     rax, [rdi]
+0x1406135db mov     rcx, rsi
+0x1406135de call    cs:__guard_dispatch_icall_fptr
+0x140e6f220 sub_140448860 
+0x140e6f228 0x0 
+0x140448897 call    sub_1406165F0
+0x1404488a3 call    sub_1406165F0
+0x1404488d0 lea     rax, unk_1414009E8
+0x14044895f call    cs:__guard_dispatch_icall_fptr
+0x140448a0f call    sub_140447110
+0x1404471a5 call    sub_140446520
+0x1404471ba call    sub_140446520
+0x14044729c call    sub_140446520
+0x140446561 lea     rbx, unk_141401A78
+0x1404465b5 call    cs:__guard_dispatch_icall_fptr
+
+[H3  GuestMsg 注册和消息收齐时的回调]
+0x140127451 lea     r8, sub_140125BB0
+0x14012746d mov     ecx, 1Eh
+0x140127472 call    sub_140448660
+0x140127488 lea     r8, sub_140125EC0
+0x1401274a0 call    sub_140448710
+0x140125c1c call    sub_140127070
+0x140125c47 call    sub_140126ED0
+0x140126fe5 lea     r11, byte_140EF1F60
+0x14012703e call    cs:__guard_dispatch_icall_fptr
+0x1401260fa lea     r11, byte_140EF1F60
+0x140126153 call    cs:__guard_dispatch_icall_fptr
+0x1400ee48a lea     rax, sub_1400EC630
+0x1400ee496 mov     edx, 49435052h
+0x1400ee4a2 call    sub_140127530
+
+[H4  RPCI 命令表、回调和回包]
+0x1400fdd0e lea     r9, sub_1400FE1B0
+0x1400fdd15 mov     [rsp+38h+var_18], rdi
+0x1400fdd1a lea     r8, aToolinstallIns; "toolinstall.installerActive"
+0x1400fdd21 mov     ecx, 0Ah
+0x1400fdd26 lea     rdx, aIstoolsimagein; "isToolsImageInsertedDisable"
+0x1400fdd2d call    sub_1400EE850
+0x1400ee867 lea     rbp, unk_141492640
+0x1400ec6c8 lea     rdx, unk_141492640
+0x1400ec719 lea     rdx, unk_141492640
+0x1400ec735 lea     r8, unk_141492640
+0x1400ec790 lea     r10, unk_141492640
+0x1400ec8f1 call    cs:__guard_dispatch_icall_fptr
+0x1400ec8fe lea     r8, unk_141492640
+0x1400eca19 call    sub_140127590
+
+[H5  installerActive 参数及内部结果码]
+0x1400fe1fa cmp     byte ptr [rdi], 30h ; '0'
+0x1400fe1fd jnz     short loc_1400FE20C
+0x1400fe1ff cmp     [rdi+1], sil
+0x1400fe203 jnz     short loc_1400FE20C
+0x1400fe205 xor     bl, bl
+0x1400fe207 xor     dil, dil
+0x1400fe20a jmp     short loc_1400FE238
+0x1400fe20c mov     rcx, rsi
+0x1400fe20f lea     rdx, a100; "100"
+0x1400fe216 nop     word ptr [rax+rax+00000000h]
+0x1400fe220 movzx   eax, byte ptr [rdi+rcx]
+0x1400fe224 inc     rcx
+0x1400fe227 cmp     al, [rdx+rcx-1]
+0x1400fe22b jnz     short loc_1400FE26B
+0x1400fe22d cmp     rcx, 4
+0x1400fe231 jnz     short loc_1400FE220
+0x1400fe233 xor     bl, bl
+0x1400fe235 mov     dil, 1
+0x1400fe238 cmp     byte ptr cs:word_140EEC878+1, sil
+0x1400fe23f jz      short loc_1400FE24C
+0x1400fe241 call    sub_140019D20
+0x1400fe246 test    al, al
+0x1400fe248 jz      short loc_1400FE26D
+0x1400fe24a jmp     short loc_1400FE259
+0x1400fe24c mov     eax, cs:dword_140EEC7F0
+0x1400fe252 dec     eax
+0x1400fe254 cmp     eax, 3
+0x1400fe257 ja      short loc_1400FE26D
+0x1400fe259 test    dil, dil
+0x1400fe25c mov     ecx, 5
+0x1400fe261 cmovnz  ecx, esi
+0x1400fe264 call    sub_1400FCF60
+0x1400fcf80 mov     cs:dword_140EEC838, ecx
+0x1400fcf86 call    sub_1400EF8F0
+0x1400fcf8b mov     ecx, cs:dword_140EEC838
+0x1400fcf91 call    sub_1400E9920
+0x1400ef92f lea     rdx, aVmxvmdbguestSe_9; "VMXVmdbGuest_SetToolsInstallResults"
+0x1400ef936 lea     rcx, aSReceivedD; "%s received \"%d\"\n"
+0x1400ef93d call    sub_14063EDF0
+
+[H6  IDLE 路径、VIX 映射和配置写入]
+0x1400fcfd2 call    sub_1400FC1C0
+0x1400fd06b call    sub_140112BC0
+0x1400fd070 lea     rcx, aToolsInstallEn_0; "TOOLS INSTALL entering IDLE state.\n"
+0x1400fd0ac call    sub_1400E95A0
+0x1400fc239 call    sub_140112BC0
+0x1400fc23e lea     rcx, aToolsInstallEn_0; "TOOLS INSTALL entering IDLE state.\n"
+0x1400fc27a call    sub_1400E95A0
+0x140112bf6 mov     eax, 520Ch; jumptable 0000000140112BD9 case 5
+0x140112bfb retn
+0x1400e9662 lea     rdx, aToolsinstallma_0; "toolsInstallManager.lastInstallError"
+0x1400e9669 mov     [rbx+158h], edi
+0x1400e966f mov     ecx, edi
+0x1400e9671 call    sub_1400AA2F0
+0x1400aa347 call    sub_1400B1C10
+0x1400b1e10 call    sub_1400AF660
+0x1400af7e2 lea     rdx, aConfigdbSettin_0; "ConfigDB: Setting %s = \"%d\"\n"
+
+[H7  vCPU 的线程局部索引及寄存器读取]
+0x1400a0b30 mov     rax, gs:58h
+0x1400a0b39 lea     edx, [rcx+1]
+0x1400a0b3c mov     ecx, cs:TlsIndex
+0x1400a0b42 mov     r8d, 2ED4h
+0x1400a0b48 mov     rax, [rax+rcx*8]
+0x1400a0b4c mov     [r8+rax], edx
+0x1400a0b50 retn
+0x1406165f0 mov     edx, cs:TlsIndex
+0x1406165f6 mov     rax, gs:58h
+0x1406165ff mov     r8d, 2ED4h
+0x140616605 mov     rax, [rax+rdx*8]
+0x140616609 movsxd  rdx, ecx
+0x14061660c mov     rcx, cs:qword_14169A8F8
+0x140616613 mov     eax, [rax+r8]
+0x140616617 dec     eax
+0x140616619 mov     rax, [rcx+rax*8]
+0x14061661d mov     eax, [rax+rdx*8+20h]
+0x140616621 retn
+
+[H8  同一分派函数的其他调用点]
+0x14005e972 mov     ecx, 147h
+0x14005e977 call    sub_1400333E0
+0x14005ee93 mov     ecx, 147h
+0x14005ee98 cmovnz  ebx, r15d
+0x14005ee9c mov     [rbp+10h], ebx
+0x14005ee9f call    sub_1400333E0
+0x1400333e0 mov     r8d, cs:TlsIndex
+0x1400333e7 mov     rax, gs:58h
+0x1400333f0 mov     edx, 0B50h
+0x1400333f5 add     rdx, [rax+r8*8]
+0x1400333f9 mov     r8d, ecx
+0x1400333fc mov     rcx, cs:qword_141493CF0
+0x140033403 jmp     sub_140613590
+
+宿主文件对照
+安装版  C:\Program Files\VMware\VMware Workstation\x64\vmware-vmx.exe
+SHA256  E7857FF22BBCC6AA04AAD1FC0B67971D933116F74B8D18D21C175803CD4594E9
+备份版  G:\Open_Code\unlocker\build\backup\26.0.1.25688693\vmware-vmx.exe
+SHA256  D7B6DB130D63617246D5169406566383554623204E564915018A5EF36596086D
+
+42 个函数和 1 个分派表项合计 17581 字节。逐段按相同文件偏移比对，43 段均相同。
+按下表顺序拼接原始字节所得 SHA256 为 d36a05a23725d5b289a2037f7512f6335343ddc7d4f288e674a8a9266b779aa6
+各行的后两列为文件偏移和长度，使用十进制。dispatch 为 0x140E6F220 对应的静态表项。
+
+函数 VA 或表项   文件偏移  字节数
+0x1405fe1e0       6281184     493
+0x140612f10       6366480     206
+0x1406130f0       6366960     164
+0x14064adf0       6595568     205
+0x140840920       8650528     133
+0x140840bd0       8651216     200
+0x1406131a0       6367136     184
+0x1400a0b30        655664      33
+0x1406165f0       6380528      50
+0x140636bd0       6513104     299
+0x1400cf840        847424     145
+0x140613590       6368144     118
+0x140448860       4488800     470
+0x140447110       4482832     274
+0x140447270       4483184      96
+0x140446520       4479776     229
+0x140447b00       4485376    2904
+0x140448660       4488288     175
+0x140448710       4488464     131
+0x1401273b0       1206704     370
+0x140125bb0       1200560     776
+0x140125ec0       1201344     724
+0x140126ed0       1205456     410
+0x140127530       1207088      94
+0x140127590       1207184      84
+0x1400ee0d0        972496    1917
+0x1400ec630        965680    1270
+0x1400ee850        974416     183
+0x1400fdbc0       1036736     498
+0x1400fe1b0       1038256     245
+0x1400fe040       1037888     359
+0x1400fcf60       1033568     354
+0x1400fc1c0       1030080     218
+0x1400ef8f0        978672     272
+0x140112bc0       1122752     108
+0x1400e95a0        953248     259
+0x1400aa2f0        694512     116
+0x1400b1c10        725520     592
+0x1400af660        715872     564
+0x14005e8b0        384688     279
+0x14005e9d0        384976    1324
+0x1400333e0        207328      40
+dispatch         15128096      16
