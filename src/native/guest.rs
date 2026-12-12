@@ -1,0 +1,146 @@
+use super::*;
+use std::io::{Read, Write};
+
+const QUEUE: u64 = (2u64 << RGFX_CONTEXT_OBJ_ID_SHIFT) + 1;
+const SIZE: usize = 65536;
+const LEN: usize = 104;
+
+fn validate(frame: &[u8; LEN], seq: u64, expected: u8) -> Result<u64> {
+    let (cmd, mut rest) =
+        ops::RgfxCommandBuffer::read_from_prefix(frame).map_err(|_| "命令头不完整")?;
+    if cmd.header.r#type != RGFX_CMD_COMMAND_BUFFER
+        || cmd.header.size as usize != LEN
+        || cmd.header.seqno != seq
+        || cmd.queue_obj_id != QUEUE
+        || cmd.cb_obj_id != 200 + seq
+        || cmd.op_bytes != 64
+    {
+        return Err("客体提交的命令缓冲头不匹配".into());
+    }
+    for (tag, bytes) in [
+        (ops::RGFX_OP_ENCODER_BEGIN_BLIT, 8),
+        (RGFX_OP_BLIT_FILL_BUFFER, 40),
+        (ops::RGFX_OP_ENCODER_END, 8),
+        (ops::RGFX_OP_SUBMITTED, 8),
+    ] {
+        let (op, body) = ops::RgfxOpHeader::read_from_prefix(rest).map_err(|_| "操作头不完整")?;
+        if op.tag != tag || op.len != bytes || op.flags != 0 {
+            return Err("操作类型或长度不符".into());
+        }
+        rest = body;
+        if tag == RGFX_OP_BLIT_FILL_BUFFER {
+            let (fill, end) =
+                RgfxBlitOpFillBuffer::read_from_prefix(rest).map_err(|_| "缺少 GPU 填充参数")?;
+            if fill.buffer_obj_id != QUEUE + 1
+                || fill.range_location != 0
+                || fill.range_length != SIZE as u64
+                || fill.value != expected
+                || fill.reserved_19 != [0; 7]
+            {
+                return Err("客体填充对象、范围或数值错误".into());
+            }
+            rest = end;
+        }
+    }
+    if !rest.is_empty() {
+        return Err("操作尾部多余".into());
+    }
+    Ok(cmd.cb_obj_id)
+}
+
+impl Native {
+    pub fn serve_probe(
+        &mut self,
+        input: &mut impl Read,
+        output: &mut impl Write,
+        seed: u8,
+    ) -> Result<()> {
+        if seed == 0 || self.queue_tested {
+            return Err("设备或测试种子无效".into());
+        }
+        self.queue_tested = true;
+        let mut ring = self.setup_queue(0)?;
+        let mut hello = [0; 7];
+        input.read_exact(&mut hello)?;
+        if &hello != b"RGFX01\n" {
+            return Err(format!("未识别的客体消息 {hello:?}").into());
+        }
+        eprintln!("RGFX01 连接成功，种子 {seed}");
+        output.write_all(&[seed])?;
+        output.flush()?;
+        for seq in 1..=4u64 {
+            let value = seed.wrapping_add(seq as u8 * 29);
+            let mut frame = [0; LEN];
+            input.read_exact(&mut frame)?;
+            let id = validate(&frame, seq, value)?;
+            self.post(
+                &mut ring,
+                RGFX_CMD_COMMAND_BUFFER,
+                &frame[size_of::<RgfxMsgHeader>()..],
+            )?;
+            let mut submitted = false;
+            loop {
+                let reply = self.receive(&mut ring)?;
+                let (header, _) =
+                    RgfxMsgHeader::read_from_prefix(&reply).map_err(|_| "无效的回复")?;
+                match header.r#type {
+                    RGFX_EVT_CB_SUBMITTED => {
+                        let ack =
+                            RgfxCbSubmitted::read_from_bytes(&reply).map_err(|_| "提交事件错误")?;
+                        if submitted || ack.cb_obj_id != id {
+                            return Err("提交事件与命令不对应".into());
+                        }
+                        submitted = true;
+                        output.write_all(&reply)?;
+                        output.flush()?;
+                    }
+                    RGFX_EVT_CB_SCHEDULED => continue,
+                    RGFX_EVT_CB_COMPLETE => {
+                        let done =
+                            RgfxCbComplete::read_from_bytes(&reply).map_err(|_| "完成事件错误")?;
+                        if !submitted
+                            || done.cb_obj_id != id
+                            || done.status != RGFX_CB_OK
+                            || done.error_code != 0
+                        {
+                            return Err(format!("GPU 执行异常 {done:?}").into());
+                        }
+                        let mut data = vec![0; SIZE];
+                        // 此队列只允许一条在途命令，数据块位于其提交环后 256 KiB，完成事件已发布。
+                        unsafe {
+                            ptr::copy_nonoverlapping(
+                                self.base.add(ring.sq as usize + 0x40000),
+                                data.as_mut_ptr(),
+                                SIZE,
+                            )
+                        }
+                        if data.iter().any(|&b| b != value) {
+                            return Err("GPU 缓冲区数据不匹配".into());
+                        }
+                        output.write_all(&reply)?;
+                        output.write_all(&data[SIZE - 8..])?;
+                        output.flush()?;
+                        let mut confirm = [0; 3];
+                        input.read_exact(&mut confirm)?;
+                        if confirm != [0xac, seq as u8, value] {
+                            return Err(format!("客体确认不匹配 {confirm:?}").into());
+                        }
+                        eprintln!(
+                            "序列 {seq} 对象 {id} 值 {value} GPU {}..{} 已校验 {SIZE} 字节，客体确认",
+                            done.gpu_start_ns, done.gpu_end_ns
+                        );
+                        break;
+                    }
+                    kind => return Err(format!("意外事件 {kind}").into()),
+                }
+            }
+        }
+        let mut finish = [0; 9];
+        input.read_exact(&mut finish)?;
+        if &finish != b"RGFXPASS\n" {
+            return Err(format!("客体验证失败 {finish:?}").into());
+        }
+        eprintln!("RGFXPASS");
+        Ok(())
+    }
+}

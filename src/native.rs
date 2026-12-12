@@ -1,5 +1,6 @@
 use crate::ops::{self, blit::*};
 use crate::wire::*;
+mod guest;
 use libloading::Library;
 use std::{
     ffi::c_void,
