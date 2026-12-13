@@ -1,8 +1,34 @@
 #include "Catalog.h"
+#include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/IOKitLib.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
+
+static void inspectPipe(io_connect_t pipe) {
+    uint64_t input = 0, output = 0;
+    uint32_t count = 1;
+    kern_return_t bind = IOConnectCallScalarMethod(pipe, 0, &input, 1, &output, &count);
+    uint8_t buffer[1024] = {};
+    size_t size = sizeof(buffer);
+    kern_return_t query = IOConnectCallStructMethod(pipe, 2, NULL, 0, buffer, &size);
+    int disabled = 0;
+    if (query == KERN_SUCCESS && size > 1 && size <= sizeof(buffer) && !buffer[size-1]) {
+        CFDataRef data = CFDataCreate(NULL, buffer, (CFIndex)size-1);
+        CFPropertyListRef caps = data ? CFPropertyListCreateWithData(NULL, data, 0, NULL, NULL) : NULL;
+        if (caps && CFGetTypeID(caps) == CFDictionaryGetTypeID())
+            disabled = CFDictionaryGetValue(caps, CFSTR("TransactionsSupported")) == kCFBooleanFalse &&
+                       CFDictionaryGetValue(caps, CFSTR("DisplayPipeSupported")) == kCFBooleanFalse;
+        if (caps)
+            CFRelease(caps);
+        if (data)
+            CFRelease(data);
+    }
+    count = 1;
+    kern_return_t begin = IOConnectCallScalarMethod(pipe, 4, NULL, 0, &output, &count);
+    printf(",\"associate\":%u,\"capabilities\":%u,\"disabled\":%d,\"begin\":%u",
+           (unsigned)bind, (unsigned)query, disabled, (unsigned)begin);
+}
 
 // 仅连接本次发布的项目设备，独立于 Metal 和显示枚举程序。
 int main(int argc, char **argv) {
@@ -37,8 +63,11 @@ int main(int argc, char **argv) {
     for (uint32_t type = 4; type <= 5; ++type) {
         io_connect_t client = IO_OBJECT_NULL;
         kern_return_t status = IOServiceOpen(service, mach_task_self(), type, &client);
-        printf("%s{\"type\":%u,\"result\":%u,\"handle\":%u}", type == 4 ? "" : ",",
+        printf("%s{\"type\":%u,\"result\":%u,\"handle\":%u", type == 4 ? "" : ",",
                type, (unsigned)status, (unsigned)(client != IO_OBJECT_NULL));
+        if (type == 4 && client && status == KERN_SUCCESS)
+            inspectPipe(client);
+        printf("}");
         if (client && IOServiceClose(client) != KERN_SUCCESS) {
             IOObjectRelease(service);
             return 5;
