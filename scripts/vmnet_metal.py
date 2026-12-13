@@ -48,11 +48,13 @@ def select_peer(line, cfg):
     return f"{guest}:{port}"
 
 
-def package(ssh, sftp, root, binaries, *, endpoint=None, seed=None):
+def package(ssh, sftp, root, binaries, *, endpoint=None, seed=None, native_base=False):
     from tahoe_ssh import command
 
     app = root + f"/Metal-{secrets.token_hex(4)}.app"
     contents = app + "/Contents"
+    check(not native_base or endpoint, "IOGPU 分支只通过加速器端口创建设备")
+    plugin = "JKIOGPU" if native_base else "JKWindow"
     executable = "port-app" if endpoint else "metal-queue"
     info = {
         "CFBundleExecutable": executable,
@@ -60,6 +62,7 @@ def package(ssh, sftp, root, binaries, *, endpoint=None, seed=None):
         "CFBundleName": "JK Window Test",
         "CFBundleVersion": "1.0.0",
         "CFBundlePackageType": "APPL",
+        "TestIOGPU": native_base,
         "LSUIElement": True,
         "LSMultipleInstancesProhibited": False,
     }
@@ -68,14 +71,14 @@ def package(ssh, sftp, root, binaries, *, endpoint=None, seed=None):
         "/Contents",
         "/Contents/MacOS",
         "/Contents/PlugIns",
-        "/Contents/PlugIns/JKWindow.bundle",
-        "/Contents/PlugIns/JKWindow.bundle/Contents",
-        "/Contents/PlugIns/JKWindow.bundle/Contents/MacOS",
+        f"/Contents/PlugIns/{plugin}.bundle",
+        f"/Contents/PlugIns/{plugin}.bundle/Contents",
+        f"/Contents/PlugIns/{plugin}.bundle/Contents/MacOS",
     ):
         sftp.mkdir(app + part, 0o700)
     if endpoint:
         info["TestSeed"] = seed
-        resources = contents + "/PlugIns/JKWindow.bundle/Contents/Resources"
+        resources = contents + f"/PlugIns/{plugin}.bundle/Contents/Resources"
         sftp.mkdir(resources, 0o700)
         with sftp.open(resources + "/JKEndpoint.plist", "wx") as f:
             f.write(plistlib.dumps(endpoint))
@@ -85,8 +88,8 @@ def package(ssh, sftp, root, binaries, *, endpoint=None, seed=None):
         f.write(plistlib.dumps(info))
     for name in (
         executable,
-        "JKWindow.bundle/Contents/Info.plist",
-        "JKWindow.bundle/Contents/MacOS/JKWindow",
+        f"{plugin}.bundle/Contents/Info.plist",
+        f"{plugin}.bundle/Contents/MacOS/{plugin}",
     ):
         dest = contents + ("/MacOS/" if name == executable else "/PlugIns/") + name
         command(ssh, ["/bin/ln", root + "/" + name, dest])
@@ -98,7 +101,20 @@ def package(ssh, sftp, root, binaries, *, endpoint=None, seed=None):
     return app
 
 
-def execute(ssh, sftp, cfg, exe, binaries, folder, mode, seed, on_line, *, port_entry=None):
+def execute(
+    ssh,
+    sftp,
+    cfg,
+    exe,
+    binaries,
+    folder,
+    mode,
+    seed,
+    on_line,
+    *,
+    port_entry=None,
+    native_base=False,
+):
     check(mode in ("iokit", "accelerator"), "直接连接要求驱动映射")
     folder.mkdir()
     setup = None
@@ -109,7 +125,15 @@ def execute(ssh, sftp, cfg, exe, binaries, folder, mode, seed, on_line, *, port_
             "HostAddress": cfg["host_ip"],
             "RegistryID": port_entry,
         }
-    app = package(ssh, sftp, exe.rsplit("/", 1)[0], binaries, endpoint=setup, seed=seed)
+    app = package(
+        ssh,
+        sftp,
+        exe.rsplit("/", 1)[0],
+        binaries,
+        endpoint=setup,
+        seed=seed,
+        native_base=native_base,
+    )
     log = app + ".log"
     with sftp.open(log, "wx"):
         pass
@@ -192,6 +216,7 @@ def execute(ssh, sftp, cfg, exe, binaries, folder, mode, seed, on_line, *, port_
         "host_log_sha256": digest(folder / "host.log"),
         "app_pid": app_pid,
         "port_entry": port_entry,
+        "native_base": native_base,
         "mode": mode,
         "standalone": True,
         "transport": "VMnet8 TCP",

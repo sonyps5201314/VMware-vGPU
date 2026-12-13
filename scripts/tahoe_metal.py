@@ -43,6 +43,7 @@ WRAPPERS = (
     "Device.mm",
     "JKMetalSession.h",
     "JKWindow.plist",
+    "JKIOGPU.plist",
     "BundleCheck.m",
     "Makefile",
     "WindowTransport.hpp",
@@ -51,6 +52,7 @@ WRAPPERS = (
 )
 MAPPING = ROOT / "guest-macos/kernel/JKVgpuBridge"
 ACCEL_HEADER = MAPPING.parent / "JKVgpuAccelerator/Accelerator.h"
+METAL_HEADER = MAPPING.parent / "JKVgpuMetal/MetalNode.h"
 MAPPED_HEADERS = ("Window.h", "MappedWindow.h")
 HEADERS = (
     "UserClientABI",
@@ -90,6 +92,7 @@ def archive(path):
         for name in MAPPED_HEADERS:
             tar.add(MAPPING / name, "guest/bundle/" + name, recursive=False)
         tar.add(ACCEL_HEADER, "guest/bundle/Accelerator.h", recursive=False)
+        tar.add(METAL_HEADER, "guest/bundle/MetalNode.h", recursive=False)
         check(all(m.isfile() or m.isdir() for m in tar.getmembers()), "构建包中出现意外文件类型")
 
 
@@ -331,6 +334,8 @@ def build(ssh, sftp, base, folder):
         "bundle-check",
         "JKWindow.bundle/Contents/Info.plist",
         "JKWindow.bundle/Contents/MacOS/JKWindow",
+        "JKIOGPU.bundle/Contents/Info.plist",
+        "JKIOGPU.bundle/Contents/MacOS/JKIOGPU",
         "Reims.bundle/Contents/Info.plist",
         "Reims.bundle/Contents/MacOS/reims-graphics",
     ]:
@@ -378,6 +383,15 @@ def build(ssh, sftp, base, folder):
         b"_IOServiceOpen",
     ):
         check(symbol in symbols, f"独立设备插件缺少 {symbol.decode()}")
+    candidate = out + "JKIOGPU.bundle/Contents/MacOS/JKIOGPU"
+    native_symbols = command(ssh, ["/usr/bin/xcrun", "nm", candidate])
+    deps = command(ssh, ["/usr/bin/xcrun", "otool", "-L", candidate])
+    check(
+        b"_OBJC_CLASS_$_JKIOGPUDevice" in native_symbols
+        and b"_OBJC_CLASS_$_IOGPUMetalDevice" in native_symbols
+        and b"IOGPU.framework/Versions/A/IOGPU" in deps,
+        "兼容插件没有使用 IOGPU 基类",
+    )
     plugin = json.loads(command(ssh, [out + "bundle-check", out + "Reims.bundle"]))
     check(
         plugin["class"] == "RgfxMetalDevice"
@@ -513,6 +527,36 @@ def check_accelerator(ssh, native):
     }
 
 
+def test_old_base(ssh, exe, folder, entry):
+    root = exe.rsplit("/", 1)[0]
+    source, out, err = ssh.exec_command(
+        shlex.join([root + "/port-app", "--expect-decline", root + "/JKIOGPU.bundle"]), timeout=45
+    )
+    source.close()
+    payload = out.read()
+    text = err.read()
+    rc = out.channel.recv_exit_status()
+    log = folder / "old-base.log"
+    log.write_bytes(text)
+    lines = text.decode(errors="replace").splitlines()
+    check(
+        rc == 0
+        and not payload
+        and lines.count("METAL_CLASS name=JKIOGPUDevice base=IOGPUMetalDevice") == 1
+        and lines.count(f"METAL_IOGPU entry={entry} initialized=0") == 1
+        and lines.count(f"METAL_DECLINE entry={entry}") == 1
+        and not any(line.startswith("VMNET_READY") for line in lines),
+        f"旧端口对照结果变化，见 {log}",
+    )
+    return {
+        "entry": entry,
+        "initialized": False,
+        "class": "JKIOGPUDevice",
+        "exit": rc,
+        "log_sha256": digest(log),
+    }
+
+
 def console_ready(ssh):
     root = plistlib.loads(command(ssh, ["/usr/sbin/ioreg", "-a", "-l", "-d", "1"]))
     seats = [
@@ -525,15 +569,18 @@ def console_ready(ssh):
     return {"logged_in": True, "locked": False}
 
 
-def standalone_app(ssh, sftp, cfg, folder, exe, report, display, *, port_only=False):
+def standalone_app(
+    ssh, sftp, cfg, folder, exe, report, display, *, port_only=False, native_node=None
+):
     import vmnet_metal
     from vm_screen import WindowCheck, screen
 
     mode = report["presentation_mode"]
     seed = report["transport"]["seed"]
     before = console_ready(ssh)
-    location = folder / ("port" if port_only else "desktop")
-    entry = report["windows"][mode]["queue"]["accelerator"]["entry"] if port_only else None
+    location = folder / ("iogpu" if native_node else "port" if port_only else "desktop")
+    expected_node = native_node or report["windows"][mode]["queue"]["accelerator"]
+    entry = expected_node["entry"] if port_only else None
     failures = []
     with screen(*display) as capture:
         trial = WindowCheck(capture, seed)
@@ -547,7 +594,17 @@ def standalone_app(ssh, sftp, cfg, folder, exe, report, display, *, port_only=Fa
                 failures.append(str(error))
 
         stats, reply = vmnet_metal.execute(
-            ssh, sftp, cfg, exe, report["binaries"], location, mode, seed, observe, port_entry=entry
+            ssh,
+            sftp,
+            cfg,
+            exe,
+            report["binaries"],
+            location,
+            mode,
+            seed,
+            observe,
+            port_entry=entry,
+            native_base=bool(native_node),
         )
     transport, queue = validate_exchange(location, mode, stats, reply)
     if port_only:
@@ -565,9 +622,23 @@ def standalone_app(ssh, sftp, cfg, folder, exe, report, display, *, port_only=Fa
             "设备未释放或队列未收尾",
         )
         queue["port"] = {**port, **released}
+        lines = log.read_text(encoding="utf8").splitlines()
+        if native_node:
+            check(
+                lines.count("METAL_CLASS name=JKIOGPUDevice base=IOGPUMetalDevice") == 1,
+                "未使用 IOGPU 子类",
+            )
+            info = counters(log, "METAL_IOGPU")
+            check(info == {"entry": entry, "initialized": 1}, "IOGPU 父类没有成功初始化")
+            queue["iogpu"] = info
+        else:
+            check(
+                lines.count("METAL_CLASS name=JKWindowDevice base=NSObject") == 1,
+                "旧版端口对照插件不符",
+            )
     compare(report["transport"], transport)
     check(
-        queue["accelerator"] == report["windows"][mode]["queue"]["accelerator"],
+        queue["accelerator"] == expected_node,
         "桌面应用与命令行使用了不同的驱动实例",
     )
     result = {
@@ -643,11 +714,20 @@ def paired_submissions(ssh, folder, native, mode, reference, pairs):
 
 
 def exercise(
-    ssh, cfg, *, iokit=False, display=None, accelerator=False, standalone=False, batch_pairs=0
+    ssh,
+    cfg,
+    *,
+    iokit=False,
+    display=None,
+    accelerator=False,
+    standalone=False,
+    batch_pairs=0,
+    native_base=False,
 ):
     check(
         0 <= batch_pairs <= 10 and (not batch_pairs or iokit), "对照组数要求 0 到 10 且启用 IOKit"
     )
+    check(not native_base or (accelerator and standalone), "IOGPU 验收要求原版加速器和独立应用对照")
     check(not standalone or display, "直接连接的桌面应用需要显示验收")
     check(not display or iokit, "桌面显示验收要求 IOKit 驱动")
     if display:
@@ -671,6 +751,7 @@ def exercise(
         "sources": {name: digest(ROOT / "guest-metal" / name) for name in WRAPPERS},
         "window_headers": {name: digest(MAPPING / name) for name in MAPPED_HEADERS},
         "accelerator_header": digest(ACCEL_HEADER),
+        "metal_header": digest(METAL_HEADER),
     }
     base = (
         command(ssh, ["/usr/bin/mktemp", "-d", "/private/tmp/vgpu-metal-XXXXXXXX"]).decode().strip()
@@ -721,12 +802,39 @@ def exercise(
                     import vmnet_metal
 
                     entry = report["windows"]["accelerator"]["queue"]["accelerator"]["entry"]
+                    report["old_base"] = test_old_base(ssh, exe, folder, entry)
                     report["declines"] = vmnet_metal.check_declines(
                         ssh, sftp, cfg, exe, report["binaries"], entry
                     )
                     report["port_app"] = standalone_app(
                         ssh, sftp, cfg, folder, exe, report, display, port_only=True
                     )
+                    if native_base:
+                        from tahoe_port import inspect, sources
+
+                        detail = folder / "device5"
+                        detail.mkdir()
+                        info = inspect(ssh, sources(folder), detail, metal=True)
+                        report["device5"] = info
+                        entry = info["result"]["entry"]
+                        baseline = report["windows"]["accelerator"]["queue"]["accelerator"]
+                        check(
+                            info["result"]["parent"] == baseline["parent"]
+                            and entry != baseline["entry"],
+                            "新旧节点应为不同的桥接子节点",
+                        )
+                        node = {**baseline, "entry": entry}
+                        report["iogpu_app"] = standalone_app(
+                            ssh,
+                            sftp,
+                            cfg,
+                            folder,
+                            exe,
+                            report,
+                            display,
+                            port_only=True,
+                            native_node=node,
+                        )
             if batch_pairs:
                 report["pairs"] = paired_submissions(
                     ssh, folder, native, modes[-1], report["transport"], batch_pairs
@@ -756,12 +864,17 @@ if __name__ == "__main__":
         help="追加同一 IOKit 链路的逐条和批量对照组数",
     )
     parser.add_argument("--standalone", action="store_true", help="额外通过独立桌面应用直连 VMnet8")
+    parser.add_argument(
+        "--native-base", action="store_true", help="对照旧节点，验证 IOGPU 子类创建及绘制"
+    )
     parser.add_argument("--accelerator", action="store_true", help="要求第四条加速器路径通过")
     parser.add_argument("--present", action="store_true", help="在 IOKit 路径额外核验桌面实际显示")
     parser.add_argument(
         "--iokit", action="store_true", help="额外要求 IOKit 驱动窗口通过原生 Metal 回调验收"
     )
     options = parser.parse_args()
+    if options.native_base:
+        options.standalone = options.accelerator = True
     if options.standalone:
         options.present = options.iokit = True
     check(sys.stdin.isatty(), "请在终端中输入测试机本地密码")
@@ -777,5 +890,6 @@ if __name__ == "__main__":
             display=display,
             accelerator=options.accelerator,
             standalone=options.standalone,
+            native_base=options.native_base,
             batch_pairs=options.batch_pairs,
         )

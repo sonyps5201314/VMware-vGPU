@@ -4,7 +4,7 @@ include Makefile
 vgpu-metal-core: $(CORE_OBJ_ARCH) $(WRAP_OBJ_ARCH)
 
 vgpu-metal: build/metal-queue build/port-app build/bundle-check build/Reims.bundle/Contents/MacOS/reims-graphics \
-	build/JKWindow.bundle/Contents/MacOS/JKWindow
+	build/JKWindow.bundle/Contents/MacOS/JKWindow build/JKIOGPU.bundle/Contents/MacOS/JKIOGPU
 
 build/Paint.inc: ../../crates/reims-vgpu-vulkan/metallibs/depth_denormals.metallib
 	@mkdir -p $(@D)
@@ -18,18 +18,28 @@ build/metal-queue: build/workload.o QueueMain.mm Workload.h JKMetalSession.h
 		-framework Metal -framework Foundation -framework IOSurface -framework AppKit \
 		-framework QuartzCore -o $@
 
-build/port-app: build/workload.o PortApp.mm Workload.h Accelerator.h Window.h
+build/port-app: build/workload.o PortApp.mm Workload.h Accelerator.h MetalNode.h Window.h
 	$(CXX) -arch $(ARCH) $(CXXFLAGS) $(OBJCXXFLAGS) PortApp.mm build/workload.o \
 		-framework Metal -framework Foundation -framework IOSurface -framework AppKit \
 		-framework QuartzCore -framework IOKit -o $@
 
-build/JKWindow.bundle/Contents/MacOS/JKWindow: $(CORE_OBJ_ARCH) $(WRAP_OBJ_ARCH) Device.mm \
-		JKMetalSession.h JKWindow.plist VMnet.hpp WindowTransport.hpp WindowResources.hpp Window.h Accelerator.h MappedWindow.h build/Paint.inc
+DEVICE_INPUTS = $(CORE_OBJ_ARCH) $(WRAP_OBJ_ARCH) Device.mm JKMetalSession.h VMnet.hpp \
+		WindowTransport.hpp WindowResources.hpp Window.h Accelerator.h MetalNode.h MappedWindow.h build/Paint.inc
+
+build/JKWindow.bundle/Contents/MacOS/JKWindow: $(DEVICE_INPUTS) JKWindow.plist
 	@mkdir -p $(@D)
 	plutil -lint JKWindow.plist
 	cp JKWindow.plist build/JKWindow.bundle/Contents/Info.plist
 	$(CXX) -arch $(ARCH) $(CXXFLAGS) $(OBJCXXFLAGS) $(PROTOCOL_QUIET) -bundle \
 		$(CORE_OBJ_ARCH) $(WRAP_OBJ_ARCH) Device.mm $(FRAMEWORKS) -framework CoreVideo -o $@
+
+build/JKIOGPU.bundle/Contents/MacOS/JKIOGPU: $(DEVICE_INPUTS) JKIOGPU.plist
+	@mkdir -p $(@D)
+	plutil -lint JKIOGPU.plist
+	cp JKIOGPU.plist build/JKIOGPU.bundle/Contents/Info.plist
+	$(CXX) -arch $(ARCH) $(CXXFLAGS) $(OBJCXXFLAGS) $(PROTOCOL_QUIET) -bundle \
+		-DJK_IOGPU_BASE=1 -DJKWindowDevice=JKIOGPUDevice \
+		$(CORE_OBJ_ARCH) $(WRAP_OBJ_ARCH) Device.mm $(FRAMEWORKS) $(PRIVFW) -framework CoreVideo -o $@
 
 build/bundle-check: BundleCheck.m
 	@mkdir -p $(@D)

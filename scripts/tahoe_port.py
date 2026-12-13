@@ -10,7 +10,7 @@ from pathlib import Path
 
 from prepare_tahoe import CACHE, ROOT, check, digest
 from tahoe_driver import KERNEL, Guest, staging, write
-from tahoe_metal import ACCEL_HEADER, REV, UPSTREAM
+from tahoe_metal import ACCEL_HEADER, METAL_HEADER, REV, UPSTREAM
 from tahoe_probe import preflight
 from tahoe_ssh import guest_info, session
 
@@ -34,6 +34,7 @@ def sources(directory):
     check(expected["reims_revision"] == REV, "上游基准版本不符")
     files = {
         "Accelerator.h": ACCEL_HEADER,
+        "MetalNode.h": METAL_HEADER,
         "Window.h": KERNEL / "JKVgpuBridge/Window.h",
         "RgfxUserClientABI.hpp": UPSTREAM / "guest/kext/src/RgfxUserClientABI.hpp",
         "PortCheck.m": ROOT / "guest-metal/PortCheck.m",
@@ -45,7 +46,7 @@ def sources(directory):
     return files
 
 
-def inspect(ssh, files, out):
+def inspect(ssh, files, out, *, metal=False):
     guest = Guest(ssh, None)
     info = {"boot": guest.boot(), "guest": guest_info(ssh), "reims": REV, "hashes": {}}
     with ssh.open_sftp() as sftp, staging(ssh, sftp) as base:
@@ -87,9 +88,10 @@ def inspect(ssh, files, out):
             info["binary"] == guest.read("/usr/bin/shasum", "-a", "256", binary).split()[0],
             "检查程序摘要不符",
         )
-        code, stdout, stderr = guest.execute(
-            [binary, base + "/Reims.bundle"], allow_failure=True, timeout=25
-        )
+        args = [binary, base + "/Reims.bundle"]
+        if metal:
+            args.append("--metal")
+        code, stdout, stderr = guest.execute(args, allow_failure=True, timeout=25)
         info.update(rc=code, stderr=stderr[:600])
         write(out / "result.json", info)
         check(code == 0, f"检查程序退出 {code}，见 {out}")
@@ -121,13 +123,36 @@ def inspect(ssh, files, out):
             "加速器父子节点不符",
         )
         check(guest.boot() == info["boot"], "测试期间发生重启")
+        check(
+            bool(result["compat"]) == metal and result["base_type"] == iogpu_type(),
+            "目标节点或客户端不符",
+        )
+        if metal:
+            verify_queries(result["queries"])
     return info
+
+
+def verify_queries(queries):
+    check(
+        all(queries.get(key) == 0 for key in ("open", "device_status", "config_status", "close")),
+        "设备客户端打开、查询或关闭失败",
+    )
+    check(
+        queries.get("device_bytes") == 536
+        and queries.get("config_bytes") == 64
+        and queries.get("device_match")
+        and queries.get("config_match"),
+        "设备应答尺寸或内容不符",
+    )
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--user", required=True)
     parser.add_argument("--host-key", required=True)
+    parser.add_argument(
+        "--metal", action="store_true", help="在 JKVgpuMetal 节点上验证类型 5 的两次查询"
+    )
     parser.add_argument(
         "--metal-build", type=Path, required=True, help="含已验证 Reims.bundle 的本地构建目录"
     )
@@ -138,7 +163,7 @@ def main():
     print(out, flush=True)
     cfg = preflight(require_media=False)
     with session(cfg, opts.user, opts.host_key) as ssh:
-        result = inspect(ssh, files, out)
+        result = inspect(ssh, files, out, metal=opts.metal)
     check(cfg == preflight(require_media=False), "虚拟机状态或磁盘链变化")
     print(result["result"], result["messages"], flush=True)
 

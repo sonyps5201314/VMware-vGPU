@@ -16,6 +16,10 @@
 #include "RgfxSerializer.hpp"
 #include "MappedWindow.h"
 #include "Accelerator.h"
+#include "MetalNode.h"
+#if JK_IOGPU_BASE
+#import "RgfxMetalPrivate.h"
+#endif
 #include "WindowTransport.hpp"
 #include "VMnet.hpp"
 #include <memory>
@@ -207,7 +211,11 @@ static int runSession(const char *mode, JKMetalWork work);
 static JKWindowDevice *openMapped(bool accelerator, int &status);
 }
 
+#if JK_IOGPU_BASE
+@interface JKWindowDevice : IOGPUMetalDevice <MTLDevice, MTLDeviceSPI, JKMetalSession, JKRemoteDevice>
+#else
 @interface JKWindowDevice : NSObject <MTLDevice, JKMetalSession, JKRemoteDevice>
+#endif
 - (instancetype)initWithAcceleratorPort:(mach_port_t)port;
 - (instancetype)initMappedAccelerator:(mach_port_t)port;
 - (BOOL)connectAddress:(const char *)address host:(const char *)host;
@@ -302,8 +310,15 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
 }
 
 - (instancetype)initMappedAccelerator:(mach_port_t)port {
-    if (!port || !IOObjectConformsTo(port, JK_ACCELERATOR) || !IOObjectConformsTo(port, "IOAccelerator"))
+    if (!port || !IOObjectConformsTo(port, "IOAccelerator"))
         return nil;
+#if JK_IOGPU_BASE
+    if (!IOObjectConformsTo(port, JK_METAL_SERVICE) && !IOObjectConformsTo(port, JK_ACCELERATOR))
+        return nil;
+#else
+    if (!IOObjectConformsTo(port, JK_ACCELERATOR))
+        return nil;
+#endif
     io_registry_entry_t parent = IO_OBJECT_NULL;
     if (IORegistryEntryGetParentEntry(port, kIOServicePlane, &parent) != KERN_SUCCESS)
         return nil;
@@ -314,7 +329,12 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
     IOObjectRelease(parent);
     if (!valid || !parentID || !entryID || entryID == parentID)
         return nil;
+#if JK_IOGPU_BASE
+    self = [super initWithAcceleratorPort:port];
+    std::fprintf(stderr, "METAL_IOGPU entry=%llu initialized=%d\n", entryID, self != nil);
+#else
     self = [super init];
+#endif
     if (!self || !_mapping.open(port, JK_ACCEL_CONNECTION))
         return nil;
     _entryID = entryID;
@@ -342,6 +362,47 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
 }
 
 - (NSString *)name { return _name; }
+#if JK_IOGPU_BASE
+// 基类在设备能力页可用前也可能查询限制。此时沿用上游为 x86 设备选用的初始化值。
+- (NSUInteger)maxVertexSamplers { return _ctx ? _ctx->caps.limit(kRgfxLimitMaxVertexSamplers) : 16; }
+- (NSUInteger)maxFragmentTextures { return _ctx ? _ctx->caps.limit(kRgfxLimitMaxFragmentTextures) : 128; }
+- (NSUInteger)maxComputeTextures { return _ctx ? _ctx->caps.limit(kRgfxLimitMaxComputeTextures) : 128; }
+- (NSUInteger)maxComputeThreadgroupMemory {
+    return _ctx ? _ctx->caps.limit(kRgfxLimitMaxComputeThreadgroupMemory) : 32768;
+}
+- (NSUInteger)maxVertexAmplificationCount {
+    return _ctx ? _ctx->caps.maxVertexAmplificationCount() : 1;
+}
+- (BOOL)supportsPrimitiveType:(NSUInteger)type {
+    return type == MTLPrimitiveTypeTriangle && _ctx && _ctx->caps.supportsPrimitiveType(type);
+}
+- (NSUInteger)linearTextureAlignmentBytes {
+    return _ctx ? _ctx->caps.limit(kRgfxLimitLinearTextureAlignmentBytes) : 0;
+}
+- (NSUInteger)deviceLinearTextureAlignmentBytes {
+    return _ctx ? _ctx->caps.limit(kRgfxLimitDeviceLinearTextureAlignmentBytes) : 0;
+}
+- (BOOL)isFramebufferReadSupported { return NO; }
+- (BOOL)supportsTileShaders { return NO; }
+- (BOOL)supportsNonSquareTileShaders { return NO; }
+- (BOOL)supportsImageBlocks { return NO; }
+- (id<MTLTexture>)newTextureWithSurface:(NSUInteger)surfaceId buffer:(NSUInteger)buffer {
+    return nil;
+}
+- (id<MTLComputePipelineState>)newComputePipelineStateWithDescriptor:(MTLComputePipelineDescriptor *)desc
+                                                               error:(NSError **)error {
+    if (error)
+        *error = [NSError errorWithDomain:@"local.jk.JKIOGPU.Compute" code:1
+                                 userInfo:@{NSLocalizedDescriptionKey: @"当前后端未接入计算管线"}];
+    return nil;
+}
+- (void)newComputePipelineStateWithDescriptor:(MTLComputePipelineDescriptor *)desc
+                            completionHandler:(MTLNewComputePipelineStateCompletionHandler)handler {
+    NSError *error = nil;
+    [self newComputePipelineStateWithDescriptor:desc error:&error];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{ handler(nil, error); });
+}
+#endif
 - (uint64_t)registryID { return _entryID ? _entryID : (_ctx ? _ctx->caps.registryId() : 0); }
 - (BOOL)isLowPower { return _ctx && _ctx->caps.identityFlag(kRgfxIdentityIsLowPower); }
 - (BOOL)isHeadless { return _ctx && _ctx->caps.identityFlag(kRgfxIdentityIsHeadless); }

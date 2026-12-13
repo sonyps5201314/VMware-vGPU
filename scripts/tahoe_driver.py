@@ -26,6 +26,7 @@ PROBE = "JKLoadProbe"
 PROBE_ID = "local.jk.JKLoadProbe"
 BRIDGE = "JKVgpuBridge"
 ACCELERATOR = "JKVgpuAccelerator"
+METAL = "JKVgpuMetal"
 PROBE_EVIDENCE = ROOT / "evidence/2026-12-13/kext-probe/variant-builds.json"
 AUX = "/Library/KernelCollections/AuxiliaryKernelExtensions.kc"
 TRANSIENT = {
@@ -74,6 +75,41 @@ def probe_sources():
 
 
 def driver_config(kind):
+    if kind == "metal":
+        from tahoe_metal import REV, UPSTREAM
+        from tahoe_port import iogpu_type
+
+        src = KERNEL / METAL
+        files = {
+            key: (src / key).read_bytes().replace(b"\r\n", b"\n")
+            for key in (
+                "Makefile",
+                "Metal.cpp",
+                "Query.hpp",
+                "MetalNode.h",
+                "QueryCheck.cpp",
+                "Module.c",
+                "Info.plist",
+            )
+        }
+        files["Window.h"] = (KERNEL / BRIDGE / "Window.h").read_bytes().replace(b"\r\n", b"\n")
+        files["Accelerator.h"] = (
+            (KERNEL / ACCELERATOR / "Accelerator.h").read_bytes().replace(b"\r\n", b"\n")
+        )
+        files["RgfxIOGPUReplies.hpp"] = subprocess.check_output(
+            ["git", "show", REV + ":guest/kext/src/RgfxIOGPUReplies.hpp"], cwd=UPSTREAM
+        )
+        check(
+            f"#define JK_METAL_DEVICE_TYPE {iogpu_type()}u".encode() in files["MetalNode.h"],
+            "驱动与上游的设备客户端类型不同",
+        )
+        return (
+            METAL,
+            "local.jk.JKVgpuMetal",
+            files,
+            json.loads((src / "build.json").read_bytes()),
+            "JKVgpuMetal ABI 1 attached",
+        )
     if kind == "accelerator":
         src = KERNEL / ACCELERATOR
         files = {
@@ -290,7 +326,13 @@ def build(guest, sftp, base, name, bundle, files, folder):
         "编译或检查失败，见 build.log",
     )
     source = base + f"/build/{name}.kext"
-    if name == ACCELERATOR:
+    if name == METAL:
+        check(
+            "JK_QUERY type=5 accepted=2 declined=222 info=536 config=64 shared=393216"
+            in stdout.splitlines(),
+            "设备查询单元检查未通过",
+        )
+    if name in (ACCELERATOR, METAL):
         for symbol in (
             "__ZTV13IOAccelerator",
             "__ZN13IOAccelerator10gMetaClassE",
@@ -351,6 +393,7 @@ def regression(
     accelerator=False,
     standalone=False,
     batch_pairs=0,
+    native_base=False,
 ):
     import ssh_graphics
     import tahoe_metal
@@ -367,6 +410,7 @@ def regression(
                 accelerator=accelerator,
                 standalone=standalone,
                 batch_pairs=batch_pairs,
+                native_base=native_base,
             ),
         ),
         ("graphics", lambda: ssh_graphics.exercise(ssh, cfg, facts)),
@@ -382,7 +426,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--user", required=True)
     parser.add_argument("--host-key", required=True)
-    parser.add_argument("--driver", choices=["probe", "bridge", "accelerator"], default="probe")
+    parser.add_argument(
+        "--driver", choices=["probe", "bridge", "accelerator", "metal"], default="probe"
+    )
     parser.add_argument(
         "--batch-pairs", type=int, choices=range(11), default=0, help="追加逐条和批量对照组数"
     )
@@ -394,6 +440,8 @@ def main():
     )
     parser.add_argument("--wait", type=int, default=0, help="等待批准及用户重启的最长秒数")
     opts = parser.parse_args()
+    if opts.driver == "metal" and opts.regress:
+        opts.standalone = True
     check(
         not opts.batch_pairs or (opts.driver != "probe" and opts.regress),
         "批量对照要求图形驱动回归",
@@ -401,7 +449,7 @@ def main():
     if opts.standalone:
         opts.present = True
     check(
-        not opts.present or (opts.driver in ("bridge", "accelerator") and opts.regress),
+        not opts.present or (opts.driver in ("bridge", "accelerator", "metal") and opts.regress),
         "显示验收要求桥接或加速器驱动，并启用 --regress",
     )
     check(sys.stdin.isatty(), "请在本机终端执行")
@@ -469,11 +517,19 @@ def main():
                     report["connectivity"] = {"state": "reconnected", "failed_checks": failures}
                     write(folder / "progress.json", report)
                 connecting = False
-                if name == ACCELERATOR and opts.action != "build":
+                if name in (ACCELERATOR, METAL) and opts.action != "build":
                     _, provider_id, _, provider_target, _ = driver_config("bridge")
                     bridge = guest.observe(sftp, BRIDGE, provider_id, provider_target)
                     check(decide(provider_target["uuid"], bridge) == "running", "桥接驱动尚未就绪")
                     report["provider"] = bridge
+                    if name == METAL:
+                        _, baseline_id, _, baseline_target, _ = driver_config("accelerator")
+                        baseline = guest.observe(sftp, ACCELERATOR, baseline_id, baseline_target)
+                        check(
+                            decide(baseline_target["uuid"], baseline) == "running",
+                            "旧加速器对照未运行",
+                        )
+                        report["baseline"] = baseline
                 if compiling:
                     source, built = build(guest, sftp, base, name, bundle, files, folder)
                     report["build"] = built
@@ -554,8 +610,9 @@ def main():
                             cfg,
                             facts,
                             folder,
-                            iokit=name in (BRIDGE, ACCELERATOR),
-                            accelerator=name == ACCELERATOR,
+                            iokit=name in (BRIDGE, ACCELERATOR, METAL),
+                            accelerator=name in (ACCELERATOR, METAL),
+                            native_base=name == METAL,
                             standalone=opts.standalone,
                             batch_pairs=opts.batch_pairs,
                             display=(opts.user, login) if opts.present else None,
