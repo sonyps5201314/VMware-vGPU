@@ -1,0 +1,1177 @@
+{
+  "revision": "962e9be745a9d0eaa67f107b110719de3d2c67e5",
+  "clean_checkout": true,
+  "reims_revision": "d06718de7bf23fa45668bd84c056a1ec6045c893",
+  "guest": {
+    "ProductName": "macOS",
+    "ProductVersion": "26.7.3",
+    "BuildVersion": "25G342",
+    "arch": "x86_64"
+  },
+  "host_sha256": "0ad747cef4f5a7a6de65ddbc3f0f11fa6846a797be22fa90441f877eda48af53",
+  "vmx_pids": [
+    31872
+  ],
+  "sources": {
+    "Queue.mm": "86c5d99f28654c30dc09e695260ae639fccf81b2880760d23dd8c8f6848d473b",
+    "Workload.h": "f9c5ae853c6e36babc5f9d32902a4ab5809f0611998f7e20166000922e127be8",
+    "QueueMain.mm": "40e1f91e3dcea9971a40a4ce9ae64ec2fa239f3cfd83e9a7769444965e5b34b0",
+    "PortApp.mm": "313d49fe053f8f146e35236d4984246df99e2e0827b674de45cce4211a2b2e58",
+    "Device.mm": "d53ce9ebd8e3268056885626fb123c85549334309792c2012f36f9b68e971359",
+    "JKMetalSession.h": "ee0a099790defa026f24f1604b8b72e9a6952f97d2f8044626f636e6a4308465",
+    "JKWindow.plist": "710d36f44ea2e29de0c4a66df8dc3b3b70bf94b97ead5bfc1f72a323bf03d87f",
+    "JKIOGPU.plist": "b95577074738cb1393697bcec5634f3fa75256d269bdebf194716ed3837e9ecd",
+    "BundleCheck.m": "71e759aa5053a39e6157e7c764510c3dc5bfa35ca3767c2f975ef6d777ad9be2",
+    "Makefile": "02f334146a3021c6e8ffe1252899f5407893f4dd5e06f2944d48674712ce1359",
+    "WindowTransport.hpp": "d89ad2bcfa51770d9022a040285f65036cc0fde4c1439f65518f59cef369fc56",
+    "WindowResources.hpp": "32d76e430b9bffdb1b71c2ce9ee7719350c3942c0745417726ae3c07f2706571",
+    "VMnet.hpp": "b92f2f2eff9486d07b113647e3976ffefef91b5d0aeb2b0bc38b386eee4ab795",
+    "Provider.cpp": "01f5d93d8dd3eb2379f244619f629a858f68dc2446b36ac8097065f286aa22d2",
+    "ProviderLink.hpp": "04ff8e2a29819edefd01a235aa9535bab2e056cfdf198e7ec77a7770cb7243a1",
+    "Multiplex.hpp": "eebe3c3c4fe83bf80122232cf5a1cd7486b4221139e3334cf7ef1d9171999c16",
+    "Profile.hpp": "143792531e1bcfb93c54c86de703d5495427a00555cb59093837b9a10ee900a0",
+    "Discovery.m": "78c65ae0211f800bfbee0754a5b1abd3081214f520c5995a9ec9e34ada044fd5",
+    "CatalogControl.c": "c70448a35b464a8570431a2bf23f27285ecc4f5d0866eea68124303c810dadca"
+  },
+  "catalog_header": "09418a236901390195290733c3eebf65681f4c08cc1f8c63e0a627e72a7bc197",
+  "driver": {
+    "boot": "C72118F5-3B9F-4E37-822C-39E43DFD3A08",
+    "disk": "80F2BFA2-E556-374B-BFE3-52E50B024D6E",
+    "package": {
+      "version": "1.1.0",
+      "uuid": "80F2BFA2-E556-374B-BFE3-52E50B024D6E",
+      "sha256": {
+        "Contents/Info.plist": "31e0cb785617c238f201b9f9e2ff9fe424c838ecb7b83fb6339e8a9bd86138db",
+        "Contents/MacOS/JKVgpuCatalog": "01b80a64d1896d5a5f25882e411335af4a2839a3241994bde1bfd3eefdf29252"
+      }
+    },
+    "aux": "80F2BFA2-E556-374B-BFE3-52E50B024D6E",
+    "loaded": "80F2BFA2-E556-374B-BFE3-52E50B024D6E"
+  },
+  "backend": {
+    "class": "JKVgpuMetal",
+    "entry": 4294968473,
+    "parent": 4294968449,
+    "abi": 1,
+    "window": 393216
+  },
+  "catalog": {
+    "class": "JKVgpuCatalog",
+    "entry": 4294968472,
+    "parent": 4294968449,
+    "abi": 1,
+    "window": 393216
+  },
+  "checker": {
+    "catalog-control": "83f8bc22184f7d95ab4907a821f2ee1b018c9c660fc66a3acb7b2815d64d13ef",
+    "metal-discovery": "69702737f1226785d6d84b09bd459d87e3ac72c6126451074a84a39bdf58f737"
+  },
+  "unprivileged": "CATALOG_REJECT code=3758097089 privileged=1",
+  "initial": {
+    "default": {},
+    "initial": [],
+    "events": [],
+    "framebuffers": [
+      {
+        "lookup": {
+          "status": 3758097084,
+          "accelerator": 0,
+          "index": 0
+        },
+        "id": 4294968469,
+        "path": "IOService:/AppleACPIPlatformExpert/PCI0@0/AppleACPIPCI/display@F/VMwareGfx/VMwareFramebuffer",
+        "class": "VMwareFramebuffer",
+        "parent": 4294968462
+      }
+    ],
+    "display_status": 0,
+    "displays": [
+      {
+        "id": 1535231424,
+        "main": 1,
+        "gpu": {},
+        "width": 2063,
+        "height": 1334,
+        "framebuffer": 4294968469
+      }
+    ],
+    "iogpu": [],
+    "accelerators": [],
+    "devices": [],
+    "pid": 2256
+  },
+  "binaries": {
+    "metal-queue": "ab12afbacaf622fdad1c7bbf70211a6cb59fdab2b58a1102e662f2a4c1881b5c",
+    "port-app": "945c284c2e3a05d2e275d116d7929188e2f408bea42610dc5c9a08030bbb0dfb",
+    "gpu-provider": "57eea024bf5be86bc4b74d6c6b849163ac0c47c5a9b2006743ab8e497ac93411",
+    "bundle-check": "90cda3e0c95473885d8c2fd0190e37d9e335edb84dd58c930c18f46871611869",
+    "JKWindow.bundle/Contents/Info.plist": "710d36f44ea2e29de0c4a66df8dc3b3b70bf94b97ead5bfc1f72a323bf03d87f",
+    "JKWindow.bundle/Contents/MacOS/JKWindow": "7b0f2b07ee340e0c6fa6c67b5ef5ab2a8574ca0a0a3b58e3c78d44ee1544a479",
+    "JKIOGPU.bundle/Contents/Info.plist": "b95577074738cb1393697bcec5634f3fa75256d269bdebf194716ed3837e9ecd",
+    "JKIOGPU.bundle/Contents/MacOS/JKIOGPU": "958c459607d1ca4c6d3711e2259fdd30dd519630b6de2ecb66ccc16aa9b8ec0e",
+    "Reims.bundle/Contents/Info.plist": "573c1f2fca18f70c3311818493247c3a6843cee92554a6ceffce042e476c1a97",
+    "Reims.bundle/Contents/MacOS/reims-graphics": "8d6df167df4a35b780352979b075a53380b844841cf6e7a700529e72d58eecd3",
+    "vgpu-guest": "676848a4caecda15883afa557246b688df61270e477668a268386747760f0d05"
+  },
+  "plugin": {
+    "bundle": "ai.aneesiqbal.reims-graphics",
+    "superclass": "IOGPUMetalDevice",
+    "system_default": 0,
+    "metal_protocol": true,
+    "class": "RgfxMetalDevice",
+    "devices_before": 0,
+    "accelerator": 0,
+    "devices_after": 0
+  },
+  "build_log_sha256": "c726fb337caae8f21f1409be99d48f06bc0c14b9c4a7a30339960861b9ec8c2a",
+  "attach": {
+    "mode": "attach",
+    "ws_before": "203",
+    "ready": {
+      "pid": 2807,
+      "entry": 4294968473,
+      "type": 1246429185,
+      "abi": 1,
+      "bytes": 393216,
+      "stride": 98304,
+      "slots": 2
+    },
+    "windows_pid": 44164,
+    "before": {
+      "default": {},
+      "initial": [],
+      "events": [],
+      "framebuffers": [
+        {
+          "lookup": {
+            "status": 3758097084,
+            "accelerator": 0,
+            "index": 0
+          },
+          "id": 4294968469,
+          "path": "IOService:/AppleACPIPlatformExpert/PCI0@0/AppleACPIPCI/display@F/VMwareGfx/VMwareFramebuffer",
+          "class": "VMwareFramebuffer",
+          "parent": 4294968462
+        }
+      ],
+      "display_status": 0,
+      "displays": [
+        {
+          "id": 1535231424,
+          "main": 1,
+          "gpu": {},
+          "width": 2063,
+          "height": 1334,
+          "framebuffer": 4294968469
+        }
+      ],
+      "iogpu": [],
+      "accelerators": [],
+      "devices": [],
+      "pid": 2809
+    },
+    "lease": {
+      "pid": 2812,
+      "mode": 1246433280
+    },
+    "node": {
+      "IOObjectClass": "JKVgpuPublished",
+      "IORegistryEntryID": 4294969326,
+      "IOProviderClass": "JKVgpuMetal",
+      "JKPublicationMode": 1246433280,
+      "IOMatchCategory": "IOAccelerator",
+      "MetalPluginName": null,
+      "MetalPluginClassName": null,
+      "JKWindowABI": 1,
+      "JKWindowSize": 393216
+    },
+    "during": {
+      "default": {},
+      "initial": [],
+      "events": [],
+      "framebuffers": [
+        {
+          "lookup": {
+            "status": 3758097084,
+            "accelerator": 0,
+            "index": 0
+          },
+          "id": 4294968469,
+          "path": "IOService:/AppleACPIPlatformExpert/PCI0@0/AppleACPIPCI/display@F/VMwareGfx/VMwareFramebuffer",
+          "class": "VMwareFramebuffer",
+          "parent": 4294968462
+        }
+      ],
+      "display_status": 0,
+      "displays": [
+        {
+          "id": 1535231424,
+          "main": 1,
+          "gpu": {},
+          "width": 2063,
+          "height": 1334,
+          "framebuffer": 4294968469
+        }
+      ],
+      "iogpu": [],
+      "accelerators": [],
+      "devices": [],
+      "pid": 2809
+    },
+    "aqua": {
+      "default": {},
+      "initial": [],
+      "events": [],
+      "framebuffers": [
+        {
+          "lookup": {
+            "status": 3758097084,
+            "accelerator": 0,
+            "index": 0
+          },
+          "id": 4294968469,
+          "path": "IOService:/AppleACPIPlatformExpert/PCI0@0/AppleACPIPCI/display@F/VMwareGfx/VMwareFramebuffer",
+          "class": "VMwareFramebuffer",
+          "parent": 4294968462
+        }
+      ],
+      "display_status": 0,
+      "displays": [
+        {
+          "id": 1535231424,
+          "main": 1,
+          "gpu": {},
+          "width": 2063,
+          "height": 1334,
+          "framebuffer": 4294968469
+        }
+      ],
+      "iogpu": [],
+      "accelerators": [],
+      "devices": [],
+      "pid": 2816
+    },
+    "withdrawn": true,
+    "after": {
+      "default": {},
+      "initial": [],
+      "events": [
+        {
+          "event": "terminated",
+          "id": 4294969326
+        }
+      ],
+      "framebuffers": [
+        {
+          "lookup": {
+            "status": 3758097084,
+            "accelerator": 0,
+            "index": 0
+          },
+          "id": 4294968469,
+          "path": "IOService:/AppleACPIPlatformExpert/PCI0@0/AppleACPIPCI/display@F/VMwareGfx/VMwareFramebuffer",
+          "class": "VMwareFramebuffer",
+          "parent": 4294968462
+        }
+      ],
+      "display_status": 0,
+      "displays": [
+        {
+          "id": 1535231424,
+          "main": 1,
+          "gpu": {},
+          "width": 2063,
+          "height": 1334,
+          "framebuffer": 4294968469
+        }
+      ],
+      "iogpu": [],
+      "accelerators": [],
+      "devices": [],
+      "pid": 2809
+    },
+    "host_sha256": "4d4873922318d97fd5d0b80fbab5e435207850bcbe44d7240d45df2f8b35d4f5",
+    "provider_sha256": "d35aff3fa8b6e7ff7420ee2876c1344bf2bd3b973016a99896f4b8277cb52a37",
+    "stop": {
+      "sessions": 1,
+      "pings": 0
+    },
+    "ws_after": "203",
+    "drawing": {
+      "queue": {
+        "application": {
+          "rounds": 192,
+          "scheduled": 1327,
+          "completed": 1327,
+          "checked": 25828076,
+          "gpu_ns": 13205536
+        },
+        "async": {
+          "bursts": 48,
+          "lanes": 8,
+          "upload": 482168,
+          "checked": 961260,
+          "elapsed_us": 89323
+        },
+        "resident": {
+          "rounds": 32,
+          "writes": 256,
+          "reads": 128,
+          "checked": 1572864,
+          "elapsed_us": 171905
+        },
+        "image_batch": {
+          "textures": 380,
+          "renders": 95,
+          "writes_only": 252
+        },
+        "batch": {
+          "groups": 147,
+          "commands": 761,
+          "peak": 8,
+          "bells": 147,
+          "upload": 1194960,
+          "readback": 2527936
+        },
+        "interrupts": {
+          "received": 819
+        },
+        "device": {
+          "commands": 1327,
+          "created": 31,
+          "released": 31,
+          "upload": 2155512,
+          "readback": 26098028,
+          "bells": 1327,
+          "interrupts": 819,
+          "submit_bytes": 318672,
+          "complete_bytes": 63744,
+          "gpu_ns": 13205536
+        },
+        "host": {
+          "buffers": 11,
+          "fences": 8,
+          "submits": 1327,
+          "upload": 2155512,
+          "readback": 26098028,
+          "gpu_ns": 13205536,
+          "textures": 10,
+          "clears": 168,
+          "libraries": 1,
+          "pipelines": 1,
+          "draws": 512
+        },
+        "texture": {
+          "frames": 160,
+          "unchanged": 15,
+          "upload": 528896,
+          "checked": 10485760,
+          "surface_reads": 160,
+          "clears": 72
+        },
+        "resources": {
+          "commands": 15,
+          "checked": 225280,
+          "buffers": {
+            "peak": 8,
+            "reused": 6144,
+            "copied": 8192
+          },
+          "images": {
+            "peak": 4,
+            "replaced": 1,
+            "writes": 5,
+            "reads": 12
+          }
+        },
+        "pipeline": {
+          "object": 2199023255950,
+          "resource": 0,
+          "threads": 0,
+          "seq": 22
+        },
+        "accelerator": {
+          "entry": 4294969326,
+          "parent": 4294968473
+        },
+        "metal_device": {
+          "device": {
+            "id": 4294969326,
+            "threads_x": 1024,
+            "threads_y": 1024,
+            "threads_z": 64,
+            "max_buffer": 65536,
+            "unified": 0,
+            "mac2": 1,
+            "sample1": 1
+          },
+          "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+          "caps": {
+            "version": 3,
+            "info": 3,
+            "name_bytes": 34,
+            "formats": 151,
+            "families": 21,
+            "features": 3864250907893397508
+          },
+          "sha256": "c3c356d4fce44889a8f6fda8a566f111f47df99fd5c9e6005ec9628f91f1a329"
+        }
+      },
+      "start": {
+        "slot": 1,
+        "client": 2819,
+        "seed": 36,
+        "live": 1,
+        "offset": 0
+      },
+      "end": {
+        "slot": 1,
+        "client": 2819,
+        "frames": 1681,
+        "up": 2535031,
+        "down": 26174316,
+        "staged": 28717791,
+        "overlapping": 0,
+        "after_cancel": 0
+      },
+      "client_sha256": "7785617502814e28b98648bcde1f260dfd54095db4c25db907c0e72ccb5ccc03",
+      "init_limits": true,
+      "feature_profile": 10002,
+      "expanded_sha256": "7642efbbcac4d3350f664cc7fb510a614db105bba30039aa553aefc85ade4662",
+      "iosurface_sha256": "98de384ab5aa4a905c5dc143665431fa69a3ec45e200da1a3299599f9a1f8fb8"
+    }
+  },
+  "iokit": {
+    "mode": "iokit",
+    "ws_before": "203",
+    "ready": {
+      "pid": 2836,
+      "entry": 4294968473,
+      "type": 1246429185,
+      "abi": 1,
+      "bytes": 393216,
+      "stride": 98304,
+      "slots": 2
+    },
+    "windows_pid": 38740,
+    "before": {
+      "default": {},
+      "initial": [],
+      "events": [],
+      "framebuffers": [
+        {
+          "lookup": {
+            "status": 3758097084,
+            "accelerator": 0,
+            "index": 0
+          },
+          "id": 4294968469,
+          "path": "IOService:/AppleACPIPlatformExpert/PCI0@0/AppleACPIPCI/display@F/VMwareGfx/VMwareFramebuffer",
+          "class": "VMwareFramebuffer",
+          "parent": 4294968462
+        }
+      ],
+      "display_status": 0,
+      "displays": [
+        {
+          "id": 1535231424,
+          "main": 1,
+          "gpu": {},
+          "width": 2063,
+          "height": 1334,
+          "framebuffer": 4294968469
+        }
+      ],
+      "iogpu": [],
+      "accelerators": [],
+      "devices": [],
+      "pid": 2838
+    },
+    "lease": {
+      "pid": 2841,
+      "mode": 1246433281
+    },
+    "node": {
+      "IOObjectClass": "JKVgpuPublished",
+      "IORegistryEntryID": 4294969336,
+      "IOProviderClass": "JKVgpuMetal",
+      "JKPublicationMode": 1246433281,
+      "IOMatchCategory": "IOAccelerator",
+      "MetalPluginName": null,
+      "MetalPluginClassName": null,
+      "JKWindowABI": 1,
+      "JKWindowSize": 393216
+    },
+    "during": {
+      "default": {},
+      "initial": [],
+      "events": [
+        {
+          "event": "match",
+          "id": 4294969336
+        }
+      ],
+      "framebuffers": [
+        {
+          "lookup": {
+            "status": 3758097084,
+            "accelerator": 0,
+            "index": 0
+          },
+          "id": 4294968469,
+          "path": "IOService:/AppleACPIPlatformExpert/PCI0@0/AppleACPIPCI/display@F/VMwareGfx/VMwareFramebuffer",
+          "class": "VMwareFramebuffer",
+          "parent": 4294968462
+        }
+      ],
+      "display_status": 0,
+      "displays": [
+        {
+          "id": 1535231424,
+          "main": 1,
+          "gpu": {},
+          "width": 2063,
+          "height": 1334,
+          "framebuffer": 4294968469
+        }
+      ],
+      "iogpu": [],
+      "accelerators": [
+        {
+          "path": "IOService:/IOResources/JKVgpuBridge/JKVgpuMetal/JKVgpuPublished",
+          "id": 4294969336,
+          "IOMatchCategory": "IOAccelerator",
+          "class": "JKVgpuPublished",
+          "parent": 4294968473
+        }
+      ],
+      "devices": [],
+      "pid": 2838
+    },
+    "aqua": {
+      "default": {},
+      "initial": [],
+      "events": [
+        {
+          "event": "match",
+          "id": 4294969336
+        }
+      ],
+      "framebuffers": [
+        {
+          "lookup": {
+            "status": 3758097084,
+            "accelerator": 0,
+            "index": 0
+          },
+          "id": 4294968469,
+          "path": "IOService:/AppleACPIPlatformExpert/PCI0@0/AppleACPIPCI/display@F/VMwareGfx/VMwareFramebuffer",
+          "class": "VMwareFramebuffer",
+          "parent": 4294968462
+        }
+      ],
+      "display_status": 0,
+      "displays": [
+        {
+          "id": 1535231424,
+          "main": 1,
+          "gpu": {},
+          "width": 2063,
+          "height": 1334,
+          "framebuffer": 4294968469
+        }
+      ],
+      "iogpu": [],
+      "accelerators": [
+        {
+          "path": "IOService:/IOResources/JKVgpuBridge/JKVgpuMetal/JKVgpuPublished",
+          "id": 4294969336,
+          "IOMatchCategory": "IOAccelerator",
+          "class": "JKVgpuPublished",
+          "parent": 4294968473
+        }
+      ],
+      "devices": [],
+      "pid": 2845
+    },
+    "withdrawn": true,
+    "after": {
+      "default": {},
+      "initial": [],
+      "events": [
+        {
+          "event": "match",
+          "id": 4294969336
+        },
+        {
+          "event": "terminated",
+          "id": 4294969336
+        }
+      ],
+      "framebuffers": [
+        {
+          "lookup": {
+            "status": 3758097084,
+            "accelerator": 0,
+            "index": 0
+          },
+          "id": 4294968469,
+          "path": "IOService:/AppleACPIPlatformExpert/PCI0@0/AppleACPIPCI/display@F/VMwareGfx/VMwareFramebuffer",
+          "class": "VMwareFramebuffer",
+          "parent": 4294968462
+        }
+      ],
+      "display_status": 0,
+      "displays": [
+        {
+          "id": 1535231424,
+          "main": 1,
+          "gpu": {},
+          "width": 2063,
+          "height": 1334,
+          "framebuffer": 4294968469
+        }
+      ],
+      "iogpu": [],
+      "accelerators": [],
+      "devices": [],
+      "pid": 2838
+    },
+    "host_sha256": "e0fc7be017a524de3ddb3192f36753c0757e77fa1dd1e434f9a29474b6e69ab0",
+    "provider_sha256": "59d8f2a32bde2a561a958b2366e280ad651021262492cf74cc636bf013afbf14",
+    "stop": {
+      "sessions": 1,
+      "pings": 0
+    },
+    "ws_after": "203",
+    "drawing": {
+      "queue": {
+        "application": {
+          "rounds": 192,
+          "scheduled": 1327,
+          "completed": 1327,
+          "checked": 25828076,
+          "gpu_ns": 13172768
+        },
+        "async": {
+          "bursts": 48,
+          "lanes": 8,
+          "upload": 482168,
+          "checked": 961260,
+          "elapsed_us": 108306
+        },
+        "resident": {
+          "rounds": 32,
+          "writes": 256,
+          "reads": 128,
+          "checked": 1572864,
+          "elapsed_us": 173020
+        },
+        "image_batch": {
+          "textures": 378,
+          "renders": 96,
+          "writes_only": 251
+        },
+        "batch": {
+          "groups": 149,
+          "commands": 755,
+          "peak": 8,
+          "bells": 149,
+          "upload": 1179696,
+          "readback": 2501724
+        },
+        "interrupts": {
+          "received": 824
+        },
+        "device": {
+          "commands": 1327,
+          "created": 31,
+          "released": 31,
+          "upload": 2155512,
+          "readback": 26098028,
+          "bells": 1327,
+          "interrupts": 824,
+          "submit_bytes": 318672,
+          "complete_bytes": 63744,
+          "gpu_ns": 13172768
+        },
+        "host": {
+          "buffers": 11,
+          "fences": 8,
+          "submits": 1327,
+          "upload": 2155512,
+          "readback": 26098028,
+          "gpu_ns": 13172768,
+          "textures": 10,
+          "clears": 168,
+          "libraries": 1,
+          "pipelines": 1,
+          "draws": 512
+        },
+        "texture": {
+          "frames": 160,
+          "unchanged": 15,
+          "upload": 528896,
+          "checked": 10485760,
+          "surface_reads": 160,
+          "clears": 72
+        },
+        "resources": {
+          "commands": 15,
+          "checked": 225280,
+          "buffers": {
+            "peak": 8,
+            "reused": 6144,
+            "copied": 8192
+          },
+          "images": {
+            "peak": 4,
+            "replaced": 1,
+            "writes": 5,
+            "reads": 12
+          }
+        },
+        "pipeline": {
+          "object": 2199023255950,
+          "resource": 0,
+          "threads": 0,
+          "seq": 22
+        },
+        "accelerator": {
+          "entry": 4294969336,
+          "parent": 4294968473
+        },
+        "metal_device": {
+          "device": {
+            "id": 4294969336,
+            "threads_x": 1024,
+            "threads_y": 1024,
+            "threads_z": 64,
+            "max_buffer": 65536,
+            "unified": 0,
+            "mac2": 1,
+            "sample1": 1
+          },
+          "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+          "caps": {
+            "version": 3,
+            "info": 3,
+            "name_bytes": 34,
+            "formats": 151,
+            "families": 21,
+            "features": 3864250907893397508
+          },
+          "sha256": "c3c356d4fce44889a8f6fda8a566f111f47df99fd5c9e6005ec9628f91f1a329"
+        }
+      },
+      "start": {
+        "slot": 1,
+        "client": 2848,
+        "seed": 36,
+        "live": 1,
+        "offset": 0
+      },
+      "end": {
+        "slot": 1,
+        "client": 2848,
+        "frames": 1699,
+        "up": 2535047,
+        "down": 26174316,
+        "staged": 28718023,
+        "overlapping": 0,
+        "after_cancel": 0
+      },
+      "client_sha256": "77748a7b528a09a847305ebf321c2b04c01dfef568f2b07cac778d24add72e4d",
+      "init_limits": true,
+      "feature_profile": 10002,
+      "expanded_sha256": "7642efbbcac4d3350f664cc7fb510a614db105bba30039aa553aefc85ade4662",
+      "iosurface_sha256": "98de384ab5aa4a905c5dc143665431fa69a3ec45e200da1a3299599f9a1f8fb8"
+    }
+  },
+  "display": {
+    "mode": "display",
+    "ws_before": "203",
+    "ready": {
+      "pid": 2863,
+      "entry": 4294968473,
+      "type": 1246429185,
+      "abi": 1,
+      "bytes": 393216,
+      "stride": 98304,
+      "slots": 2
+    },
+    "windows_pid": 2116,
+    "before": {
+      "default": {},
+      "initial": [],
+      "events": [],
+      "framebuffers": [
+        {
+          "lookup": {
+            "status": 3758097084,
+            "accelerator": 0,
+            "index": 0
+          },
+          "id": 4294968469,
+          "path": "IOService:/AppleACPIPlatformExpert/PCI0@0/AppleACPIPCI/display@F/VMwareGfx/VMwareFramebuffer",
+          "class": "VMwareFramebuffer",
+          "parent": 4294968462
+        }
+      ],
+      "display_status": 0,
+      "displays": [
+        {
+          "id": 1535231424,
+          "main": 1,
+          "gpu": {},
+          "width": 2063,
+          "height": 1334,
+          "framebuffer": 4294968469
+        }
+      ],
+      "iogpu": [],
+      "accelerators": [],
+      "devices": [],
+      "pid": 2865
+    },
+    "lease": {
+      "pid": 2868,
+      "mode": 1246433283
+    },
+    "node": {
+      "IOObjectClass": "JKVgpuPublished",
+      "IORegistryEntryID": 4294969345,
+      "IOProviderClass": "JKVgpuMetal",
+      "JKPublicationMode": 1246433283,
+      "IOMatchCategory": "IOAccelerator",
+      "MetalPluginName": null,
+      "MetalPluginClassName": null,
+      "JKWindowABI": 1,
+      "JKWindowSize": 393216
+    },
+    "during": {
+      "default": {},
+      "initial": [],
+      "events": [
+        {
+          "event": "match",
+          "id": 4294969345
+        }
+      ],
+      "framebuffers": [
+        {
+          "lookup": {
+            "status": 0,
+            "accelerator": 4294969345,
+            "index": 0
+          },
+          "parent": 4294968462,
+          "IOAccelTypes": "IOService:/IOResources/JKVgpuBridge/JKVgpuMetal/JKVgpuPublished",
+          "id": 4294968469,
+          "IOAccelIndex": 0,
+          "class": "VMwareFramebuffer",
+          "path": "IOService:/AppleACPIPlatformExpert/PCI0@0/AppleACPIPCI/display@F/VMwareGfx/VMwareFramebuffer"
+        }
+      ],
+      "display_status": 0,
+      "displays": [
+        {
+          "id": 1535231424,
+          "main": 1,
+          "gpu": {},
+          "width": 2063,
+          "height": 1334,
+          "framebuffer": 4294968469
+        }
+      ],
+      "iogpu": [],
+      "accelerators": [
+        {
+          "path": "IOService:/IOResources/JKVgpuBridge/JKVgpuMetal/JKVgpuPublished",
+          "id": 4294969345,
+          "IOMatchCategory": "IOAccelerator",
+          "IOAccelIndex": 0,
+          "class": "JKVgpuPublished",
+          "parent": 4294968473
+        }
+      ],
+      "devices": [],
+      "pid": 2865
+    },
+    "aqua": {
+      "default": {},
+      "initial": [],
+      "events": [
+        {
+          "event": "match",
+          "id": 4294969345
+        }
+      ],
+      "framebuffers": [
+        {
+          "lookup": {
+            "status": 0,
+            "accelerator": 4294969345,
+            "index": 0
+          },
+          "parent": 4294968462,
+          "IOAccelTypes": "IOService:/IOResources/JKVgpuBridge/JKVgpuMetal/JKVgpuPublished",
+          "id": 4294968469,
+          "IOAccelIndex": 0,
+          "class": "VMwareFramebuffer",
+          "path": "IOService:/AppleACPIPlatformExpert/PCI0@0/AppleACPIPCI/display@F/VMwareGfx/VMwareFramebuffer"
+        }
+      ],
+      "display_status": 0,
+      "displays": [
+        {
+          "id": 1535231424,
+          "main": 1,
+          "gpu": {},
+          "width": 2063,
+          "height": 1334,
+          "framebuffer": 4294968469
+        }
+      ],
+      "iogpu": [],
+      "accelerators": [
+        {
+          "path": "IOService:/IOResources/JKVgpuBridge/JKVgpuMetal/JKVgpuPublished",
+          "id": 4294969345,
+          "IOMatchCategory": "IOAccelerator",
+          "IOAccelIndex": 0,
+          "class": "JKVgpuPublished",
+          "parent": 4294968473
+        }
+      ],
+      "devices": [],
+      "pid": 2872
+    },
+    "withdrawn": true,
+    "after": {
+      "default": {},
+      "initial": [],
+      "events": [
+        {
+          "event": "match",
+          "id": 4294969345
+        },
+        {
+          "event": "terminated",
+          "id": 4294969345
+        }
+      ],
+      "framebuffers": [
+        {
+          "lookup": {
+            "status": 3758097084,
+            "accelerator": 0,
+            "index": 0
+          },
+          "id": 4294968469,
+          "path": "IOService:/AppleACPIPlatformExpert/PCI0@0/AppleACPIPCI/display@F/VMwareGfx/VMwareFramebuffer",
+          "class": "VMwareFramebuffer",
+          "parent": 4294968462
+        }
+      ],
+      "display_status": 0,
+      "displays": [
+        {
+          "id": 1535231424,
+          "main": 1,
+          "gpu": {},
+          "width": 2063,
+          "height": 1334,
+          "framebuffer": 4294968469
+        }
+      ],
+      "iogpu": [],
+      "accelerators": [],
+      "devices": [],
+      "pid": 2865
+    },
+    "host_sha256": "d753245df0734b044881e4d8722acebc2c15fb5e966b0caa994bedd8bc8253e2",
+    "provider_sha256": "f701e3bd21d06aaea3e3c55610e3fc2740022e05999be9d321ec39ff18501404",
+    "stop": {
+      "sessions": 1,
+      "pings": 0
+    },
+    "ws_after": "203",
+    "drawing": {
+      "queue": {
+        "application": {
+          "rounds": 192,
+          "scheduled": 1327,
+          "completed": 1327,
+          "checked": 25828076,
+          "gpu_ns": 17004096
+        },
+        "async": {
+          "bursts": 48,
+          "lanes": 8,
+          "upload": 482168,
+          "checked": 961260,
+          "elapsed_us": 93649
+        },
+        "resident": {
+          "rounds": 32,
+          "writes": 256,
+          "reads": 128,
+          "checked": 1572864,
+          "elapsed_us": 178598
+        },
+        "image_batch": {
+          "textures": 376,
+          "renders": 96,
+          "writes_only": 252
+        },
+        "batch": {
+          "groups": 147,
+          "commands": 755,
+          "peak": 8,
+          "bells": 147,
+          "upload": 1181396,
+          "readback": 2473576
+        },
+        "interrupts": {
+          "received": 803
+        },
+        "device": {
+          "commands": 1327,
+          "created": 31,
+          "released": 31,
+          "upload": 2155512,
+          "readback": 26098028,
+          "bells": 1327,
+          "interrupts": 803,
+          "submit_bytes": 318672,
+          "complete_bytes": 63744,
+          "gpu_ns": 17004096
+        },
+        "host": {
+          "buffers": 11,
+          "fences": 8,
+          "submits": 1327,
+          "upload": 2155512,
+          "readback": 26098028,
+          "gpu_ns": 17004096,
+          "textures": 10,
+          "clears": 168,
+          "libraries": 1,
+          "pipelines": 1,
+          "draws": 512
+        },
+        "texture": {
+          "frames": 160,
+          "unchanged": 15,
+          "upload": 528896,
+          "checked": 10485760,
+          "surface_reads": 160,
+          "clears": 72
+        },
+        "resources": {
+          "commands": 15,
+          "checked": 225280,
+          "buffers": {
+            "peak": 8,
+            "reused": 6144,
+            "copied": 8192
+          },
+          "images": {
+            "peak": 4,
+            "replaced": 1,
+            "writes": 5,
+            "reads": 12
+          }
+        },
+        "pipeline": {
+          "object": 2199023255950,
+          "resource": 0,
+          "threads": 0,
+          "seq": 22
+        },
+        "accelerator": {
+          "entry": 4294969345,
+          "parent": 4294968473
+        },
+        "metal_device": {
+          "device": {
+            "id": 4294969345,
+            "threads_x": 1024,
+            "threads_y": 1024,
+            "threads_z": 64,
+            "max_buffer": 65536,
+            "unified": 0,
+            "mac2": 1,
+            "sample1": 1
+          },
+          "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+          "caps": {
+            "version": 3,
+            "info": 3,
+            "name_bytes": 34,
+            "formats": 151,
+            "families": 21,
+            "features": 3864250907893397508
+          },
+          "sha256": "c3c356d4fce44889a8f6fda8a566f111f47df99fd5c9e6005ec9628f91f1a329"
+        }
+      },
+      "start": {
+        "slot": 1,
+        "client": 2875,
+        "seed": 36,
+        "live": 1,
+        "offset": 0
+      },
+      "end": {
+        "slot": 1,
+        "client": 2875,
+        "frames": 1694,
+        "up": 2535031,
+        "down": 26174316,
+        "staged": 28717947,
+        "overlapping": 0,
+        "after_cancel": 0
+      },
+      "client_sha256": "ddaa5b330590e80f1f9153f0deaafcd55db98ce17f6fb70f9ad9e8f1595fa1e7",
+      "init_limits": true,
+      "feature_profile": 10002,
+      "expanded_sha256": "7642efbbcac4d3350f664cc7fb510a614db105bba30039aa553aefc85ade4662",
+      "iosurface_sha256": "98de384ab5aa4a905c5dc143665431fa69a3ec45e200da1a3299599f9a1f8fb8"
+    }
+  },
+  "final": {
+    "default": {},
+    "initial": [],
+    "events": [],
+    "framebuffers": [
+      {
+        "lookup": {
+          "status": 3758097084,
+          "accelerator": 0,
+          "index": 0
+        },
+        "id": 4294968469,
+        "path": "IOService:/AppleACPIPlatformExpert/PCI0@0/AppleACPIPCI/display@F/VMwareGfx/VMwareFramebuffer",
+        "class": "VMwareFramebuffer",
+        "parent": 4294968462
+      }
+    ],
+    "display_status": 0,
+    "displays": [
+      {
+        "id": 1535231424,
+        "main": 1,
+        "gpu": {},
+        "width": 2063,
+        "height": 1334,
+        "framebuffer": 4294968469
+      }
+    ],
+    "iogpu": [],
+    "accelerators": [],
+    "devices": [],
+    "pid": 2893
+  }
+}

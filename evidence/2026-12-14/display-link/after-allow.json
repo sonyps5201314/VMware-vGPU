@@ -1,0 +1,14 @@
+{
+  "boot": "021DA610-0E55-476C-8473-B51BAED244E8",
+  "disk": "80F2BFA2-E556-374B-BFE3-52E50B024D6E",
+  "package": {
+    "version": "1.1.0",
+    "uuid": "80F2BFA2-E556-374B-BFE3-52E50B024D6E",
+    "sha256": {
+      "Contents/Info.plist": "31e0cb785617c238f201b9f9e2ff9fe424c838ecb7b83fb6339e8a9bd86138db",
+      "Contents/MacOS/JKVgpuCatalog": "01b80a64d1896d5a5f25882e411335af4a2839a3241994bde1bfd3eefdf29252"
+    }
+  },
+  "aux": "80F2BFA2-E556-374B-BFE3-52E50B024D6E",
+  "loaded": null
+}

@@ -4,6 +4,14 @@
 
 **Intel macOS Tahoe 26.7.3（25G342）上的测试应用已通过 Windows Reims 后端在 RTX 4060 Laptop GPU 绘制并呈现 1080p 图层。** 系统默认 Metal 设备、主显示器的 Metal 设备关联及 WindowServer GPU 合成仍待实现。
 
+## 2026-12-14 从主屏找到加速器
+
+`JKVgpuCatalog` 1.1.0 新增 `display` 模式，仅在独占控制连接存续期间给唯一且尚无加速器的 VMwareFramebuffer 设置 `IOAccelTypes` 和 `IOAccelIndex`。路径来自新设备自身，发布前先验证能按路径找到同一个节点。断开时先撤销自己写入的属性，再终止加速器。原有显示驱动、显示模式和显存均保持不变。查找方式参考 [Apple IOKitUser 的 IOAccelFindAccelerator 实现](https://github.com/apple-oss-distributions/IOKitUser/blob/main/graphics.subproj/IOAccelSurfaceControl.c) 和上游 Reims 的 `RgfxAccelTypes.hpp`。
+
+[三组目录实验](evidence/2026-12-14/display-link/catalog.json)中，单纯附加及仅注册 IOKit 都返回 `0xe00002bc`。关联主屏后，独立 Aqua 程序、常驻观察进程及[绘图进程](evidence/2026-12-14/display-link/catalog/display/client.txt)从同一主屏 framebuffer 找到同一个加速器，返回成功且索引为 0。绘图程序从该端口完成 1,327 次提交。撤销后恢复原始查找结果。[直接走主屏端口的画面验收](evidence/2026-12-14/display-link/display.json)在另一次发布期间复现了 24 幅 VIX 画面和同图回读，GPU 插件仍由绘图程序携带。该模式未设置 Metal 插件属性，独立程序的系统设备列表为空，[主屏 Metal 查询](https://developer.apple.com/documentation/metal/getting-the-gpu-that-drives-a-views-display)也仍返回空。
+
+使用 `scripts/tahoe_catalog.py` 和 `scripts/tahoe_drawable.py --mode display` 分别复测，账号和主机指纹参数同下。首次三组运行在最后一个快速枚举进程上遇到 `open -W` 的 kevent 竞争，[当时的服务记录](evidence/2026-12-14/display-link/failed-open-provider.txt)止于就绪。改用独占输出文件并按 PID 确认退出后，完整重跑通过。
+
 ## 2026-12-14 大图层和单请求回读
 
 源码 `23ddade` 的[显示及计时记录](evidence/2026-12-14/wide-op9/display.json)、[兼容性回归](evidence/2026-12-14/wide-op9/regression.json)和[宿主检查](evidence/2026-12-14/wide-op9/windows.json)均来自干净工作区。两次在 Mac 上独立构建的同名二进制摘要一致，WindowServer PID 保持 203。VIX 实际桌面区域的 24 幅画面共 16,329,438 像素，每帧都与 CPU 参考图相符。屏幕 RGB 和回读 BGRA 摘要也分别匹配[旧 op4 的全部 24 幅结果](evidence/2026-12-14/wide-op4/display.json)。

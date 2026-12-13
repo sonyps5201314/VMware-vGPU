@@ -30,3 +30,12 @@ $python = ".\artifacts\ssh-env\Scripts\python.exe"
 窗口读取和批量操作后的观察默认设置 `include_screenshot=false`，观察默认请求 `since="latest"`。本入口以结构化文本为主，图形、像素颜色和未暴露元素的画布仍需单独核对。在登录后的桌面执行，避免在锁屏状态下把图形结果当作验收证据。
 
 [本次测试结果](../evidence/2026-12-14/cua/verified.json) · [CUA 官方虚拟机与 SSH 使用说明](https://cua.ai/docs/cua-driver/guides/vms-and-remote)
+
+## 已授权测试机上更新 JKVgpuCatalog 的实测
+
+2026-12-14 在 Tahoe 26.7.3 上用客体 Cua Driver 0.73.7 的持续 MCP 连接完成目录驱动从 1.0.0 到 1.1.0 的正常系统批准和重启。操作前有[冷快照和旧驱动核对](../evidence/2026-12-14/display-link/cold.json)。[部署记录](../evidence/2026-12-14/display-link/deploy.json)中 kmutil 返回 27，系统设置和通知中心都指出更新来自 `Unidentified - JKVgpuCatalog`。
+
+1. 核对桌面账号，打开“隐私与安全性”，按“系统软件”和“允许”查询。确认提示与本次更新对应后，用当前快照的按钮执行 AXPress。不要把应用来源下拉菜单当成批准按钮。
+2. 单独定位系统设置的授权表单，核对账号、密码框以及“修改设置”。本次 `type_text` 报告投递 0 个字符。重新读取表单后，用 `run_steps` 在密码框执行 `set_value` 并按“修改设置”。登录值仅取自当次交互认证，不写入命令行、文件或操作回显。
+3. 表单消失后，页面提示需要重新启动。[批准后的实测](../evidence/2026-12-14/display-link/after-allow.json)显示磁盘与 AuxKC 已更新，内核尚未加载。按该页面的“重新启动”后 SSH 断开。SSH 比桌面更早恢复，需另查已登录且未锁屏。
+4. [重启验收](../evidence/2026-12-14/display-link/resumed.json)确认启动会话改变，磁盘包、AuxKC 与当前加载的 UUID 均为 `80F2BFA2-E556-374B-BFE3-52E50B024D6E`。再用独立枚举和绘图程序核对主屏路由与释放。本次不需要在 Windows 控制台操作。其他驱动或系统版本仍要以实际提示和结果为准。

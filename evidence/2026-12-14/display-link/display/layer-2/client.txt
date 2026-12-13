@@ -1,0 +1,62 @@
+METAL_APP pid=1488 detached=1
+METAL_CLASS name=JKIOGPUDevice base=IOGPUMetalDevice
+METAL_DISPLAY screen=1535231424 framebuffer=4294968469 accelerator=4294969256 index=0
+METAL_IOGPU entry=4294969256 initialized=1
+METAL_DISCOVER entry=4294969256 parent=4294968473 mapped=0
+METAL_OPEN entry=4294969256 elapsed_us=8586 ready=1
+METAL_PORT entry=4294969256 api=4294969256
+METAL_LIMITS_BEGIN result=v
+METAL_FEATURE_PROFILE value=10002
+METAL_LIMITS_OK
+METAL_DEVICE id=4294969256 threads_x=1024 threads_y=1024 threads_z=64 max_buffer=65536 unified=0 mac2=1 sample1=1
+METAL_NAME NVIDIA GeForce RTX 4060 Laptop GPU
+METAL_PROVIDER entry=4294968473
+METAL_CAPS version=3 info=3 name_bytes=34 formats=151 families=21 features=3864250907893397508
+METAL_PROFILE sha256=c3c356d4fce44889a8f6fda8a566f111f47df99fd5c9e6005ec9628f91f1a329
+METAL_WINDOW mode=pooled bytes=393216
+METAL_POOLED entry=4294969256 parent=4294968473
+LAYER_BOUND same=1 width=959 height=539 framebuffer_only=0
+METAL_PIPELINE library_bytes=7094 object=2199023255564 resource=0 threads=0
+METAL_REFLECTION identifier=3
+LAYER_SURFACE id=31 width=959 height=539 format=80 stride=3840 plane=0 tex_usage=0 options=16 mode=1 type=2 fourcc=1111970369 bpe=4 planes=0 bytes=2072576
+LAYER_DRAWABLE index=0 class=CAMetalDrawable texture=JKSurfaceTexture id=0
+LAYER_TRANSFER index=0 op=9 requests=1 bytes=2069760 elapsed_us=9107
+LAYER_COPY surface=31 bytes=2067604 sha256=0d7d86cb6753ac14219793f8af8463be975b69722c471dd5110a345f06a0bd0c
+LAYER_SHOWN index=0 id=0 time=0.000000
+LAYER_FRAME index=0 x=110 y=368 size=959 height=539
+LAYER_SURFACE id=32 width=959 height=539 format=80 stride=3840 plane=0 tex_usage=0 options=16 mode=1 type=2 fourcc=1111970369 bpe=4 planes=0 bytes=2072576
+LAYER_DRAWABLE index=1 class=CAMetalDrawable texture=JKSurfaceTexture id=1
+LAYER_TRANSFER index=1 op=9 requests=1 bytes=2069760 elapsed_us=27065
+LAYER_COPY surface=32 bytes=2067604 sha256=7d3a1d2122efefd61170ef0b652b65de6d4d75a0705ccd7e04bf56b4d1258bfa
+LAYER_FRAME index=1 x=110 y=368 size=959 height=539
+LAYER_SHOWN index=1 id=1 time=0.000000
+LAYER_DRAWABLE index=2 class=CAMetalDrawable texture=JKSurfaceTexture id=2
+LAYER_TRANSFER index=2 op=9 requests=1 bytes=2069760 elapsed_us=16796
+LAYER_COPY surface=31 bytes=2067604 sha256=0c4d539717772894aa672ad7bbb348f3076ebff060d6e934dd92bc9d22d1886b
+LAYER_FRAME index=2 x=110 y=368 size=959 height=539
+LAYER_SHOWN index=2 id=2 time=0.000000
+LAYER_DRAWABLE index=3 class=CAMetalDrawable texture=JKSurfaceTexture id=3
+LAYER_TRANSFER index=3 op=9 requests=1 bytes=2069760 elapsed_us=14361
+LAYER_COPY surface=32 bytes=2067604 sha256=3cbbb60245ea2e9c9c1bedf46783f551cd197e6867118d2c48d97b29c1fbcf9a
+LAYER_FRAME index=3 x=110 y=368 size=959 height=539
+LAYER_SHOWN index=3 id=3 time=0.000000
+LAYER_DRAWABLE index=4 class=CAMetalDrawable texture=JKSurfaceTexture id=4
+LAYER_TRANSFER index=4 op=9 requests=1 bytes=2069760 elapsed_us=11999
+LAYER_COPY surface=31 bytes=2067604 sha256=768e0479cdfc9c91d3a8cbd0e15614c8b1425b63321a475d9bd9170d95ae07a0
+LAYER_FRAME index=4 x=110 y=368 size=959 height=539
+LAYER_SHOWN index=4 id=4 time=0.000000
+LAYER_DRAWABLE index=5 class=CAMetalDrawable texture=JKSurfaceTexture id=5
+LAYER_TRANSFER index=5 op=9 requests=1 bytes=2069760 elapsed_us=9966
+LAYER_COPY surface=32 bytes=2067604 sha256=7f86b5c5b1bc782fc04c74340ae6664df8caa5e2f2e39108f5eb2fb8b8ec3fb3
+LAYER_FRAME index=5 x=110 y=368 size=959 height=539
+LAYER_SHOWN index=5 id=5 time=0.000000
+LAYER_RELEASE surface=31
+LAYER_RELEASE surface=32
+METAL_RELEASE commands=6 released=0
+METAL_WORK_DONE
+METAL_IRQ received=6
+METAL_SERVICE commands=6 created=15 released=15 upload=6240 readback=12418560 bells=6 interrupts=6 submit_bytes=5648 complete_bytes=288 gpu_ns=1613440
+METAL_BATCH groups=0 commands=0 peak=0
+LAYER_READS blocks=24 bytes=12418560 chunk=524288
+METAL_PRIVATE_CLOSE bytes=393216
+METAL_EXIT_CLOSE commands=6
