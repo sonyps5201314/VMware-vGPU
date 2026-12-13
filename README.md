@@ -4,7 +4,36 @@
 
 **Intel macOS Tahoe 26.7.3（25G342）上的测试应用已经能把原生 Metal 绘制命令发送到 Windows Reims 后端，并在客体桌面显示结果。** 从 VMware 实际屏幕输出核对的四幅 256×256 画面逐像素相符。系统仍未枚举出默认 Metal 设备，WindowServer 自身的 GPU 合成加速仍待实现。
 
-## 图形管线、绘制和桌面显示
+## 独立设备插件与加速器连接
+
+在 `589b339` 的干净构建上，[测试程序](guest-metal/Queue.mm)单独链接系统框架，开发会话显式加载 [JKWindow.bundle](guest-metal/Device.mm)。程序只从同一个 `id<MTLDevice>` 创建队列、两个缓冲区、私有纹理、着色器库和渲染管线。应用检查队列、缓冲区、命令缓冲、纹理、库、着色器、管线和编码器所属设备。构建脚本用 `nm` 核对应用没有 Reims 或 IOServiceOpen 符号，并检查实现位于插件中。上游未修改的 Reims.bundle 在单独的进程中测试加载，未安装至系统。
+
+[Windows 设备服务](src/native/guest/buffers.rs)支持在创建首个资源前查询一次能力页。它从当前 Reims 实例读取协议版本、特性位和 11,672 字节的 RgfxDeviceInfo。客体用上游 RgfxCaps 解析，Windows 再从回传数据独立解码并比较。双进程、内存窗口和 IOKit 窗口均读到 NVIDIA GeForce RTX 4060 Laptop GPU，线程组各维上限为 1024、1024、64。能力包连同 16 字节头的 SHA-256 为 `c3c356d4fce44889a8f6fda8a566f111f47df99fd5c9e6005ec9628f91f1a329`。
+
+设备名和标识来自远端后端。插件仅支持本实验的单队列、两个固定 64 KiB 槽、一张 128×128 纹理及指定绘制管线，尚未覆盖完整的 Metal 资源和特性集合。主机支持的型号和特性不能用作客体通过系统 Metal 兼容性测试的证据。设备当前依靠开发会话提供的传输流工作，普通进程通过系统 Metal 枚举仍得到 0 个设备。
+
+本轮使用种子 87，三条路径分别完成 544 条命令、256 次三角形绘制和 160 帧纹理读回，逐条完成事件及图像数据一致。IOKit 路径的四帧全窗口 RGB 比对均首次通过，另有 309 帧图像回归通过。测试期间有两次早期屏幕检查失败，第 96 帧相差 181,336 个通道值。第二次取样前已确认 CGSSessionScreenIsLocked 为真。通过 vmrun 正常关机并启动、自动登录后重测通过。脚本现在分别在开始、显示前和显示后检查桌面会话状态。
+
+### 加速器驱动及验收
+
+[JKVgpuAccelerator](guest-macos/kernel/JKVgpuAccelerator/Accelerator.cpp) 使用 SDK 的 IOAccelerator 基类，父节点指定既有的 JKVgpuBridge，保留原显示服务。它只转交专用连接类型，并由桥接驱动对原调用者执行权限检查及窗口管理。当前构建只附加到父节点，不调用 registerService，也不发布系统 Metal 插件键。上游 `guest/kext/src/RgfxAccelerator.cpp` 的启动记录指出，在配套系统插件就绪之前发布加速器曾导致 WindowServer 反复退出。系统发布和 WindowServer 合成需要后续单独实现、验收。
+
+当前测试客户端从桥接服务的子节点查找加速器。`initWithAcceleratorPort:` 检查 IOAccelerator 继承关系、父节点、注册表编号和窗口 ABI，然后用专用类型打开连接。安装前实测加速器缺失时返回 3，向 Windows 发送 0 字节。若要求加速器路径，脚本不会用普通桥接窗口替代。
+
+两次独立构建的 UUID 均为 `233243CB-BD7F-361C-8591-D74F189482E5`，二进制及 Info.plist 的哈希相同。kmutil 将四个 IOAccelerator 依赖解析到 IOGraphicsFamily 600。新扩展已安装到测试机的 /Library/Extensions，首次加载返回 27，安装记录显示等待系统批准，尚未写入 AuxKC。原桥接驱动仍在运行。后续应以实时状态为准，沿用下方账户和主机公钥参数。
+
+```powershell
+$python = ".\artifacts\ssh-env\Scripts\python.exe"
+$accel = @("-X", "utf8", "-u", "scripts/tahoe_driver.py", "--user", "$GuestUser", "--host-key", "$ExpectedHostKey", "--driver", "accelerator")
+& $python @accel status
+& $python @accel resume --regress --present
+```
+
+验收要求新扩展的磁盘、AuxKC 和已加载 UUID 相符，启动日志出现附加标记，实际加速器连接回报不同的父子服务编号，第四条路径的命令、事件及 GPU 图像摘要与其他三条一致，并在第四条路径上核对四帧屏幕输出。
+
+[三路径设备报告](evidence/2026-12-13/device/metal.json) · [IOKit 日志](evidence/2026-12-13/device/iokit.txt) · [Windows 检查](evidence/2026-12-13/device/windows.json) · [桥接驱动](evidence/2026-12-13/device/driver.json) · [Aqua 和系统设备枚举](evidence/2026-12-13/device/graphics.json) · [扩展首次安装](evidence/2026-12-13/device/accelerator-install.json) · [内核依赖解析](evidence/2026-12-13/device/accelerator-imports.txt)
+
+## 早期图形管线、绘制和桌面显示
 
 在 `17cdf4c` 的干净构建上，客体[队列客户端](guest-metal/Queue.mm)使用上游 `RgfxLibrary` 加载 7,094 字节的 `depth_denormals.metallib`。它通过 `newFunctionWithName:` 取得 `cover` 和 `paint`，以 `MTLRenderPipelineDescriptor` 建立 BGRA8 渲染管线。[宿主](src/native/guest/buffers.rs)收到创建请求后送给 Reims，将实际的 80 字节管线反射结果返回客体。客体按本地控制请求序号交给 `RgfxReplyReader`。这条管线的创建状态成功，宿主返回的 `gpu_resource_id` 和 `max_total_threads_per_threadgroup` 均为 0。绘制绑定使用有效的 Reims 对象编号。当前[协议校验](guest-wire/metal.rs)仅接受这份着色器库、指定的两段着色器和已验证的绑定布局。
 
@@ -43,7 +72,7 @@ $python = ".\artifacts\ssh-env\Scripts\python.exe"
 
 ### 系统设备接入
 
-应用直接创建 Reims 对象，传入的设备仍为 `nil`。驱动映射窗口是客体内的 384 KiB 区域，跨机数据仍走 SSH。Aqua 会话和插件加载前后均枚举到 0 个 Metal 设备，IORegistry 中仅有 VMwareFramebuffer，未出现 IOAccelerator 或 IOGPU。此次显示证明窗口能够呈现图像，合成器使用的渲染设备还未改变。
+在 `17cdf4c` 上，应用直接创建 Reims 对象，传入的设备为 `nil`。驱动映射窗口是客体内的 384 KiB 区域，跨机数据仍走 SSH。Aqua 会话和插件加载前后均枚举到 0 个 Metal 设备，IORegistry 中仅有 VMwareFramebuffer，未出现 IOAccelerator 或 IOGPU。此次显示证明窗口能够呈现图像，合成器使用的渲染设备还未改变。
 
 另外在同一台测试机用 macOS 26.5 SDK 对上游 `d06718d` 的 [11 个目标文件](evidence/2026-12-13/pipeline/accelerator-objects.json)做了试编译。在上游 `guest/kext` 目录执行 `make -j 4 -k ARCH_NAME=x86_64` 并逐项传入记录中的 `targets`，核对每个产物是 x86_64 的 Mach-O 目标文件及其跨机 SHA-256。仅编译到 .o，未做 KDK 布局和导入检查、最终链接、安装或加载。
 
