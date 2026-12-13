@@ -1,7 +1,9 @@
 include Makefile
 
-.PHONY: vgpu-metal-core vgpu-metal
+.PHONY: vgpu-metal-core vgpu-metal vgpu-service
 vgpu-metal-core: $(CORE_OBJ_ARCH) $(WRAP_OBJ_ARCH)
+
+vgpu-service: build/gpu-provider build/JKIOGPU.bundle/Contents/MacOS/JKIOGPU
 
 vgpu-metal: build/metal-queue build/port-app build/gpu-provider build/bundle-check build/Reims.bundle/Contents/MacOS/reims-graphics \
 	build/JKWindow.bundle/Contents/MacOS/JKWindow build/JKIOGPU.bundle/Contents/MacOS/JKIOGPU

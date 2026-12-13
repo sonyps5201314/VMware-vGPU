@@ -25,7 +25,7 @@ from tahoe_catalog import (
 )
 from tahoe_drawable import playback, verify_pixels
 from tahoe_driver import Guest, driver_config, exclusive, staging, write
-from tahoe_metal import CATALOG_HEADER, REV, UPSTREAM, console_ready, counters
+from tahoe_metal import CATALOG_HEADER, REV, UPSTREAM, console_ready, counters, make_guest
 from tahoe_multiplex import fields, owners
 from tahoe_probe import preflight
 from tahoe_ssh import guest_info, session
@@ -39,18 +39,33 @@ SEAL = "Contents/_CodeSignature/CodeResources"
 BASELINE = ROOT / "evidence/2026-12-14/display-link/catalog.json"
 
 
-def prepare(g, s, base, source, state, *, service=False):
-    baseline = json.loads(BASELINE.read_bytes())
-    check(baseline["clean_checkout"] and baseline["display"]["withdrawn"], "主屏验收尚未完成")
-    check(baseline["host_sha256"] == digest(HOST), "宿主程序与主屏基线不同")
-    state["baseline"] = baseline["revision"]
+def prepare(g, s, base, source, state, *, service=False, folder=None):
+    if source is None:
+        out = make_guest(g.ssh, s, base, folder, service=True)
+        state["build"] = {
+            "reims": REV,
+            "log_sha256": digest(folder / "make.log"),
+            "archive_sha256": digest(folder / "sources.tar"),
+        }
+    else:
+        baseline = json.loads(BASELINE.read_bytes())
+        check(baseline["clean_checkout"] and baseline["display"]["withdrawn"], "主屏验收尚未完成")
+        check(baseline["host_sha256"] == digest(HOST), "宿主程序与主屏基线不同")
+        state["baseline"] = baseline["revision"]
     state["binaries"] = {}
     for d in ("JKIOGPU.bundle", "JKIOGPU.bundle/Contents", "JKIOGPU.bundle/Contents/MacOS"):
         s.mkdir(base + "/" + d, 0o700)
     for name in ("gpu-provider", "JKIOGPU.bundle/" + PLIST, "JKIOGPU.bundle/" + EXE):
-        h = baseline["binaries"][name]
-        check(digest(source / name) == h, "请提供主屏验收通过的同版构建")
-        s.put(str(source / name), base + "/" + name)
+        if source is None:
+            path = folder / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            s.get(out + name, str(path))
+            h = digest(path)
+            g.read("/bin/cp", out + name, base + "/" + name)
+        else:
+            h = baseline["binaries"][name]
+            check(digest(source / name) == h, "请提供主屏验收通过的同版构建")
+            s.put(str(source / name), base + "/" + name)
         check(
             g.read("/usr/bin/shasum", "-a", "256", base + "/" + name).split()[0] == h,
             "构建传输摘要不同",
@@ -405,7 +420,7 @@ def run(g, s, cfg, folder, source, *, linked=False):
     }
     try:
         with staging(g.ssh, s) as base:
-            client = prepare(g, s, base, source, state)
+            client = prepare(g, s, base, source, state, folder=folder)
             app = layer_app(g, s, base, state)
             if linked:
                 tools = base + "/discovery"
@@ -532,7 +547,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--user", required=True)
     parser.add_argument("--host-key", required=True)
-    parser.add_argument("--build", required=True, help="artifacts 下已验证的主屏构建目录名")
+    parser.add_argument("--build", help="复用 artifacts 下已验证的主屏构建，默认从源码构建")
     parser.add_argument(
         "--link-display", action="store_true", help="同时关联主屏并运行上游原版提交程序"
     )
@@ -543,8 +558,9 @@ if __name__ == "__main__":
         help="会临时安装系统插件并发布最多 8 秒，可能导致图形会话重启",
     )
     args = parser.parse_args()
-    source = (CACHE / args.build).resolve()
-    check(source.parent == CACHE.resolve() and source.is_dir(), "构建目录无效")
+    source = (CACHE / args.build).resolve() if args.build else None
+    if source is not None:
+        check(source.parent == CACHE.resolve() and source.is_dir(), "构建目录无效")
     cfg = preflight(require_media=False)
     folder = CACHE / datetime.now().strftime("system-metal-%Y%m%d-%H%M%S-%f")
     folder.mkdir()

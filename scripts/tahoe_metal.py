@@ -343,7 +343,7 @@ def validate(run, mode="process"):
     }
 
 
-def build(ssh, sftp, base, folder):
+def make_guest(ssh, sftp, base, folder, *, service=False):
     dest = base + "/guest/bundle"
     src = folder / "sources.tar"
     archive(src)
@@ -354,15 +354,24 @@ def build(ssh, sftp, base, folder):
 
     check(sha(base + "/sources.tar") == digest(src), "构建包摘要不符")
     command(ssh, ["/usr/bin/tar", "-xf", base + "/sources.tar", "-C", base])
-    make = ["/usr/bin/make", "-C", dest, "-f", "vgpu.mk", "-j", "4", "vgpu-metal"]
+    target = "vgpu-service" if service else "vgpu-metal"
+    make = ["/usr/bin/make", "-C", dest, "-f", "vgpu.mk", "-j", "4", target]
     stdin, output, _ = ssh.exec_command(shlex.join(make) + " 2>&1", timeout=300)
     stdin.close()
     with (folder / "make.log").open("xb") as log:
         while chunk := output.read(16384):
             log.write(chunk)
     check(output.channel.recv_exit_status() == 0, f"客体构建失败，见 {folder}")
+    return dest + "/build/"
+
+
+def build(ssh, sftp, base, folder):
+    out = make_guest(ssh, sftp, base, folder)
+
+    def sha(path):
+        return command(ssh, ["/usr/bin/shasum", "-a", "256", path]).decode().split()[0]
+
     binaries = {}
-    out = dest + "/build/"
     for name in [
         "metal-queue",
         "port-app",

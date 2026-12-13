@@ -57,7 +57,7 @@ def serve(g, s, cfg, folder, source, seconds=0, slots=4):
     old = signal.signal(signal.SIGINT, lambda *_: stop.set())
     try:
         with staging(g.ssh, s) as root:
-            prepare(g, s, root, source, info, service=True)
+            prepare(g, s, root, source, info, service=True, folder=folder)
             tools = root + "/probes"
             s.mkdir(tools, 0o700)
             info["tools"] = build_probes(g, s, tools, folder)
@@ -140,13 +140,14 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--user", required=True)
     parser.add_argument("--host-key", required=True)
-    parser.add_argument("--build", required=True, help="artifacts 下已验证的主屏构建目录名")
+    parser.add_argument("--build", help="复用 artifacts 下已验证的主屏构建，默认从源码构建")
     parser.add_argument("--slots", type=int, choices=range(1, 5), default=4)
     parser.add_argument("--seconds", type=int, default=0, help="运行秒数，默认等待 Ctrl+C")
     args = parser.parse_args()
     check(args.seconds >= 0, "时长不能为负数")
-    source = (CACHE / args.build).resolve()
-    check(source.parent == CACHE.resolve() and source.is_dir(), "构建目录错误")
+    source = (CACHE / args.build).resolve() if args.build else None
+    if source is not None:
+        check(source.parent == CACHE.resolve() and source.is_dir(), "构建目录错误")
     cfg = preflight(require_media=False)
     folder = CACHE / datetime.now().strftime("system-service-%Y%m%d-%H%M%S-%f")
     folder.mkdir()
