@@ -3,6 +3,7 @@
 #import <IOSurface/IOSurface.h>
 #import <AppKit/AppKit.h>
 #import <QuartzCore/QuartzCore.h>
+#import <QuartzCore/CAMetalLayer.h>
 #include <CommonCrypto/CommonDigest.h>
 #import "Workload.h"
 #include <array>
@@ -140,6 +141,8 @@ void drawPaint(id<MTLRenderCommandEncoder> render, id<MTLRenderPipelineState> pi
         const MTLScissorRect clip = {r.x, r.y, r.width, r.height};
         [render setScissorRect:clip];
         [render drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+        if (!expected)
+            continue;
         const uint8_t bgra[] = {c[2], c[1], c[0], c[3]};
         for (unsigned row = r.y; row < r.y + r.height; ++row)
             for (unsigned col = r.x; col < r.x + r.width; ++col)
@@ -158,7 +161,7 @@ void pumpWindow(double seconds) {
     } while (limit.timeIntervalSinceNow > 0);
 }
 
-NSWindow *paintWindow(bool tiles = false) {
+NSWindow *paintWindow(bool tiles = false, bool metalLayer = false) {
     if (!NSApp) {
         [NSApplication sharedApplication];
         [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
@@ -179,7 +182,7 @@ NSWindow *paintWindow(bool tiles = false) {
     window.ignoresMouseEvents = YES;
     window.level = NSFloatingWindowLevel;
     window.contentView.wantsLayer = YES;
-    for (unsigned i = 0; i < (tiles ? 4u : 1u); ++i) {
+    for (unsigned i = 0; !metalLayer && i < (tiles ? 4u : 1u); ++i) {
         CALayer *layer = [CALayer layer];
         const unsigned row = window.contentView.layer.geometryFlipped ? i / 2 : 1 - i / 2;
         layer.frame = tiles ? NSMakeRect((i % 2) * 128, row * 96, 128, 96) : window.contentView.bounds;
@@ -217,6 +220,92 @@ struct PaintObjects {
     id<MTLLibrary> library;
     id<MTLRenderPipelineState> pipeline;
 };
+
+uint64_t drawableWork(id<MTLCommandQueue> queue, uint8_t seed) {
+    auto *window = paintWindow(false, true);
+    auto *layer = [CAMetalLayer layer];
+    auto device = queue.device;
+    Counters counts;
+    @try {
+        layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
+        layer.framebufferOnly = [[NSBundle.mainBundle objectForInfoDictionaryKey:@"TestFramebufferOnly"] boolValue];
+        layer.drawableSize = CGSizeMake(128,128);
+        layer.maximumDrawableCount = 2;
+        layer.allowsNextDrawableTimeout = YES;
+        layer.frame = window.contentView.bounds;
+        layer.magnificationFilter = kCAFilterNearest;
+        layer.minificationFilter = kCAFilterNearest;
+        layer.device = device;
+        [window.contentView.layer addSublayer:layer];
+        [CATransaction flush];
+        pumpWindow(0.2);
+        std::fprintf(stderr, "LAYER_BOUND same=%d width=%.0f height=%.0f framebuffer_only=%d\n",
+                     layer.device == device, layer.drawableSize.width, layer.drawableSize.height, layer.framebufferOnly);
+        id<MTLBuffer> uniforms = [device newBufferWithLength:1040 options:MTLResourceStorageModeShared];
+        auto data = dispatch_data_create(metal, sizeof(metal), nullptr, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
+        NSError *error = nil;
+        id<MTLLibrary> library = [device newLibraryWithData:data error:&error];
+        require(uniforms && library && !error, "图层渲染的顶点数据或着色器库");
+        auto pipeline = makePaint(library);
+        for (unsigned i = 0; i < 6; ++i)
+            @autoreleasepool {
+                id<CAMetalDrawable> drawable = [layer nextDrawable];
+                require(drawable && drawable.layer == layer, "未获取图层绘制对象");
+                auto tex = drawable.texture;
+                require(tex && tex.device == device && tex.width == 128 && tex.height == 128 &&
+                        tex.pixelFormat == MTLPixelFormatBGRA8Unorm, "可绘制纹理描述不符");
+                require(tex.framebufferOnly == layer.framebufferOnly, "可绘制纹理使用标志错误");
+                std::fprintf(stderr, "LAYER_DRAWABLE index=%u class=%s texture=%s id=%llu\n", i,
+                             NSStringFromClass([drawable class]).UTF8String, NSStringFromClass([tex class]).UTF8String,
+                             static_cast<unsigned long long>(drawable.drawableID));
+                [drawable addPresentedHandler:^(id<MTLDrawable> shown) {
+                    std::fprintf(stderr, "LAYER_SHOWN index=%u id=%llu time=%.6f\n", i,
+                                 static_cast<unsigned long long>(shown.drawableID), shown.presentedTime);
+                }];
+                auto command = [queue commandBuffer];
+                auto *pass = [MTLRenderPassDescriptor renderPassDescriptor];
+                pass.renderTargetWidth = 128;
+                pass.renderTargetHeight = 128;
+                pass.renderTargetArrayLength = 1;
+                pass.defaultRasterSampleCount = 1;
+                auto *color = pass.colorAttachments[0];
+                color.texture = tex;
+                color.loadAction = MTLLoadActionClear;
+                color.storeAction = MTLStoreActionStore;
+                color.clearColor = MTLClearColorMake(0,0,0,1);
+                auto render = [command renderCommandEncoderWithDescriptor:pass];
+                drawPaint(render, pipeline, uniforms, static_cast<uint8_t>(seed + i*37), nullptr);
+                [render endEncoding];
+                [command presentDrawable:drawable];
+                track(command, &counts, i, nullptr, nullptr, 0, true);
+                [command commit];
+                require(dispatch_semaphore_wait(counts.pairReady, dispatch_time(DISPATCH_TIME_NOW,
+                         5*NSEC_PER_SEC)) == 0, "图层绘制完成超时");
+                [command waitUntilCompleted];
+                require(!counts.errors && counts.completed == i+1 && counts.scheduled == i+1,
+                        "图层命令回调错误");
+                [CATransaction flush];
+                pumpWindow(.25);
+                const NSRect rect = window.frame;
+                const CGFloat scale = window.backingScaleFactor;
+                std::fprintf(stderr, "LAYER_FRAME index=%u x=%.0f y=%.0f size=%.0f\n", i,
+                             (NSMinX(rect)-NSMinX(window.screen.frame))*scale,
+                             (NSMaxY(window.screen.frame)-NSMaxY(rect))*scale,NSWidth(rect)*scale);
+                std::fflush(stderr);
+                pumpWindow(.95);
+            }
+    } @catch (NSException *exception) {
+        std::fprintf(stderr, "LAYER_ERROR %s\n", exception.reason.UTF8String);
+        return 0;
+    } @finally {
+        [window orderOut:nil];
+        [layer removeFromSuperlayer];
+        layer.device = nil;
+        [CATransaction flush];
+        pumpWindow(.15);
+    }
+    return counts.completed.load();
+}
 
 void exerciseTexture(id<MTLCommandQueue> queue, id<MTLBuffer> src, id<MTLBuffer> dst,
                      uint8_t seed, Counters &counts, bool present, PaintObjects &paint) {
@@ -874,6 +963,8 @@ uint64_t drawSession(id<MTLDevice> device, NSBundle *bundle, uint8_t seed, bool 
     std::fprintf(stderr, "METAL_NAME %s\n", device.name.UTF8String);
     auto queue = [device newCommandQueue];
     require(queue && queue.device == device && ![device newCommandQueue], "设备队列配额");
+    if ([[NSBundle.mainBundle objectForInfoDictionaryKey:@"TestDrawable"] boolValue])
+        return drawableWork(queue, seed);
     require(![device newBufferWithLength:capacity + 1 options:MTLResourceStorageModeShared],
             "设备缓冲上限");
     __attribute__((objc_precise_lifetime)) id<MTLBuffer> input = [device newBufferWithLength:capacity options:MTLResourceStorageModeShared];

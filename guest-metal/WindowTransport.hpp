@@ -166,26 +166,31 @@ class WindowTransport {
         size_t at = sizeof(cmd);
         auto first = field<RgfxOpHeader>(job, at);
         if (first.tag == RGFX_OP_ENCODER_BEGIN_RENDER) {
-            const bool draw = length == 808 || length == 968;
-            const bool read = length == 504 || length == 968;
-            ensure(first.len == 248 && (draw || length == 344 || length == 504), "渲染通道长度错误");
+            const bool waits = field<RgfxOpHeader>(job, at + first.len).tag == RGFX_OP_RENDER_WAIT_FOR_FENCE;
+            const auto start = at + first.len + (waits ? 24 : 0);
+            const bool draw = field<RgfxOpHeader>(job,start).tag == RGFX_OP_RENDER_SET_RENDER_PIPELINE_STATE;
+            const auto end = start + (draw ? 464u : 0u) + 32;
+            ensure(first.len == 248 && (end == length || end + 144 == length || end + 160 == length),
+                   "渲染通道长度错误");
             const auto attachment = field<RgfxRenderPassColorAttachment>(
                 job, at + sizeof(first) + sizeof(RgfxRenderPassDesc));
             job.texture = attachment.texture_obj_id;
             ensure(resources.hasTexture(job.texture), "未绑定颜色附件");
             if (draw) {
-                const auto binding = at + first.len + 24 + 16;
+                const auto binding = start + 16;
                 const auto op = field<RgfxOpHeader>(job, binding);
                 ensure(op.tag == RGFX_OP_RENDER_SET_VERTEX_BUFFER && op.len == 32, "顶点绑定错误");
                 job.src = locate(field<uint64_t>(job, binding + 8), field<uint64_t>(job, binding + 16), 1040);
             }
-            if (!read)
+            if (end == length)
                 return job;
-            at += draw ? 768 : 304;
+            at = end;
             first = field<RgfxOpHeader>(job, at);
         }
         ensure(first.tag == RGFX_OP_ENCODER_BEGIN_BLIT && first.len == 8, "缺少拷贝编码器");
-        at += sizeof(first) + (seq > 8 ? 16 : 0);
+        at += sizeof(first);
+        if (field<RgfxOpHeader>(job, at).tag == RGFX_OP_BLIT_WAIT_FOR_FENCE)
+            at += 16;
         auto op = field<RgfxOpHeader>(job, at);
         if (op.tag == RGFX_OP_BLIT_COPY_BUFFER_TO_TEXTURE) {
             ensure(!job.texture && op.len == 112 && !op.flags, "纹理上传长度错误");

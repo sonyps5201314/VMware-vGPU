@@ -377,9 +377,11 @@ impl Native {
                     validate_blit(&pool, ring.seq + 1, &data)?;
                     self.submit_blit(&mut ring, &data, out, None)?;
                 }
-                (5, 112 | 120 | 128 | 136 | 184 | 200 | 296 | 312 | 344 | 504 | 808 | 968)
-                    if metal =>
-                {
+                (
+                    5,
+                    112 | 120 | 128 | 136 | 184 | 200 | 296 | 312 | 320 | 344 | 464 | 480 | 504
+                    | 784 | 808 | 928 | 944 | 968,
+                ) if metal => {
                     let packet = objects.decode(ring.seq + 1, &data)?;
                     let id = packet.id;
                     for span in packet.src.iter().chain(packet.dst.iter()) {

@@ -93,6 +93,8 @@ def package(
     long_copies=False,
     publication=0,
     check_limits=False,
+    drawable=False,
+    framebuffer_only=False,
 ):
     from tahoe_ssh import command
 
@@ -130,6 +132,10 @@ def package(
         sftp.mkdir(app + part, 0o700)
     if provider:
         info["TestSeed"] = seed
+    if drawable:
+        check(provider and check_limits and not offscreen, "绘制层需要真实图形会话及设备")
+        info["TestDrawable"] = True
+        info["TestFramebufferOnly"] = framebuffer_only
     if check_limits:
         check(provider and native_base, "设备限制初始化需要 Apple 设备基类")
         info["TestLimits"] = True

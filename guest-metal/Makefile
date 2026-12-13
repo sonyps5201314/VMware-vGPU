@@ -38,13 +38,17 @@ build/JKWindow.bundle/Contents/MacOS/JKWindow: $(DEVICE_INPUTS) JKWindow.plist
 	$(CXX) -arch $(ARCH) $(CXXFLAGS) $(OBJCXXFLAGS) $(PROTOCOL_QUIET) -bundle \
 		$(CORE_OBJ_ARCH) $(WRAP_OBJ_ARCH) Device.mm $(FRAMEWORKS) -framework CoreVideo -o $@
 
-build/JKIOGPU.bundle/Contents/MacOS/JKIOGPU: $(DEVICE_INPUTS) JKIOGPU.plist
+build/JKCommands.o: JKCommands.mm
+	@mkdir -p $(@D)
+	$(CXX) -arch $(ARCH) $(CXXFLAGS) $(OBJCXXFLAGS) $(SDK_COMPAT) $(PROTOCOL_FLAGS) -c $< -o $@
+
+build/JKIOGPU.bundle/Contents/MacOS/JKIOGPU: $(DEVICE_INPUTS) JKIOGPU.plist build/JKCommands.o
 	@mkdir -p $(@D)
 	plutil -lint JKIOGPU.plist
 	cp JKIOGPU.plist build/JKIOGPU.bundle/Contents/Info.plist
 	$(CXX) -arch $(ARCH) $(CXXFLAGS) $(OBJCXXFLAGS) $(PROTOCOL_QUIET) -bundle \
 		-DJK_IOGPU_BASE=1 -DJKWindowDevice=JKIOGPUDevice \
-		$(CORE_OBJ_ARCH) $(WRAP_OBJ_ARCH) Device.mm $(FRAMEWORKS) $(PRIVFW) -framework CoreVideo -o $@
+		$(CORE_OBJ_ARCH) $(filter-out %/RgfxCommandObjects.o,$(WRAP_OBJ_ARCH)) build/JKCommands.o Device.mm $(FRAMEWORKS) $(PRIVFW) -framework CoreVideo -o $@
 
 build/bundle-check: BundleCheck.m
 	@mkdir -p $(@D)

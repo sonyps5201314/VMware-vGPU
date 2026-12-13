@@ -1,6 +1,7 @@
 """在临时目录构建 Reims 原生 Metal 对象和插件，在独立进程中验收队列与系统枚举。"""
 
 import argparse
+import io
 import json
 import plistlib
 import re
@@ -73,6 +74,18 @@ HEADERS = (
 )
 
 
+def drawable_source(source):
+    # 只扩展本项目编译的命令缓冲，保留原始 Reims.bundle 作对照。
+    anchor = b'#import "RgfxCommandObjects.h"'
+    present = b"\tRgfxCommandQueue *queue = _queue;\n\t[queue rgfxNotePresents];"
+    check(source.count(anchor) == 1 and source.count(present) == 1, "上游命令缓冲结构已变化")
+    return source.replace(
+        anchor,
+        anchor
+        + b"\nextern bool jkPresent(id<MTLCommandBuffer>, id<MTLDrawable>, void (^)(id<MTLDrawable>));",
+    ).replace(present, b"\tif (jkPresent(self, drawable, present))\n\t\treturn;\n" + present)
+
+
 def archive(path):
     paths = [
         "guest/bundle/Makefile",
@@ -91,6 +104,13 @@ def archive(path):
         ["git", "archive", "--format=tar", "-o", path, REV, "--", *paths], cwd=UPSTREAM, check=True
     )
     with tarfile.open(path, "a") as tar:
+        raw = subprocess.check_output(
+            ["git", "show", REV + ":guest/bundle/src/RgfxCommandObjects.mm"], cwd=UPSTREAM
+        )
+        patched = drawable_source(raw)
+        meta = tarfile.TarInfo("guest/bundle/JKCommands.mm")
+        meta.size, meta.mode, meta.mtime = len(patched), 0o644, int(path.stat().st_mtime)
+        tar.addfile(meta, io.BytesIO(patched))
         for name in WRAPPERS:
             dest = "vgpu.mk" if name == "Makefile" else name
             tar.add(ROOT / "guest-metal" / name, "guest/bundle/" + dest, recursive=False)

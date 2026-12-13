@@ -1,6 +1,7 @@
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #import <IOSurface/IOSurface.h>
+#import <QuartzCore/CAMetalLayer.h>
 #import "JKMetalSession.h"
 #include "RgfxCaps.hpp"
 #include <CommonCrypto/CommonDigest.h>
@@ -42,6 +43,89 @@
 #include <unistd.h>
 
 @class JKWindowDevice;
+
+#if JK_IOGPU_BASE
+static size_t readbackPitch(NSUInteger width) {
+    return (width * 4 + 255) & ~size_t{255};
+}
+
+@interface JKSurfaceTexture : RgfxTexture
+@property(nonatomic,strong) id<MTLBuffer> readback;
+- (void)attachSurface:(IOSurfaceRef)surface;
+- (BOOL)copyToSurface;
+@end
+
+@implementation JKSurfaceTexture {
+    IOSurfaceRef _backing;
+}
+- (void)attachSurface:(IOSurfaceRef)surface {
+    _backing = (IOSurfaceRef)CFRetain(surface);
+}
+- (IOSurfaceRef)iosurface { return _backing; }
+- (NSUInteger)iosurfacePlane { return 0; }
+- (BOOL)copyToSurface {
+    const auto row = self.width * 4;
+    const auto pitch = readbackPitch(self.width);
+    const auto stride = IOSurfaceGetBytesPerRow(_backing);
+    if (!_readback || !_readback.contents || pitch * self.height != _readback.length ||
+        IOSurfaceLock(_backing, 0, nullptr) != kIOReturnSuccess)
+        return NO;
+    auto *dst = static_cast<uint8_t *>(IOSurfaceGetBaseAddress(_backing));
+    auto *src = static_cast<const uint8_t *>(_readback.contents);
+    if (dst)
+        for (NSUInteger y = 0; y < self.height; ++y)
+            std::memcpy(dst + y * stride, src + y * pitch, row);
+    if (IOSurfaceUnlock(_backing, 0, nullptr) != kIOReturnSuccess || !dst)
+        return NO;
+    uint8_t hash[CC_SHA256_DIGEST_LENGTH];
+    CC_SHA256_CTX sha;
+    CC_SHA256_Init(&sha);
+    for (NSUInteger y = 0; y < self.height; ++y)
+        CC_SHA256_Update(&sha, src + y * pitch, static_cast<CC_LONG>(row));
+    CC_SHA256_Final(hash, &sha);
+    std::fprintf(stderr, "LAYER_COPY surface=%u bytes=%zu sha256=", IOSurfaceGetID(_backing),
+                 size_t(row * self.height));
+    for (auto b : hash)
+        std::fprintf(stderr, "%02x", b);
+    std::fprintf(stderr, "\n");
+    return YES;
+}
+- (void)dealloc {
+    if (_backing) {
+        std::fprintf(stderr, "LAYER_RELEASE surface=%u\n", IOSurfaceGetID(_backing));
+        CFRelease(_backing);
+        _backing = nullptr;
+    }
+}
+@end
+
+bool jkPresent(id<MTLCommandBuffer> command, id<MTLDrawable> drawable,
+               void (^present)(id<MTLDrawable>)) {
+    if (![drawable respondsToSelector:@selector(texture)])
+        return false;
+    id<MTLTexture> target = [(id<CAMetalDrawable>)drawable texture];
+    if (![target isKindOfClass:JKSurfaceTexture.class])
+        return false;
+    auto *texture = (JKSurfaceTexture *)target;
+    id<MTLBuffer> buffer = texture.readback;
+    if (texture.device != command.device || !buffer)
+        [NSException raise:NSInvalidArgumentException format:@"图层与命令缓冲不属于同一设备"];
+    id<MTLBlitCommandEncoder> blit = [command blitCommandEncoder];
+    [blit copyFromTexture:texture sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0,0,0)
+               sourceSize:MTLSizeMake(texture.width,texture.height,1)
+                 toBuffer:buffer destinationOffset:0 destinationBytesPerRow:readbackPitch(texture.width)
+    destinationBytesPerImage:buffer.length];
+    [blit endEncoding];
+    // 虚拟 GPU 必须先完成回读，显示服务器才能使用这张 IOSurface。
+    [command addCompletedHandler:^(id<MTLCommandBuffer> done) {
+        if (done.status == MTLCommandBufferStatusCompleted && !done.error && [texture copyToSurface])
+            present(drawable);
+        else
+            std::fprintf(stderr, "LAYER_PRESENT_FAILED\n");
+    }];
+    return true;
+}
+#endif
 
 namespace {
 constexpr size_t capacity = 65536;
@@ -627,6 +711,57 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
                                              device:self serializer:&_ctx->serializer];
     }
 }
+
+#if JK_IOGPU_BASE
+- (id<MTLTexture>)newTextureWithDescriptor:(MTLTextureDescriptor *)desc
+                                iosurface:(IOSurfaceRef)surface plane:(NSUInteger)plane {
+    if (!_queue || !surface || !desc || ![desc respondsToSelector:@selector(isDrawable)] ||
+        ![(id<RgfxMetalTextureDescriptor>)desc isDrawable])
+        return nil;
+    const size_t w = desc.width, h = desc.height;
+    const size_t stride = IOSurfaceGetBytesPerRow(surface);
+    std::fprintf(stderr, "LAYER_SURFACE id=%u width=%zu height=%zu format=%zu stride=%zu plane=%zu "
+                 "tex_usage=%zu options=%zu mode=%zu type=%zu fourcc=%u bpe=%zu planes=%zu bytes=%zu\n",
+                 IOSurfaceGetID(surface), w,h,size_t(desc.pixelFormat),stride,size_t(plane),
+                 size_t(desc.usage),size_t(desc.resourceOptions),size_t(desc.storageMode),
+                 size_t(desc.textureType),IOSurfaceGetPixelFormat(surface),IOSurfaceGetBytesPerElement(surface),
+                 IOSurfaceGetPlaneCount(surface),IOSurfaceGetAllocSize(surface));
+    if (!_ctx || !_ctx->connection.local || plane || !w || w > 128 || !h || h > 128 ||
+        IOSurfaceGetWidth(surface) != w || IOSurfaceGetHeight(surface) != h ||
+        IOSurfaceGetPlaneCount(surface) || IOSurfaceGetBytesPerElement(surface) != 4 ||
+        IOSurfaceGetPixelFormat(surface) != 0x42475241 || stride < 4*w ||
+        stride > IOSurfaceGetAllocSize(surface) / h ||
+        desc.pixelFormat != MTLPixelFormatBGRA8Unorm || desc.textureType != MTLTextureType2D ||
+        desc.sampleCount != 1 || desc.mipmapLevelCount != 1 || desc.depth != 1 || desc.arrayLength != 1)
+        return nil;
+    @synchronized(self) {
+        if (!_ctx->connection.resources().canCreateTexture())
+            return nil;
+        auto *host = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
+                                                                       width:w height:h mipmapped:NO];
+        host.storageMode = MTLStorageModePrivate;
+        host.usage = MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget;
+        id<MTLBuffer> buffer = [self newBufferWithLength:readbackPitch(w)*h options:MTLResourceStorageModeShared];
+        if (!buffer)
+            return nil;
+        const auto wire = rgfxTextureDescriptorFromMTL(host);
+        auto &serializer = _ctx->serializer;
+        const auto created = serializer.createTexture(wire, 0, 0, RgfxSerializer::kDefaultAddressAlign,
+                                                       w * h * 4);
+        if (!created.resource_id || serializer.refused(created))
+            return nil;
+        auto *texture = [[JKSurfaceTexture alloc] initWithObjId:created.obj_id
+                                                    gpuAddress:created.gpu_address
+                                                    resourceId:created.resource_id
+                                                    descriptor:rgfxTextureDescriptorFromMTL(desc)
+                                                        device:self serializer:&serializer];
+        [texture rgfxTakeDescriptor:desc];
+        [texture attachSurface:surface];
+        texture.readback = buffer;
+        return texture;
+    }
+}
+#endif
 
 - (id<MTLLibrary>)newLibraryWithData:(dispatch_data_t)data error:(NSError **)error {
     static const uint8_t supported[] = {

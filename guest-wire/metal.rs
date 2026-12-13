@@ -410,7 +410,8 @@ impl Table {
         Ok((body, span))
     }
 
-    fn render<'a>(&self, ops: &'a [u8], slot: usize) -> Result<(&'a [u8], Option<Span>, u64)> {
+    fn render<'a>(&self, ops: &'a [u8], encoder: u64) -> Result<(&'a [u8], Option<Span>, u64)> {
+        let slot = (encoder % 8) as usize;
         let pass = op(ops, ops::RGFX_OP_ENCODER_BEGIN_RENDER, 248)?;
         let (desc, pass) = ops::RgfxRenderPassDesc::read_from_prefix(pass)
             .map_err(|_| Error::other("渲染通道截断"))?;
@@ -452,6 +453,9 @@ impl Table {
             ops::render::RGFX_OP_RENDER_WAIT_FOR_FENCE,
             ops::render::RGFX_OP_RENDER_UPDATE_FENCE,
         ] {
+            if encoder < 8 && tag == RGFX_OP_RENDER_WAIT_FOR_FENCE {
+                continue;
+            }
             if tag == RGFX_OP_RENDER_UPDATE_FENCE
                 && tail.starts_with(&RGFX_OP_RENDER_SET_RENDER_PIPELINE_STATE.to_le_bytes())
             {
@@ -492,8 +496,7 @@ impl Table {
         let index = seq - 1 + self.extra_encoders;
         let render = ops.starts_with(&ops::RGFX_OP_ENCODER_BEGIN_RENDER.to_le_bytes());
         let (ops, uniforms, target) = if render {
-            require(index >= 8, "当前仅接受带有前序栅栏的渲染通道")?;
-            let (next, constants, id) = self.render(ops, (index % 8) as usize)?;
+            let (next, constants, id) = self.render(ops, index)?;
             (next, constants, Some(id))
         } else {
             (ops, None, None)
@@ -1047,17 +1050,22 @@ pub(crate) mod tests {
             append(&mut pass, tag, [QUEUE + 1, 3].as_bytes());
         }
         append(&mut pass, ops::RGFX_OP_ENCODER_END, &[]);
-        assert!(t.render(&pass, 0)?.0.is_empty());
-        assert!(t.render(&pass, 1).is_err());
+        let cold = [&pass[..248], &pass[272..]].concat();
+        assert!(t.render(&cold, 0)?.0.is_empty());
+        assert!(t.render(&cold, 1).is_err());
+        assert!(t.render(&cold, 8).is_err());
+        assert!(t.render(&pass, 0).is_err());
+        assert!(t.render(&pass, 8)?.0.is_empty());
+        assert!(t.render(&pass, 9).is_err());
         for at in [
             0, 8, 12, 20, 160, 168, 208, 212, 248, 256, 264, 272, 280, 288, 296,
         ] {
             let mut bad = pass.clone();
             bad[at] ^= 1;
-            assert!(t.render(&bad, 0).is_err(), "字段 {at}");
+            assert!(t.render(&bad, 8).is_err(), "字段 {at}");
         }
         pass[176..184].copy_from_slice(&f64::NAN.to_le_bytes());
-        assert!(t.render(&pass, 0).is_err());
+        assert!(t.render(&pass, 8).is_err());
         Ok(())
     }
 
