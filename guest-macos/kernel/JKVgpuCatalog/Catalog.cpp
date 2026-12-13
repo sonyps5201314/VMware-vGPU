@@ -83,7 +83,7 @@ class JKVgpuPublished final : public IOAccelerator {
     JKCatalogHistory *history = nullptr;
     void noteKey(const char *key, bool found) const;
 public:
-    bool configure(UInt32 type, JKCatalogHistory *log);
+    bool configure(UInt32 type, JKCatalogHistory *log, IOService *endpoint);
     using IOAccelerator::copyProperty;
     OSObject *copyProperty(const OSSymbol *key) const override;
     OSObject *copyProperty(const OSString *key) const override;
@@ -101,6 +101,7 @@ class JKPublicationClient final : public IOUserClient {
     IOService *display = nullptr;
     OSString *path = nullptr;
     OSNumber *index = nullptr;
+    bool selectDisplay();
     bool linkDisplay();
     void unlinkDisplay();
 public:
@@ -126,6 +127,48 @@ static bool number(IOService *service, const char *key, UInt32 value) {
     return ok;
 }
 
+static bool pciMode(UInt32 type) {
+    return type == JK_PUBLISH_PCI_DISPLAY || type == JK_PUBLISH_PCI_METAL;
+}
+
+static bool pciValue(IOService *device, const char *name, UInt32 expected) {
+    auto *value = device->copyProperty(name);
+    const auto *data = OSDynamicCast(OSData, value);
+    UInt32 word = 0;
+    if (data && data->getLength() == sizeof(word))
+        memcpy(&word, data->getBytesNoCopy(), sizeof(word));
+    OSSafeReleaseNULL(value);
+    return word == expected;
+}
+
+// 只使用当前显示器已经绑定的 PCI 父节点，不打开 PCI 设备或更改 VMwareGfx 的资源。
+static IOService *copyDisplayPCI(IOService *framebuffer) {
+    auto *graphics = framebuffer->copyParentEntry(gIOServicePlane);
+    if (!graphics)
+        return nullptr;
+    auto *parent = graphics->metaCast("VMwareGfx") ? graphics->copyParentEntry(gIOServicePlane) : nullptr;
+    graphics->release();
+    auto *pci = OSDynamicCast(IOService, parent);
+    if (!pci || pci->isInactive() || !pci->metaCast("IOPCIDevice") ||
+        !pciValue(pci, "vendor-id", 0x15ad) || !pciValue(pci, "device-id", 0x0405) ||
+        !pciValue(pci, "class-code", 0x030000)) {
+        OSSafeReleaseNULL(parent);
+        return nullptr;
+    }
+    auto *children = pci->getChildIterator(gIOServicePlane);
+    bool available = children != nullptr;
+    if (children) {
+        while (auto *child = children->getNextObject())
+            if (child->metaCast("IOAccelerator"))
+                available = false;
+        available &= children->isValid();
+        children->release();
+    }
+    if (!available)
+        OSSafeReleaseNULL(pci);
+    return pci;
+}
+
 bool JKVgpuCatalog::start(IOService *provider) {
     if (!provider || !provider->metaCast(JK_SERVICE) || !number(provider, JK_ABI_KEY, JK_ABI) ||
         !number(provider, JK_SIZE_KEY, JK_WINDOW_SIZE) || !IOService::start(provider))
@@ -144,7 +187,7 @@ IOReturn JKVgpuCatalog::newUserClient(task_t owner, void *security, UInt32 type,
         return kIOReturnBadArgument;
     *handler = nullptr;
     if (type != JK_ATTACH_ONLY && type != JK_PUBLISH_IOKIT && type != JK_PUBLISH_METAL &&
-        type != JK_PUBLISH_DISPLAY && type != JK_PUBLISH_METAL_DISPLAY)
+        type != JK_PUBLISH_DISPLAY && type != JK_PUBLISH_METAL_DISPLAY && !pciMode(type))
         return kIOReturnUnsupported;
     if (IOUserClient::clientHasPrivilege(owner, kIOClientPrivilegeAdministrator) != kIOReturnSuccess)
         return kIOReturnNotPrivileged;
@@ -199,7 +242,7 @@ static IOService *findBackend(IOService *bridge) {
 }
 
 // 只关联唯一且尚无加速器的 VMware 显示器。不改显示模式、显存或已有的路由。
-bool JKPublicationClient::linkDisplay() {
+bool JKPublicationClient::selectDisplay() {
     auto *match = IOService::serviceMatching("IOFramebuffer");
     if (!match)
         return false;
@@ -213,6 +256,11 @@ bool JKPublicationClient::linkDisplay() {
         display = fb;
     }
     iter->release();
+    return display && !display->isInactive() && !display->getProperty("IOAccelTypes") &&
+           !display->getProperty("IOAccelIndex");
+}
+
+bool JKPublicationClient::linkDisplay() {
     if (!display || display->isInactive() || display->getProperty("IOAccelTypes") ||
         display->getProperty("IOAccelIndex"))
         return false;
@@ -246,33 +294,41 @@ void JKPublicationClient::unlinkDisplay() {
 }
 
 bool JKPublicationClient::publish(IOService *bridge, UInt32 type) {
-    IOService *parent = findBackend(bridge);
-    if (!parent)
+    auto *endpoint = findBackend(bridge);
+    if (!endpoint)
         return false;
+    const bool link = pciMode(type) || type == JK_PUBLISH_DISPLAY || type == JK_PUBLISH_METAL_DISPLAY;
+    if (link && !selectDisplay()) {
+        unlinkDisplay();
+        endpoint->release();
+        return false;
+    }
+    IOService *pci = pciMode(type) ? copyDisplayPCI(display) : nullptr;
+    IOService *parent = pciMode(type) ? pci : endpoint;
     auto *child = new JKVgpuPublished;
     history = new JKCatalogHistory;
-    if (child && history && child->init() && history->prepare(type) &&
-        child->configure(type, history) && child->attach(parent)) {
+    if (parent && child && history && child->init() && history->prepare(type) &&
+        child->configure(type, history, endpoint) && child->attach(parent)) {
         if (child->start(parent)) {
             device = child;
             // IORegistry 在首次附加后才分配编号。
             history->bind(child->getRegistryEntryID());
-            if ((type == JK_PUBLISH_DISPLAY || type == JK_PUBLISH_METAL_DISPLAY) && !linkDisplay()) {
-                unlinkDisplay();
+            if (link && !linkDisplay()) {
                 child->terminate();
-                OSSafeReleaseNULL(device);
-                parent->release();
-                return false;
-            }
-            if (type != JK_ATTACH_ONLY)
+                device = nullptr;
+            } else if (type != JK_ATTACH_ONLY) {
                 device->registerService();
+            }
         } else {
             child->detach(parent);
         }
     }
-    parent->release();
-    if (!device)
+    OSSafeReleaseNULL(pci);
+    endpoint->release();
+    if (!device) {
+        unlinkDisplay();
         OSSafeReleaseNULL(child);
+    }
     return device != nullptr;
 }
 
@@ -311,29 +367,31 @@ IOReturn JKPublicationClient::externalMethod(uint32_t selector, IOExternalMethod
     return kIOReturnSuccess;
 }
 
-bool JKVgpuPublished::configure(UInt32 type, JKCatalogHistory *log) {
+bool JKVgpuPublished::configure(UInt32 type, JKCatalogHistory *log, IOService *endpoint) {
+    if (!endpoint || !endpoint->metaCast(JK_METAL_SERVICE) || endpoint->isInactive() ||
+        !number(endpoint, JK_ABI_KEY, JK_ABI) || !number(endpoint, JK_SIZE_KEY, JK_WINDOW_SIZE))
+        return false;
+    endpoint->retain();
+    backend = endpoint;
     log->retain();
     history = log;
     setName(JK_PUBLISHED);
     if (!setProperty("IOMatchCategory", "IOAccelerator") ||
-        !setProperty("IOProviderClass", JK_METAL_SERVICE) ||
+        !setProperty("IOProviderClass", pciMode(type) ? "IOPCIDevice" : JK_METAL_SERVICE) ||
+        (pciMode(type) && !setProperty(JK_METAL_BACKEND, backend->getRegistryEntryID(), 64)) ||
         !setProperty("CFBundleIdentifier", "local.jk.JKVgpuCatalog") ||
         !setProperty("JKPublicationMode", type, 32) ||
         !setProperty(JK_ABI_KEY, JK_ABI, 32) || !setProperty(JK_SIZE_KEY, JK_WINDOW_SIZE, 32))
         return false;
-    return (type != JK_PUBLISH_METAL && type != JK_PUBLISH_METAL_DISPLAY) ||
+    return (type != JK_PUBLISH_METAL && type != JK_PUBLISH_METAL_DISPLAY && type != JK_PUBLISH_PCI_METAL) ||
            (setProperty("MetalPluginName", JK_PLUGIN_NAME) &&
             setProperty("MetalPluginClassName", JK_PLUGIN_CLASS));
 }
 
 bool JKVgpuPublished::start(IOService *provider) {
-    if (!provider || !provider->metaCast(JK_METAL_SERVICE) || provider->isInactive() ||
-        !number(provider, JK_ABI_KEY, JK_ABI) || !number(provider, JK_SIZE_KEY, JK_WINDOW_SIZE) ||
-        !IOAccelerator::start(provider))
-        return false;
-    provider->retain();
-    backend = provider;
-    return true;
+    return provider && !provider->isInactive() && backend && !backend->isInactive() &&
+           (provider == backend || provider->metaCast("IOPCIDevice")) &&
+           IOAccelerator::start(provider);
 }
 
 void JKVgpuPublished::free() {
