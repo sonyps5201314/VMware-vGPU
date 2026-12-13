@@ -1,0 +1,34 @@
+{
+  "mode": "Windows loopback",
+  "protocol": "RGFX06",
+  "client_sha256": "197fe986c0bf797675b17c989f5753f0d6e29e304c02447bb2109e055a425ef7",
+  "host_sha256": "172593a540b95dd00c6f89fc72d1690d07c0a9ecf22e13e0e3cc9e074ed56674",
+  "six_frames": {
+    "seed": 97,
+    "frames": 6,
+    "pixel_bytes": 265548,
+    "rect_bytes": 48,
+    "full_bytes": 393216,
+    "zero_updates": 1,
+    "texture_bytes": 68940,
+    "original_texture_sha256": null,
+    "returned_texture_sha256": "89a2e216865e10f0ebdc3fbbeb85f24cc40c8c223f436ddc327feac333787774",
+    "gpu_sha256": "36e9289a4d5591775e634db7d4f804ae7a59850c77cbe6298bb961d296b54ad3",
+    "received_sha256": "36e9289a4d5591775e634db7d4f804ae7a59850c77cbe6298bb961d296b54ad3",
+    "preview_sha256": "a1c48dc5cd0598083c95f1c4560e6054c06dca7a5be8aef140daa45fd45f7c39"
+  },
+  "stream": {
+    "seed": 106,
+    "frames": 303,
+    "pixel_bytes": 1822496,
+    "rect_bytes": 2424,
+    "full_bytes": 19857408,
+    "zero_updates": 59,
+    "texture_bytes": 1625888,
+    "original_texture_sha256": "513cdc06bfd89bffa5db7b9247b73616bcca7d4b12815c83d73fe4f323ab3051",
+    "returned_texture_sha256": "513cdc06bfd89bffa5db7b9247b73616bcca7d4b12815c83d73fe4f323ab3051",
+    "gpu_sha256": "d4d701c01b1a5d6dca4457e038b4fe42dc0f6ac1aef7e4008e50a68c5bee8cf7",
+    "received_sha256": "d4d701c01b1a5d6dca4457e038b4fe42dc0f6ac1aef7e4008e50a68c5bee8cf7",
+    "preview_sha256": "8f57e3a86485e35d6eb190077ad55eb69b1c2b33b2f34cbb60dc1775116b095c"
+  }
+}
