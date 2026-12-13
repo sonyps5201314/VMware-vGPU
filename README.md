@@ -2,7 +2,17 @@
 
 在 Windows Workstation 上验证 macOS 26 客体向独立 Reims 后端提交 Metal 工作的可行性。
 
-**Intel macOS Tahoe 26.7.3（25G342）上的测试应用已通过 Windows Reims 后端在 RTX 4060 Laptop GPU 绘制并呈现 1080p 图层。** 系统默认 Metal 设备、主显示器的 Metal 设备关联及 WindowServer GPU 合成仍待实现。
+**Intel macOS Tahoe 26.7.3（25G342）在限时发布期间已能用系统 Metal API 发现 RTX 4060 Laptop GPU，独立桌面应用通过默认设备绘制并呈现了 1080p 图层。** 此次使用临时安装的插件。主显示器 Metal 关联、持续可用性、普通第三方应用兼容性和 WindowServer 合成仍待验证或实现。
+
+## 2026-12-14 系统枚举和无自带插件的应用
+
+在 `c0d9984` 的[实机验收](evidence/2026-12-14/system-metal/passed.json)中，临时安装了前一轮主屏验收的同版 JKIOGPU，并通过有超时的控制连接单独发布 Metal 发现属性。普通的 `iokit` 和 `display` 模式均不设置这些属性。没有修改系统的签名或库验证设置。
+
+- [纯系统 API 客户端](guest-metal/SystemClient.m)只链接系统框架。发布前、期间、撤销后分别运行，设备数为 [0](evidence/2026-12-14/system-metal/control.txt)、[1](evidence/2026-12-14/system-metal/active.txt)、[0](evidence/2026-12-14/system-metal/after.txt)。发布时，`MTLCopyAllDevices` 和 `MTLCreateSystemDefaultDevice` 返回同一编号 4294969464，三次缓冲复制共核对 49,152 字节。
+- 另一个[桌面应用](guest-metal/SystemLayer.mm)没有自带插件，通过 `MTLCreateSystemDefaultDevice` 获取设备。[客体日志](evidence/2026-12-14/system-metal/layer/client.txt)与[宿主日志](evidence/2026-12-14/system-metal/host.txt)对应 3 次提交、12 次绘制和 48 块回读。[VIX 桌面区域](evidence/2026-12-14/system-metal/layer/screen.json)共 6,220,800 像素全部相符。这两个应用由本项目编写。
+- 本次发布用时 5.2132 秒。系统默认设备可用时，`CGDirectDisplayCopyCurrentMetalDevice` 仍为空。WindowServer PID 保持 203，[系统日志](evidence/2026-12-14/system-metal/windowserver.json)明确记录了对本次 ad hoc 插件的 Library Validation 拒绝。详见 [Apple 的库验证规则](https://developer.apple.com/library/archive/documentation/Security/Conceptual/CodeSigningGuide/Procedures/Procedures.html)。退出后已移除插件和临时节点，驱动客户端为零。
+
+专用验收脚本为 `scripts/tahoe_system_metal.py`。传入账号、主机指纹和 `--build` 指向 artifacts 内通过主屏回归的构建目录名，并显式选择 `--temporary-system-trial`。脚本先检查 SHA-256。实验会临时改变全局设备枚举，有图形会话退出风险，只在专用测试机上进行。报告中 `host_binary_sha256` 对应 Windows 程序，`host_sha256` 对应本次宿主日志。
 
 ## 2026-12-14 从主屏找到加速器
 
@@ -28,7 +38,7 @@
 
 复测使用 `scripts/tahoe_drawable.py` 和 `scripts/tahoe_provider.py --sessions 2 --parallel-sessions 4`，均按交接文档传入测试账号和主机指纹。两次串行、四路并发和[第 4 路在第 64 次完成后退出](evidence/2026-12-14/wide-op9/regression/parallel/abandon/provider.txt)通过，余下三路均继续提交并独立回收。
 
-## 设备发现与系统插件实测
+## 2026-12-13 设备发现与系统插件实测
 
 在 Intel macOS Tahoe 26.7.3 上，通用 IOKit 客户端已经能在测试期间发现本项目发布的 `IOAccelerator`。独立绘图应用可以经这个端口、Apple `IOGPUMetalDevice` 基类和自带的 JKIOGPU 插件使用 Windows GPU。**系统默认 Metal 设备仍为空，WindowServer 未获得 GPU 合成加速。**
 
