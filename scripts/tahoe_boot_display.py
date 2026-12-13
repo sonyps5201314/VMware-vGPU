@@ -13,7 +13,7 @@ from datetime import datetime
 from pathlib import Path
 
 from prepare_tahoe import CACHE, ROOT, check, digest
-from tahoe_catalog import CATALOG_HEADER, MODES, exposed, validate_access
+from tahoe_catalog import CATALOG_HEADER, MODES, PCI_MODES, exposed, validate_access
 from tahoe_driver import Guest, driver_config, exclusive, staging, write
 from tahoe_launchd import CTL, PARENT, loaded, owned
 from tahoe_multiplex import owners
@@ -44,7 +44,7 @@ def check_file(g, s, path, expected):
     )
 
 
-def compile_study(g, s, base, folder):
+def compile_study(g, s, base, folder, pci=False):
     sources = {}
     for src in [ROOT / "guest-metal/CatalogControl.c", CATALOG_HEADER]:
         dst = base + "/" + src.name
@@ -62,7 +62,7 @@ def compile_study(g, s, base, folder):
         "-Wall",
         "-Wextra",
         "-Werror",
-        "-DJK_BOOT_DISPLAY=1",
+        "-DJK_BOOT_DISPLAY=2" if pci else "-DJK_BOOT_DISPLAY=1",
         base + "/CatalogControl.c",
         "-framework",
         "IOKit",
@@ -76,7 +76,7 @@ def compile_study(g, s, base, folder):
     return sources
 
 
-def arm(g, s, cfg, folder):
+def arm(g, s, cfg, folder, *, pci=False):
     name, bundle, _, target, _ = driver_config("catalog")
     driver = g.observe(s, name, bundle, target)
     check(
@@ -117,7 +117,8 @@ def arm(g, s, cfg, folder):
     }
     data = plistlib.dumps(spec)
     with staging(g.ssh, s) as base:
-        info["sources"] = compile_study(g, s, base, folder)
+        info["mode"] = "pci-display" if pci else "display"
+        info["sources"] = compile_study(g, s, base, folder, pci)
         with s.open(base + "/job.plist", "wx") as f:
             f.write(data)
         g.read("/usr/bin/plutil", "-lint", base + "/job.plist")
@@ -183,8 +184,10 @@ def verify(folder):
     snaps = [r for r in rows if "entry" in r]
     check(len(snaps) == 17, "驱动快照缺失")
     entry = snaps[0]["entry"]
+    mode = info.get("mode", "display")
+    check(mode in ("display", "pci-display"), "开机观察只允许无插件显示模式")
     for r in snaps:
-        validate_access(r, entry, MODES["display"])
+        validate_access(r, entry, (MODES | PCI_MODES)[mode])
     final = snaps[-1]
     check(not final["pending"] and not final["dropped"], "最终记录有遗漏")
     phases = [r for r in rows if "ws" in r]
@@ -257,6 +260,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--user")
     parser.add_argument("--host-key")
+    parser.add_argument("--pci", action="store_true", help="在 VMware 显示控制器下挂接加速器")
     option = parser.add_mutually_exclusive_group(required=True)
     option.add_argument(
         "--arm-for-next-boot",
@@ -290,5 +294,5 @@ if __name__ == "__main__":
             if args.collect:
                 print(json.dumps(collect(g, s, folder), indent=2))
             else:
-                arm(g, s, cfg, folder)
+                arm(g, s, cfg, folder, pci=args.pci)
                 print("已部署，下次启动后使用 --collect", folder.name)

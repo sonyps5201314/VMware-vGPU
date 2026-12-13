@@ -29,7 +29,13 @@ from tahoe_ssh import command, guest_info, session
 from vmnet_metal import package, select_peer
 
 MODES = {"attach": 0x4A4B1000, "iokit": 0x4A4B1001, "display": 0x4A4B1003}
-SYSTEM_MODES = {"trial": 0x4A4B1002, "trial-display": 0x4A4B1004, "serve-display": 0x4A4B1004}
+PCI_MODES = {"pci-display": 0x4A4B1005}
+SYSTEM_MODES = {
+    "trial": 0x4A4B1002,
+    "trial-display": 0x4A4B1004,
+    "serve-display": 0x4A4B1004,
+    "serve-pci": 0x4A4B1006,
+}
 PUBLIC = "JKVgpuPublished"
 
 
@@ -110,6 +116,7 @@ def exposed(g):
                 "IOObjectClass",
                 "IORegistryEntryID",
                 "IOProviderClass",
+                "JKMetalBackend",
                 "JKPublicationMode",
                 "IOMatchCategory",
                 "MetalPluginName",
@@ -131,9 +138,15 @@ def wait_node(g, mode):
         if present and mode:
             check(len(present) == 1 and present[0]["IOObjectClass"] == PUBLIC, "临时设备不唯一")
             item = present[0]
+            pci = mode in ("pci-display", "serve-pci")
             check(
-                item["JKPublicationMode"] == (MODES | SYSTEM_MODES)[mode]
-                and item["IOProviderClass"] == "JKVgpuMetal"
+                item["JKPublicationMode"] == (MODES | PCI_MODES | SYSTEM_MODES)[mode]
+                and item["IOProviderClass"] == ("IOPCIDevice" if pci else "JKVgpuMetal")
+                and (
+                    item["JKMetalBackend"] == g.registry("JKVgpuMetal")["entry"]
+                    if pci
+                    else item["JKMetalBackend"] is None
+                )
                 and item["JKWindowABI"] == 1
                 and item["JKWindowSize"] == 393216
                 and item["IOMatchCategory"] == "IOAccelerator",
@@ -199,7 +212,7 @@ def publication(g, base, mode, state, *, observe=False):
         if not first:
             raise RuntimeError("控制连接未开启 " + err.read(384).decode(errors="replace"))
         state["lease"] = fields(first.encode(), b"CATALOG_OPEN")
-        expected = (MODES | SYSTEM_MODES)[mode]
+        expected = (MODES | PCI_MODES | SYSTEM_MODES)[mode]
         check(state["lease"]["mode"] == expected, "控制连接模式错误")
         state["node"] = wait_node(g, mode)
         print(mode, state["node"], flush=True)
@@ -217,7 +230,7 @@ def publication(g, base, mode, state, *, observe=False):
 
         if observe:
             access("published")
-        if mode == "serve-display":
+        if mode in ("serve-display", "serve-pci"):
 
             def renew():
                 src.write(b"P")
