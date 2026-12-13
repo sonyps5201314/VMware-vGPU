@@ -1,0 +1,94 @@
+{
+  "guest": {
+    "ProductName": "macOS",
+    "ProductVersion": "26.7.3",
+    "BuildVersion": "25G342",
+    "arch": "x86_64"
+  },
+  "boot": "EE20AABE-1207-4351-B4C3-AEFF099CFB9F",
+  "drivers": [
+    {
+      "name": "AppleParavirtGPU.kext",
+      "id": "com.apple.driver.AppleParavirtGPU",
+      "version": "15.0.0",
+      "arch": "",
+      "matches": [
+        {
+          "IOClass": "AppleParavirtGPUControl",
+          "IOPCIMatch": "0xEEEE106B",
+          "IOProviderClass": "IOPCIDevice"
+        }
+      ]
+    },
+    {
+      "name": "AppleParavirtGPUIOGPUFamily.kext",
+      "id": "com.apple.driver.AppleParavirtGPUIOGPUFamily",
+      "version": "15.0.0",
+      "arch": "",
+      "matches": [
+        {
+          "IOClass": "AppleParavirtGPU",
+          "IONameMatch": "paravirtualizedgraphics,gpu",
+          "IOProviderClass": "AppleARMIODevice",
+          "MetalPluginName": "AppleParavirtGPUMetalIOGPUFamily"
+        }
+      ]
+    },
+    {
+      "name": "AppleVirtualGraphics.kext",
+      "id": "com.apple.driver.AppleVirtualGraphics",
+      "version": "248.160.1",
+      "arch": "",
+      "matches": [
+        {
+          "IOClass": "AppleBochVGAFB",
+          "IOPCIPrimaryMatch": "0x11111234&0xFFFFFFFF",
+          "IOProviderClass": "IOPCIDevice"
+        },
+        {
+          "IOClass": "AppleCirrusGD5446FB",
+          "IOPCIPrimaryMatch": "0x00001013&0x0000FFFF",
+          "IOProviderClass": "IOPCIDevice"
+        }
+      ]
+    },
+    {
+      "name": "AppleParavirtGPUMetal.bundle",
+      "id": "com.apple.driver.AppleParavirtGPUMetal",
+      "version": "64.5",
+      "arch": "x86_64 arm64e",
+      "matches": []
+    },
+    {
+      "name": "AppleParavirtGPUMetalIOGPUFamily.bundle",
+      "id": "com.apple.driver.AppleParavirtGPUMetalIOGPUFamily",
+      "version": "64.5",
+      "arch": "x86_64 arm64e",
+      "matches": []
+    }
+  ],
+  "attached": {
+    "AppleParavirtGPU": false,
+    "AppleVirtualGraphics": false,
+    "IOGPU": false,
+    "VMwareFramebuffer": true
+  },
+  "checked_after_cold": {
+    "boot": "0C6F2BC2-EFB6-4CF5-A0BA-B9C2AFE36B5C",
+    "pci_display": [
+      {
+        "entry": 4294967874,
+        "id": "15ad:0405",
+        "class": "0x30000"
+      }
+    ],
+    "attached": {
+      "VMwareFramebuffer": true,
+      "AppleParavirtGPUControl": false,
+      "AppleParavirtGPU": false,
+      "AppleBochVGAFB": false,
+      "AppleCirrusGD5446FB": false,
+      "IOGPU": false
+    }
+  }
+}
