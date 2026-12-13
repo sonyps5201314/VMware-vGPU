@@ -54,3 +54,27 @@ def decide(target, observation, last=None):
     if aux == target:
         return "ready_to_load"
     return "awaiting_restart" if last and last["target"] == target else "not_in_collection"
+
+
+def validate_window(mode, client, host):
+    def check(ok, message):
+        if not ok:
+            raise ValueError(message)
+
+    check(mode in ("ram", "iokit"), "窗口类型错误")
+    lines = re.findall(
+        r"^WINDOW mode=(\w+) commands=(\d+) checked=(\d+) gpu_ns=(\d+)$", client, re.MULTILINE
+    )
+    check(
+        len(lines) == 1 and lines[0][:3] == (mode, "96", "3145728") and int(lines[0][3]) > 0,
+        "客户端未使用目标窗口或 GPU 计数不符",
+    )
+    check(
+        ("IOKit ABI=1 bytes=393216" in client.splitlines()) == (mode == "iokit"), "实际映射状态不符"
+    )
+    check(
+        host.splitlines().count("RGFX05 created=2 slots=2 submits=96 upload=65536 readback=3145728")
+        == 1,
+        "宿主计数不符",
+    )
+    return {"mode": mode, "commands": 96, "checked_bytes": 3145728, "gpu_ns": int(lines[0][3])}

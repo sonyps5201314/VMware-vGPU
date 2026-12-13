@@ -4,7 +4,7 @@ import json
 import unittest
 from pathlib import Path
 
-from driver_state import decide, identity, load_result
+from driver_state import decide, identity, load_result, validate_window
 
 DATA = Path(__file__).resolve().parents[1] / "evidence/2026-12-13/kext-probe"
 NAME = "local.jk.JKLoadProbe"
@@ -86,6 +86,22 @@ class DriverStateTests(unittest.TestCase):
             identity(line + "\n" + line, NAME)
         with self.assertRaises(ValueError):
             identity(NAME, NAME)
+
+    def test_heap_control_cannot_pass_iokit(self):
+        control = "WINDOW mode=ram commands=96 checked=3145728 gpu_ns=900256\nRGFXPASS\n"
+        host = "RGFX05 created=2 slots=2 submits=96 upload=65536 readback=3145728"
+        self.assertEqual(validate_window("ram", control, host)["commands"], 96)
+        with self.assertRaises(ValueError):
+            validate_window("iokit", control, host)
+        expected = control.replace("ram", "iokit")
+        with self.assertRaises(ValueError):
+            validate_window("iokit", expected, host)
+        expected += "IOKit ABI=1 bytes=393216\n"
+        self.assertEqual(validate_window("iokit", expected, host)["mode"], "iokit")
+        with self.assertRaises(ValueError):
+            validate_window("iokit", expected, host.replace("96", "95"))
+        with self.assertRaises(ValueError):
+            validate_window("iokit", expected.replace("900256", "0"), host)
 
 
 if __name__ == "__main__":

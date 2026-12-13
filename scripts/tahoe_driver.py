@@ -15,7 +15,7 @@ from contextlib import contextmanager, nullcontext
 from datetime import datetime
 
 import paramiko
-from driver_state import decide, identity, load_result
+from driver_state import decide, identity, load_result, validate_window
 from prepare_tahoe import CACHE, ROOT, check, digest
 from tahoe_probe import preflight
 from tahoe_ssh import command, guest_info, session
@@ -24,6 +24,7 @@ KERNEL = ROOT / "guest-macos/kernel"
 BASE = CACHE / "tahoe-driver"
 PROBE = "JKLoadProbe"
 PROBE_ID = "local.jk.JKLoadProbe"
+BRIDGE = "JKVgpuBridge"
 PROBE_EVIDENCE = ROOT / "evidence/2026-12-13/kext-probe/variant-builds.json"
 AUX = "/Library/KernelCollections/AuxiliaryKernelExtensions.kc"
 TRANSIENT = {
@@ -69,6 +70,60 @@ def probe_sources():
         return dict(variants())["version-only"]
     finally:
         sys.path.pop(0)
+
+
+def driver_config(kind):
+    if kind == "probe":
+        target = {"version": "1.0.1", **json.loads(PROBE_EVIDENCE.read_bytes())["version-only"]}
+        return PROBE, PROBE_ID, probe_sources(), target, "JKLoadProbe revision 2 ready"
+    check(kind == "bridge", "未知驱动")
+    src = KERNEL / BRIDGE
+    files = {
+        k: (src / k).read_bytes().replace(b"\r\n", b"\n")
+        for k in (
+            "Makefile",
+            "Bridge.cpp",
+            "Module.c",
+            "Info.plist",
+            "Window.h",
+            "WindowCheck.cpp",
+            "WindowGPU.cpp",
+        )
+    }
+    files["reims_graphics_wire.h"] = (
+        ROOT / "reims-vgpu/crates/reims-vgpu-graphics/include/reims_graphics_wire.h"
+    ).read_bytes()
+    return (
+        BRIDGE,
+        "local.jk.JKVgpuBridge",
+        files,
+        json.loads((src / "build.json").read_bytes()),
+        "JKVgpuBridge ABI 1 ready",
+    )
+
+
+def test_window(guest, sftp, folder, exe, mode):
+    import ssh_graphics
+
+    run = folder / mode
+    local = folder / "window-check"
+    sftp.get(exe, str(local))
+    check(
+        digest(local) == guest.read("/usr/bin/shasum", "-a", "256", exe).split()[0],
+        "窗口客户端摘要变化",
+    )
+    info = ssh_graphics.exchange(
+        guest.ssh, run, exe, [], mode="--gpu" if mode == "iokit" else "--ram-control"
+    )
+    info.update(
+        validate_window(
+            mode,
+            (run / "client.log").read_text(encoding="utf8"),
+            (run / "host.log").read_text(encoding="utf8", errors="replace"),
+        )
+    )
+    info["executable_sha256"] = digest(local)
+    return info
 
 
 def sha(data):
@@ -213,7 +268,9 @@ def build(guest, sftp, base, name, bundle, files, folder):
     rc, stdout, stderr = guest.execute(["/usr/bin/make", "-C", base, "check"], allow_failure=True)
     (folder / "build.log").write_text(stdout + stderr, encoding="utf8")
     check(
-        not rc and "warning:" not in stderr and "error:" not in stderr.lower(),
+        not rc
+        and "warning:" not in (stdout + stderr).lower()
+        and "error:" not in (stdout + stderr).lower(),
         "编译或检查失败，见 build.log",
     )
     source = base + f"/build/{name}.kext"
@@ -273,6 +330,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--user", required=True)
     parser.add_argument("--host-key", required=True)
+    parser.add_argument("--driver", choices=["probe", "bridge"], default="probe")
     parser.add_argument("action", choices=["build", "status", "deploy", "resume"])
     parser.add_argument(
         "--regress", action="store_true", help="运行后自动验收 Metal 队列、图像回传和 Aqua 状态"
@@ -299,8 +357,7 @@ def main():
         ).strip(),
         "observations": [],
     }
-    name, bundle, files = PROBE, PROBE_ID, probe_sources()
-    target = {"version": "1.0.1", **json.loads(PROBE_EVIDENCE.read_bytes())["version-only"]}
+    name, bundle, files, target, marker = driver_config(opts.driver)
     report.update(bundle=bundle, target=target, sources={k: sha(v) for k, v in files.items()})
     journal = BASE / (sha((opts.host_key + bundle + target["uuid"]).encode()) + ".json")
     login = getpass.getpass("Tahoe local account: ")
@@ -331,11 +388,15 @@ def main():
                 connecting = False
                 if compiling:
                     source, built = build(guest, sftp, base, name, bundle, files, folder)
-                    check(built == target, "编译结果与项目的测试构建清单不符")
                     report["build"] = built
+                    if name == BRIDGE:
+                        report["control"] = test_window(
+                            guest, sftp, folder, base + "/build/window-check", "ram"
+                        )
                     if opts.action == "build":
                         write(folder / "built.json", report)
                         return 0
+                    check(built == target, "编译结果与项目的测试构建清单不符")
                 last = json.loads(journal.read_bytes()) if journal.is_file() else None
 
                 def snapshot(last, guest=guest, sftp=sftp):
@@ -351,6 +412,7 @@ def main():
                 state, obs = snapshot(last)
                 if first and opts.action == "deploy" and state in ("absent", "different_file"):
                     if obs["package"]:
+                        check(name == PROBE, "不同版本的桥接驱动需要单独核对，未覆盖")
                         known = json.loads(PROBE_EVIDENCE.read_bytes())["code-only"]
                         check(
                             obs["package"] == {"version": "1.0.0", **known},
@@ -389,7 +451,15 @@ def main():
                         )
                     logs = guest.logs(name)
                     report["kernel"] = logs
-                    check(any("JKLoadProbe revision 2 ready" in s for s in logs), "缺少启动标记")
+                    check(any(marker in s for s in logs), "缺少启动标记")
+                    if name == BRIDGE and opts.action != "status":
+                        with staging(ssh, sftp) as work:
+                            _, rebuilt = build(guest, sftp, work, name, bundle, files, folder)
+                            check(rebuilt == target, "运行中驱动与源码重新构建的产物不符")
+                            report["iokit"] = test_window(
+                                guest, sftp, folder, work + "/build/window-check", "iokit"
+                            )
+                            write(folder / "progress.json", report)
                     if opts.regress:
                         report["regression"] = regression(ssh, cfg, facts, folder)
                         state, after = snapshot(last)
