@@ -43,15 +43,18 @@ int main(int argc, char **argv) {
     alarm(90);
     @autoreleasepool {
         NSBundle *app = NSBundle.mainBundle;
+        const bool hold = [[app objectForInfoDictionaryKey:@"TestHoldAfterCopies"] boolValue];
+        if (hold || [[app objectForInfoDictionaryKey:@"TestLongCopies"] boolValue])
+            alarm(360);
         const bool inspect = argc == 3 && !std::strcmp(argv[1], "--inspect-device");
         const bool offline = argc == 3 && !std::strcmp(argv[1], "--expect-offline");
         const bool decline = offline || (argc == 3 && !std::strcmp(argv[1], "--expect-decline"));
         const bool probe = decline || inspect;
         const bool metal = inspect || offline || [[app objectForInfoDictionaryKey:@"TestIOGPU"] boolValue];
         if ((!probe && ![app.bundleIdentifier isEqualToString:@"local.jk.PortTest"]) ||
-            (!inspect && !freopen("/dev/null", "r", stdin)) || !freopen("/dev/null", "w", stdout))
+            (!inspect && !hold && !freopen("/dev/null", "r", stdin)) || !freopen("/dev/null", "w", stdout))
             return 2;
-        std::fprintf(stderr, "METAL_APP pid=%d detached=%d\n", getpid(), !inspect);
+        std::fprintf(stderr, "METAL_APP pid=%d detached=%d\n", getpid(), !inspect && !hold);
         NSNumber *seed = [app objectForInfoDictionaryKey:@"TestSeed"];
         NSString *path = probe ? [NSString stringWithUTF8String:argv[2]] :
             [app.builtInPlugInsPath stringByAppendingPathComponent:metal ? @"JKIOGPU.bundle" : @"JKWindow.bundle"];

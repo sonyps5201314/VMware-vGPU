@@ -10,12 +10,15 @@ use std::{
 };
 
 const MAX_PACKET: usize = 65536 + 20;
+#[path = "live.rs"]
+pub mod live;
 const OPEN: &[u8] = b"RGFX07\n\x07\0\0\0\0\0\0\0";
 
 struct Requests {
     current: Cursor<Vec<u8>>,
     packets: mpsc::Receiver<Vec<u8>>,
     cancelled: bool,
+    live: bool,
 }
 
 impl Read for Requests {
@@ -24,11 +27,13 @@ impl Read for Requests {
             return Ok(0);
         }
         if self.current.position() == self.current.get_ref().len() as u64 {
-            self.current = Cursor::new(
+            self.current = Cursor::new(if self.live {
+                self.packets.recv().map_err(io::Error::other)?
+            } else {
                 self.packets
                     .recv_timeout(Duration::from_secs(90))
-                    .map_err(io::Error::other)?,
-            );
+                    .map_err(io::Error::other)?
+            });
             if self.current.get_ref().is_empty() {
                 self.cancelled = true;
                 return Err(io::Error::from(io::ErrorKind::ConnectionAborted));
@@ -85,6 +90,7 @@ fn serve(
         current: Cursor::new(OPEN.to_vec()),
         packets,
         cancelled: false,
+        live: false,
     });
     let mut output = Record::new(Frames {
         link: Replies {
@@ -129,6 +135,23 @@ fn u32_at(bytes: &[u8]) -> u32 {
     u32::from_le_bytes(bytes[..4].try_into().unwrap())
 }
 
+fn read_request(conn: &mut impl Read, size: usize) -> io::Result<(Vec<u8>, bool)> {
+    if size == 0 {
+        return Ok((Vec::new(), true));
+    }
+    if !(8..=MAX_PACKET).contains(&size) {
+        return Err(io::Error::other("并行请求长度错误"));
+    }
+    let mut body = vec![0; size];
+    conn.read_exact(&mut body)?;
+    let op = u32_at(&body);
+    if !matches!(op, 1..=6 | 8) || u32_at(&body[4..]) as usize != size - 8 || (op == 6 && size != 8)
+    {
+        return Err(io::Error::other("并行队列请求头异常"));
+    }
+    Ok((body, op == 6))
+}
+
 fn dispatch(conn: &mut impl Read, lanes: &mut [Lane]) -> io::Result<()> {
     let mut left = lanes.len();
     while left > 0 {
@@ -144,19 +167,10 @@ fn dispatch(conn: &mut impl Read, lanes: &mut [Lane]) -> io::Result<()> {
         if lane.closed || lane.next != seq || seq >= 8193 {
             return Err(io::Error::other("并行队列序号错误或已经关闭"));
         }
-        let mut body = vec![0; size];
-        conn.read_exact(&mut body)?;
-        let op = if size == 0 { 0 } else { u32_at(&body) };
-        if size != 0
-            && (!matches!(op, 1..=6 | 8)
-                || u32_at(&body[4..]) as usize != size - 8
-                || (op == 6 && size != 8))
-        {
-            return Err(io::Error::other("并行队列请求头异常"));
-        }
+        let (body, ending) = read_request(conn, size)?;
         lane.sender.try_send(body).map_err(io::Error::other)?;
         lane.next += 1;
-        if op == 6 || size == 0 {
+        if ending {
             lane.closed = true;
             left -= 1;
         }
@@ -273,6 +287,7 @@ mod tests {
             current: Cursor::new(Vec::new()),
             packets: a,
             cancelled: false,
+            live: false,
         };
         assert_eq!(
             input.read(&mut [0; 1]).unwrap_err().kind(),

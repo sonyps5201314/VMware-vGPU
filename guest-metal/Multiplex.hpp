@@ -13,6 +13,7 @@ class Multiplex {
     static_assert(sizeof(Frame) == 12);
     struct Lane {
         jk::Descriptor peer;
+        uint32_t token = 0;
         pid_t client = 0;
         uint8_t seed = 0;
         uint32_t next = 0;
@@ -30,6 +31,14 @@ class Multiplex {
     unsigned count = 0, started = 0, finished = 0;
     unsigned inFlight = 0, peakFlight = 0, peakActive = 0;
     unsigned cancellations = 0;
+    bool live = false, draining = false, ping = false;
+    uint32_t control = 2;
+    uint8_t first = 0;
+
+    static uint8_t seedFor(uint8_t first, unsigned token) {
+        const unsigned id = token - 1;
+        return first + 17 * ((id % limit + id / limit) % limit);
+    }
 
     uint8_t *base(unsigned i) { return mapping.data() + i * stride; }
 
@@ -44,10 +53,25 @@ class Multiplex {
 
     bool connectBackend() {
         uint8_t request[11];
-        std::memcpy(request, "RGFXM1\n", 7);
+        std::memcpy(request, live ? "RGFXM2\n" : "RGFXM1\n", 7);
         std::memcpy(request + 7, &count, 4);
         if (!sendAll(host, request, sizeof(request)))
             return false;
+        for (unsigned i = 0; i < count; ++i)
+            lanes[i].token = i + 1;
+        if (live) {
+            Frame f{};
+            if (!receive(host, &f, sizeof(f)) || f.slot || f.seq || f.length != 1 ||
+                !receive(host, &first, 1) || !first || first > 76 ||
+                !receive(host, &f, sizeof(f)) || f.slot || f.seq != 1 || f.length != sizeof(profile) ||
+                !receive(host, &profile, sizeof(profile)) || !profile.valid())
+                return false;
+            for (unsigned i = 0; i < count; ++i) {
+                lanes[i].next = 2;
+                lanes[i].seed = seedFor(first, i + 1);
+            }
+            return true;
+        }
         bool loaded = false;
         for (unsigned n = 0; n < count * 2; ++n) {
             Frame f{};
@@ -84,21 +108,31 @@ class Multiplex {
                 ++channel.queries;
             return true;
         }
-        if (std::memcmp(request, "JKMUX1\n", 7) || started == count)
+        if (std::memcmp(request, "JKMUX1\n", 7))
             return true;
-        auto &lane = lanes[started];
-        socklen_t length = sizeof(lane.client);
+        unsigned i = live ? 0 : started;
+        while (i < count && (lanes[i].peer.fd() >= 0 || lanes[i].pending))
+            ++i;
+        if (i == count) {
+            if (live)
+                std::fprintf(stderr, "LIVE_BUSY active=%u\n", started - finished);
+            return true;
+        }
+        auto &lane = lanes[i];
+        pid_t pid = 0;
+        socklen_t length = sizeof(pid);
         Header query{};
-        if (getsockopt(fd, SOL_LOCAL, LOCAL_PEERPID, &lane.client, &length) || lane.client <= 0 ||
+        if (getsockopt(fd, SOL_LOCAL, LOCAL_PEERPID, &pid, &length) || pid <= 0 ||
             !sendAll(fd, &lane.seed, 1) || !receive(fd, &query, sizeof(query)) ||
             query.op != 7 || query.length || !sendAll(fd, &profile, sizeof(profile)) ||
             !jk::localChannel(fd, 15000))
-            return false;
+            return live;
+        lane.client = pid;
         lane.peer.reset(client.release());
         ++started;
         peakActive = std::max(peakActive, started - finished);
         std::fprintf(stderr, "MUX_ACTIVE slot=%u client=%d seed=%u live=%u offset=%u\n",
-                     started, lane.client, lane.seed, started - finished, (started - 1) * stride);
+                     lane.token, lane.client, lane.seed, started - finished, i * stride);
         std::fflush(stderr);
         return true;
     }
@@ -108,7 +142,7 @@ class Multiplex {
         if (lane.pending)
             return false;
         lane.peer.reset();
-        const Frame stop{i + 1, lane.next, 0};
+        const Frame stop{lane.token, lane.next, 0};
         if (!sendAll(host, &stop, sizeof(stop)))
             return false;
         lane.pending = cancelOp;
@@ -120,12 +154,12 @@ class Multiplex {
         auto &lane = lanes[i];
         Header h{};
         auto *buffer = base(i);
-        if (lane.pending || lane.next >= 8193)
+        if (lane.pending || lane.next >= (live ? UINT32_MAX : 8193u))
             return false;
         if (!receive(lane.peer.fd(), &h, sizeof(h)) ||
             !h.allowed() || h.length > usable - sizeof(Frame) - sizeof(h))
             return cancel(i);
-        const Frame f{i + 1, lane.next, static_cast<uint32_t>(sizeof(h) + h.length)};
+        const Frame f{lane.token, lane.next, static_cast<uint32_t>(sizeof(h) + h.length)};
         std::memcpy(buffer, &f, sizeof(f));
         std::memcpy(buffer + sizeof(f), &h, sizeof(h));
         if (!receive(lane.peer.fd(), buffer + sizeof(f) + sizeof(h), h.length))
@@ -147,13 +181,24 @@ class Multiplex {
 
     bool answer() {
         Frame f{};
-        if (!receive(host, &f, sizeof(f)) || !f.slot || f.slot > count ||
+        if (!receive(host, &f, sizeof(f)) ||
             f.length > 8 * (65536 + 49))
             return false;
-        auto &lane = lanes[f.slot - 1];
-        if (!lane.pending || f.seq != lane.next || !inFlight || (f.length == 0) != (lane.pending == cancelOp))
+        if (!f.slot) {
+            if (!live || !ping || f.seq != control || f.length)
+                return false;
+            ++control;
+            ping = false;
+            return true;
+        }
+        const unsigned i = (f.slot - 1) % limit;
+        if (i >= count)
             return false;
-        auto *buffer = base(f.slot - 1);
+        auto &lane = lanes[i];
+        if (lane.token != f.slot || !lane.pending || f.seq != lane.next ||
+            !inFlight || (f.length == 0) != (lane.pending == cancelOp))
+            return false;
+        auto *buffer = base(i);
         bool writable = true;
         for (uint32_t left = f.length; left;) {
             const auto n = std::min(usable, left);
@@ -176,17 +221,30 @@ class Multiplex {
                          lane.pending == 6 ? "MUX_DONE" : "MUX_CANCEL",
                          f.slot, lane.client, lane.next, lane.up, lane.down, lane.staged, lane.overlapping, lane.afterCancel);
             std::memset(buffer, 0, usable);
+            if (live) {
+                if (lane.token > UINT32_MAX - limit)
+                    return false;
+                lane.token += limit;
+                lane.seed = seedFor(first, lane.token);
+                lane.client = 0;
+                lane.next = 2;
+                lane.overlapping = lane.afterCancel = 0;
+                lane.up = 15;
+                lane.down = 1 + sizeof(jk::Profile);
+                lane.staged = 0;
+            }
         } else if (!writable) {
             // 应用在 GPU 回读期间退出，先读完整条应答再取消本队列。
             lane.pending = 0;
-            return cancel(f.slot - 1);
+            return cancel(i);
         }
         lane.pending = 0;
         return true;
     }
 
 public:
-    bool run(int connection, uint64_t entry, unsigned sessions) {
+    bool run(int connection, uint64_t entry, unsigned sessions, bool continuous) {
+        live = continuous;
         count = sessions;
         host = connection;
         if (!connectBackend())
@@ -208,26 +266,53 @@ public:
         std::fprintf(stderr, "MUX_READY pid=%d entry=%llu type=%u abi=%u bytes=%u stride=%u slots=%u\n",
                      getpid(), entry, JK_ACCEL_CONNECTION, JK_ABI, JK_WINDOW_SIZE, stride, count);
         std::fflush(stderr);
-        while (finished < count) {
-            pollfd events[limit + 2] = {{host, POLLIN, 0}, {channel.listener.fd(), POLLIN, 0}};
+        while (live ? (!draining || finished != started || ping) : finished < count) {
+            pollfd events[limit + 3] = {{host, POLLIN, 0}, {channel.listener.fd(), POLLIN, 0},
+                                        {live && !draining ? STDIN_FILENO : -1, POLLIN, 0}};
             for (unsigned i = 0; i < count; ++i)
-                events[i + 2] = {lanes[i].pending ? -1 : lanes[i].peer.fd(), POLLIN, 0};
-            const int ready = poll(events, count + 2, 60000);
+                events[i + 3] = {lanes[i].pending ? -1 : lanes[i].peer.fd(), POLLIN, 0};
+            const int ready = poll(events, count + 3, live ? 10000 : 60000);
             if (ready < 0 && errno == EINTR)
                 continue;
+            if (live && !ready && !ping) {
+                const Frame heartbeat{0, 1, 0};
+                if (!sendAll(host, &heartbeat, sizeof(heartbeat)))
+                    return false;
+                ping = true;
+                continue;
+            }
             if (ready <= 0 || (events[0].revents && (!(events[0].revents & POLLIN) || !answer())))
                 return false;
-            if (events[1].revents && (!(events[1].revents & POLLIN) || !acceptOne()))
+            if (events[2].revents) {
+                char action = 0;
+                const auto n = read(STDIN_FILENO, &action, 1);
+                if (n < 0 || (n && action != 'Q'))
+                    return false;
+                draining = true;
+                channel.stop();
+                std::fprintf(stderr, "LIVE_DRAIN active=%u\n", started - finished);
+            }
+            if (!draining && events[1].revents && (!(events[1].revents & POLLIN) || !acceptOne()))
                 return false;
             for (unsigned i = 0; i < count; ++i)
-                if (events[i + 2].revents &&
-                    !(events[i + 2].revents & POLLIN ? request(i) : cancel(i)))
+                if (events[i + 3].revents &&
+                    !(events[i + 3].revents & POLLIN ? request(i) : cancel(i)))
                     return false;
             if (!guarded())
                 return false;
         }
         if (inFlight)
             return false;
+        if (live) {
+            const Frame stop{};
+            Frame ack{};
+            char end[9];
+            if (!sendAll(host, &stop, sizeof(stop)) || !receive(host, &ack, sizeof(ack)) ||
+                ack.slot || ack.seq != control || ack.length != sizeof(end) ||
+                !receive(host, end, sizeof(end)) || std::memcmp(end, "RGFXSTOP\n", 9))
+                return false;
+            std::fprintf(stderr, "LIVE_STOP sessions=%u pings=%u\n", finished, control - 2);
+        }
         std::memset(mapping.data(), 0, JK_WINDOW_SIZE);
         if (!mapping.close())
             return false;

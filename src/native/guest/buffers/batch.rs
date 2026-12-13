@@ -68,7 +68,7 @@ pub(super) fn plan<'a>(
     objects: &mut metal_wire::Table,
     previous: u64,
 ) -> Result<Vec<Job<'a>>> {
-    if bytes.len() > SIZE || previous >= metal_wire::MAX_COMMANDS {
+    if bytes.len() > SIZE || previous >= objects.command_limit() {
         return Err("批次长度或序号超过队列上限".into());
     }
     let mut jobs = Vec::with_capacity(MAX_JOBS);

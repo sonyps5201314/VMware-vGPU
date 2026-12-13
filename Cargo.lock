@@ -317,6 +317,7 @@ dependencies = [
  "memmap2",
  "metal2vulkan-runtime",
  "reims-vgpu-graphics",
+ "sha2",
  "zerocopy",
 ]
 

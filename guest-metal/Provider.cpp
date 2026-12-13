@@ -81,10 +81,16 @@ struct Listener {
     unsigned duringWork = 0;
 
     ~Listener() {
+        stop();
+    }
+
+    void stop() {
+        listener.reset();
         struct stat current{};
         if (bound && !lstat(address.sun_path, &current) && S_ISSOCK(current.st_mode) &&
             current.st_dev == identity.st_dev && current.st_ino == identity.st_ino)
             unlink(address.sun_path);
+        bound = false;
     }
 
     bool start(uint64_t entry) {
@@ -229,23 +235,24 @@ bool serve(int host, uint64_t entry, unsigned index) {
 }
 
 int main(int argc, char **argv) {
+    const bool live = argc == 5 && !std::strcmp(argv[4], "--live");
     const bool multiplex = argc == 5 && !std::strcmp(argv[4], "--mux");
-    if (argc != 4 && !multiplex)
+    if (argc != 4 && !multiplex && !live)
         return 2;
     char *end = nullptr;
     const long sessions = std::strtol(argv[3], &end, 10);
     const auto entry = deviceID();
     if (*end || sessions < 1 || sessions > 16 || !entry)
         return 3;
-    if (multiplex && (sessions < 2 || sessions > 4))
+    if ((multiplex && (sessions < 2 || sessions > 4)) || (live && sessions > 4))
         return 3;
     umask(0077);
     jk::VMnet network;
     const int host = network.acceptHost(argv[1], argv[2]);
     if (host < 0)
         return 4;
-    if (multiplex)
-        return Multiplex().run(host, entry, static_cast<unsigned>(sessions)) ? 0 : 6;
+    if (multiplex || live)
+        return Multiplex().run(host, entry, static_cast<unsigned>(sessions), live) ? 0 : 6;
     std::fprintf(stderr, "PROVIDER_START pid=%d sessions=%ld entry=%llu\n", getpid(), sessions, entry);
     for (unsigned i = 1; i <= static_cast<unsigned>(sessions); ++i) {
         if (!serve(host, entry, i)) {

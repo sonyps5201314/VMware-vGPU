@@ -60,6 +60,24 @@ fn validate_fill(frame: &[u8; LEN], seq: u64, expected: u8, queue: u64, cb: u64)
 }
 
 impl Native {
+    pub fn serve_live(
+        &mut self,
+        input: &mut impl Read,
+        output: &mut impl Write,
+        seed: u8,
+    ) -> Result<()> {
+        if seed == 0 || self.queue_tested {
+            return Err("设备或种子无效".into());
+        }
+        self.queue_tested = true;
+        let mut header = [0; 7];
+        input.read_exact(&mut header)?;
+        if &header != b"RGFX07\n" {
+            return Err("持续绘图握手错误".into());
+        }
+        self.serve_buffers(input, output, seed, true, true)
+    }
+
     pub fn serve_probe(
         &mut self,
         input: &mut impl Read,
@@ -76,7 +94,7 @@ impl Native {
             return self.serve_queues(input, output, seed);
         }
         if &hello == b"RGFX05\n" || &hello == b"RGFX07\n" {
-            return self.serve_buffers(input, output, seed, &hello == b"RGFX07\n");
+            return self.serve_buffers(input, output, seed, &hello == b"RGFX07\n", false);
         }
         let mut ring = self.setup_queue(0)?;
         let return_pixels = &hello == b"RGFX06\n";

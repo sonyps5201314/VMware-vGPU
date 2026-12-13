@@ -89,6 +89,8 @@ def package(
     provider=False,
     offscreen=False,
     stop_after_copies=False,
+    hold_after_copies=False,
+    long_copies=False,
 ):
     from tahoe_ssh import command
 
@@ -129,6 +131,15 @@ def package(
     if stop_after_copies:
         check(provider and offscreen, "中途退出只用于离屏并发测试")
         info["TestStopAfterCopies"] = True
+    if hold_after_copies:
+        check(provider and offscreen and not stop_after_copies, "等待继续提交只用于独立队列")
+        info["TestHoldAfterCopies"] = True
+    if long_copies:
+        check(
+            provider and offscreen and not stop_after_copies and not hold_after_copies,
+            "连续复制需独立使用离屏服务",
+        )
+        info["TestLongCopies"] = True
     if endpoint:
         info["TestSeed"] = seed
         resources = contents + f"/PlugIns/{plugin}.bundle/Contents/Resources"

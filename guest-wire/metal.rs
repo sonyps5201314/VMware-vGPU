@@ -33,6 +33,7 @@ pub const PIPELINE_BYTES: usize = (size_of::<RgfxRenderPipelineCreate>() + 10).n
 
 #[derive(Default)]
 pub struct Table {
+    pub live: bool,
     buffers: Vec<RgfxBufferOverHostMemory>,
     fences: Vec<u64>,
     last: u64,
@@ -65,6 +66,15 @@ fn require(ok: bool, msg: &'static str) -> Result<()> {
 }
 
 impl Table {
+    pub fn command_limit(&self) -> u64 {
+        // 持续连接使用 32 位帧序号，每帧至多八次提交。
+        if self.live {
+            u64::from(u32::MAX) * 8
+        } else {
+            MAX_COMMANDS
+        }
+    }
+
     fn unique(&self, id: u64) -> Result<()> {
         require(
             id > QUEUE && id >> RGFX_CONTEXT_OBJ_ID_SHIFT == 2 && id > self.last,
@@ -468,7 +478,7 @@ impl Table {
         let (head, ops) = ops::RgfxCommandBuffer::read_from_prefix(cmd)
             .map_err(|_| Error::other("命令缓冲截断"))?;
         require(
-            (1..=MAX_COMMANDS).contains(&seq)
+            (1..=self.command_limit()).contains(&seq)
                 && head.header.r#type == RGFX_CMD_COMMAND_BUFFER
                 && head.header.seqno == seq
                 && head.header.size as usize == cmd.len()
@@ -1128,6 +1138,14 @@ pub(crate) mod tests {
             assert_eq!((dst.base, dst.len), (OUTPUT, LIMIT as u32));
             assert!(table.decode(i, &cmd).is_err());
         }
+        assert!(table.decode(MAX_COMMANDS, &fill(MAX_COMMANDS)).is_ok());
+        let next = MAX_COMMANDS + 1;
+        assert!(table.decode(next, &fill(next)).is_err());
+        table.live = true;
+        assert!(table.decode(next, &fill(next)).is_ok());
+        assert!(table.decode(next, &fill(next)).is_err());
+        let last = table.command_limit();
+        assert!(table.decode(last + 1, &fill(last + 1)).is_err());
         assert!(table.release(QUEUE + 9)?);
         assert!(table.release(QUEUE + 9).is_err());
         assert!(table.decode(18, &fill(18)).is_err());

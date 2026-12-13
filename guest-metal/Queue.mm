@@ -740,6 +740,42 @@ size_t exerciseResident(id<MTLCommandQueue> queue, id<MTLBuffer> src, id<MTLBuff
     return bytes * imageCount * imageRounds;
 }
 
+uint64_t longCopies(id<MTLCommandQueue> queue, id<MTLBuffer> src, id<MTLBuffer> dst, uint8_t seed) {
+    constexpr unsigned count = 2816, size = 12288;
+    Counters counts;
+    std::array<uint8_t, size> expected;
+    CC_SHA256_CTX sha;
+    require(CC_SHA256_Init(&sha) == 1, "连续复制摘要初始化");
+    for (unsigned i = 0; i < count; ++i)
+        @autoreleasepool {
+            for (unsigned j = 0; j < size; ++j)
+                expected[j] = static_cast<uint8_t>((seed + j * 17 + i * 7) ^ (i >> 8));
+            const size_t source = (i * 73 % 12000) * 4;
+            const size_t dest = (i * 157 % 12000) * 4;
+            std::memcpy(static_cast<uint8_t *>(src.contents) + source, expected.data(), size);
+            auto *output = static_cast<uint8_t *>(dst.contents) + dest;
+            std::memset(output, 0xDA, size);
+            auto command = [queue commandBuffer];
+            auto encoder = [command blitCommandEncoder];
+            [encoder copyFromBuffer:src sourceOffset:source toBuffer:dst destinationOffset:dest size:size];
+            [encoder endEncoding];
+            track(command, &counts, i, output, expected.data(), size);
+            [command commit];
+            require(dispatch_semaphore_wait(counts.pairReady,
+                      dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) == 0, "连续复制完成超时");
+            [command waitUntilCompleted];
+            require(!counts.errors && counts.completed == i + 1 && counts.scheduled == i + 1 &&
+                    CC_SHA256_Update(&sha, output, size) == 1, "连续复制数据或回调错误");
+        }
+    uint8_t hash[CC_SHA256_DIGEST_LENGTH];
+    require(CC_SHA256_Final(hash, &sha) == 1, "连续复制摘要计算");
+    std::fprintf(stderr, "METAL_LONG commands=%u copied=%u sha256=", count, count * size);
+    for (auto byte : hash)
+        std::fprintf(stderr, "%02x", byte);
+    std::fprintf(stderr, "\n");
+    return count;
+}
+
 void exercise(id<MTLCommandQueue> queue, id<MTLBuffer> src, id<MTLBuffer> dst,
               uint8_t seed, bool present) {
     require(queue && src && dst && src.contents && dst.contents, "Metal 对象创建");
@@ -784,6 +820,13 @@ void exercise(id<MTLCommandQueue> queue, id<MTLBuffer> src, id<MTLBuffer> dst,
                         counts.scheduled == 2 * i + 2,
                     "回调顺序或状态");
             require(std::memcmp(expected.data(), dst.contents, capacity) == 0, "共享缓冲区数据不一致");
+            if (i == 31 && [NSBundle.mainBundle.bundleIdentifier isEqualToString:@"local.jk.PortTest"] &&
+                [[NSBundle.mainBundle objectForInfoDictionaryKey:@"TestHoldAfterCopies"] boolValue]) {
+                std::fprintf(stderr, "METAL_HELD completed=64 seed=%u\n", seed);
+                std::fflush(stderr);
+                require(getchar() == 'R', "未收到继续提交信号");
+                std::fprintf(stderr, "METAL_RESUME seed=%u\n", seed);
+            }
             if (i == 31 && [NSBundle.mainBundle.bundleIdentifier isEqualToString:@"local.jk.PortTest"] &&
                 [[NSBundle.mainBundle objectForInfoDictionaryKey:@"TestStopAfterCopies"] boolValue]) {
                 // 仅在故障验收应用中跳过正常析构，以验证另一条队列可以继续执行。
@@ -836,6 +879,9 @@ uint64_t drawSession(id<MTLDevice> device, NSBundle *bundle, uint8_t seed, bool 
     __attribute__((objc_precise_lifetime)) id<MTLBuffer> input = [device newBufferWithLength:capacity options:MTLResourceStorageModeShared];
     __attribute__((objc_precise_lifetime)) id<MTLBuffer> output = [device newBufferWithLength:capacity options:MTLResourceStorageModeShared];
     require(input.device == device && output.device == device && input != output, "缓冲设备错误");
+    if ([NSBundle.mainBundle.bundleIdentifier isEqualToString:@"local.jk.PortTest"] &&
+        [[NSBundle.mainBundle objectForInfoDictionaryKey:@"TestLongCopies"] boolValue])
+        return longCopies(queue, input, output, seed);
     exercise(queue, input, output, seed, present);
     return imageStart + imageCommands;
 }

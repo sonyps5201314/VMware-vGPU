@@ -235,9 +235,12 @@ impl Native {
         out: &mut impl Write,
         seed: u8,
         metal: bool,
+        live: bool,
     ) -> Result<()> {
         let mut pool = Pool::default();
         let mut objects = metal_wire::Table::default();
+        objects.live = live;
+        let max_requests = if live { u32::MAX - 2 } else { 8192 };
         let mut fences = 0;
         let mut textures = 0;
         let mut libraries = 0;
@@ -250,7 +253,7 @@ impl Native {
         out.flush()?;
         let mut uploaded = 0usize;
         let mut downloaded = 0usize;
-        for _ in 0..8192 {
+        for _ in 0..max_requests {
             let mut head = [0; 8];
             input.read_exact(&mut head)?;
             let op = u32::from_le_bytes(head[..4].try_into()?);
