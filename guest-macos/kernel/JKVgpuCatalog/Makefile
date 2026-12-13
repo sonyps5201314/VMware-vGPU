@@ -3,16 +3,18 @@ VERSION := $(shell /usr/bin/xcrun --sdk macosx --show-sdk-version)
 OUT := build/JKVgpuCatalog.kext/Contents
 BIN := $(OUT)/MacOS/JKVgpuCatalog
 ARCH := -arch x86_64 -mmacosx-version-min=$(VERSION) -isysroot "$(SDK)"
-VPATH := ../JKVgpuBridge:../JKVgpuMetal
+REIMS := ../../../reims-vgpu/guest/kext/src
+VPATH := ../JKVgpuBridge:../JKVgpuMetal:$(REIMS)
+PIPE := Pipe.hpp RgfxPipeTransactions.hpp RgfxPipeNotifications.hpp
 KFLAGS := $(ARCH) -I../JKVgpuBridge -I../JKVgpuMetal -mkernel -DKERNEL -nostdinc -isystem "$(SDK)/System/Library/Frameworks/Kernel.framework/Headers" \
 	-Os -Wall -Wextra -Werror -Wno-deprecated-declarations
 
 .PHONY: all check
 all: $(BIN) $(OUT)/Info.plist
 
-build/Catalog.o: Catalog.cpp Catalog.h MetalNode.h Window.h Makefile
+build/Catalog.o: Catalog.cpp Catalog.h MetalNode.h Window.h Makefile $(PIPE)
 	@mkdir -p build
-	xcrun clang++ $(KFLAGS) -std=c++17 -fapple-kext -fno-exceptions -fno-rtti -c $< -o $@
+	xcrun clang++ $(KFLAGS) -I$(REIMS) -std=c++17 -fapple-kext -fno-exceptions -fno-rtti -c $< -o $@
 
 build/Module.o: Module.c Makefile
 	@mkdir -p build
@@ -27,7 +29,12 @@ $(OUT)/Info.plist: Info.plist
 	@mkdir -p $(@D)
 	cp $< $@
 
-check: all
+build/pipe-check: PipeCheck.cpp $(PIPE)
+	@mkdir -p build
+	xcrun clang++ $(ARCH) -I$(REIMS) -Wall -Wextra -Werror -std=c++17 $< -o $@
+
+check: all build/pipe-check
+	build/pipe-check
 	file $(BIN)
 	xcrun nm -g $(BIN) | grep -E ' (_kmod_info|__realmain|__antimain)$$'
 	kmutil libraries --bundle-path build/JKVgpuCatalog.kext

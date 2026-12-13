@@ -184,9 +184,10 @@ def validate_access(report, entry, mode):
             key not in unique
             and (
                 row["kind"] in (1, 2)
-                or (row["kind"] in (3, 4) and mode == SYSTEM_MODES["serve-pipe"])
+                or (row["kind"] in (3, 4, 5, 6) and mode == SYSTEM_MODES["serve-pipe"])
             )
             and (row["kind"] != 2 or (1 <= row["key"] <= 6 and row["result"] in (0, 1)))
+            and (row["kind"] != 5 or (row["key"] in (264, 280) and row["result"] < 512))
             and 0 < row["count"] <= report["events"]
             and row["first"] <= total + 1
             and previous < row["first"] <= report["events"],

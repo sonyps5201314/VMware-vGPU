@@ -1,4 +1,5 @@
 #include "Catalog.h"
+#include "Pipe.hpp"
 #include "MetalNode.h"
 #include "Window.h"
 #include <IOKit/IOLib.h>
@@ -458,6 +459,71 @@ class JKDisplayPipe final : public IOUserClient {
     bool permitted = false;
     IOLock *lock = nullptr;
     bool associated = false;
+    JKPipeState transactions;
+
+    static IOReturn reply(JKPipeState::Status status) {
+        switch (status) {
+        case JKPipeState::Status::Complete: return kIOReturnSuccess;
+        case JKPipeState::Status::Invalid: return kIOReturnBadArgument;
+        case JKPipeState::Status::NotReady: return kIOReturnNotReady;
+        case JKPipeState::Status::Unsupported: return kIOReturnUnsupported;
+        }
+    }
+
+    IOReturn transaction(UInt32 selector, IOExternalMethodArguments *a) {
+        if (!associated)
+            return kIOReturnUnsupported;
+        if (a->scalarInputCount || a->structureOutputDescriptor || a->structureOutputSize)
+            return kIOReturnBadArgument;
+        if (selector == 4) {
+            if (a->scalarOutputCount != 1 || !a->scalarOutput || a->structureInputSize ||
+                a->structureInputDescriptor)
+                return kIOReturnBadArgument;
+            a->scalarOutput[0] = transactions.begin();
+            return kIOReturnSuccess;
+        }
+        if (a->scalarOutputCount)
+            return kIOReturnBadArgument;
+        if (selector >= 5 && selector <= 7) {
+            if (selector == 7 && !a->structureInputSize && !a->structureInputDescriptor)
+                return kIOReturnSuccess;
+            transactions.refusedColor();
+            return kIOReturnUnsupported;
+        }
+        if (selector != 8 && selector != 9)
+            return kIOReturnUnsupported;
+        auto *buffer = a->structureInputDescriptor;
+        const auto length = buffer ? buffer->getLength() : a->structureInputSize;
+        if (selector == 8 ? (length != kRgfxPipeTransactionBytes && length != kRgfxPipeTransactionBytesShort)
+                          : length != 12)
+            return kIOReturnBadArgument;
+        UInt8 bytes[kRgfxPipeTransactionBytes] = {};
+        if (buffer) {
+            const auto status = buffer->prepare(kIODirectionOut);
+            if (status != kIOReturnSuccess)
+                return status;
+            const auto copied = buffer->readBytes(0, bytes, length);
+            const auto finished = buffer->complete(kIODirectionOut);
+            if (finished != kIOReturnSuccess || copied != length)
+                return kIOReturnError;
+        } else if (a->structureInput) {
+            memcpy(bytes, a->structureInput, length);
+        } else {
+            return kIOReturnBadArgument;
+        }
+        if (selector == 9) {
+            UInt32 id;
+            memcpy(&id, bytes, sizeof(id));
+            return reply(transactions.wait(id));
+        }
+        JKPipeState::Description desc{};
+        const auto status = transactions.submit(bytes, static_cast<UInt32>(length), desc);
+        const auto pid = static_cast<UInt32>(proc_selfpid());
+        history->record(pid, JK_ACCESS_TX_FLAGS, static_cast<UInt32>(length), desc.flags);
+        history->record(pid, JK_ACCESS_TX_DIRTY, static_cast<UInt32>(desc.dirty),
+                        static_cast<UInt32>(desc.dirty >> 32));
+        return reply(status);
+    }
 
     IOReturn capabilities(IOExternalMethodArguments *a) {
         if (a->scalarInputCount || a->structureInputSize || a->structureInputDescriptor ||
@@ -508,6 +574,8 @@ class JKDisplayPipe final : public IOUserClient {
             return kIOReturnNotAttached;
         if (selector == 2)
             return capabilities(a);
+        if (selector >= 4 && selector <= 9)
+            return transaction(selector, a);
         if (selector != 0)
             return kIOReturnUnsupported;
         if (a->scalarInputCount != 1 || !a->scalarInput || a->scalarOutputCount != 1 ||

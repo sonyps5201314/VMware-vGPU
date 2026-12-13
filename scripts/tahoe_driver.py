@@ -77,11 +77,25 @@ def probe_sources(*, extra_log=False):
 
 def driver_config(kind):
     if kind == "catalog":
+        from tahoe_metal import REV, UPSTREAM
+
         src = KERNEL / CATALOG
         files = {
             key: (src / key).read_bytes().replace(b"\r\n", b"\n")
-            for key in ("Makefile", "Catalog.cpp", "Catalog.h", "Module.c", "Info.plist")
+            for key in (
+                "Makefile",
+                "Catalog.cpp",
+                "Catalog.h",
+                "Module.c",
+                "Info.plist",
+                "Pipe.hpp",
+                "PipeCheck.cpp",
+            )
         }
+        for key in ("RgfxPipeNotifications.hpp", "RgfxPipeTransactions.hpp"):
+            files[key] = subprocess.check_output(
+                ["git", "show", f"{REV}:guest/kext/src/{key}"], cwd=UPSTREAM
+            )
         for parent, key in ((METAL, "MetalNode.h"), (BRIDGE, "Window.h")):
             files[key] = (KERNEL / parent / key).read_bytes().replace(b"\r\n", b"\n")
         return (
@@ -374,6 +388,8 @@ def build(guest, sftp, base, name, bundle, files, folder):
         "编译或检查失败，见 build.log",
     )
     source = base + f"/build/{name}.kext"
+    if name == CATALOG:
+        check("JK_PIPE sizes=264,280 declined=536" in stdout.splitlines(), "显示管线状态检查未通过")
     if name == METAL:
         check(
             "JK_QUERY type=5 accepted=2 declined=222 info=536 config=64 shared=393216"
@@ -618,8 +634,13 @@ def main():
                         check(name in (PROBE, CATALOG), "其他驱动的升级需要单独核对，未覆盖")
                         if name == CATALOG:
                             version = obs["package"]["version"]
-                            check(version in ("1.0.0", "1.1.0", "1.2.0", "1.3.0", "1.4.0"), "未知的目录驱动版本")
-                            known = json.loads((KERNEL / CATALOG / f"build-{version}.json").read_bytes())
+                            check(
+                                version in ("1.0.0", "1.1.0", "1.2.0", "1.3.0", "1.4.0", "1.5.0"),
+                                "未知的目录驱动版本",
+                            )
+                            known = json.loads(
+                                (KERNEL / CATALOG / f"build-{version}.json").read_bytes()
+                            )
                         elif opts.driver == "probe-log":
                             known = driver_config("probe")[3]
                         else:
