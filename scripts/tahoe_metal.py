@@ -6,10 +6,12 @@ import plistlib
 import re
 import shlex
 import stat
+import statistics
 import subprocess
 import tarfile
 from datetime import datetime
 
+import metal_batch
 from client_test import HOST
 from guest_iso import verify_macho
 from metal_readback import (
@@ -151,6 +153,26 @@ def validate(run, mode="process"):
     irq = counters(log, "METAL_IRQ")
     service = counters(log, "METAL_SERVICE")
     remote = counters(run / "host.log", "RGFX07")
+    batch = counters(run / "host.log", "RGFX07_BATCH")
+    if mode != "process":
+        local = counters(log, "METAL_BATCH")
+        check(
+            all(local[k] == batch[k] for k in ("groups", "commands", "peak")),
+            "客体与宿主批次统计不符",
+        )
+    check(
+        batch["bells"] == batch["groups"] and batch["commands"] <= metal_batch.COUNT,
+        "批次通知次数或命令数不符",
+    )
+    asynchronous = counters(log, "METAL_ASYNC")
+    check(
+        asynchronous["bursts"] == metal_batch.BURSTS
+        and asynchronous["lanes"] == metal_batch.LANES
+        and asynchronous["upload"] == metal_batch.UPLOAD
+        and asynchronous["checked"] == metal_batch.READBACK
+        and asynchronous["elapsed_us"] > 0,
+        "异步提交计数不符",
+    )
     caps = counters(log, "METAL_CAPS")
     check(caps == counters(run / "host.log", "RGFX07_DEVICE"), "客体与宿主设备能力头不符")
     api = counters(log, "METAL_DEVICE")
@@ -182,9 +204,9 @@ def validate(run, mode="process"):
         and images == {"peak": 4, "replaced": 1, "writes": 5, "reads": 12},
         "多资源对象或回读计数不符",
     )
-    submitted = rounds * 2 + TEXTURE_FRAMES + len(RESOURCE_COMMANDS)
+    submitted = rounds * 2 + TEXTURE_FRAMES + len(RESOURCE_COMMANDS) + metal_batch.COUNT
     copied = sum(1024 + i * 4 for i in range(rounds))
-    readback = copied + 65536 * (rounds + TEXTURE_FRAMES) + RESOURCE_CHECKED
+    readback = copied + 65536 * (rounds + TEXTURE_FRAMES) + RESOURCE_CHECKED + metal_batch.READBACK
     clear_count = sum(clears(i) for i in range(TEXTURE_FRAMES))
     check(
         textures["frames"] == textures["surface_reads"] == TEXTURE_FRAMES
@@ -196,7 +218,8 @@ def validate(run, mode="process"):
     )
     check(
         app["rounds"] == rounds
-        and app["checked"] == (rounds + TEXTURE_FRAMES) * 65536 + RESOURCE_CHECKED
+        and app["checked"]
+        == (rounds + TEXTURE_FRAMES) * 65536 + RESOURCE_CHECKED + metal_batch.READBACK
         and app["scheduled"] == app["completed"] == submitted,
         "Metal 回调或读回计数不符",
     )
@@ -215,7 +238,7 @@ def validate(run, mode="process"):
     check(
         remote["upload"]
         == service["upload"]
-        == copied + sum(uploads) + DRAW_FRAMES * DRAW_UPLOAD + RESOURCE_UPLOAD
+        == copied + sum(uploads) + DRAW_FRAMES * DRAW_UPLOAD + RESOURCE_UPLOAD + metal_batch.UPLOAD
         and remote["readback"] == service["readback"] == readback,
         "跨机数据量不符",
     )
@@ -230,6 +253,7 @@ def validate(run, mode="process"):
     )
     commands.extend([968] * DRAW_FRAMES)
     commands.extend(RESOURCE_COMMANDS)
+    commands.extend(metal_batch.COMMANDS)
     check(
         service["submit_bytes"] == ring_bytes(32768, commands)
         and service["complete_bytes"] == ring_bytes(16384, [48] * submitted),
@@ -237,6 +261,8 @@ def validate(run, mode="process"):
     )
     return {
         "application": app,
+        "async": asynchronous,
+        "batch": batch,
         "interrupts": irq,
         "device": service,
         "host": remote,
@@ -312,12 +338,16 @@ def build(ssh, sftp, base, folder):
     return out + "vgpu-guest", binaries, plugin
 
 
-def run_queue(ssh, folder, exe, mode, seed=None, window_check=None):
+def run_queue(ssh, folder, exe, mode, seed=None, window_check=None, *, serial=False):
     command_mode = "--metal-queue" if mode == "process" else f"--{mode}-window"
     if window_check:
         check(mode in ("iokit", "accelerator"), "显示验收要求真实 IOKit 窗口")
         command_mode = f"--{mode}-present"
+    if serial:
+        check(mode in ("iokit", "accelerator") and not window_check, "逐条对照要求驱动窗口")
+        command_mode = f"--{mode}-serial"
     reply = bytearray()
+    requests = bytearray()
     stats = exchange(
         ssh,
         folder,
@@ -326,18 +356,37 @@ def run_queue(ssh, folder, exe, mode, seed=None, window_check=None):
         mode=command_mode,
         seed=seed,
         reply=reply,
+        requests=requests,
         on_line=window_check.observe if window_check else None,
     )
-    return validate_exchange(folder, mode, stats, reply)
+    stats["batch"] = metal_batch.inspect_requests(requests)
+    return validate_exchange(folder, mode, stats, reply, serial=serial or mode == "process")
 
 
-def validate_exchange(folder, mode, stats, reply):
+def validate_exchange(folder, mode, stats, reply, *, serial=False):
     stats.update(
         verify_reply(
-            reply, stats["seed"], textures=TEXTURE_FRAMES, with_device=True, resources=True
+            reply,
+            stats["seed"],
+            textures=TEXTURE_FRAMES,
+            with_device=True,
+            resources=True,
+            bursts=True,
         )
     )
     queue = validate(folder, mode)
+    batch = stats["batch"]
+    check(
+        all(
+            batch[key] == queue["batch"][key]
+            for key in ("groups", "commands", "peak", "upload", "readback")
+        ),
+        "批次报文与宿主批次计数不同",
+    )
+    check(
+        batch["groups"] == 0 if serial else batch["groups"] > 0 and batch["peak"] >= 2,
+        "实际提交方式与测试模式不符",
+    )
     check(
         all(stats["profile"][k] == v for k, v in queue["metal_device"].items()),
         "Metal API 的设备名称、线程规模、能力表或摘要与宿主返回数据不同",
@@ -466,7 +515,35 @@ def standalone_app(ssh, sftp, cfg, folder, exe, report, display):
     return result
 
 
-def exercise(ssh, cfg, *, iokit=False, display=None, accelerator=False, standalone=False):
+def paired_submissions(ssh, folder, native, mode, reference, pairs):
+    check(mode in ("iokit", "accelerator"), "同路径对照要求真实设备窗口")
+    runs = []
+    times = {"serial": [], "batch": []}
+    for i in range(pairs):
+        for kind in ("serial", "batch") if i % 2 == 0 else ("batch", "serial"):
+            name = f"pair-{i + 1}-{kind}"
+            stats, queue = run_queue(
+                ssh, folder / name, native, mode, reference["seed"], serial=kind == "serial"
+            )
+            compare(reference, stats)
+            elapsed = queue["async"]["elapsed_us"]
+            times[kind].append(elapsed)
+            runs.append({"case": name, "kind": kind, "queue": queue, "transport": stats})
+            print(name, elapsed, "us", queue["batch"], flush=True)
+    summary = {
+        k: {"median_us": statistics.median(v), "min_us": min(v), "max_us": max(v)}
+        for k, v in times.items()
+    }
+    summary["ratio"] = summary["serial"]["median_us"] / summary["batch"]["median_us"]
+    return {"mode": mode, "runs": runs, "summary": summary}
+
+
+def exercise(
+    ssh, cfg, *, iokit=False, display=None, accelerator=False, standalone=False, batch_pairs=0
+):
+    check(
+        0 <= batch_pairs <= 10 and (not batch_pairs or iokit), "对照组数要求 0 到 10 且启用 IOKit"
+    )
     check(not standalone or display, "直接连接的桌面应用需要显示验收")
     check(not display or iokit, "桌面显示验收要求 IOKit 驱动")
     if display:
@@ -535,6 +612,10 @@ def exercise(ssh, cfg, *, iokit=False, display=None, accelerator=False, standalo
                 print(mode, window, flush=True)
             if standalone:
                 report["standalone"] = standalone_app(ssh, sftp, cfg, folder, exe, report, display)
+            if batch_pairs:
+                report["pairs"] = paired_submissions(
+                    ssh, folder, native, modes[-1], report["transport"], batch_pairs
+                )
         finally:
             cleanup(sftp, base)
     check(preflight(require_media=False) == cfg, "测试期间网络、进程或磁盘链变化")
@@ -552,6 +633,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--user", required=True)
     parser.add_argument("--host-key", required=True)
+    parser.add_argument(
+        "--batch-pairs",
+        type=int,
+        choices=range(11),
+        default=0,
+        help="追加同一 IOKit 链路的逐条和批量对照组数",
+    )
     parser.add_argument("--standalone", action="store_true", help="额外通过独立桌面应用直连 VMnet8")
     parser.add_argument("--accelerator", action="store_true", help="要求第四条加速器路径通过")
     parser.add_argument("--present", action="store_true", help="在 IOKit 路径额外核验桌面实际显示")
@@ -570,8 +658,9 @@ if __name__ == "__main__":
         exercise(
             client,
             config,
-            iokit=options.iokit or options.accelerator,
+            iokit=options.iokit or options.accelerator or bool(options.batch_pairs),
             display=display,
             accelerator=options.accelerator,
             standalone=options.standalone,
+            batch_pairs=options.batch_pairs,
         )

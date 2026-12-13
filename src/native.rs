@@ -178,6 +178,12 @@ impl Native {
         Ok(())
     }
     fn post(&self, ring: &mut Ring, tag: u32, body: &[u8]) -> Result<()> {
+        self.stage(ring, tag, body)?;
+        self.publish(ring);
+        Ok(())
+    }
+
+    fn stage(&self, ring: &mut Ring, tag: u32, body: &[u8]) -> Result<()> {
         let len = size_of::<RgfxMsgHeader>() + body.len();
         if len > DATA as usize || !len.is_multiple_of(8) {
             return Err("命令尺寸错误".into());
@@ -217,10 +223,16 @@ impl Native {
                 body.len(),
             );
             ring.posted += len;
+        }
+        Ok(())
+    }
+
+    fn publish(&self, ring: &Ring) {
+        // 一组命令全部写完后再公布生产位置，避免后端取到部分批次。
+        unsafe {
             self.counter(ring.sq).store(ring.posted, Ordering::Release);
             (self.write)(self.device, RGFX_REG_DOORBELL.into(), ring.sq as u32);
         }
-        Ok(())
     }
     fn receive(&self, ring: &mut Ring) -> Result<Vec<u8>> {
         let deadline = Instant::now() + Duration::from_secs(5);
@@ -234,6 +246,9 @@ impl Native {
     }
 
     fn try_receive(&self, ring: &mut Ring) -> Result<Option<Vec<u8>>> {
+        self.try_receive_from(ring, ring.seq)
+    }
+    fn try_receive_from(&self, ring: &mut Ring, first: u64) -> Result<Option<Vec<u8>>> {
         let produced = self.counter(ring.cq).load(Ordering::Acquire);
         while produced != ring.consumed {
             let avail = produced
@@ -265,7 +280,7 @@ impl Native {
             if head.seqno == 0 {
                 continue;
             }
-            if head.seqno != ring.seq {
+            if !(first..=ring.seq).contains(&head.seqno) {
                 return Err("回复序号不一致".into());
             }
             return Ok(Some(reply));

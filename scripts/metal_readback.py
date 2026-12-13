@@ -3,6 +3,7 @@
 import hashlib
 import struct
 
+from metal_batch import verify_bursts
 from prepare_tahoe import check
 
 ROUNDS = 192
@@ -166,7 +167,9 @@ def verify_resources(take, completion, previous, seed, pixels):
     return summary.hexdigest()
 
 
-def verify_reply(data, seed, rounds=ROUNDS, textures=0, *, with_device=False, resources=False):
+def verify_reply(
+    data, seed, rounds=ROUNDS, textures=0, *, with_device=False, resources=False, bursts=False
+):
     pos = 0
     total = 0
     previous = 0
@@ -251,6 +254,18 @@ def verify_reply(data, seed, rounds=ROUNDS, textures=0, *, with_device=False, re
         if resources
         else None
     )
+    before_bursts = total
+    async_hash = (
+        verify_bursts(
+            take,
+            completion,
+            rounds * 2 + textures + (len(RESOURCE_COMMANDS) if resources else 0),
+            seed,
+            pixels,
+        )
+        if bursts
+        else None
+    )
     check(
         take(10) == b"\x02" * 10 and take(9) == b"RGFXPASS\n" and pos == len(data),
         "资源释放、结束回执或总长度错误",
@@ -258,6 +273,8 @@ def verify_reply(data, seed, rounds=ROUNDS, textures=0, *, with_device=False, re
     return {
         "profile": profile,
         "resource_sha256": extra,
+        "async_sha256": async_hash,
+        "async_gpu_ns": total - before_bursts,
         "pipeline": pipeline,
         "draw_sha256": drawing.hexdigest() if textures > DRAW_START else None,
         "texture_sha256": texture_bytes.hexdigest() if textures else None,
@@ -268,10 +285,23 @@ def verify_reply(data, seed, rounds=ROUNDS, textures=0, *, with_device=False, re
 
 
 def compare(reference, candidate):
+    if "batch" in reference or "batch" in candidate:
+        for item in (reference, candidate):
+            b = item.get("batch")
+            check(
+                b and item["guest_to_host"] == b["expanded_bytes"] + 8 * b["groups"],
+                "批次累计长度不同",
+            )
+            if b["groups"] == 0:
+                check(b["expanded_sha256"] == item["guest_to_host_sha256"], "逐条请求摘要不符")
+        for key in ("expanded_sha256", "expanded_bytes"):
+            check(reference["batch"][key] == candidate["batch"][key], f"展开批次后 {key} 不一致")
+    else:
+        for key in ("guest_to_host", "guest_to_host_sha256"):
+            check(reference[key] == candidate[key], f"请求数据的 {key} 不同")
     for field in (
         "seed",
-        "guest_to_host",
-        "guest_to_host_sha256",
+        "async_sha256",
         "host_to_guest",
         "readback_sha256",
         "texture_sha256",

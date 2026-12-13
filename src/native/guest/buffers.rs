@@ -1,4 +1,5 @@
 use super::*;
+mod batch;
 
 const SLOTS: usize = 8;
 const START: u64 = RGFX_CONTEXT_ALLOCATIONS_OFFSET + 0x100000;
@@ -231,6 +232,7 @@ impl Native {
         let mut pipelines = 0;
         let mut queried = false;
         let mut gpu_ns = 0;
+        let mut grouped = batch::Totals::default();
         let mut ring = self.setup_queue(0)?;
         out.write_all(&[seed])?;
         out.flush()?;
@@ -247,6 +249,11 @@ impl Native {
             let mut data = vec![0; len];
             input.read_exact(&mut data)?;
             match (op, len) {
+                (8, 1..=65536) if metal && queried => {
+                    let jobs = batch::plan(&data, &pool, &mut objects, ring.seq)?;
+                    let reply = self.submit_group(&mut ring, &jobs, &mut grouped)?;
+                    out.write_all(&reply)?;
+                }
                 (7, 0) if metal && !queried && ring.seq == 0 && objects.empty() => {
                     self.write_device_info(out)?;
                     queried = true;
@@ -375,6 +382,18 @@ impl Native {
                 }
                 (6, 0) if pool.slots.iter().all(Option::is_none) && objects.empty() => {
                     if metal {
+                        uploaded += grouped.upload;
+                        downloaded += grouped.readback;
+                        gpu_ns += grouped.gpu_ns;
+                        eprintln!(
+                            "RGFX07_BATCH groups={} commands={} peak={} bells={} upload={} readback={}",
+                            grouped.groups,
+                            grouped.commands,
+                            grouped.peak,
+                            grouped.bells,
+                            grouped.upload,
+                            grouped.readback
+                        );
                         eprintln!(
                             "RGFX07 buffers={} fences={fences} submits={} upload={uploaded} readback={downloaded} gpu_ns={gpu_ns} textures={textures} clears={} libraries={libraries} pipelines={pipelines} draws={}",
                             pool.serial, ring.seq, objects.clears, objects.draws

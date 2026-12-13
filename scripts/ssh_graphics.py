@@ -116,6 +116,7 @@ def exchange(
     mode="--stdio",
     seed=None,
     reply=None,
+    requests=None,
     on_line=None,
 ):
     folder.mkdir()
@@ -145,6 +146,9 @@ def exchange(
             try:
                 while chunk := chan.recv(65536):
                     sent.update(chunk)
+                    if requests is not None:
+                        check(len(requests) + len(chunk) <= 32 * 1024 * 1024, "请求记录超过上限")
+                        requests.extend(chunk)
                     host.stdin.write(chunk)
                     host.stdin.flush()
                     n += len(chunk)

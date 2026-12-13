@@ -7,6 +7,7 @@
 #import "JKMetalSession.h"
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
@@ -497,6 +498,68 @@ void exerciseImages(id<MTLCommandQueue> queue, uint8_t seed, ResourceCheck &test
         item = nil;
     std::fprintf(stderr, "METAL_IMAGES peak=4 replaced=1 writes=5 reads=12\n");
 }
+constexpr unsigned lanes = 8, bursts = 48;
+constexpr unsigned asyncStart = firstExtra + extraCommands;
+
+size_t exerciseAsync(id<MTLCommandQueue> queue, id<MTLBuffer> src, id<MTLBuffer> dst,
+                     uint8_t seed, Counters &counts) {
+    auto *input = static_cast<uint8_t *>(src.contents);
+    auto *output = static_cast<uint8_t *>(dst.contents);
+    std::array<uint8_t, capacity> expected{};
+    size_t checked = 0, uploaded = 0;
+    const auto begin = std::chrono::steady_clock::now();
+    for (unsigned round = 0; round < bursts; ++round)
+        @autoreleasepool {
+            id<MTLCommandBuffer> pending[lanes] = {};
+            expected.fill(0xcc);
+            std::memset(output, 0xcc, capacity);
+            for (unsigned lane = 0; lane < lanes; ++lane) {
+                const size_t size = 1024 + (round * 17 + lane * 31) % 769 * 4;
+                const size_t from = lane * 8192 + 256;
+                const size_t to = lane * 8192 + (round * 5 + lane * 7) % 64 * 4;
+                const uint8_t value = seed + round * 7 + lane * 29;
+                const unsigned index = asyncStart + round * lanes + lane;
+                auto cb = [queue commandBuffer];
+                require(cb && cb.device == queue.device, "异步命令创建失败");
+                pending[lane] = cb;
+                [cb enqueue];
+                auto encoder = [cb blitCommandEncoder];
+                require(encoder != nil, "异步编码器创建失败");
+                if ((round + lane) & 1) {
+                    for (size_t i = 0; i < size; ++i)
+                        input[from + i] = value + i * 13 + i / 257;
+                    std::memcpy(expected.data() + to, input + from, size);
+                    [encoder copyFromBuffer:src sourceOffset:from toBuffer:dst destinationOffset:to size:size];
+                    uploaded += size;
+                } else {
+                    std::memset(expected.data() + to, value, size);
+                    [encoder fillBuffer:dst range:NSMakeRange(to, size) value:value];
+                }
+                [encoder endEncoding];
+                track(cb, &counts, index, output + to, expected.data() + to, size);
+                checked += size;
+            }
+            // 队首未提交时后七条必须保留在队列内。最后提交队首才允许整组退休。
+            const auto start = asyncStart + round * lanes;
+            for (unsigned i = lanes - 1; i != 0; --i)
+                [pending[i] commit];
+            require(counts.completed == start && counts.scheduled == start,
+                    "未提交的队首被越过");
+            [pending[0] commit];
+            const auto limit = dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC);
+            for (unsigned i = 0; i < lanes; ++i)
+                require(dispatch_semaphore_wait(counts.pairReady, limit) == 0, "异步回调超时");
+            [pending[lanes - 1] waitUntilCompleted];
+            require(!counts.errors && counts.completed == start + lanes && counts.scheduled == start + lanes &&
+                        !std::memcmp(output, expected.data(), capacity), "异步回读或回调顺序不符");
+        }
+    const auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now() - begin).count();
+    std::fprintf(stderr, "METAL_ASYNC bursts=%u lanes=%u upload=%zu checked=%zu elapsed_us=%lld\n",
+                 bursts, lanes, uploaded, checked, static_cast<long long>(elapsed));
+    return checked;
+}
+
 void exercise(id<MTLCommandQueue> queue, id<MTLBuffer> src, id<MTLBuffer> dst,
               uint8_t seed, bool present) {
     require(queue && src && dst && src.contents && dst.contents, "Metal 对象创建");
@@ -554,9 +617,10 @@ void exercise(id<MTLCommandQueue> queue, id<MTLBuffer> src, id<MTLBuffer> dst,
     }
     require(test.submitted == extraCommands, "多资源命令总数");
     std::fprintf(stderr, "METAL_RESOURCES commands=%u checked=%zu\n", test.submitted, test.checked);
+    const size_t asyncChecked = exerciseAsync(queue, src, dst, seed, counts);
     std::fprintf(stderr, "METAL_QUEUE rounds=%u scheduled=%u completed=%u checked=%zu gpu_ns=%llu\n",
                  rounds, counts.scheduled.load(), counts.completed.load(),
-                 (rounds + textureFrames) * capacity + test.checked, counts.gpuNs.load());
+                 (rounds + textureFrames) * capacity + test.checked + asyncChecked, counts.gpuNs.load());
 }
 
 uint64_t drawSession(id<MTLDevice> device, NSBundle *bundle, uint8_t seed, bool present) {
@@ -579,7 +643,7 @@ uint64_t drawSession(id<MTLDevice> device, NSBundle *bundle, uint8_t seed, bool 
     __attribute__((objc_precise_lifetime)) id<MTLBuffer> output = [device newBufferWithLength:capacity options:MTLResourceStorageModeShared];
     require(input.device == device && output.device == device && input != output, "缓冲设备错误");
     exercise(queue, input, output, seed, present);
-    return firstExtra + extraCommands;
+    return asyncStart + bursts * lanes;
 }
 }
 

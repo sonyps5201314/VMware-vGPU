@@ -3,6 +3,8 @@
 #include "Window.h"
 #include "WindowResources.hpp"
 #include "reims_graphics_wire.h"
+#include <algorithm>
+#include <vector>
 #include <atomic>
 #include <cerrno>
 #include <condition_variable>
@@ -29,6 +31,7 @@ class WindowTransport {
 
     uint8_t *window;
     const int input, output;
+    const bool combine;
     RgfxRingHeader *sq, *cq;
     std::mutex wire, state;
     std::condition_variable work, replies;
@@ -36,6 +39,7 @@ class WindowTransport {
     uint64_t serial = 2, uploads = 0, readbacks = 0, commands = 0, cpuBells = 0;
     uint64_t signals = 0, created = 0, released = 0, gpuNs = 0;
     uint64_t taken = 0, posted = 0;
+    uint64_t groups = 0, grouped = 0, widest = 0;
     std::thread worker;
 
     static void ensure(bool ok, const char *what) {
@@ -222,6 +226,140 @@ class WindowTransport {
         publish(done);
     }
 
+    struct Region {
+        uint64_t id = 0;
+        uint32_t offset = 0;
+        uint32_t pos = 0;
+    };
+
+    struct Blit {
+        const uint8_t *bytes = nullptr;
+        RgfxCommandBuffer cmd{};
+        Region src, dst;
+        uint32_t n = 0;
+
+        bool overlaps(const Blit &other) const {
+            auto conflict = [&](const Region &a, const Region &b) {
+                return a.id && b.id && a.pos < b.pos + other.n && b.pos < a.pos + n;
+            };
+            return conflict(src, other.src) || conflict(src, other.dst) ||
+                   conflict(dst, other.src) || conflict(dst, other.dst);
+        }
+    };
+
+    Region locate(uint64_t id, uint64_t offset, uint64_t length) {
+        uint64_t at = resources.resolve(id, offset, length);
+        ensure(at && length <= bufferBytes, "批次访问越界");
+        return {id, static_cast<uint32_t>(offset), static_cast<uint32_t>(at)};
+    }
+
+    bool readBlit(uint64_t cursor, uint64_t produced, uint64_t seq, Blit &job) {
+        const auto at = cursor % sqSize;
+        const auto left = std::min<uint64_t>(produced - cursor, sqSize - at);
+        if (seq <= 8 || left < sizeof(job.cmd))
+            return false;
+        job.bytes = window + JK_SUBMIT + RGFX_RING_HEADER_SIZE + at;
+        std::memcpy(&job.cmd, job.bytes, sizeof(job.cmd));
+        const auto &header = job.cmd.header;
+        if (header.type == RGFX_MSG_PAD || (header.size != 128 && header.size != 136))
+            return false;
+        ensure(header.size <= left && header.seqno == seq && header.type == RGFX_CMD_COMMAND_BUFFER &&
+                   job.cmd.queue_obj_id == queue && job.cmd.op_bytes == header.size - sizeof(job.cmd),
+               "批次命令头不符");
+        RgfxOpHeader op{};
+        constexpr size_t pos = sizeof(job.cmd) + 8 + 16;
+        std::memcpy(&op, job.bytes + pos, sizeof(op));
+        const auto *data = job.bytes + pos + sizeof(op);
+        if (op.tag == RGFX_OP_BLIT_FILL_BUFFER && header.size == 128) {
+            RgfxBlitOpFillBuffer fill{};
+            std::memcpy(&fill, data, sizeof(fill));
+            job.dst = locate(fill.buffer_obj_id, fill.range_location, fill.range_length);
+            job.n = static_cast<uint32_t>(fill.range_length);
+        } else if (op.tag == RGFX_OP_BLIT_COPY_BUFFER_TO_BUFFER && header.size == 136) {
+            RgfxBlitOpCopyBufferToBuffer copy{};
+            std::memcpy(&copy, data, sizeof(copy));
+            job.src = locate(copy.source_buffer_obj_id, copy.source_offset, copy.size);
+            job.dst = locate(copy.destination_buffer_obj_id, copy.destination_offset, copy.size);
+            job.n = static_cast<uint32_t>(copy.size);
+        } else {
+            return false;
+        }
+        return true;
+    }
+
+    uint64_t submitReady(uint64_t produced) {
+        std::lock_guard<std::mutex> guard(wire);
+        std::array<Blit, 8> jobs{};
+        size_t count = 0;
+        uint64_t cursor = taken;
+        size_t size = 0;
+        while (count < jobs.size() && cursor < produced) {
+            auto &job = jobs[count];
+            if (!readBlit(cursor, produced, commands + count + 1, job))
+                break;
+            const size_t added = job.cmd.header.size + 8 + 24 + (job.src.id ? 20 + job.n : 0);
+            if (size + added > 65536 ||
+                std::any_of(jobs.begin(), jobs.begin() + count,
+                            [&](const Blit &earlier) { return job.overlaps(earlier); }))
+                break;
+            size += added;
+            cursor += job.cmd.header.size;
+            ++count;
+        }
+        if (count < 2)
+            return 0;
+
+        // 沿用单条请求格式。只增加一个外层包头，方便与串行版本核对原始字节。
+        std::vector<uint8_t> packet;
+        packet.reserve(size);
+        auto append = [&](const void *p, size_t n) {
+            auto *begin = static_cast<const uint8_t *>(p);
+            packet.insert(packet.end(), begin, begin + n);
+        };
+        for (size_t i = 0; i < count; ++i) {
+            const auto &job = jobs[i];
+            if (job.src.id) {
+                const uint32_t uploadHeader[] = {3, job.n + 12};
+                append(uploadHeader, sizeof(uploadHeader));
+                append(&job.src.id, 8);
+                append(&job.src.offset, 4);
+                append(window + job.src.pos, job.n);
+            }
+            const uint32_t commandHeader[] = {5, job.cmd.header.size};
+            const uint32_t queryHeader[] = {4, 16};
+            append(commandHeader, sizeof(commandHeader));
+            append(job.bytes, job.cmd.header.size);
+            append(queryHeader, sizeof(queryHeader));
+            append(&job.dst.id, 8);
+            append(&job.dst.offset, 4);
+            append(&job.n, 4);
+        }
+        ensure(packet.size() == size, "批次尺寸错误");
+        request(8, packet.data(), static_cast<uint32_t>(size));
+        for (size_t i = 0; i < count; ++i) {
+            const auto &job = jobs[i];
+            if (job.src.id) {
+                ack(3);
+                uploads += job.n;
+            }
+            RgfxCbComplete done{};
+            receive(&done, sizeof(done));
+            ensure(done.header.type == RGFX_EVT_CB_COMPLETE && done.header.size == sizeof(done) &&
+                       done.header.seqno == commands + 1 && done.cb_obj_id == job.cmd.cb_obj_id &&
+                       done.status == RGFX_CB_OK && !done.error_code &&
+                       done.gpu_end_ns >= done.gpu_start_ns, "批次完成事件");
+            receive(window + job.dst.pos, job.n);
+            readbacks += job.n;
+            gpuNs += done.gpu_end_ns - done.gpu_start_ns;
+            ++commands;
+            publish(done);
+        }
+        ++groups;
+        grouped += count;
+        widest = std::max<uint64_t>(widest, count);
+        return cursor - taken;
+    }
+
     void service() {
         for (;;) {
             {
@@ -241,11 +379,16 @@ class WindowTransport {
                 const auto size = head[1];
                 ensure(size >= 8 && size % 8 == 0 && size <= produced - taken && size <= sqSize - at,
                        "提交记录越界");
-                if (head[0] == RGFX_MSG_PAD)
+                uint64_t n = 0;
+                if (head[0] == RGFX_MSG_PAD) {
                     ensure(size == sqSize - at, "提交填充");
-                else
-                    submit(p, size);
-                taken += size;
+                } else {
+                    if (combine && (size == 128 || size == 136) && produced - taken >= size + 128)
+                        n = submitReady(produced);
+                    if (!n)
+                        submit(p, size);
+                }
+                taken += n ? n : size;
                 __atomic_store_n(&sq->consumer, taken, __ATOMIC_RELEASE);
             }
         }
@@ -253,8 +396,8 @@ class WindowTransport {
 
   public:
     WindowResources resources;
-    explicit WindowTransport(uint8_t *p, int in = STDIN_FILENO, int out = STDOUT_FILENO)
-        : window(p), input(in), output(out) {
+    explicit WindowTransport(uint8_t *p, int in = STDIN_FILENO, int out = STDOUT_FILENO, bool batch = true)
+        : window(p), input(in), output(out), combine(batch) {
         for (size_t i = 0; i < JK_WINDOW_SIZE; ++i)
             ensure(!window[i], "窗口未清零");
         sq = new (window + JK_SUBMIT) RgfxRingHeader{};
@@ -320,6 +463,8 @@ class WindowTransport {
                 "bells=%llu interrupts=%llu submit_bytes=%llu complete_bytes=%llu gpu_ns=%llu\n",
                 commands, created, released, uploads, readbacks, cpuBells, signals, taken, posted,
                 gpuNs);
+            std::fprintf(stderr, "METAL_BATCH groups=%llu commands=%llu peak=%llu\n",
+                         groups, grouped, widest);
             return commands;
         }
         RgfxMsgHeader header{};

@@ -588,7 +588,7 @@ fn barrier(data: &[u8], tag: u16, id: u64) -> Result<&[u8]> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use zerocopy::IntoBytes;
 
@@ -964,7 +964,7 @@ mod tests {
         Ok(())
     }
 
-    fn fill(seq: u64) -> Vec<u8> {
+    pub(crate) fn fill(seq: u64) -> Vec<u8> {
         let mut ops = Vec::new();
         let fence = (QUEUE + 1 + (seq - 1) % 8).to_le_bytes();
         let mut append = |tag, body: &[u8]| {

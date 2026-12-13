@@ -341,7 +341,16 @@ def install(guest, sftp, source, name, bundle, target, observation):
 
 
 def regression(
-    ssh, cfg, facts, folder, *, iokit, display=None, accelerator=False, standalone=False
+    ssh,
+    cfg,
+    facts,
+    folder,
+    *,
+    iokit,
+    display=None,
+    accelerator=False,
+    standalone=False,
+    batch_pairs=0,
 ):
     import ssh_graphics
     import tahoe_metal
@@ -357,6 +366,7 @@ def regression(
                 display=display,
                 accelerator=accelerator,
                 standalone=standalone,
+                batch_pairs=batch_pairs,
             ),
         ),
         ("graphics", lambda: ssh_graphics.exercise(ssh, cfg, facts)),
@@ -373,6 +383,9 @@ def main():
     parser.add_argument("--user", required=True)
     parser.add_argument("--host-key", required=True)
     parser.add_argument("--driver", choices=["probe", "bridge", "accelerator"], default="probe")
+    parser.add_argument(
+        "--batch-pairs", type=int, choices=range(11), default=0, help="追加逐条和批量对照组数"
+    )
     parser.add_argument("--standalone", action="store_true", help="追加 VMnet8 独立应用及屏幕核对")
     parser.add_argument("--present", action="store_true", help="桥接驱动回归时核对 VMware 屏幕输出")
     parser.add_argument("action", choices=["build", "status", "deploy", "resume"])
@@ -381,6 +394,10 @@ def main():
     )
     parser.add_argument("--wait", type=int, default=0, help="等待批准及用户重启的最长秒数")
     opts = parser.parse_args()
+    check(
+        not opts.batch_pairs or (opts.driver != "probe" and opts.regress),
+        "批量对照要求图形驱动回归",
+    )
     if opts.standalone:
         opts.present = True
     check(
@@ -540,6 +557,7 @@ def main():
                             iokit=name in (BRIDGE, ACCELERATOR),
                             accelerator=name == ACCELERATOR,
                             standalone=opts.standalone,
+                            batch_pairs=opts.batch_pairs,
                             display=(opts.user, login) if opts.present else None,
                         )
                         state, after = snapshot(last)

@@ -470,8 +470,9 @@ static void runQueue(Connection &connection, Notifications &notifications, uint8
     require(ctx.serializer.postWaitingDestroys() && ctx.lifecycle.flushLater(), "资源释放");
     require(expected > 0 && connection.request(UINT32_MAX) == expected, "命令总数");
 }
-static bool runWindow(uint8_t *p, const char *mode, JKMetalWork work, JKWindowDevice *device, bool present = false) {
-    jk::WindowTransport local(p);
+static bool runWindow(uint8_t *p, const char *mode, JKMetalWork work, JKWindowDevice *device,
+                      bool present = false, bool batch = true) {
+    jk::WindowTransport local(p, STDIN_FILENO, STDOUT_FILENO, batch);
     Notifications notifications{-1};
     notifications.local = &local;
     Connection connection;
@@ -524,18 +525,22 @@ static JKWindowDevice *openMapped(bool accelerator, int &status) {
     return device;
 }
 
-static int runMapped(bool accelerator, bool present, JKMetalWork work) {
+static int runMapped(bool accelerator, bool present, JKMetalWork work, bool batch = true) {
     int status = 0;
     JKWindowDevice *device = openMapped(accelerator, status);
     if (!device)
         return status;
-    runWindow(device.window, accelerator ? "accelerator" : "iokit", work, device, present);
+    runWindow(device.window, accelerator ? "accelerator" : "iokit", work, device, present, batch);
     require([device closeWindow], "释放驱动映射");
     std::fprintf(stderr, "IOKit ABI=%d bytes=%d\nRGFXPASS\n", JK_ABI, JK_WINDOW_SIZE);
     return 0;
 }
 
 static int runSession(const char *mode, JKMetalWork work) {
+    if (!std::strcmp(mode, "--iokit-serial"))
+        return runMapped(false, false, work, false);
+    if (!std::strcmp(mode, "--accelerator-serial"))
+        return runMapped(true, false, work, false);
     if (!std::strcmp(mode, "--iokit-present") || !std::strcmp(mode, "--iokit-window"))
         return runMapped(false, !std::strcmp(mode, "--iokit-present"), work);
     if (!std::strcmp(mode, "--accelerator-present") || !std::strcmp(mode, "--accelerator-window"))

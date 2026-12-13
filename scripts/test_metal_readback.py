@@ -4,6 +4,7 @@ import hashlib
 import struct
 import unittest
 
+import metal_batch
 from metal_readback import (
     DRAW_FRAMES,
     DRAW_START,
@@ -39,6 +40,68 @@ def reply(ticks):
 
 
 class ReadbackTests(unittest.TestCase):
+    def test_batch_removes_only_outer_header(self):
+        def record(op, data):
+            return struct.pack("<II", op, len(data)) + data
+
+        fill = record(5, struct.pack("<II", 0x300, 128) + bytes(120))
+        read = record(4, struct.pack("<QII", 91, 4, 16))
+        copy = record(5, struct.pack("<II", 0x300, 136) + bytes(128))
+        write = record(3, struct.pack("<QI", 90, 40) + bytes(range(16)))
+        group = fill + read + write + copy + read
+        head = b"RGFX07\n"
+        serial = metal_batch.inspect_requests(head + group)
+        grouped = metal_batch.inspect_requests(head + record(8, group))
+        self.assertEqual(grouped["expanded_sha256"], serial["expanded_sha256"])
+        self.assertEqual(grouped["expanded_bytes"], serial["expanded_bytes"])
+        self.assertEqual(grouped["requests_saved"], 4)
+        self.assertEqual(grouped["widths"], {"2": 1})
+        self.assertEqual(grouped["upload"], 16)
+        self.assertEqual(grouped["readback"], 32)
+        for bad in (
+            read + fill,
+            fill + read,
+            group[:-1],
+            group + write,
+            group + record(8, group),
+            group * 5,
+            group + copy + read,
+            group + write + fill + read,
+        ):
+            with self.assertRaises(ValueError):
+                metal_batch.inspect_requests(head + record(8, bad))
+
+    def test_async_completion_order_and_corruption(self):
+        seq = []
+        raw = bytearray()
+        for batch, lane, copy, size in metal_batch.layout():
+            value = 103 + 7 * batch + 29 * lane
+            if copy:
+                raw += b"\x03"
+                raw.extend((value + 13 * i + i // 257) & 255 for i in range(size))
+            else:
+                raw += bytes([value & 255]) * size
+
+        def verify():
+            pos = 0
+
+            def take(n):
+                nonlocal pos
+                pos += n
+                return raw[pos - n : pos]
+
+            return metal_batch.verify_bursts(take, seq.append, 559, 103, hashlib.sha256())
+
+        self.assertEqual(
+            verify(), "862278805887bcaaf90c9fda550c4519089ded329294a37b8695ebaa9b75221f"
+        )
+        self.assertEqual(seq, list(range(560, 944)))
+        for i in (12, 1024, 1025, -1):
+            raw[i] ^= 1
+            with self.assertRaises(ValueError):
+                verify()
+            raw[i] ^= 1
+
     def test_resource_reuse_and_corrupted_replies(self):
         self.assertEqual((RESOURCE_CHECKED, RESOURCE_UPLOAD), (225280, 86016))
         copied = bytes((157 + 13 * i) & 255 for i in range(4096))

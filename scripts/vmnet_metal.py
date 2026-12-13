@@ -11,6 +11,7 @@ import subprocess
 import time
 
 from client_test import HOST
+from metal_batch import inspect_requests
 from prepare_tahoe import check, digest
 
 
@@ -167,6 +168,7 @@ def execute(ssh, sftp, cfg, exe, binaries, folder, mode, seed, on_line):
         "seed": seed,
         "guest_to_host": len(up),
         "guest_to_host_sha256": hashlib.sha256(up).hexdigest(),
+        "batch": inspect_requests(up),
         "host_to_guest": len(reply),
         "elapsed_sec": elapsed,
         "client_log_sha256": digest(folder / "client.log"),
