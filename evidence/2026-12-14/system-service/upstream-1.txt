@@ -1,0 +1,18 @@
+submit_probe: device "NVIDIA GeForce RTX 4060 Laptop GPU" (JKIOGPUDevice), VMware20,1, 4 CPUs, macOS 26.7.3 (25G342), x86_64, 1.5 s a case, gap 2000 us
+# start rate.wait.tiny
+submit_probe: rate.wait.tiny OK n=2150 cb_s=1433 ret_us=p50:651.3,p90:792.8,p99:1947.6,p999:3436.7,max:3486.6,mean:683.8,n:2150 cpu_us=95.8 sys_us=54.2
+METAL_IOGPU entry=4294969417 initialized=1
+METAL_DISCOVER entry=4294969417 parent=4294968479 mapped=0
+METAL_FEATURE_PROFILE value=10002
+METAL_FEATURE_PROFILE value=10002
+METAL_FEATURE_PROFILE value=10002
+METAL_PROVIDER entry=4294968479
+METAL_CAPS version=3 info=3 name_bytes=34 formats=151 families=21 features=3864250907893397508
+METAL_PROFILE sha256=c3c356d4fce44889a8f6fda8a566f111f47df99fd5c9e6005ec9628f91f1a329
+METAL_WINDOW mode=pooled bytes=393216
+METAL_POOLED entry=4294969417 parent=4294968479
+METAL_IRQ received=2182
+METAL_SERVICE commands=2182 created=9 released=9 upload=0 readback=34912 bells=2182 interrupts=2182 submit_bytes=279168 complete_bytes=104832 gpu_ns=13604128
+METAL_BATCH groups=0 commands=0 peak=0
+METAL_PRIVATE_CLOSE bytes=393216
+METAL_EXIT_CLOSE commands=2182

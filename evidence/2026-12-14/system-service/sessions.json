@@ -1,0 +1,202 @@
+{
+  "concurrent": [
+    {
+      "index": 0,
+      "slot": 3,
+      "pid": 1552,
+      "host": {
+        "buffers": 1,
+        "fences": 8,
+        "submits": 2162,
+        "upload": 0,
+        "readback": 34592,
+        "gpu_ns": 13410464,
+        "textures": 0,
+        "clears": 0,
+        "libraries": 0,
+        "pipelines": 0,
+        "draws": 0
+      },
+      "completion": {
+        "slot": 3,
+        "client": 1552,
+        "frames": 4345,
+        "up": 346279,
+        "down": 150084,
+        "staged": 536775,
+        "overlapping": 2162,
+        "after_cancel": 0
+      },
+      "service": {
+        "commands": 2162,
+        "created": 9,
+        "released": 9,
+        "upload": 0,
+        "readback": 34592,
+        "bells": 2162,
+        "interrupts": 2162,
+        "submit_bytes": 276608,
+        "complete_bytes": 103872,
+        "gpu_ns": 13410464
+      }
+    },
+    {
+      "index": 1,
+      "slot": 2,
+      "pid": 1553,
+      "host": {
+        "buffers": 1,
+        "fences": 8,
+        "submits": 2182,
+        "upload": 0,
+        "readback": 34912,
+        "gpu_ns": 13604128,
+        "textures": 0,
+        "clears": 0,
+        "libraries": 0,
+        "pipelines": 0,
+        "draws": 0
+      },
+      "completion": {
+        "slot": 2,
+        "client": 1553,
+        "frames": 4385,
+        "up": 349479,
+        "down": 151364,
+        "staged": 541735,
+        "overlapping": 2182,
+        "after_cancel": 0
+      },
+      "service": {
+        "commands": 2182,
+        "created": 9,
+        "released": 9,
+        "upload": 0,
+        "readback": 34912,
+        "bells": 2182,
+        "interrupts": 2182,
+        "submit_bytes": 279168,
+        "complete_bytes": 104832,
+        "gpu_ns": 13604128
+      }
+    },
+    {
+      "index": 2,
+      "slot": 1,
+      "pid": 1551,
+      "host": {
+        "buffers": 1,
+        "fences": 8,
+        "submits": 2214,
+        "upload": 0,
+        "readback": 35424,
+        "gpu_ns": 13790240,
+        "textures": 0,
+        "clears": 0,
+        "libraries": 0,
+        "pipelines": 0,
+        "draws": 0
+      },
+      "completion": {
+        "slot": 1,
+        "client": 1551,
+        "frames": 4449,
+        "up": 354599,
+        "down": 153412,
+        "staged": 549671,
+        "overlapping": 2214,
+        "after_cancel": 0
+      },
+      "service": {
+        "commands": 2214,
+        "created": 9,
+        "released": 9,
+        "upload": 0,
+        "readback": 35424,
+        "bells": 2214,
+        "interrupts": 2214,
+        "submit_bytes": 283264,
+        "complete_bytes": 106368,
+        "gpu_ns": 13790240
+      }
+    },
+    {
+      "index": 3,
+      "slot": 4,
+      "pid": 1550,
+      "host": {
+        "buffers": 1,
+        "fences": 8,
+        "submits": 2151,
+        "upload": 0,
+        "readback": 34416,
+        "gpu_ns": 13328512,
+        "textures": 0,
+        "clears": 0,
+        "libraries": 0,
+        "pipelines": 0,
+        "draws": 0
+      },
+      "completion": {
+        "slot": 4,
+        "client": 1550,
+        "frames": 4323,
+        "up": 344519,
+        "down": 149380,
+        "staged": 534047,
+        "overlapping": 2151,
+        "after_cancel": 0
+      },
+      "service": {
+        "commands": 2151,
+        "created": 9,
+        "released": 9,
+        "upload": 0,
+        "readback": 34416,
+        "bells": 2151,
+        "interrupts": 2151,
+        "submit_bytes": 275200,
+        "complete_bytes": 103344,
+        "gpu_ns": 13328512
+      }
+    }
+  ],
+  "drawing": {
+    "pid": 1557,
+    "host": {
+      "buffers": 3,
+      "fences": 8,
+      "submits": 3,
+      "upload": 3120,
+      "readback": 24883200,
+      "gpu_ns": 2019520,
+      "textures": 2,
+      "clears": 3,
+      "libraries": 1,
+      "pipelines": 1,
+      "draws": 12
+    },
+    "completion": {
+      "slot": 5,
+      "client": 1557,
+      "frames": 87,
+      "up": 14691,
+      "down": 24895155,
+      "staged": 24898622,
+      "overlapping": 0,
+      "after_cancel": 0
+    },
+    "service": {
+      "commands": 3,
+      "created": 15,
+      "released": 15,
+      "upload": 3120,
+      "readback": 24883200,
+      "bells": 3,
+      "interrupts": 3,
+      "submit_bytes": 2784,
+      "complete_bytes": 144,
+      "gpu_ns": 2019520
+    }
+  }
+}
