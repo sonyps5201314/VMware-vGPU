@@ -259,6 +259,23 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
     if (!session->start(_mapping.data(), address, host) || ![self bindContext:session->context.get()])
         return NO;
     _remote = std::move(session);
+#if JK_IOGPU_BASE
+    // 设备可能由框架持有至进程退出。只弱引用它，先释放的设备仍走 dealloc。
+    __weak JKWindowDevice *weakDevice = self;
+    const int registered = atexit_b(^{
+        @autoreleasepool {
+            JKWindowDevice *device = weakDevice;
+            if (device && device->_remote) {
+                const uint64_t count = [device endSession];
+                std::fprintf(stderr, "METAL_EXIT_CLOSE commands=%llu\n", count);
+            }
+        }
+    });
+    if (registered != 0) {
+        [self endSession];
+        return NO;
+    }
+#endif
     std::fprintf(stderr, "METAL_WINDOW mode=%s bytes=%d\n", _entryID ? "accelerator" : "iokit", JK_WINDOW_SIZE);
     return YES;
 }

@@ -610,7 +610,9 @@ def standalone_app(
     if port_only:
         log = location / "client.log"
         port = counters(log, "METAL_PORT")
-        closed = counters(log, "METAL_AUTOCLOSE")
+        lines = log.read_text(encoding="utf8").splitlines()
+        at_exit = any(line.startswith("METAL_EXIT_CLOSE ") for line in lines)
+        closed = counters(log, "METAL_EXIT_CLOSE" if at_exit else "METAL_AUTOCLOSE")
         released = counters(log, "METAL_RELEASE")
         check(
             port["entry"] == port["api"] == entry == queue["metal_device"]["device"]["id"],
@@ -618,11 +620,13 @@ def standalone_app(
         )
         check(
             closed["commands"] == released["commands"] == queue["application"]["completed"]
-            and released["released"] == 1,
+            and (
+                released["released"] == 1 or (native_node and at_exit and released["released"] == 0)
+            )
+            and (native_node or not at_exit),
             "设备未释放或队列未收尾",
         )
-        queue["port"] = {**port, **released}
-        lines = log.read_text(encoding="utf8").splitlines()
+        queue["port"] = {**port, **released, "closed_by": "exit" if at_exit else "dealloc"}
         if native_node:
             check(
                 lines.count("METAL_CLASS name=JKIOGPUDevice base=IOGPUMetalDevice") == 1,

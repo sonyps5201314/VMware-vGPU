@@ -88,9 +88,15 @@ int main(int argc, char **argv) {
                 commands = drawSession(device, bundle, seed.unsignedCharValue, true);
             }
         }
-        if (released || !commands)
+        if (!commands || (!appleBase && released)) {
+            std::fprintf(stderr, "METAL_UNRELEASED commands=%llu live=%d\n", commands, released != nil);
             return 7;
-        std::fprintf(stderr, "METAL_RELEASE commands=%llu released=1\nRGFXPASS\n", commands);
+        }
+        std::fprintf(stderr, "METAL_RELEASE commands=%llu released=%d\n", commands, released == nil);
+        if (appleBase)
+            std::fprintf(stderr, "METAL_WORK_DONE\n");
+        else
+            std::fprintf(stderr, "RGFXPASS\n");
         return 0;
     }
 }

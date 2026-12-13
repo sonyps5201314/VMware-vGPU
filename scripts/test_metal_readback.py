@@ -25,7 +25,7 @@ from metal_readback import (
     verify_resources,
 )
 from vm_screen import WindowCheck, expected_rgb, expected_tiles
-from vmnet_metal import select_peer, unpack_capture
+from vmnet_metal import check_close, select_peer, unpack_capture
 
 
 def reply(ticks):
@@ -41,6 +41,26 @@ def reply(ticks):
 
 
 class ReadbackTests(unittest.TestCase):
+    def test_iogpu_work_and_shutdown_are_both_required(self):
+        done = b"METAL_WORK_DONE"
+        close = b"METAL_EXIT_CLOSE commands=1327"
+        auto = b"METAL_AUTOCLOSE commands=1327"
+        ack = b"RGFXPASS\n"
+        check_close([done, close], ack, True)
+        check_close([auto, done], ack, True)
+        for lines, payload in (
+            ([done], ack),
+            ([done, close], b""),
+            ([auto, done, close], ack),
+            ([done, done, close], ack),
+            ([close, done], ack),
+            ([b"RGFXPASS"], ack),
+        ):
+            with self.assertRaises(ValueError):
+                check_close(lines, payload, True)
+        with self.assertRaises(ValueError):
+            check_close([done, close], ack, False)
+
     def test_resident_images_and_partial_updates(self):
         self.assertEqual((metal_resident.READBACK, metal_resident.UPLOAD), (1572864, 721920))
         result = hashlib.sha256()

@@ -101,6 +101,21 @@ def package(ssh, sftp, root, binaries, *, endpoint=None, seed=None, native_base=
     return app
 
 
+def check_close(log_lines, reply, native_base):
+    check(
+        log_lines.count(b"METAL_WORK_DONE" if native_base else b"RGFXPASS") == 1, "桌面应用没有完成"
+    )
+    if native_base:
+        positions = [
+            i
+            for i, line in enumerate(log_lines)
+            if line.startswith((b"METAL_AUTOCLOSE ", b"METAL_EXIT_CLOSE "))
+        ]
+        check(len(positions) == 1 and reply.endswith(b"RGFXPASS\n"), "IOGPU 会话未正常完成并关闭")
+        if log_lines[positions[0]].startswith(b"METAL_EXIT_CLOSE "):
+            check(positions[0] > log_lines.index(b"METAL_WORK_DONE"), "IOGPU 会话在应用结束前退出")
+
+
 def execute(
     ssh,
     sftp,
@@ -199,7 +214,7 @@ def execute(
                 proc.kill()
                 proc.wait(timeout=10)
     elapsed = round(time.monotonic() - start, 5)
-    check(b"RGFXPASS" in (folder / "client.log").read_bytes().splitlines(), "桌面应用没有完成")
+    check_close((folder / "client.log").read_bytes().splitlines(), reply, native_base)
     expected = f"VMNET_QUEUE local={cfg['host_ip']} peer={endpoint}"
     check(
         (folder / "host.log").read_bytes().splitlines().count(expected.encode()) == 1,
