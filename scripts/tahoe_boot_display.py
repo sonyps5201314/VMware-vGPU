@@ -52,7 +52,7 @@ def check_file(g, s, path, expected):
     )
 
 
-def compile_study(g, s, base, folder, pci=False, metal=False):
+def compile_study(g, s, base, folder, pci=False, metal=False, pipe=False):
     sources = {}
     for src in [ROOT / "guest-metal/CatalogControl.c", CATALOG_HEADER]:
         dst = base + "/" + src.name
@@ -70,7 +70,7 @@ def compile_study(g, s, base, folder, pci=False, metal=False):
         "-Wall",
         "-Wextra",
         "-Werror",
-        f"-DJK_BOOT_DISPLAY={3 if metal else 2 if pci else 1}",
+        f"-DJK_BOOT_DISPLAY={4 if pipe else 3 if metal else 2 if pci else 1}",
         base + "/CatalogControl.c",
         "-framework",
         "IOKit",
@@ -84,7 +84,8 @@ def compile_study(g, s, base, folder, pci=False, metal=False):
     return sources
 
 
-def arm(g, s, cfg, folder, *, pci=False, metal=False):
+def arm(g, s, cfg, folder, *, pci=False, metal=False, pipe=False):
+    check(not pipe or (pci and metal), "管线绑定需要启用 PCI 主屏模式")
     check(not metal or pci, "启动期间的 Metal 节点必须连接同一 PCI 设备")
     name, bundle, _, target, _ = driver_config("catalog")
     driver = g.observe(s, name, bundle, target)
@@ -126,8 +127,10 @@ def arm(g, s, cfg, folder, *, pci=False, metal=False):
     }
     data = plistlib.dumps(spec)
     with staging(g.ssh, s) as base:
-        info["mode"] = "serve-pci" if metal else "pci-display" if pci else "display"
-        info["sources"] = compile_study(g, s, base, folder, pci, metal)
+        info["mode"] = (
+            "serve-pipe" if pipe else "serve-pci" if metal else "pci-display" if pci else "display"
+        )
+        info["sources"] = compile_study(g, s, base, folder, pci, metal, pipe)
         with s.open(base + "/job.plist", "wx") as f:
             f.write(data)
         g.read("/usr/bin/plutil", "-lint", base + "/job.plist")
@@ -191,11 +194,11 @@ def verify(folder):
     )
     (opened,) = [r for r in rows if r.get("status") == 0]
     snaps = [r for r in rows if "entry" in r]
-    metal = info.get("mode") == "serve-pci"
+    metal = info.get("mode") in ("serve-pci", "serve-pipe")
     check(2 <= len(snaps) <= 54 if metal else len(snaps) == 17, "驱动快照缺失")
     entry = snaps[0]["entry"]
     mode = info.get("mode", "display")
-    check(mode in ("display", "pci-display", "serve-pci"), "开机观察模式错误")
+    check(mode in ("display", "pci-display", "serve-pci", "serve-pipe"), "开机观察模式错误")
     for r in snaps:
         validate_access(r, entry, (MODES | PCI_MODES | SYSTEM_MODES)[mode])
     final = snaps[-1]
@@ -228,7 +231,10 @@ def verify(folder):
 
 def published(g, s, folder):
     meta = json.loads((folder / "armed.json").read_bytes())
-    check(meta.get("mode") == "serve-pci" and meta["boot"] != g.boot(), "开机发布凭据不符")
+    check(
+        meta.get("mode") in ("serve-pci", "serve-pipe") and meta["boot"] != g.boot(),
+        "开机发布凭据不符",
+    )
     owned(s, BASE, stat.S_ISDIR)
     check_file(g, s, EXE, meta["executable"])
     check_file(g, s, CONFIG, meta["config"])
@@ -243,8 +249,8 @@ def published(g, s, folder):
         "启动会话不一致",
     )
     first = next(json.loads(x) for x in lines if x.startswith('{"version":'))
-    node = wait_node(g, "serve-pci")
-    validate_access(first, node["IORegistryEntryID"], SYSTEM_MODES["serve-pci"])
+    node = wait_node(g, meta["mode"])
+    validate_access(first, node["IORegistryEntryID"], SYSTEM_MODES[meta["mode"]])
     return node
 
 
@@ -271,7 +277,7 @@ def collect(g, s, folder):
     check_file(g, s, CONFIG, info["config"])
     boot = g.boot()
     check(boot != info["boot"], "尚未重启")
-    if info.get("mode") == "serve-pci":
+    if info.get("mode") in ("serve-pci", "serve-pipe"):
         stop_publication(g, s, folder)
     end = time.monotonic() + 100
     while True:
@@ -315,6 +321,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--user")
     parser.add_argument("--host-key")
+    parser.add_argument(
+        "--display-pipe", action="store_true", help="提供显示管线绑定与能力查询，仍不支持事务"
+    )
     parser.add_argument("--pci", action="store_true", help="在 VMware 显示控制器下挂接加速器")
     parser.add_argument(
         "--metal", action="store_true", help="配合 --pci 为后续服务保留同一启动节点，最长四分钟"
@@ -352,5 +361,5 @@ if __name__ == "__main__":
             if args.collect:
                 print(json.dumps(collect(g, s, folder), indent=2))
             else:
-                arm(g, s, cfg, folder, pci=args.pci, metal=args.metal)
+                arm(g, s, cfg, folder, pci=args.pci, metal=args.metal, pipe=args.display_pipe)
                 print("已部署，下次启动后使用 --collect", folder.name)

@@ -34,7 +34,7 @@ from tahoe_system_metal import existing_build, installed, prepare, route_diagnos
 
 
 @contextmanager
-def start_session(cfg, user, host_key, login, folder, primary):
+def start_session(cfg, user, host_key, login, folder, primary, pipe=False):
     if not primary:
         with session(cfg, user, host_key, login=login) as ssh, ssh.open_sftp() as s:
             yield Guest(ssh, login), s, cfg, None
@@ -47,7 +47,7 @@ def start_session(cfg, user, host_key, login, folder, primary):
         check(
             g.read("/usr/bin/stat", "-f", "%Su", "/dev/console") == user, "控制台与登录用户不一致"
         )
-        info = startup.arm(g, s, cfg, early, pci=True, metal=True)
+        info = startup.arm(g, s, cfg, early, pci=True, metal=True, pipe=pipe)
         print("已准备一次性主屏节点，正在重启 Tahoe 测试机", flush=True)
         try:
             rc, _, _ = g.execute(
@@ -306,7 +306,11 @@ if __name__ == "__main__":
         action="store_true",
         help="将重启授权的 Tahoe 测试机并保持启动节点，要求主屏 Metal 设备与默认设备一致",
     )
+    parser.add_argument(
+        "--display-pipe", action="store_true", help="提供显示管线绑定与能力查询，需要 --primary"
+    )
     args = parser.parse_args()
+    check(not args.display_pipe or args.primary, "显示管线需要 --primary")
     check(args.seconds >= 0, "时长不能为负数")
     source = (CACHE / args.build).resolve() if args.build else None
     if source is not None:
@@ -321,7 +325,9 @@ if __name__ == "__main__":
     login = getpass.getpass("Tahoe local account: ")
     with (
         exclusive(),
-        start_session(cfg, args.user, args.host_key, login, folder, args.primary) as (
+        start_session(
+            cfg, args.user, args.host_key, login, folder, args.primary, args.display_pipe
+        ) as (
             g,
             s,
             cfg,

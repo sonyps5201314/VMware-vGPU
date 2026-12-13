@@ -60,7 +60,7 @@ static void mark(const char *step) {
 int main(void) {
     if (geteuid() || getppid() != 1)
         return 2;
-    const int metal = JK_BOOT_DISPLAY == 3;
+    const int metal = JK_BOOT_DISPLAY == 3 || JK_BOOT_DISPLAY == 4;
     alarm(metal ? 270 : 90);
     // 输出文件同时是一次性标记。即使下次开机前还没来得及清理，也不会再次发布。
     const char *path = "/Library/Application Support/local.jk.JKBootDisplay/boot.ndjson";
@@ -83,7 +83,7 @@ int main(void) {
         io_service_t service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching(JK_CATALOG));
         if (service) {
             const uint64_t start = micros();
-            const unsigned type = metal ? JK_PUBLISH_PCI_METAL :
+            const unsigned type = JK_BOOT_DISPLAY == 4 ? JK_PUBLISH_PIPE : metal ? JK_PUBLISH_PCI_METAL :
                 JK_BOOT_DISPLAY == 2 ? JK_PUBLISH_PCI_DISPLAY : JK_PUBLISH_DISPLAY;
             status = IOServiceOpen(service, mach_task_self(), type, &handle);
             IOObjectRelease(service);
@@ -149,6 +149,8 @@ int main(int argc, char **argv) {
         type = JK_PUBLISH_METAL_DISPLAY;
     if (!strcmp(argv[1], "serve-pci"))
         type = JK_PUBLISH_PCI_METAL;
+    if (!strcmp(argv[1], "serve-pipe"))
+        type = JK_PUBLISH_PIPE;
 #endif
     if (!type)
         return 2;
@@ -157,7 +159,9 @@ int main(int argc, char **argv) {
         fprintf(stderr, "CATALOG_MISSING\n");
         return 3;
     }
-    alarm(type == JK_PUBLISH_METAL || type == JK_PUBLISH_METAL_DISPLAY || type == JK_PUBLISH_PCI_METAL ? 8 : 90);
+    const int systemDisplay = type == JK_PUBLISH_METAL_DISPLAY || type == JK_PUBLISH_PCI_METAL ||
+                              type == JK_PUBLISH_PIPE;
+    alarm(type == JK_PUBLISH_METAL || systemDisplay ? 8 : 90);
     io_connect_t handle = IO_OBJECT_NULL;
     kern_return_t result = IOServiceOpen(service, mach_task_self(), type, &handle);
     IOObjectRelease(service);
@@ -175,7 +179,7 @@ int main(int argc, char **argv) {
             continue;
         }
 #if JK_SYSTEM_SERVICE
-        if (stop == 'P' && (type == JK_PUBLISH_METAL_DISPLAY || type == JK_PUBLISH_PCI_METAL)) {
+        if (stop == 'P' && systemDisplay) {
             alarm(15);
             puts("CATALOG_ACTIVE");
             fflush(stdout);

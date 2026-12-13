@@ -35,6 +35,7 @@ SYSTEM_MODES = {
     "trial-display": 0x4A4B1004,
     "serve-display": 0x4A4B1004,
     "serve-pci": 0x4A4B1006,
+    "serve-pipe": 0x4A4B1007,
 }
 PUBLIC = "JKVgpuPublished"
 
@@ -138,7 +139,7 @@ def wait_node(g, mode):
         if present and mode:
             check(len(present) == 1 and present[0]["IOObjectClass"] == PUBLIC, "临时设备不唯一")
             item = present[0]
-            pci = mode in ("pci-display", "serve-pci")
+            pci = mode in ("pci-display", "serve-pci", "serve-pipe")
             check(
                 item["JKPublicationMode"] == (MODES | PCI_MODES | SYSTEM_MODES)[mode]
                 and item["IOProviderClass"] == ("IOPCIDevice" if pci else "JKVgpuMetal")
@@ -181,8 +182,11 @@ def validate_access(report, entry, mode):
         key = tuple(row[k] for k in ("pid", "kind", "key", "result"))
         check(
             key not in unique
-            and row["kind"] in (1, 2)
-            and (row["kind"] == 1 or (1 <= row["key"] <= 6 and row["result"] in (0, 1)))
+            and (
+                row["kind"] in (1, 2)
+                or (row["kind"] in (3, 4) and mode == SYSTEM_MODES["serve-pipe"])
+            )
+            and (row["kind"] != 2 or (1 <= row["key"] <= 6 and row["result"] in (0, 1)))
             and 0 < row["count"] <= report["events"]
             and row["first"] <= total + 1
             and previous < row["first"] <= report["events"],
@@ -230,7 +234,7 @@ def publication(g, base, mode, state, *, observe=False):
 
         if observe:
             access("published")
-        if mode in ("serve-display", "serve-pci"):
+        if mode in ("serve-display", "serve-pci", "serve-pipe"):
 
             def renew():
                 src.write(b"P")
