@@ -177,6 +177,12 @@ OpenCore 启动后，恢复工具的“重新安装”选项走联网流程。�
 sh /Volumes/Installer/install-macos.sh
 ```
 
+### VMware Tools 介质核对
+
+新测试机在关机快照之后挂载的 `darwin.iso` 与 [VMware 冻结发行目录](https://packages.vmware.com/tools/frozen/darwin/)的 darwin.iso.sha256 一致。安装包为 12.1.1。[本地核验记录](evidence/2026-12-13/offline/darwin.json)包含 15 个 XAR 条目、安装包摘要、签名和时间戳。RSA 签名与包内公钥匹配，时间戳在 2023-09-22 签发时可验证。安装证书有效期截至 2025-05-20，宿主 OpenSSL 按当前时间验证证书链未通过，具体原因见记录。是否被目标系统信任需要由 macOS 安装器实际判定。
+
+2026-12-13 11:13，`vmrun getGuestIPAddress` 返回 Tools 未运行。挂载光盘不能证明已安装，安装成功也不能证明系统启用 Metal。原先的关机快照及两条增量磁盘链均保留。图形测试通过 VMnet8 通信，不依赖 Tools 服务。光驱仍用于 Tools 时，单次图形测试脚本会在开启监听之前退出。
+
 ### 客体图形验证
 
 使用当前测试机的 Finder 光盘时，可以在 Windows 端运行下列命令。第一行只核对测试机、光盘里的目标地址、VMnet8 网卡以及当前 DHCP 租约。第二行启动宿主，等待 90 秒。在此期间从新系统的 Finder 打开 VGPUPROBE 上的 VMware vGPU.app。

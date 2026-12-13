@@ -1,0 +1,23 @@
+{
+  "iso": "darwin.iso",
+  "reference": "https://packages.vmware.com/tools/frozen/darwin/darwin.iso.sha256",
+  "official_sha256": "e0c96286f376b30e2c2362bd991709f0f6bc6ebd911be4056a58da8698c49236",
+  "observed_sha256": "e0c96286f376b30e2c2362bd991709f0f6bc6ebd911be4056a58da8698c49236",
+  "package": "com.vmware.tools.macos.pkg.files",
+  "version": "12.1.1",
+  "pkg_sha256": "186723ed67c20c733c162b3c28f8d44fb876d9fa963eb7fad75d43da0f020e70",
+  "xar_entries_verified": 15,
+  "xar_toc_sha1": "1b303e6e7786998def8a1dd2c2515aada24c680c",
+  "rsa_signature_verified_with_embedded_key": true,
+  "installer_certificate": [
+    "subject=UID=EG7KH642X6, CN=Developer ID Installer: VMware, Inc. (EG7KH642X6), OU=EG7KH642X6, O=VMware, Inc., C=US",
+    "notBefore=May 19 19:52:52 2020 GMT",
+    "notAfter=May 20 19:52:52 2025 GMT"
+  ],
+  "apple_timestamp_utc": "2023-09-22T18:43:24+00:00",
+  "timestamp_signature_verified_at_issue": true,
+  "apple_root_sha256": "b0b1730ecbc7ff4505142c49f1295e6eda6bcaed7e2c68c5be91b5a11001f024",
+  "current_macos_trust": null,
+  "openssl_current_cert_chain_check": "未通过，存在 OpenSSL 未处理的 Apple 关键扩展，签名证书有效期已过",
+  "status": "仅核对当前挂载的镜像、归档和签名时间戳，未替代 macOS 安装器判定"
+}
