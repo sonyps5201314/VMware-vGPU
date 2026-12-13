@@ -1,0 +1,25 @@
+# JKLoadProbe
+
+本实验检查 Tahoe x86-64 对未签名内核扩展的常规加载要求。扩展只在启动和停止时各打印一行消息并返回成功。它没有设备匹配项、用户客户端、网络或文件操作。扩展由系统的内核扩展管理器处理，没有加入 OpenCore。测试机本身的引导方式未改动。
+
+在 Tahoe 命令行开发工具环境中用 `make check` 构建。产物在 `build/JKLoadProbe.kext`，测试机上的源码保存在 `~/JKLoadProbe`。构建目标跟随测试用的 SDK 版本。2026 年 12 月 13 日在 26.7.3（25G342）上使用 26.5 SDK 和 Apple Clang 21 构建。内核唯一外部依赖为系统 libkern 的 `_printf`。
+
+## SIP 开启的对照组
+
+- `sudo -kn /usr/bin/id -u` 退出码为 1，要求密码。SSH 会话通过本机管理员身份验证后，`id -u` 得到 0。不需要用户在图形界面输入密码来完成文件安装。
+- `/Library/Extensions/JKLoadProbe.kext` 原先不存在。复制后文件属主为 root:wheel，二进制及 Info.plist 的 SHA-256 均已复核。
+- `kmutil print-diagnostics` 返回 0，但正文报告签名错误，依赖检查通过。单看退出码会误判。
+- 以 root 发出常规加载请求后，`kmutil load` 返回 29 并报告 `Bad code signature`。加载前后均未在 `kmutil showloaded --list-only` 中发现 `local.jk.JKLoadProbe`。原始记录中的 loaded_before、loaded_after 只保留与该标识符匹配的行。
+- 观察控制台时未看到属于该扩展的授权框。签名失败不能作为免审批的证据，也无法推断改变 SIP 状态后的结果。
+
+[构建及依赖记录](../../../evidence/2026-12-13/kext-probe/build.txt) · [签名、安装、加载与结果](../../../evidence/2026-12-13/kext-probe/sip-on.json)
+
+## 只读核验
+
+```sh
+/usr/bin/csrutil status
+/usr/bin/shasum -a 256 /Library/Extensions/JKLoadProbe.kext/Contents/{MacOS/JKLoadProbe,Info.plist}
+/usr/bin/kmutil showloaded --list-only | /usr/bin/grep -F local.jk.JKLoadProbe
+```
+
+用相同的包和系统版本比较两组结果。分别记录 sudo 认证、扩展审批提示、是否需要重启和启动后加载状态。只有已加载列表中出现目标扩展，才能认定加载成功。

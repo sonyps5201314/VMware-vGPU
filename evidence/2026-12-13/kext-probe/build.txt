@@ -1,0 +1,20 @@
+xcrun clang -arch x86_64 -mmacosx-version-min=26.5 -isysroot "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk" -mkernel -DKERNEL -nostdinc -isystem "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/Kernel.framework/Headers" \
+		-std=c11 -fno-builtin -Os -Wall -Wextra -Werror -c JKLoadProbe.c -o build/JKLoadProbe.o
+xcrun clang -arch x86_64 -mmacosx-version-min=26.5 -isysroot "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk" -nostdlib -Wl,-kext build/JKLoadProbe.o -lkmod -o build/JKLoadProbe.kext/Contents/MacOS/JKLoadProbe
+file build/JKLoadProbe.kext/Contents/MacOS/JKLoadProbe
+build/JKLoadProbe.kext/Contents/MacOS/JKLoadProbe: Mach-O 64-bit kext bundle x86_64
+test "$(xcrun nm -u build/JKLoadProbe.kext/Contents/MacOS/JKLoadProbe)" = "_printf"
+xcrun nm build/JKLoadProbe.kext/Contents/MacOS/JKLoadProbe | grep -E ' (_kmod_info|__start|__stop|__realmain|__antimain)$'
+00000000000010d0 D __antimain
+00000000000010c8 D __realmain
+00000000000002c4 t __start
+0000000000000310 t __stop
+0000000000001000 D _kmod_info
+kmutil libraries --bundle-path build/JKLoadProbe.kext
+No variant specified, falling back to release
+For arch x86_64:
+	For extension local.jk.JKLoadProbe:
+		_printf in /System/Library/KernelCollections/BootKernelExtensions.kc: com.apple.kpi.libkern (25.6.0)
+shasum -a 256 build/JKLoadProbe.kext/Contents/MacOS/JKLoadProbe build/JKLoadProbe.kext/Contents/Info.plist
+ac0df2d31443d22dbf08d5a35e1923e5dd502723c1077f9ad03c087dff775dad  build/JKLoadProbe.kext/Contents/MacOS/JKLoadProbe
+d77e41b4bca6ca4a37424c742bcdf7bc42ddbff3f8e7c0dfb364dcb0c8f0300f  build/JKLoadProbe.kext/Contents/Info.plist

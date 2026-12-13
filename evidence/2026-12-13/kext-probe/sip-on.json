@@ -1,0 +1,82 @@
+{
+  "guest": {
+    "ProductName": "macOS",
+    "ProductVersion": "26.7.3",
+    "BuildVersion": "25G342",
+    "arch": "x86_64"
+  },
+  "sha256": {
+    "Contents/MacOS/JKLoadProbe": "ac0df2d31443d22dbf08d5a35e1923e5dd502723c1077f9ad03c087dff775dad",
+    "Contents/Info.plist": "d77e41b4bca6ca4a37424c742bcdf7bc42ddbff3f8e7c0dfb364dcb0c8f0300f"
+  },
+  "sip": {
+    "code": 0,
+    "stdout": "System Integrity Protection status: enabled.\n",
+    "stderr": ""
+  },
+  "sudo_no_cache": {
+    "code": 1,
+    "stdout": "",
+    "stderr": "sudo: a password is required\n"
+  },
+  "loaded_before": {
+    "code": 0,
+    "stdout": "",
+    "stderr": "No variant specified, falling back to release\n"
+  },
+  "signature": {
+    "code": 1,
+    "stdout": "",
+    "stderr": "/Users/jk/JKLoadProbe/build/JKLoadProbe.kext: code object is not signed at all\n"
+  },
+  "syntax": {
+    "code": 0,
+    "stdout": "/Users/jk/JKLoadProbe/build/JKLoadProbe.kext/Contents/Info.plist: OK\n",
+    "stderr": ""
+  },
+  "root": {
+    "code": 0,
+    "stdout": "0\n",
+    "stderr": ""
+  },
+  "mkdir": {
+    "code": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  "layout": {
+    "code": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  "install_755": {
+    "code": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  "install_644": {
+    "code": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  "owner": {
+    "code": 0,
+    "stdout": "root:wheel drwxr-xr-x /Library/Extensions/JKLoadProbe.kext\nroot:wheel drwxr-xr-x /Library/Extensions/JKLoadProbe.kext/Contents\nroot:wheel drwxr-xr-x /Library/Extensions/JKLoadProbe.kext/Contents/MacOS\nroot:wheel -rwxr-xr-x /Library/Extensions/JKLoadProbe.kext/Contents/MacOS/JKLoadProbe\nroot:wheel -rw-r--r-- /Library/Extensions/JKLoadProbe.kext/Contents/Info.plist\n",
+    "stderr": ""
+  },
+  "diagnostics": {
+    "code": 0,
+    "stdout": "Diagnosing /Library/Extensions/JKLoadProbe.kext...\nError: \n\tAuthenticating extension failed: Bad code signature\nResolving dependencies for /Library/Extensions/JKLoadProbe.kext...\nDependencies: OK\n",
+    "stderr": "No variant specified, falling back to release\n"
+  },
+  "load": {
+    "code": 29,
+    "stdout": "",
+    "stderr": "Authenticating extension failed: Kext local.jk.JKLoadProbe v1.0.0 in executable kext bundle local.jk.JKLoadProbe at /private/var/db/KernelExtensionManagement/Staging/local.jk.JKLoadProbe.QODuIt/JKLoadProbe.kext:\n\nAuthenticating extension failed: Bad code signature\n"
+  },
+  "loaded_after": {
+    "code": 0,
+    "stdout": "",
+    "stderr": "No variant specified, falling back to release\n"
+  }
+}
