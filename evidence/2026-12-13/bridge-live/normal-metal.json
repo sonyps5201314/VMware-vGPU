@@ -1,0 +1,183 @@
+{
+  "revision": "aab0bcd41fefcf8c8530b7ceca0d728e4a7bf209",
+  "clean_checkout": true,
+  "reims_revision": "d06718de7bf23fa45668bd84c056a1ec6045c893",
+  "guest": {
+    "ProductName": "macOS",
+    "ProductVersion": "26.7.3",
+    "BuildVersion": "25G342",
+    "arch": "x86_64"
+  },
+  "sdk": "26.5",
+  "host_sha256": "59622e5b69d1e2f686a20d8ac730a26e62bdef33acfc1bfcc9fb297c183d640c",
+  "sources": {
+    "Queue.mm": "80bc648ad0e58d397ea3621d08c32a6f47e748dead4e78aea2fe82c5975884f0",
+    "BundleCheck.m": "8df385819ea1ca045199d05722185c257830e243dc6b3a316cde29a66fe9369e",
+    "Makefile": "9c5a2687c5fd7ba503f5f3db5d66e5ff1b99b1ff12c7e71185b2a9ba263bfda3",
+    "WindowTransport.hpp": "55758abeb0e8f722a86e205066273cac584d845a0a904637d3a6061859434d62"
+  },
+  "window_headers": {
+    "Window.h": "7864f29161a63e1d0d6e77b265db22c5624e808695acc6e639735a7f7f630d45",
+    "MappedWindow.h": "65266fe590dbabc59c027d783cd6434db397d4fa3fc6e85bb05e5f9901ad392f"
+  },
+  "binaries": {
+    "metal-queue": "f7ce82c038e99a08352b7321823e6f9b879146797b895d2b6043e0bf8a0bde46",
+    "bundle-check": "cd32307712c2a45e52748a9be39758312b662dd55a8c9353b25e7efd515b44c1",
+    "Reims.bundle/Contents/Info.plist": "573c1f2fca18f70c3311818493247c3a6843cee92554a6ceffce042e476c1a97",
+    "Reims.bundle/Contents/MacOS/reims-graphics": "8d6df167df4a35b780352979b075a53380b844841cf6e7a700529e72d58eecd3",
+    "vgpu-guest": "08f957100082532388af9018bcc7216341589c01a446224d6ac8fba577653d0a"
+  },
+  "plugin": {
+    "bundle": "ai.aneesiqbal.reims-graphics",
+    "superclass": "IOGPUMetalDevice",
+    "system_default": 0,
+    "metal_protocol": true,
+    "class": "RgfxMetalDevice",
+    "devices_before": 0,
+    "accelerator": 0,
+    "devices_after": 0
+  },
+  "build_log_sha256": "d75c469b268d5ea7970c54a2fe0de80615f3105080ea3d94b36f46969ec404c9",
+  "transport": {
+    "seed": 82,
+    "guest_to_host": 337199,
+    "guest_to_host_sha256": "5023a9ef5ae1d6b32c2fc6c25b998ccc1b45e9f781314a9708e17fa9b24e0b4f",
+    "host_to_guest": 12871518,
+    "elapsed_sec": 4.18682,
+    "client_log_sha256": "e447a2c63174b5d46c2eddcc497504fbb0a584bcacbc4db58faf37d2018f29da",
+    "host_log_sha256": "8622816348cb4c530bf1a4f749a601b7ce764c112d9fd2b1067826f16dd5770c",
+    "readback_sha256": "502eee54376123f51956fa1eaf9cb4af19dad802e1101c5560a883b31d898541",
+    "events_without_times_sha256": "54f66843195063410d3f6be1731e1bb2012ad4c21a97029321e79a5ecb4da240",
+    "gpu_ns": 3608672
+  },
+  "queue": {
+    "application": {
+      "rounds": 192,
+      "scheduled": 384,
+      "completed": 384,
+      "checked": 12582912,
+      "gpu_ns": 3608672
+    },
+    "interrupts": {
+      "received": 192
+    },
+    "device": {
+      "commands": 384,
+      "created": 10,
+      "released": 10,
+      "upload": 269952,
+      "readback": 12852864,
+      "bells": 384,
+      "interrupts": 192,
+      "submit_bytes": 50592,
+      "complete_bytes": 18448,
+      "gpu_ns": 3608672
+    },
+    "host": {
+      "buffers": 2,
+      "fences": 8,
+      "submits": 384,
+      "upload": 269952,
+      "readback": 12852864,
+      "gpu_ns": 3608672
+    }
+  },
+  "windows": {
+    "ram": {
+      "queue": {
+        "application": {
+          "rounds": 192,
+          "scheduled": 384,
+          "completed": 384,
+          "checked": 12582912,
+          "gpu_ns": 3606688
+        },
+        "interrupts": {
+          "received": 384
+        },
+        "device": {
+          "commands": 384,
+          "created": 10,
+          "released": 10,
+          "upload": 269952,
+          "readback": 12852864,
+          "bells": 384,
+          "interrupts": 384,
+          "submit_bytes": 50592,
+          "complete_bytes": 18448,
+          "gpu_ns": 3606688
+        },
+        "host": {
+          "buffers": 2,
+          "fences": 8,
+          "submits": 384,
+          "upload": 269952,
+          "readback": 12852864,
+          "gpu_ns": 3606688
+        }
+      },
+      "transport": {
+        "seed": 82,
+        "guest_to_host": 337199,
+        "guest_to_host_sha256": "5023a9ef5ae1d6b32c2fc6c25b998ccc1b45e9f781314a9708e17fa9b24e0b4f",
+        "host_to_guest": 12871518,
+        "elapsed_sec": 2.26946,
+        "client_log_sha256": "28579c0ddf7ff71b8ae1c34214ee50c9b1382ff12819f6713a48437390d20d92",
+        "host_log_sha256": "8d06dd9970d81459bd98e4499c2c0983683b44a99f3291d1fa9168e001200038",
+        "readback_sha256": "502eee54376123f51956fa1eaf9cb4af19dad802e1101c5560a883b31d898541",
+        "events_without_times_sha256": "54f66843195063410d3f6be1731e1bb2012ad4c21a97029321e79a5ecb4da240",
+        "gpu_ns": 3606688
+      }
+    },
+    "iokit": {
+      "queue": {
+        "application": {
+          "rounds": 192,
+          "scheduled": 384,
+          "completed": 384,
+          "checked": 12582912,
+          "gpu_ns": 3630816
+        },
+        "interrupts": {
+          "received": 384
+        },
+        "device": {
+          "commands": 384,
+          "created": 10,
+          "released": 10,
+          "upload": 269952,
+          "readback": 12852864,
+          "bells": 384,
+          "interrupts": 384,
+          "submit_bytes": 50592,
+          "complete_bytes": 18448,
+          "gpu_ns": 3630816
+        },
+        "host": {
+          "buffers": 2,
+          "fences": 8,
+          "submits": 384,
+          "upload": 269952,
+          "readback": 12852864,
+          "gpu_ns": 3630816
+        }
+      },
+      "transport": {
+        "seed": 82,
+        "guest_to_host": 337199,
+        "guest_to_host_sha256": "5023a9ef5ae1d6b32c2fc6c25b998ccc1b45e9f781314a9708e17fa9b24e0b4f",
+        "host_to_guest": 12871518,
+        "elapsed_sec": 2.45095,
+        "client_log_sha256": "8af59db3699ea1e44e3ce78519a0ec98bdfbaa08e703035dfc43f893c821722a",
+        "host_log_sha256": "b67e009d5b4922a154fd63064298fb3991852b326974053a98f50cebe0b6aa62",
+        "readback_sha256": "502eee54376123f51956fa1eaf9cb4af19dad802e1101c5560a883b31d898541",
+        "events_without_times_sha256": "54f66843195063410d3f6be1731e1bb2012ad4c21a97029321e79a5ecb4da240",
+        "gpu_ns": 3630816
+      }
+    }
+  },
+  "driver_preflight": {
+    "registered": true,
+    "tested": false
+  }
+}

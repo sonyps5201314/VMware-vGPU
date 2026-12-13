@@ -2,7 +2,26 @@
 
 在 Windows Workstation 上验证 macOS 26 客体向独立 Reims 后端提交 Metal 工作的可行性。
 
-**Intel macOS Tahoe 26.7.3（25G342）已向 Windows Reims 后端提交图形命令，回传的 309 帧均与宿主 GPU 回读逐字节一致。** 当前是应用层调用。SSH 进程与本地 Aqua 图形会话均未发现默认 Metal 设备。WindowServer 加速尚未实现。
+**Intel macOS Tahoe 26.7.3（25G342）已通过 JKVgpuBridge 的 384 KiB IOKit 映射完成 384 条原生 Metal 对象的 GPU 填充和拷贝。** 单独的图像回传回归中，309 帧均与 Windows GPU 回读逐字节一致。系统尚未枚举到默认 Metal 设备，WindowServer 加速仍待实现。
+
+## 桥接驱动实机验收
+
+在 `aab0bcd` 的干净检出上，已批准的同一份 JKVgpuBridge 1.0.0 在两次不同的冷启动中自动注册到 IORegistry。磁盘、AuxKC 和已加载的模块 UUID 均为 `30935E6C-1B61-324B-ACD0-93D9FE4E4BD1`。这两次恢复没有重装驱动、再次发出加载请求或要求用户重新批准。
+
+| 项目 | OC4VM 3.0.1 Intel 详细模式 | 原引导盘及原 NVRAM |
+|---|---:|---:|
+| 从 EFI 引导至 Tools 心跳恢复 | 62.084 秒 | 61.050 秒 |
+| 独立 IOKit 映射检查 | 96 条命令，3 MiB 全部相符 | 96 条命令，3 MiB 全部相符 |
+| 真实窗口的 Metal 调度和完成回调 | 各 384 次 | 各 384 次 |
+| 窗口中提交环 / 完成环累计字节 | 50,592 / 18,448 | 50,592 / 18,448 |
+| 三种队列路径的提交、回读、去时间戳事件摘要 | 每项各自一致 | 每项各自一致 |
+| 另行运行的图像回读 | 309 帧相符 | 309 帧相符 |
+
+每个启动会话内复用同一随机种子比较三条路径，跨会话种子不同。驱动分配的窗口在 macOS 客体内使用，跨机传输仍走 SSH。原生队列直接创建上游的对象，系统没有原生图形加速器实例。IOKit 映射的成功仅证明数据链路可用。
+
+17:00 正常重启时，客体曾停在苹果标志约 45% 处。获得测试机操作授权后，保存日志、强制关机并创建故障现场冷快照。详细启动盘使用已验证的 OC4VM 官方镜像和独立的 NVRAM 副本，原引导盘的快照链未改写。首次验收后正常关机，接回原盘与原 NVRAM 并创建第四个冷快照，随后通过第二次验收。两次冷启动都有一条 restricted lookup table 错误，后续均出现 ready 及实际加载记录。没有找到能解释前一次停滞的 panic 报告，不能断定是驱动或引导介质造成。
+
+[启动和服务记录](evidence/2026-12-13/bridge-live/summary.json) · [详细模式驱动](evidence/2026-12-13/bridge-live/verbose-driver.json) · [详细模式 Metal](evidence/2026-12-13/bridge-live/verbose-metal.json) · [原配置驱动](evidence/2026-12-13/bridge-live/normal-driver.json) · [原配置 Metal](evidence/2026-12-13/bridge-live/normal-metal.json) · [原配置图像回传](evidence/2026-12-13/bridge-live/normal-graphics.json) · [宿主回归](evidence/2026-12-13/bridge-live/windows.json)
 
 ## 驱动安装与重启后验收
 
@@ -35,7 +54,7 @@ $driver = @("-X", "utf8", "-u", "scripts/tahoe_driver.py", "--user", "$GuestUser
 
 用户批准桥接驱动后，[重启前后的记录](evidence/2026-12-13/driver/bridge-restart.json)显示磁盘和 AuxKC 的 UUID 同为 `30935E6C-1B61-324B-ACD0-93D9FE4E4BD1`，原启动会话中尚未运行。旧脚本把这种情况标为 awaiting_approval，修正后的分类是 awaiting_restart。在 17:00 的正常重启中，VMware 日志记录了进入 OpenCore 和固件交接，随后 Tools 心跳超时。到该记录的采集时点为止，SSH 仍未恢复。记录中 loaded_after_reboot 为空表示无法观测，不能判断驱动是否运行或是否引发启动异常。恢复程序对连接超时单独记录 guest_unreachable，不会因此再次发起加载或重启。
 
-## 原生 Metal 队列与 384 KiB 窗口
+## 驱动批准前的原生 Metal 窗口对照
 
 在 `92c9e92` 上，应用和后台工作线程可以在同一个 384 KiB 窗口中交换命令。客户端直接把上游 RgfxRingWriter、RgfxReplyReader 和两个 MTLBuffer 的内容放进窗口。后台线程从提交环读取命令，将命令和源数据传给 Windows，在目标数据写回后再发布完成记录。完成线程只在完成环已请求通知时接收唤醒。窗口索引沿用 [Window.h](guest-macos/kernel/JKVgpuBridge/Window.h)，跨机的对象编号和逻辑偏移沿用 RGFX07。
 

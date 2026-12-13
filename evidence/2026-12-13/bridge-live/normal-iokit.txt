@@ -1,0 +1,6 @@
+METAL_QUEUE rounds=192 scheduled=384 completed=384 checked=12582912 gpu_ns=3630816
+METAL_IRQ received=384
+METAL_SERVICE commands=384 created=10 released=10 upload=269952 readback=12852864 bells=384 interrupts=384 submit_bytes=50592 complete_bytes=18448 gpu_ns=3630816
+METAL_WINDOW mode=iokit bytes=393216
+IOKit ABI=1 bytes=393216
+RGFXPASS

@@ -1,0 +1,106 @@
+{
+  "revision": "aab0bcd41fefcf8c8530b7ceca0d728e4a7bf209",
+  "diagnostic_media": {
+    "release": "3.0.1",
+    "baseline": "dd6d0abc60087505681abe6bcedd6efd0dfa553d8e381032d5e3b264602e5b05",
+    "verbose": "b2c021de4ec768e08afc1ed41bf5412922a48a5445d709d5895ae6a2292209e1",
+    "descriptor": "79fd7bc544bcd523a9bac1002063689835bde8f71fcad12afbd57311ab374cf8",
+    "size": 52466688,
+    "baseline_files": 694,
+    "verbose_files": 694,
+    "changed_files": [
+      "EFI/OC/config.plist"
+    ],
+    "config_fields": [
+      "#OC4VM TYPE",
+      "OC4VM_TYPE",
+      "boot-args"
+    ],
+    "config_sha256": "c36d89ff5ade6ff39d01484c653634426655a21bcedc545d2f4146702566746a",
+    "kernel_equal": true,
+    "security_equal": true
+  },
+  "boots": {
+    "verbose": {
+      "timing": {
+        "efi": "2026-12-13T09:21:19.122Z",
+        "handoff": "2026-12-13T09:21:29.205Z",
+        "tools": "2026-12-13T09:22:21.206Z",
+        "efi_to_tools_seconds": 62.084
+      },
+      "boot_uuid": "57FC34FA-438B-4211-B981-AC9C3CED89E2",
+      "efi_config": "c36d89ff5ade6ff39d01484c653634426655a21bcedc545d2f4146702566746a",
+      "loaded": [
+        "  122    0 [address] 0x7000     0x7000     com.vmware.kext.VMwareGfx (2248.42.50) F2920665-2B90-317A-8F29-B9DAABD451AF <118 19 17 9 7 6 3 1>",
+        "  148    0 [address] 0xcb1      0xcb1      local.jk.JKVgpuBridge (1.0.0) 30935E6C-1B61-324B-ACD0-93D9FE4E4BD1 <6 3>"
+      ],
+      "service": [
+        "+-o JKVgpuBridge  <class JKVgpuBridge, id 0x1000004ae, registered, matched, active, busy 0 (0 ms), retain 5>",
+        "      \"CFBundleIdentifier\" = \"local.jk.JKVgpuBridge\"",
+        "      \"IOMatchCategory\" = \"local.jk.JKVgpuBridge\"",
+        "      \"IOClass\" = \"JKVgpuBridge\"",
+        "      \"IOPersonalityPublisher\" = \"local.jk.JKVgpuBridge\"",
+        "      \"CFBundleIdentifierKernel\" = \"local.jk.JKVgpuBridge\"",
+        "      \"JKWindowABI\" = 1",
+        "      \"JKWindowSize\" = 393216"
+      ],
+      "kernel": [
+        "Timestamp               Ty Process[PID:TID]",
+        "2026-12-13 01:21:39.731 Df kernel[0:662] (JKVgpuBridge) JKVgpuBridge ABI 1 ready"
+      ],
+      "service_log_excerpt": [
+        "2026-12-13 01:21:38.875 Df kernelmanagerd[123:2d8] Validate approval for /Library/Extensions/JKVgpuBridge.kext in auxKC: approved",
+        "2026-12-13 01:21:38.884 E  kernelmanagerd[123:2d8] error: tried to insert an invalid codeful kernel extension in the restricted lookup table: Kext local.jk.JKVgpuBridge v1.0.0 in executable kext bundle local.jk.JKVgpuBridge at /Library/Extensions/JKVgpuBridge.kext",
+        "2026-12-13 01:21:39.731 Df kernel[0:662] (JKVgpuBridge) JKVgpuBridge ABI 1 ready"
+      ],
+      "kext": "30935E6C-1B61-324B-ACD0-93D9FE4E4BD1",
+      "iokit_commands": 96,
+      "iokit_metal_commands": 384,
+      "iokit_metal_time_seconds": 2.21169,
+      "aqua": "MTLCopyAllDevices 枚举到 0 个设备，未发现系统默认 Metal 设备"
+    },
+    "normal": {
+      "timing": {
+        "efi": "2026-12-13T09:28:04.823Z",
+        "handoff": "2026-12-13T09:28:15.066Z",
+        "tools": "2026-12-13T09:29:05.873Z",
+        "efi_to_tools_seconds": 61.05
+      },
+      "boot_uuid": "7F7D4F49-7F31-4CC1-B5C7-B0FCFAF52099",
+      "efi_config": "25f4512a4ed989c401e9d978ff2bc327ac794d08881e2a43a6da9ba7ddb57ff6",
+      "loaded": [
+        "  122    0 [address] 0x7000     0x7000     com.vmware.kext.VMwareGfx (2248.42.50) F2920665-2B90-317A-8F29-B9DAABD451AF <115 19 17 9 7 6 3 1>",
+        "  144    0 [address] 0xcb1      0xcb1      local.jk.JKVgpuBridge (1.0.0) 30935E6C-1B61-324B-ACD0-93D9FE4E4BD1 <6 3>"
+      ],
+      "service": [
+        "+-o JKVgpuBridge  <class JKVgpuBridge, id 0x1000004ae, registered, matched, active, busy 0 (1 ms), retain 5>",
+        "      \"CFBundleIdentifier\" = \"local.jk.JKVgpuBridge\"",
+        "      \"IOMatchCategory\" = \"local.jk.JKVgpuBridge\"",
+        "      \"IOClass\" = \"JKVgpuBridge\"",
+        "      \"IOPersonalityPublisher\" = \"local.jk.JKVgpuBridge\"",
+        "      \"CFBundleIdentifierKernel\" = \"local.jk.JKVgpuBridge\"",
+        "      \"JKWindowABI\" = 1",
+        "      \"JKWindowSize\" = 393216"
+      ],
+      "kernel": [
+        "Timestamp               Ty Process[PID:TID]",
+        "2026-12-13 01:28:28.424 Df kernel[0:67a] (JKVgpuBridge) JKVgpuBridge ABI 1 ready"
+      ],
+      "service_log_excerpt": [
+        "2026-12-13 01:28:25.375 Df kernelmanagerd[123:2d9] Validate approval for /Library/Extensions/JKVgpuBridge.kext in auxKC: approved",
+        "2026-12-13 01:28:27.250 E  kernelmanagerd[123:2d9] error: tried to insert an invalid codeful kernel extension in the restricted lookup table: Kext local.jk.JKVgpuBridge v1.0.0 in executable kext bundle local.jk.JKVgpuBridge at /Library/Extensions/JKVgpuBridge.kext",
+        "2026-12-13 01:28:28.424 Df kernel[0:67a] (JKVgpuBridge) JKVgpuBridge ABI 1 ready"
+      ],
+      "kext": "30935E6C-1B61-324B-ACD0-93D9FE4E4BD1",
+      "iokit_commands": 96,
+      "iokit_metal_commands": 384,
+      "iokit_metal_time_seconds": 2.45095,
+      "aqua": "MTLCopyAllDevices 枚举到 0 个设备，未发现系统默认 Metal 设备"
+    }
+  },
+  "normal_disks": {
+    "sata": "macos-000004.vmdk",
+    "usb": "opencore-000004.vmdk",
+    "nvram": "macos.nvram"
+  }
+}
