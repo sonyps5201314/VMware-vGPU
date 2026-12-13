@@ -18,16 +18,35 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if !addr.ip().is_private() && !addr.ip().is_loopback() {
                 return Err("只允许指定私有接口或回环地址".into());
             }
+            let allowed = match args.next().as_deref() {
+                None => None,
+                Some("--peer") => {
+                    let ip = args
+                        .next()
+                        .ok_or("缺少客体地址")?
+                        .parse::<std::net::Ipv4Addr>()?;
+                    if args.next().is_some()
+                        || !(ip.is_private() && addr.ip().is_private()
+                            || ip.is_loopback() && addr.ip().is_loopback())
+                    {
+                        return Err("请使用同类型的私有地址或回环地址".into());
+                    }
+                    Some(std::net::IpAddr::V4(ip))
+                }
+                _ => return Err("可选参数为 --peer 客体IPv4".into()),
+            };
             let listener = std::net::TcpListener::bind(addr)?;
             println!("LISTEN {}", listener.local_addr()?);
             listener.set_nonblocking(true)?;
             let deadline = Instant::now() + Duration::from_secs(90);
             let (mut input, peer) = loop {
+                if Instant::now() >= deadline {
+                    return Err("等待指定客体连接超时".into());
+                }
                 match listener.accept() {
+                    Ok((_, peer)) if allowed.is_some_and(|ip| peer.ip() != ip) => continue,
                     Ok(pair) => break pair,
-                    Err(e)
-                        if e.kind() == io::ErrorKind::WouldBlock && Instant::now() < deadline =>
-                    {
+                    Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
                         thread::sleep(Duration::from_millis(20))
                     }
                     Err(e) => return Err(e.into()),

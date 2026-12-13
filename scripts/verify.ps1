@@ -38,6 +38,7 @@ try {
     }
     Invoke-VgpuCheck 'ring' '.\target\release\ring.exe' @()
     Invoke-VgpuCheck 'loopback' python @('-X','utf8','scripts/client_test.py')
+    Invoke-VgpuCheck 'capture' python @('-X','utf8','scripts/tahoe_probe.py','--loopback')
     Invoke-VgpuCheck 'stream' python @('-X','utf8','scripts/stream_test.py')
     Invoke-VgpuCheck 'transport' python @('-X','utf8','scripts/transport_test.py','--profile','release','--loops',"$Loops")
     Copy-Item -LiteralPath 'artifacts\transport.json','artifacts\client-test.log','artifacts\stream.json','artifacts\stream-host.log' -Destination $run

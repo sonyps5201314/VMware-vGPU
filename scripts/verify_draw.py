@@ -33,6 +33,15 @@ def verify(folder):
     if (len(boot) != 4 or "About to do EFI boot:" not in boot[2] or "VMX exit (0)." not in boot[3]
             or log.count("客体确认") != (7 if textured else 4) or "RGFXPASS" not in log.splitlines()):
         raise ValueError("缺少完整的虚拟机启动、客体确认或退出记录")
+    seed, records = verify_pixels(folder, log, textured)
+    evidence = dict(run=folder.name, seed=seed, frames=records, boot=boot,
+                    host_sha256=hashlib.sha256((folder/"host.log").read_bytes()).hexdigest(),
+                    vmware_sha256=hashlib.sha256((folder/"vmware.log").read_bytes()).hexdigest())
+    (folder/"draw.json").write_text(json.dumps(evidence,indent=2)+"\n",encoding="utf-8",newline="\n")
+    print(f"{len(records)} 帧共 {len(records)*65536} 字节验证通过，输出目录 {folder}")
+
+
+def verify_pixels(folder, log, textured):
     seed = int(re.search(r"RGFX0[23] 连接成功，种子 (\d+)", log)[1])
     records, frames = [], []
     for seq in (2, 3, 4):
@@ -89,12 +98,7 @@ def verify(folder):
         if texture_frames[0]==texture_frames[1] or texture_frames[1]!=texture_frames[2]:
             raise ValueError("局部更新或零上传复用失败")
         (folder/"texture.png").write_bytes(png(texture_frames))
-        frames.extend(texture_frames)
-    evidence = dict(run=folder.name, seed=seed, frames=records, boot=boot,
-                    host_sha256=hashlib.sha256((folder/"host.log").read_bytes()).hexdigest(),
-                    vmware_sha256=hashlib.sha256((folder/"vmware.log").read_bytes()).hexdigest())
-    (folder/"draw.json").write_text(json.dumps(evidence,indent=2)+"\n",encoding="utf-8",newline="\n")
-    print(f"{len(frames)} 帧共 {sum(map(len,frames))} 字节验证通过，输出目录 {folder}")
+    return seed, records
 
 
 if __name__ == "__main__":

@@ -116,6 +116,15 @@ sh /Volumes/Installer/install-macos.sh
 
 ### 客体图形验证
 
+使用当前测试机的 Finder 光盘时，可以在 Windows 端运行下列命令。第一行只核对测试机、光盘里的目标地址、VMnet8 网卡以及当前 DHCP 租约。第二行启动宿主，等待 90 秒。在此期间从新系统的 Finder 打开 VGPUPROBE 上的 VMware vGPU.app。
+
+```powershell
+& ".\artifacts\cross\Scripts\python.exe" -X utf8 scripts\tahoe_probe.py
+& ".\artifacts\cross\Scripts\python.exe" -X utf8 scripts\tahoe_probe.py --listen
+```
+
+[单次接入和回读检查](scripts/tahoe_probe.py)会根据新机的虚拟网卡选择当前地址，拒绝其他来源，前后检查租约、启动记录与光盘摘要。地址匹配无法提供密码学身份认证。七次提交和确认以及六帧 GPU 回读均通过时才会保存 `artifacts/vmnet8-*/probe.json`。若在 Windows 端指定 `--loopback`，则独立验证错误来源被拒绝和本机对照程序正常完成，用 `loopback` 标记输出。本机测试不计入跨虚拟机验收。系统的原生 Metal 设备和版本仍需要检查客体弹窗或客体的 `~/Library/Logs/VMware-vGPU-Probe.log`。
+
 安装后，宿主单次验证程序可在指定的 VMnet 私有 IPv4 地址和端口监听，连接后停止监听。只在隔离测试网使用，程序不提供联网服务身份认证，不自动更改防火墙。双击版光盘在 Finder 中打开 VMware vGPU.app，弹窗分别报告系统版本、系统 Metal 设备与外部 Reims 的执行结果。若使用命令行版光盘，客体从光盘打开 Terminal 执行下列命令，使用对应的宿主 VMnet 地址替换示例地址。光盘不可执行时把客户端复制到当前用户的目录，核验摘要后运行。
 
 ```powershell
