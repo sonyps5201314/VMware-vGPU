@@ -15,6 +15,9 @@ class JKCatalogHistory final : public OSObject {
     OSDeclareDefaultStructors(JKCatalogHistory)
     IOLock *lock = nullptr;
     JKAccessSnapshot data{};
+    struct SurfaceId {
+        UInt32 pid, id;
+    } surfaces[128]{};
 
 public:
     bool prepare(UInt32 mode) {
@@ -65,6 +68,31 @@ public:
         }
         IOLockUnlock(lock);
     }
+    IOReturn assignSurface(UInt32 pid, UInt32 old, UInt32 id) {
+        IOLockLock(lock);
+        SurfaceId *found = nullptr, *empty = nullptr, *conflict = nullptr;
+        for (auto &item : surfaces) {
+            if (!item.id)
+                empty = &item;
+            else if (item.pid == pid) {
+                if (item.id == old)
+                    found = &item;
+                else if (item.id == id)
+                    conflict = &item;
+            }
+        }
+        IOReturn status = kIOReturnSuccess;
+        if (conflict)
+            status = kIOReturnExclusiveAccess;
+        else if (old && !found)
+            status = kIOReturnNotFound;
+        else if (!found && !empty)
+            status = kIOReturnNoResources;
+        else
+            *(found ? found : empty) = id ? SurfaceId{pid, id} : SurfaceId{};
+        IOLockUnlock(lock);
+        return status;
+    }
     void snapshot(void *dest) {
         IOLockLock(lock);
         memcpy(dest, &data, sizeof(data));
@@ -85,7 +113,9 @@ class JKVgpuPublished final : public IOAccelerator {
     IOService *backend = nullptr;
     IOService *pipeFB = nullptr;
     OSString *pipePath = nullptr;
-    IOReturn openPipe(task_t owner, void *security, UInt32 type, OSDictionary *properties,
+    bool surfaceMode = false;
+    template<class Client>
+    IOReturn openDisplayClient(task_t owner, void *security, UInt32 type, OSDictionary *properties,
                       IOUserClient **handler);
     JKCatalogHistory *history = nullptr;
     void noteKey(const char *key, bool found) const;
@@ -136,7 +166,8 @@ static bool number(IOService *service, const char *key, UInt32 value) {
 }
 
 static bool pciMode(UInt32 type) {
-    return type == JK_PUBLISH_PCI_DISPLAY || type == JK_PUBLISH_PCI_METAL || type == JK_PUBLISH_PIPE;
+    return type == JK_PUBLISH_PCI_DISPLAY || type == JK_PUBLISH_PCI_METAL ||
+           type == JK_PUBLISH_PIPE || type == JK_PUBLISH_SURFACES;
 }
 
 static bool pciValue(IOService *device, const char *name, UInt32 expected) {
@@ -322,7 +353,7 @@ bool JKPublicationClient::publish(IOService *bridge, UInt32 type) {
             device = child;
             // IORegistry 在首次附加后才分配编号。
             history->bind(child->getRegistryEntryID());
-            if (link && !linkDisplay(type == JK_PUBLISH_PIPE)) {
+            if (link && !linkDisplay(type == JK_PUBLISH_PIPE || type == JK_PUBLISH_SURFACES)) {
                 child->terminate();
                 device = nullptr;
             } else if (type != JK_ATTACH_ONLY) {
@@ -382,6 +413,7 @@ bool JKVgpuPublished::configure(UInt32 type, JKCatalogHistory *log, IOService *e
         return false;
     endpoint->retain();
     backend = endpoint;
+    surfaceMode = type == JK_PUBLISH_SURFACES;
     log->retain();
     history = log;
     setName(JK_PUBLISHED);
@@ -393,7 +425,7 @@ bool JKVgpuPublished::configure(UInt32 type, JKCatalogHistory *log, IOService *e
         !setProperty(JK_ABI_KEY, JK_ABI, 32) || !setProperty(JK_SIZE_KEY, JK_WINDOW_SIZE, 32))
         return false;
     return (type != JK_PUBLISH_METAL && type != JK_PUBLISH_METAL_DISPLAY &&
-            type != JK_PUBLISH_PCI_METAL && type != JK_PUBLISH_PIPE) ||
+            type != JK_PUBLISH_PCI_METAL && type != JK_PUBLISH_PIPE && !surfaceMode) ||
            (setProperty("MetalPluginName", JK_PLUGIN_NAME) &&
             setProperty("MetalPluginClassName", JK_PLUGIN_CLASS));
 }
@@ -650,13 +682,16 @@ bool JKVgpuPublished::bindPipe(IOService *fb, OSString *path) {
     return true;
 }
 
-IOReturn JKVgpuPublished::openPipe(task_t owner, void *security, UInt32 type,
+#include "Surface.hpp"
+
+template<class Client>
+IOReturn JKVgpuPublished::openDisplayClient(task_t owner, void *security, UInt32 type,
                                    OSDictionary *properties, IOUserClient **handler) {
     if (!pipeFB || !pipePath)
         return kIOReturnUnsupported;
     if (isInactive() || pipeFB->isInactive())
         return kIOReturnNotAttached;
-    auto *client = new JKDisplayPipe;
+    auto *client = new Client;
     if (!client)
         return kIOReturnNoMemory;
     if (!client->initWithTask(owner, security, type, properties) ||
@@ -685,7 +720,9 @@ IOReturn JKVgpuPublished::newUserClient(task_t owner, void *security, UInt32 typ
     const auto pid = static_cast<UInt32>(proc_selfpid());
     IOReturn result = kIOReturnUnsupported;
     if (type == 4) {
-        result = openPipe(owner, security, type, properties, handler);
+        result = openDisplayClient<JKDisplayPipe>(owner, security, type, properties, handler);
+    } else if (type == 0 && surfaceMode) {
+        result = openDisplayClient<JKDisplaySurface>(owner, security, type, properties, handler);
     } else if (type == JK_METAL_DEVICE_TYPE) {
         result = !backend || backend->isInactive() || isInactive() ? kIOReturnNotReady :
             backend->newUserClient(owner, security, type, properties, handler);

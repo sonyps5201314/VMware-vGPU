@@ -1,8 +1,8 @@
 {
-  "version": "1.6.0",
-  "uuid": "17931261-D8E3-3A8D-8290-047957E70712",
+  "version": "1.7.0",
+  "uuid": "C7B414E3-01E8-3DDF-9B70-207DF1DC3B0B",
   "sha256": {
-    "Contents/Info.plist": "f0676aacc7c74e5c68296711a12cb273c4b14bda5649a709d6f4fc0e10ea3942",
-    "Contents/MacOS/JKVgpuCatalog": "54298a4827a6cc56bb1031d310a1e048ca5aaace17af1576f0ce9161488ead6e"
+    "Contents/Info.plist": "f201a9a4a4e1b14be4d49eb604f1557cd77fd1e4861dd7ef844cbddadde35ade",
+    "Contents/MacOS/JKVgpuCatalog": "ae38ae4c5de73f6c2a168f9b29e6a058654f3d9c79f17c62fdb04da16edccf2d"
   }
 }

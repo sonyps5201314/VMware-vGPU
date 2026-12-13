@@ -90,6 +90,7 @@ def driver_config(kind):
                 "Info.plist",
                 "Pipe.hpp",
                 "PipeCheck.cpp",
+                "Surface.hpp",
             )
         }
         for key in ("RgfxPipeNotifications.hpp", "RgfxPipeTransactions.hpp"):
@@ -635,7 +636,8 @@ def main():
                         if name == CATALOG:
                             version = obs["package"]["version"]
                             check(
-                                version in ("1.0.0", "1.1.0", "1.2.0", "1.3.0", "1.4.0", "1.5.0"),
+                                version
+                                in ("1.0.0", "1.1.0", "1.2.0", "1.3.0", "1.4.0", "1.5.0", "1.6.0"),
                                 "未知的目录驱动版本",
                             )
                             known = json.loads(

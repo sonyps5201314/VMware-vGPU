@@ -12,7 +12,7 @@ KFLAGS := $(ARCH) -I../JKVgpuBridge -I../JKVgpuMetal -mkernel -DKERNEL -nostdinc
 .PHONY: all check
 all: $(BIN) $(OUT)/Info.plist
 
-build/Catalog.o: Catalog.cpp Catalog.h MetalNode.h Window.h Makefile $(PIPE)
+build/Catalog.o: Catalog.cpp Catalog.h Surface.hpp MetalNode.h Window.h Makefile $(PIPE)
 	@mkdir -p build
 	xcrun clang++ $(KFLAGS) -I$(REIMS) -std=c++17 -fapple-kext -fno-exceptions -fno-rtti -c $< -o $@
 
