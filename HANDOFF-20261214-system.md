@@ -2,6 +2,14 @@
 
 原交接的 15 个文件已核对并继承，大图层与 op9 已完成。不再恢复旧补丁。用户最终目标仍然有效。下一轮先核对 Git、测试机启动会话和实际安装状态，再从系统显示端口及 WindowServer 的加载条件继续。
 
+## 本轮新增进展
+
+- 当前功能提交 `d2b1306`。前台服务默认使用系统域 launchd 的临时套接字，服务实际 UID 501、父进程 PID 1。控制套接字面向桌面账号，绘图套接字也允许图形系统账号。ACL 授权不代表真正的 WindowServer 已接入。退出后核对 `launchctl print system/local.jk.JKVgpuService` 找不到任务，且 `/Library/Application Support/local.jk.JKVgpuService` 不存在。不要覆盖未知同名文件。新版本可使用 `--transport private` 回归私人端点。
+- 当前启动会话 `B82D2B7C-8E67-44A2-B0EE-092D83989619`，VMX PID 43320，见[启动前](evidence/2026-12-14/gpu-surfaces/before-shutdown.json)、[关机成功](evidence/2026-12-14/gpu-surfaces/cold-stop.txt)、[重启后](evidence/2026-12-14/gpu-surfaces/after-cold.json)。冷启动沿用第十个快照后的磁盘链，没有回滚。测试机在本轮结束时已停服。启动会话、PID 和设备编号会变，后续仍以现场为准。
+- [XPC 双进程双队列](evidence/2026-12-14/gpu-surfaces/verified.json)已在正式系统入口实现。生产者通过系统 Metal 直接绘制共享 IOSurface，合成进程通过 XPC 取得相同表面并在另一条 GPU 队列混合。写入端完成事件在回读和解锁后才发布，读取端按修改序号更新。每个表面一次只承担输入或输出用途。两条队列在不同的 Reims 上下文，当前仍要跨 VM 回读及再上传。[冷启动复测](evidence/2026-12-14/gpu-surfaces/cold/verified.json)和[CPU 生产者对照](evidence/2026-12-14/gpu-surfaces/cpu/verified.json)各 5 幅真实桌面画面与双 GPU 路径完全匹配。
+- 在这台机器可执行 `& $py -X utf8 -u scripts/tahoe_surface_mix.py --user $cfg.user --host-key $cfg.host_key --build system-service-20261214-033410-858376`。可追加 `--cpu-producer`。离线使用 `& $py -X utf8 scripts/test_surface_mix.py`。全量入口和合成验收互斥。
+- [在线切换和恢复显示模式](evidence/2026-12-14/launchd/modes/linked.json)未解决主屏关联。当前版本仍然是[默认设备有端口、显示系统无端口](evidence/2026-12-14/gpu-surfaces/service/route.json)，[冷启动后平台库验证仍拒绝](evidence/2026-12-14/gpu-surfaces/cold/windowserver.json)。不要将前台应用的 GPU 图层合成记为桌面加速。上游有独立的显示管线用户客户端 `reims-vgpu/guest/kext/src/RgfxDisplayPipeUserClient.hpp`，本项目的 `JKVgpuPublished` 目前只转交类型 5。后续应独立查明当前显示系统是否实际尝试打开显示管线、由哪个进程打开以及如何完成真实的显示事务。不要宣告不具备的能力，也不要假定实现显示管线能解决平台签名。
+
 ## 可用入口
 
 只用 `F:\Virtual Machines\VMware-vGPU-Tahoe26\macos.vmx`，保留其他虚拟机。第十个[停服冷快照](evidence/2026-12-14/system-service/cold/cold.json)为 `Tahoe-26.7.3-System-Metal-Service-Cold-20261214`。当时两块活动盘尾号 000010，重开后启动会话 `0C6F2BC2-EFB6-4CF5-A0BA-B9C2AFE36B5C`。四个已加载驱动与磁盘、AuxKC 一致。JKVgpuCatalog 1.2.0 UUID `0DC9D540-6B2D-3311-BBE2-AB37D4A40F02`。新启动后重新查 PID、设备编号及 SSH 地址。客体 Tools、SSH、自动登录和 Mac 版 Cua Driver 0.73.7 可用。[客体 CUA 实测流程](scripts/tahoe_cua.md)已含 kext 专用允许操作。SSH 可早于桌面恢复。
@@ -16,9 +24,9 @@ $cfg = Get-Content -LiteralPath 'artifacts\cua-guest\connection.json' -Raw | Con
 & $py -X utf8 -u scripts/tahoe_system_service.py --user $cfg.user --host-key $cfg.host_key
 ```
 
-登录值只在交互提示输入。服务默认从源码构建。在当前机器可追加 `--build system-service-20261214-024449-908404` 复用通过正常退出和哈希核验的 219b49c 产物。宿主程序变更时省略该参数重新编译。按 Q 撤销设备并等待活动队列排空，也可传 `--seconds 30` 定时关闭。只在专用机上使用，会改变所有进程的 Metal 枚举，有图形会话重启风险。控制进程收到周期续期才保持发布，不会写入开机流程。运行前后检查 `JKVgpuPublished`、`JKVgpuClient`、`/Library/GPUBundles/JKIOGPU.bundle` 和 WindowServer。正常结束会在 `artifacts/system-service-*` 记录 `stopped.json`。断电或强行结束可能留下临时插件，不要覆盖或误删未知文件。服务日志的 `host_binary_sha256` 为程序摘要，`host_sha256` 为宿主日志摘要。系统服务、目录测试、图层和 provider 测试独占相同窗口，顺序运行。VS 工程走 `scripts/verify.ps1` 使用的 devenv.com。
+登录值只在交互提示输入。服务默认从源码构建。在当前机器可追加 `--build system-service-20261214-033410-858376` 复用通过正常退出和哈希核验的 d2b1306 产物。宿主程序变更时省略该参数重新编译。按 Q 撤销设备并等待活动队列排空，也可传 `--seconds 30` 定时关闭。只在专用机上使用，会改变所有进程的 Metal 枚举，有图形会话重启风险。控制进程收到周期续期才保持发布，不会写入开机流程。运行前后检查 `JKVgpuPublished`、`JKVgpuClient`、`/Library/GPUBundles/JKIOGPU.bundle` 和 WindowServer。正常结束会在 `artifacts/system-service-*` 记录 `stopped.json`。断电或强行结束可能留下临时插件，不要覆盖或误删未知文件。服务日志的 `host_binary_sha256` 为程序摘要，`host_sha256` 为宿主日志摘要。系统服务、目录测试、图层和 provider 测试独占相同窗口，顺序运行。VS 工程走 `scripts/verify.ps1` 使用的 devenv.com。
 
-## 已验证的能力和边界
+## 此前 219b49c 已验证的能力和边界
 
 - [首轮干净的 op9 评估](evidence/2026-12-14/wide-op9/display.json)及[最终源码同图复测](evidence/2026-12-14/primitive/regression/drawable.json)均核对 24 幅真实桌面图、28 帧同图读回和中途断连排空。最终源码为 `219b49c`，另一份[同版兼容性回归](evidence/2026-12-14/primitive/regression/queues.json)覆盖两次串行、四路并发和第 4 路提前退出。再次遇到 GPU 摘要全对但 VIX 大窗口失败，先用客体 CUA 定位遮挡。曾有早期 01-primitive 崩溃提示遮挡两组大图，已保留失败数据，确认提示所属进程后点“忽略”并重跑。不要点击发送报告。
 - [系统 API](evidence/2026-12-14/system-metal/passed.json)已可在发布期间枚举和返回默认设备。[前台服务](evidence/2026-12-14/system-service/stopped.json)支持普通进程和已有观察者，原版 Reims submit_probe 经默认设备提交。停服后恢复空设备列表。临时插件仅为 ad hoc 签名。没有更改系统库验证设置。

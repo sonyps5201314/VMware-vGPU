@@ -8,7 +8,7 @@
 
 新构建默认由 macOS 系统域的 [launchd](https://developer.apple.com/documentation/xpc/launch_activate_socket) 管理两个本地套接字，GPU 进程以当前桌面用户身份执行。Windows 端仍控制启动和撤销，不写入开机目录。控制端点仅向测试用户授权，绘图端点另向图形服务账号授权，并在服务器核对对端身份。停服时依次撤销图形节点、排空队列、移除插件、卸载临时任务并核对目录。可用 `--transport private` 运行原来的用户私有端点。指定旧构建时默认保留其原接入方式。
 
-适用于已配置好本仓库四个内核扩展的 Tahoe 测试机，目录驱动版本为 1.2.0。该实验会改变整个客体的设备枚举，可能使图形会话退出。先保存工作并确认测试机快照可用。普通进程可以在服务启动后自行调用系统 API，程序无需携带 JKIOGPU。当前已实测共享缓冲复制和填充、sRGB 图层清屏、运行时 MSL 编译与简单的托管顶点绘制，仍不宜用作日常桌面驱动。
+适用于已配置好本仓库四个内核扩展的 Tahoe 测试机，目录驱动版本为 1.2.0。该实验会改变整个客体的设备枚举，可能使图形会话退出。先保存工作并确认测试机快照可用。普通进程可以在服务启动后自行调用系统 API，程序无需携带 JKIOGPU。当前已实测共享缓冲复制和填充、sRGB 图层清屏、运行时 MSL 编译、简单的托管顶点绘制和跨进程 IOSurface 图层合成，仍不宜用作日常桌面驱动。
 
 ```powershell
 $python = '.\artifacts\ssh-env\Scripts\python.exe'
@@ -21,6 +21,36 @@ $config = Get-Content -LiteralPath '.\artifacts\cua-guest\connection.json' -Raw 
 - [42 秒实机运行](evidence/2026-12-14/system-service/stopped.json)中，[提前启动的观察进程](evidence/2026-12-14/system-service/report.json)先后接收 `MTLDeviceWasAdded` 和 `MTLDeviceWasRemoved`。发布 12 秒后启动四个原版 Reims `submit_probe -t 1.5 rate.wait.tiny` 进程，[共 8,709 次提交](evidence/2026-12-14/system-service/sessions.json)，四路均有重叠。随后独立图层应用使用第五个队列编号，VIX 核对三幅 1080p 图像。服务退出时没有遗留驱动客户端。
 - [从源码启动后按 Ctrl+C](evidence/2026-12-14/system-service/drain/provider.txt)时仍有一个活跃客户端，等其完成 3,716 次提交后正常回收，但外层 PowerShell 返回 1。[改为按 Q](evidence/2026-12-14/system-service/keyboard/provider.txt)实测在一个活跃客户端完成 11,071 次提交后正常退出，外层返回 0。
 - 第十个[冷快照](evidence/2026-12-14/system-service/cold/cold.json)在停服且客体关机后创建，冷启动后四个驱动均与磁盘及 AuxKC 一致。[复测](evidence/2026-12-14/system-service/cold/sessions.json)同时运行上游的提交、同步等待、异步完成回调和调度计时四项，共 8,917 次提交，再用另一个应用绘制三幅 1080p 图像。观察者收到了设备加入和移除通知。该快照保存驱动和客体环境，插件在启动服务时临时安装。
+
+## 两个独立 Metal 进程通过共享表面传递 GPU 图层
+
+在 `d2b1306` 上，[XPC 生产者](guest-metal/SurfaceProducer.mm)和[合成应用](guest-metal/SurfaceMix.mm)分别通过系统 API 获取同一个默认设备，各用一条独立队列。生产者把两张 IOSurface 作为 Metal 颜色附件，在 Windows 实体 GPU 上分别绘制棋盘背景和带透明度的圆。应用把同一对表面当作输入纹理，用 MSL 按像素混合，再呈现到 CAMetalLayer。两个程序只使用系统框架，均未链接项目的传输或设备创建代码。
+
+生产端的 Reims `TEXTURE_FROM_IOSURFACE` 视图使用渲染目标用途。GPU 命令完成后，驱动先取回实际写入的缓冲区、按行距同步到 IOSurface 并解锁，再发布命令完成事件。接收端检查表面的修改序号，只上传变化的图层。应用使用独立的只读视图。当前协议只接受完整、单平面的 BGRA8 或 BGRA8 sRGB，使用相互独立的读取和渲染用途，暂不支持同一视图读写混用。像素仍需跨 VM 回读和重新上传。
+
+| [实机验收](evidence/2026-12-14/gpu-surfaces/verified.json) | 生产者 | 合成应用 |
+|---|---:|---:|
+| 进程编号 | 17315 | 17314 |
+| GPU 队列 | 2 | 1 |
+| 提交及绘制 | 5 | 5 |
+| 上传字节 | 80 | 3,246,080 |
+| 回读字节 | 3,246,080 | 3,246,080 |
+
+[宿主日志](evidence/2026-12-14/gpu-surfaces/host.txt)中两条队列的输入与输出表面编号相互对应。第 3 帧没有修改，生产者没有新增绘制，合成端也没有重新上传。每次实机运行用 VIX 比较五幅 511×317 的完整桌面区域，并逐帧核对去除行填充的 BGRA 摘要。双 GPU 队列、[CPU 生产者对照](evidence/2026-12-14/gpu-surfaces/cpu/verified.json)和[冷启动后双 GPU 队列](evidence/2026-12-14/gpu-surfaces/cold/verified.json)的 809,935 个屏幕像素均与独立参考相同，各次对应 PNG 文件的摘要也相同。
+
+![前景在棋盘背景上按三种透明度混合，来自冷启动后 VIX 实际取样](evidence/2026-12-14/gpu-surfaces/cold/1.png)
+
+```powershell
+& $python -X utf8 scripts/tahoe_surface_mix.py --verify evidence/2026-12-14/gpu-surfaces
+& $python -X utf8 scripts/tahoe_surface_mix.py --verify evidence/2026-12-14/gpu-surfaces/cold
+& $python -X utf8 -u scripts/tahoe_surface_mix.py --user $config.user --host-key $config.host_key
+```
+
+实机命令自动建立、验证和关闭系统服务，不能和其他前台服务同时运行。追加 `--cpu-producer` 可执行 CPU 生产者对照。上面两个独立进程均为项目自带的验收程序。它们验证了真实的跨进程图层合成能力。**WindowServer 的系统桌面合成尚未通过**，[冷启动后日志](evidence/2026-12-14/gpu-surfaces/cold/windowserver.json)仍记录对临时插件的平台库验证拒绝。
+
+同版 [launchd 前台服务](evidence/2026-12-14/gpu-surfaces/service/stopped.json)通过[四路原版程序](evidence/2026-12-14/gpu-surfaces/service/sessions.json)的 8,172 次提交及[原版三角形](evidence/2026-12-14/gpu-surfaces/service/verification.json)的 95 次绘制。独立进程看到的[主屏查询](evidence/2026-12-14/gpu-surfaces/service/route.json)仍然为空。普通应用可用系统默认设备的事实无法证明主屏 GPU 关联成功。
+
+同一宿主程序、客体提供程序和 GPU 插件在冷启动后再次通过[旧接口的 24 幅画面及 1080p 同图对照](evidence/2026-12-14/gpu-surfaces/regression/drawable.json)、[两次串行、四路并发及第四路提前退出](evidence/2026-12-14/gpu-surfaces/regression/queues.json)。本轮 op4 和 op9 的回读中位数为 50.116 和 33.905 毫秒，剔除两对预热后，12 对均由 op9 更快完成。[最终检查](evidence/2026-12-14/gpu-surfaces/final.json)确认四个已加载的驱动及辅助内核集合与磁盘一致，未遗留系统任务、临时插件、驱动客户端或发布节点。
 
 ## 2026-12-14 跨进程 IOSurface 图层输入
 

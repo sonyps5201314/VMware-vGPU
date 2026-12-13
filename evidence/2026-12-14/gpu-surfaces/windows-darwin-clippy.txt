@@ -1,0 +1,2 @@
+Compiling vgpu-guest v0.1.0 (F:\MyCppProjects\VMware-vGPU\guest-macos)
+    Finished `release` profile [optimized] target(s) in 0.81s

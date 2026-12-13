@@ -1,0 +1,3058 @@
+{
+  "revision": "d2b13066a47ffecf4dc8fac8f8274f36630616f7",
+  "clean_checkout": true,
+  "guest": {
+    "ProductName": "macOS",
+    "ProductVersion": "26.7.3",
+    "BuildVersion": "25G342",
+    "arch": "x86_64"
+  },
+  "boot_session": "B82D2B7C-8E67-44A2-B0EE-092D83989619",
+  "window_server": "203",
+  "node": {
+    "class": "JKVgpuMetal",
+    "entry": 4294968491,
+    "parent": 4294968474,
+    "abi": 1,
+    "window": 393216
+  },
+  "vmx_pids": [
+    43320
+  ],
+  "reims_revision": "d06718de7bf23fa45668bd84c056a1ec6045c893",
+  "host_sha256": "5277986fea0b383d047f89f1623faacccd5e366b20f1aa0e69ad27a9cbe8724a",
+  "sdk": "26.5",
+  "sources": {
+    "Queue.mm": "0c322f3334b252dcfded0668b83818250331b8ed5d7adfb77137d0c3f73bfd83",
+    "Workload.h": "4498a44ca1ced1d937359429934cd6e10e0bb17451a5a4fd43d091e8774291b7",
+    "QueueMain.mm": "40e1f91e3dcea9971a40a4ce9ae64ec2fa239f3cfd83e9a7769444965e5b34b0",
+    "PortApp.mm": "313d49fe053f8f146e35236d4984246df99e2e0827b674de45cce4211a2b2e58",
+    "Device.mm": "b25a34f7580853b18ef365382fb339329eac407d4a65daadb8b38abce7120176",
+    "JKMetalSession.h": "ee0a099790defa026f24f1604b8b72e9a6952f97d2f8044626f636e6a4308465",
+    "JKWindow.plist": "710d36f44ea2e29de0c4a66df8dc3b3b70bf94b97ead5bfc1f72a323bf03d87f",
+    "JKIOGPU.plist": "b95577074738cb1393697bcec5634f3fa75256d269bdebf194716ed3837e9ecd",
+    "BundleCheck.m": "71e759aa5053a39e6157e7c764510c3dc5bfa35ca3767c2f975ef6d777ad9be2",
+    "Makefile": "25067b801059333f850c4c06616114c98d344c91f1849b9d672a032471526cc8",
+    "WindowTransport.hpp": "e83c31e71079a6e2d008f2d230619c575a7d1a3f741164c7dbbe74d3c020f63e",
+    "WindowResources.hpp": "78334a7126fbad5f4024e074bfde8c47e23f8b71b55b5dc48558e38706dc5b32",
+    "VMnet.hpp": "b92f2f2eff9486d07b113647e3976ffefef91b5d0aeb2b0bc38b386eee4ab795",
+    "Provider.cpp": "22fa7361df3906710de8e677d3a1b3ade205a5794d4b3d320923931f1cd20948",
+    "ProviderLink.hpp": "42b502c50415706d99abef95642b3f8b15c684f8b2b344b9e66bb404c8cf0f66",
+    "Multiplex.hpp": "61987138b412a60ab9f72a337d52d9dfb83d3b8e0cfad9b1e2ba2f0804e01f64",
+    "Profile.hpp": "143792531e1bcfb93c54c86de703d5495427a00555cb59093837b9a10ee900a0"
+  },
+  "binaries": {
+    "metal-queue": "e2d100ca3a9f60291b3d04b09037e67a5ddee909161d441c250716e2ef68d4f7",
+    "port-app": "c8b1e5d3f5985b97827a56f0d0d78472477e113d0004b10ab743b9740b6be6f0",
+    "gpu-provider": "9077ae8389abae3cc84bba21b3069b79b77bb3d411957f3ac1ffc5d95e456750",
+    "bundle-check": "90cda3e0c95473885d8c2fd0190e37d9e335edb84dd58c930c18f46871611869",
+    "JKWindow.bundle/Contents/Info.plist": "710d36f44ea2e29de0c4a66df8dc3b3b70bf94b97ead5bfc1f72a323bf03d87f",
+    "JKWindow.bundle/Contents/MacOS/JKWindow": "51a4a6e687a2ddabe381cf6aa11aff00ec9a283849a71d62ed8a57fea7b64923",
+    "JKIOGPU.bundle/Contents/Info.plist": "b95577074738cb1393697bcec5634f3fa75256d269bdebf194716ed3837e9ecd",
+    "JKIOGPU.bundle/Contents/MacOS/JKIOGPU": "9d330385365e74f0ee150d3a466b322fa47d051646e85205e84aa97a2490ac3a",
+    "Reims.bundle/Contents/Info.plist": "573c1f2fca18f70c3311818493247c3a6843cee92554a6ceffce042e476c1a97",
+    "Reims.bundle/Contents/MacOS/reims-graphics": "8d6df167df4a35b780352979b075a53380b844841cf6e7a700529e72d58eecd3",
+    "vgpu-guest": "565a9e4be7612be8fdd7c69e48096f7230b365fa250e17f0dca41bd1573bef66"
+  },
+  "plugin": {
+    "bundle": "ai.aneesiqbal.reims-graphics",
+    "superclass": "IOGPUMetalDevice",
+    "system_default": 0,
+    "metal_protocol": true,
+    "class": "RgfxMetalDevice",
+    "devices_before": 0,
+    "accelerator": 0,
+    "devices_after": 0
+  },
+  "build_log_sha256": "c8abe143a3c22f1e42736a2ef048101d7080341088457af8ed975cc0a6af7f69",
+  "before": {
+    "default_registry_id": 0,
+    "iogpu": 0,
+    "jk_metal": 0,
+    "metal_devices": 0,
+    "ioaccelerators": 0
+  },
+  "offline": {
+    "entry": 4294968491,
+    "elapsed_us": 3002,
+    "ready": 0,
+    "log_sha256": "6bf6ef92c9797aabc90ceb22243727753cc30133c0a21abece99e2d25090f0cb"
+  },
+  "disconnect": {
+    "profile_sha256": "c3c356d4fce44889a8f6fda8a566f111f47df99fd5c9e6005ec9628f91f1a329",
+    "partial": {
+      "exit_code": 5,
+      "stop_sec": 0.00147,
+      "log_sha256": "8b9544574bf8d3d672cbccb87933d9de6ca939b93000e6ecdd88ff4098a1479f",
+      "offline": {
+        "entry": 4294968491,
+        "elapsed_us": 2436,
+        "ready": 0,
+        "log_sha256": "8a8af9f0106108bd3fe5cc8e9fa28459f90cd6aee9ffebe46b616dcab5c01e3b"
+      }
+    },
+    "ready": {
+      "exit_code": 5,
+      "stop_sec": 0.00133,
+      "log_sha256": "34b05b32ae9d21bb45d858937549d09c95c37b49249abbcaedb90703a59f16ef",
+      "offline": {
+        "entry": 4294968491,
+        "elapsed_us": 2539,
+        "ready": 0,
+        "log_sha256": "18cef6f6a7f876bb13fe04862710e7bd9b91e308331c358e06e9cdb843045593"
+      }
+    }
+  },
+  "reference": {
+    "transport": {
+      "seed": 36,
+      "guest_to_host": 2533855,
+      "guest_to_host_sha256": "7642efbbcac4d3350f664cc7fb510a614db105bba30039aa553aefc85ade4662",
+      "host_to_guest": 26174316,
+      "elapsed_sec": 6.5164,
+      "client_log_sha256": "47f0962ea6d2e913539e19bd42d0b6885ce7a290b1936b13bb698b9d36d9f5ea",
+      "host_log_sha256": "487195bd73756bbcd8e23d69b27c621ab190ecc7eb1edbcd322745f6372e350a",
+      "batch": {
+        "expanded_bytes": 2533855,
+        "expanded_sha256": "7642efbbcac4d3350f664cc7fb510a614db105bba30039aa553aefc85ade4662",
+        "groups": 0,
+        "commands": 0,
+        "peak": 0,
+        "widths": {},
+        "upload": 0,
+        "readback": 0,
+        "requests_saved": 0,
+        "images": {
+          "textures": 0,
+          "renders": 0,
+          "writes_only": 0
+        }
+      },
+      "profile": {
+        "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+        "architecture": "vulkan_10de_28e0_105ed95d00972a06b250cab4392b9376",
+        "host_max_buffer": 2147483648,
+        "caps": {
+          "version": 3,
+          "info": 3,
+          "name_bytes": 34,
+          "formats": 151,
+          "families": 21,
+          "features": 3864250907893397508
+        },
+        "device": {
+          "id": 3223371144025329175,
+          "threads_x": 1024,
+          "threads_y": 1024,
+          "threads_z": 64,
+          "max_buffer": 65536,
+          "unified": 0,
+          "mac2": 1,
+          "sample1": 1
+        },
+        "sha256": "c3c356d4fce44889a8f6fda8a566f111f47df99fd5c9e6005ec9628f91f1a329"
+      },
+      "resource_sha256": "002088b33c8f4ff147c7e07c5e52cbfe3e21066a3b60a648d371b74b9605d707",
+      "async_sha256": "bf6062e8a97838bb939bc2cca7db29d5771980a183a3cbf6c7930d5e5704c543",
+      "async_gpu_ns": 2554944,
+      "resident_sha256": "c4671bd40e4b52f76e15569e26f262aa95980a8d33e76c4320ecce84077690d9",
+      "resident_gpu_ns": 3676448,
+      "pipeline": {
+        "object": 2199023255950,
+        "resource": 0,
+        "threads": 0,
+        "seq": 22
+      },
+      "pipeline_wire_identifier": 1,
+      "first_pipeline_events_sha256": "dd36f306b42bae72f26518e1de72db8e6041ad2ae1ea0cceff5c9a8a00cdc20c",
+      "draw_sha256": "011b51b957230a515694cbc0e3b604020de8207a55b25c12ff681ba1ba769fb1",
+      "texture_sha256": "98de384ab5aa4a905c5dc143665431fa69a3ec45e200da1a3299599f9a1f8fb8",
+      "readback_sha256": "462ed37907251f87bb9f2be1d1c69a8947c4eb783ad054abf6078200812ea507",
+      "events_without_times_sha256": "dd36f306b42bae72f26518e1de72db8e6041ad2ae1ea0cceff5c9a8a00cdc20c",
+      "gpu_ns": 13032192
+    },
+    "queue": {
+      "application": {
+        "rounds": 192,
+        "scheduled": 1327,
+        "completed": 1327,
+        "checked": 25828076,
+        "gpu_ns": 13032192
+      },
+      "async": {
+        "bursts": 48,
+        "lanes": 8,
+        "upload": 482168,
+        "checked": 961260,
+        "elapsed_us": 1776068
+      },
+      "resident": {
+        "rounds": 32,
+        "writes": 256,
+        "reads": 128,
+        "checked": 1572864,
+        "elapsed_us": 554695
+      },
+      "image_batch": {
+        "textures": 0,
+        "renders": 0,
+        "writes_only": 0
+      },
+      "batch": {
+        "groups": 0,
+        "commands": 0,
+        "peak": 0,
+        "bells": 0,
+        "upload": 0,
+        "readback": 0
+      },
+      "interrupts": {
+        "received": 480
+      },
+      "device": {
+        "commands": 1327,
+        "created": 31,
+        "released": 31,
+        "upload": 2155512,
+        "readback": 26098028,
+        "bells": 1326,
+        "interrupts": 480,
+        "submit_bytes": 318672,
+        "complete_bytes": 63744,
+        "gpu_ns": 13032192
+      },
+      "host": {
+        "buffers": 11,
+        "fences": 8,
+        "submits": 1327,
+        "upload": 2155512,
+        "readback": 26098028,
+        "gpu_ns": 13032192,
+        "textures": 10,
+        "clears": 168,
+        "libraries": 1,
+        "pipelines": 1,
+        "draws": 512
+      },
+      "texture": {
+        "frames": 160,
+        "unchanged": 15,
+        "upload": 528896,
+        "checked": 10485760,
+        "surface_reads": 160,
+        "clears": 72
+      },
+      "resources": {
+        "commands": 15,
+        "checked": 225280,
+        "buffers": {
+          "peak": 8,
+          "reused": 6144,
+          "copied": 8192
+        },
+        "images": {
+          "peak": 4,
+          "replaced": 1,
+          "writes": 5,
+          "reads": 12
+        }
+      },
+      "pipeline": {
+        "object": 2199023255950,
+        "resource": 0,
+        "threads": 0,
+        "seq": 22
+      },
+      "accelerator": null,
+      "metal_device": {
+        "device": {
+          "id": 3223371144025329175,
+          "threads_x": 1024,
+          "threads_y": 1024,
+          "threads_z": 64,
+          "max_buffer": 65536,
+          "unified": 0,
+          "mac2": 1,
+          "sample1": 1
+        },
+        "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+        "caps": {
+          "version": 3,
+          "info": 3,
+          "name_bytes": 34,
+          "formats": 151,
+          "families": 21,
+          "features": 3864250907893397508
+        },
+        "sha256": "c3c356d4fce44889a8f6fda8a566f111f47df99fd5c9e6005ec9628f91f1a329"
+      },
+      "iosurface_sha256": "98de384ab5aa4a905c5dc143665431fa69a3ec45e200da1a3299599f9a1f8fb8"
+    }
+  },
+  "app_files": {
+    "MacOS/port-app": "c8b1e5d3f5985b97827a56f0d0d78472477e113d0004b10ab743b9740b6be6f0",
+    "Info.plist": "70ac54d648593c0a4a996955e59c6c44180f25feb2191e92b061835e9a4ae213",
+    "PlugIns/JKIOGPU.bundle/Contents/Info.plist": "b95577074738cb1393697bcec5634f3fa75256d269bdebf194716ed3837e9ecd",
+    "PlugIns/JKIOGPU.bundle/Contents/MacOS/JKIOGPU": "9d330385365e74f0ee150d3a466b322fa47d051646e85205e84aa97a2490ac3a"
+  },
+  "provider": {
+    "server": {
+      "pid": 2242,
+      "sessions": 2,
+      "entry": 4294968491
+    },
+    "windows_pid": 34060,
+    "runs": [
+      {
+        "connection": {
+          "index": 1,
+          "client": 2246,
+          "up": 2535039,
+          "down": 26174316,
+          "frames": 1693,
+          "queries": 3,
+          "active_queries": 1,
+          "elapsed_sec": 2.64323
+        },
+        "open_us": 6546,
+        "closed_by": "METAL_EXIT_CLOSE",
+        "transport": {
+          "seed": 36,
+          "guest_to_host": 2535039,
+          "host_to_guest": 26174316,
+          "guest_to_host_sha256": "8002e8e7db5a708feaae48067c3396e5150fc417582718e4e6c468fedc3365ec",
+          "batch": {
+            "expanded_bytes": 2533855,
+            "expanded_sha256": "7642efbbcac4d3350f664cc7fb510a614db105bba30039aa553aefc85ade4662",
+            "groups": 148,
+            "commands": 757,
+            "peak": 8,
+            "widths": {
+              "2": 3,
+              "3": 5,
+              "4": 93,
+              "5": 1,
+              "6": 1,
+              "7": 7,
+              "8": 38
+            },
+            "upload": 1189184,
+            "readback": 2506600,
+            "requests_saved": 1522,
+            "images": {
+              "textures": 380,
+              "renders": 96,
+              "writes_only": 253
+            }
+          },
+          "client_log_sha256": "b1f33a8e5843883201c780cc619792c22e0c7ed6cc643aa56bfd040376311e8e",
+          "host_log_sha256": "a822632ed896215dc49a62be91c3f289c8b8a787e0fb50754a2dbe6e71da1b17",
+          "profile": {
+            "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+            "architecture": "vulkan_10de_28e0_105ed95d00972a06b250cab4392b9376",
+            "host_max_buffer": 2147483648,
+            "caps": {
+              "version": 3,
+              "info": 3,
+              "name_bytes": 34,
+              "formats": 151,
+              "families": 21,
+              "features": 3864250907893397508
+            },
+            "device": {
+              "id": 3223371144025329175,
+              "threads_x": 1024,
+              "threads_y": 1024,
+              "threads_z": 64,
+              "max_buffer": 65536,
+              "unified": 0,
+              "mac2": 1,
+              "sample1": 1
+            },
+            "sha256": "c3c356d4fce44889a8f6fda8a566f111f47df99fd5c9e6005ec9628f91f1a329"
+          },
+          "resource_sha256": "002088b33c8f4ff147c7e07c5e52cbfe3e21066a3b60a648d371b74b9605d707",
+          "async_sha256": "bf6062e8a97838bb939bc2cca7db29d5771980a183a3cbf6c7930d5e5704c543",
+          "async_gpu_ns": 2564512,
+          "resident_sha256": "c4671bd40e4b52f76e15569e26f262aa95980a8d33e76c4320ecce84077690d9",
+          "resident_gpu_ns": 3657024,
+          "pipeline": {
+            "object": 2199023255950,
+            "resource": 0,
+            "threads": 0,
+            "seq": 22
+          },
+          "pipeline_wire_identifier": 1,
+          "first_pipeline_events_sha256": "dd36f306b42bae72f26518e1de72db8e6041ad2ae1ea0cceff5c9a8a00cdc20c",
+          "draw_sha256": "011b51b957230a515694cbc0e3b604020de8207a55b25c12ff681ba1ba769fb1",
+          "texture_sha256": "98de384ab5aa4a905c5dc143665431fa69a3ec45e200da1a3299599f9a1f8fb8",
+          "readback_sha256": "462ed37907251f87bb9f2be1d1c69a8947c4eb783ad054abf6078200812ea507",
+          "events_without_times_sha256": "dd36f306b42bae72f26518e1de72db8e6041ad2ae1ea0cceff5c9a8a00cdc20c",
+          "gpu_ns": 12966816
+        },
+        "queue": {
+          "application": {
+            "rounds": 192,
+            "scheduled": 1327,
+            "completed": 1327,
+            "checked": 25828076,
+            "gpu_ns": 12966816
+          },
+          "async": {
+            "bursts": 48,
+            "lanes": 8,
+            "upload": 482168,
+            "checked": 961260,
+            "elapsed_us": 109421
+          },
+          "resident": {
+            "rounds": 32,
+            "writes": 256,
+            "reads": 128,
+            "checked": 1572864,
+            "elapsed_us": 162719
+          },
+          "image_batch": {
+            "textures": 380,
+            "renders": 96,
+            "writes_only": 253
+          },
+          "batch": {
+            "groups": 148,
+            "commands": 757,
+            "peak": 8,
+            "bells": 148,
+            "upload": 1189184,
+            "readback": 2506600
+          },
+          "interrupts": {
+            "received": 807
+          },
+          "device": {
+            "commands": 1327,
+            "created": 31,
+            "released": 31,
+            "upload": 2155512,
+            "readback": 26098028,
+            "bells": 1327,
+            "interrupts": 807,
+            "submit_bytes": 318672,
+            "complete_bytes": 63744,
+            "gpu_ns": 12966816
+          },
+          "host": {
+            "buffers": 11,
+            "fences": 8,
+            "submits": 1327,
+            "upload": 2155512,
+            "readback": 26098028,
+            "gpu_ns": 12966816,
+            "textures": 10,
+            "clears": 168,
+            "libraries": 1,
+            "pipelines": 1,
+            "draws": 512
+          },
+          "texture": {
+            "frames": 160,
+            "unchanged": 15,
+            "upload": 528896,
+            "checked": 10485760,
+            "surface_reads": 160,
+            "clears": 72
+          },
+          "resources": {
+            "commands": 15,
+            "checked": 225280,
+            "buffers": {
+              "peak": 8,
+              "reused": 6144,
+              "copied": 8192
+            },
+            "images": {
+              "peak": 4,
+              "replaced": 1,
+              "writes": 5,
+              "reads": 12
+            }
+          },
+          "pipeline": {
+            "object": 2199023255950,
+            "resource": 0,
+            "threads": 0,
+            "seq": 22
+          },
+          "accelerator": {
+            "entry": 4294968491,
+            "parent": 4294968474,
+            "type": 1246429185
+          },
+          "metal_device": {
+            "device": {
+              "id": 4294968491,
+              "threads_x": 1024,
+              "threads_y": 1024,
+              "threads_z": 64,
+              "max_buffer": 65536,
+              "unified": 0,
+              "mac2": 1,
+              "sample1": 1
+            },
+            "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+            "caps": {
+              "version": 3,
+              "info": 3,
+              "name_bytes": 34,
+              "formats": 151,
+              "families": 21,
+              "features": 3864250907893397508
+            },
+            "sha256": "c3c356d4fce44889a8f6fda8a566f111f47df99fd5c9e6005ec9628f91f1a329"
+          },
+          "iosurface_sha256": "98de384ab5aa4a905c5dc143665431fa69a3ec45e200da1a3299599f9a1f8fb8"
+        }
+      },
+      {
+        "connection": {
+          "index": 2,
+          "client": 2250,
+          "up": 2535047,
+          "down": 26174316,
+          "frames": 1709,
+          "queries": 1,
+          "active_queries": 0,
+          "elapsed_sec": 1.97241
+        },
+        "open_us": 6851,
+        "closed_by": "METAL_EXIT_CLOSE",
+        "transport": {
+          "seed": 36,
+          "guest_to_host": 2535047,
+          "host_to_guest": 26174316,
+          "guest_to_host_sha256": "0e17b2568dacd661a24e0eccf696cd5761bf55ac28024620643d221be5433186",
+          "batch": {
+            "expanded_bytes": 2533855,
+            "expanded_sha256": "7642efbbcac4d3350f664cc7fb510a614db105bba30039aa553aefc85ade4662",
+            "groups": 149,
+            "commands": 749,
+            "peak": 8,
+            "widths": {
+              "2": 4,
+              "3": 12,
+              "4": 87,
+              "5": 1,
+              "6": 1,
+              "7": 6,
+              "8": 38
+            },
+            "upload": 1187388,
+            "readback": 2441660,
+            "requests_saved": 1506,
+            "images": {
+              "textures": 373,
+              "renders": 96,
+              "writes_only": 251
+            }
+          },
+          "client_log_sha256": "e3a819b159470476bb4886fe3379a89165abcda1d7a6c84f66a08aa8e862b871",
+          "host_log_sha256": "377623ae57073581968299240d7c6adf17ee96df189dfaad7363e738b089927c",
+          "profile": {
+            "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+            "architecture": "vulkan_10de_28e0_105ed95d00972a06b250cab4392b9376",
+            "host_max_buffer": 2147483648,
+            "caps": {
+              "version": 3,
+              "info": 3,
+              "name_bytes": 34,
+              "formats": 151,
+              "families": 21,
+              "features": 3864250907893397508
+            },
+            "device": {
+              "id": 3223371144025329175,
+              "threads_x": 1024,
+              "threads_y": 1024,
+              "threads_z": 64,
+              "max_buffer": 65536,
+              "unified": 0,
+              "mac2": 1,
+              "sample1": 1
+            },
+            "sha256": "c3c356d4fce44889a8f6fda8a566f111f47df99fd5c9e6005ec9628f91f1a329"
+          },
+          "resource_sha256": "002088b33c8f4ff147c7e07c5e52cbfe3e21066a3b60a648d371b74b9605d707",
+          "async_sha256": "bf6062e8a97838bb939bc2cca7db29d5771980a183a3cbf6c7930d5e5704c543",
+          "async_gpu_ns": 2558944,
+          "resident_sha256": "c4671bd40e4b52f76e15569e26f262aa95980a8d33e76c4320ecce84077690d9",
+          "resident_gpu_ns": 3638976,
+          "pipeline": {
+            "object": 2199023255950,
+            "resource": 0,
+            "threads": 0,
+            "seq": 22
+          },
+          "pipeline_wire_identifier": 2,
+          "first_pipeline_events_sha256": "dd36f306b42bae72f26518e1de72db8e6041ad2ae1ea0cceff5c9a8a00cdc20c",
+          "draw_sha256": "011b51b957230a515694cbc0e3b604020de8207a55b25c12ff681ba1ba769fb1",
+          "texture_sha256": "98de384ab5aa4a905c5dc143665431fa69a3ec45e200da1a3299599f9a1f8fb8",
+          "readback_sha256": "462ed37907251f87bb9f2be1d1c69a8947c4eb783ad054abf6078200812ea507",
+          "events_without_times_sha256": "e3d3a0cb0408ae896ce9821d4f6e47c6a8ec33d8675bd6da1967a8eaa35867b9",
+          "gpu_ns": 12928704
+        },
+        "queue": {
+          "application": {
+            "rounds": 192,
+            "scheduled": 1327,
+            "completed": 1327,
+            "checked": 25828076,
+            "gpu_ns": 12928704
+          },
+          "async": {
+            "bursts": 48,
+            "lanes": 8,
+            "upload": 482168,
+            "checked": 961260,
+            "elapsed_us": 108380
+          },
+          "resident": {
+            "rounds": 32,
+            "writes": 256,
+            "reads": 128,
+            "checked": 1572864,
+            "elapsed_us": 181810
+          },
+          "image_batch": {
+            "textures": 373,
+            "renders": 96,
+            "writes_only": 251
+          },
+          "batch": {
+            "groups": 149,
+            "commands": 749,
+            "peak": 8,
+            "bells": 149,
+            "upload": 1187388,
+            "readback": 2441660
+          },
+          "interrupts": {
+            "received": 829
+          },
+          "device": {
+            "commands": 1327,
+            "created": 31,
+            "released": 31,
+            "upload": 2155512,
+            "readback": 26098028,
+            "bells": 1327,
+            "interrupts": 829,
+            "submit_bytes": 318672,
+            "complete_bytes": 63744,
+            "gpu_ns": 12928704
+          },
+          "host": {
+            "buffers": 11,
+            "fences": 8,
+            "submits": 1327,
+            "upload": 2155512,
+            "readback": 26098028,
+            "gpu_ns": 12928704,
+            "textures": 10,
+            "clears": 168,
+            "libraries": 1,
+            "pipelines": 1,
+            "draws": 512
+          },
+          "texture": {
+            "frames": 160,
+            "unchanged": 15,
+            "upload": 528896,
+            "checked": 10485760,
+            "surface_reads": 160,
+            "clears": 72
+          },
+          "resources": {
+            "commands": 15,
+            "checked": 225280,
+            "buffers": {
+              "peak": 8,
+              "reused": 6144,
+              "copied": 8192
+            },
+            "images": {
+              "peak": 4,
+              "replaced": 1,
+              "writes": 5,
+              "reads": 12
+            }
+          },
+          "pipeline": {
+            "object": 2199023255950,
+            "resource": 0,
+            "threads": 0,
+            "seq": 22
+          },
+          "accelerator": {
+            "entry": 4294968491,
+            "parent": 4294968474,
+            "type": 1246429185
+          },
+          "metal_device": {
+            "device": {
+              "id": 4294968491,
+              "threads_x": 1024,
+              "threads_y": 1024,
+              "threads_z": 64,
+              "max_buffer": 65536,
+              "unified": 0,
+              "mac2": 1,
+              "sample1": 1
+            },
+            "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+            "caps": {
+              "version": 3,
+              "info": 3,
+              "name_bytes": 34,
+              "formats": 151,
+              "families": 21,
+              "features": 3864250907893397508
+            },
+            "sha256": "c3c356d4fce44889a8f6fda8a566f111f47df99fd5c9e6005ec9628f91f1a329"
+          },
+          "iosurface_sha256": "98de384ab5aa4a905c5dc143665431fa69a3ec45e200da1a3299599f9a1f8fb8"
+        }
+      }
+    ],
+    "inventories": [
+      {
+        "default_registry_id": 0,
+        "iogpu": 0,
+        "jk_metal": 0,
+        "metal_devices": 0,
+        "ioaccelerators": 0
+      },
+      {
+        "default_registry_id": 0,
+        "iogpu": 0,
+        "jk_metal": 0,
+        "metal_devices": 0,
+        "ioaccelerators": 0
+      }
+    ],
+    "observers": [
+      {
+        "caps": {
+          "max_buffer": 65536,
+          "threads_x": 1024,
+          "threads_y": 1024,
+          "threads_z": 64
+        },
+        "pid": 2244,
+        "open_us": 2732,
+        "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+        "recheck": {
+          "elapsed_us": 308,
+          "ready": 0
+        },
+        "log_sha256": "a05b8493ffecb25e07559e2d8fabbe2de7bf51702fdb3a78fcb75f039721f1a3"
+      },
+      {
+        "caps": {
+          "max_buffer": 65536,
+          "threads_x": 1024,
+          "threads_y": 1024,
+          "threads_z": 64
+        },
+        "pid": 2247,
+        "open_us": 3679,
+        "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+        "recheck": {
+          "elapsed_us": 386,
+          "ready": 0
+        },
+        "log_sha256": "861dd0370ae0894b56c0818f2e163cb99d81bdda09c38c60aa629bfa21c4837e"
+      }
+    ],
+    "host_log_sha256": "a88dcf9682473f840fbb21caaae43aa61148c6c9516f6ae93947de53917a3d4d",
+    "service_log_sha256": "678085e1156d64cc3f4c92818648d24ee49eefb2e917365ca3c54508bae7715a"
+  },
+  "parallel": {
+    "windows_pid": 41988,
+    "group_sec": 3.71365,
+    "threads": {
+      "1": 2,
+      "2": 3,
+      "4": 5,
+      "3": 4
+    },
+    "ready": {
+      "pid": 2276,
+      "entry": 4294968491,
+      "type": 1246429185,
+      "abi": 1,
+      "bytes": 393216,
+      "stride": 98304,
+      "slots": 4
+    },
+    "active": [
+      {
+        "slot": 1,
+        "client": 2279,
+        "seed": 36,
+        "live": 1,
+        "offset": 0
+      },
+      {
+        "slot": 2,
+        "client": 2281,
+        "seed": 53,
+        "live": 2,
+        "offset": 98304
+      },
+      {
+        "slot": 3,
+        "client": 2283,
+        "seed": 70,
+        "live": 3,
+        "offset": 196608
+      },
+      {
+        "slot": 4,
+        "client": 2285,
+        "seed": 87,
+        "live": 4,
+        "offset": 294912
+      }
+    ],
+    "closed": {
+      "active": 4,
+      "inflight": 4,
+      "queries": 4,
+      "guards": 1,
+      "released": 1
+    },
+    "driver_client": 4294969400,
+    "closed_clients": 0,
+    "runs": [
+      {
+        "connection": {
+          "slot": 1,
+          "client": 2279,
+          "frames": 1687,
+          "up": 2535023,
+          "down": 26174316,
+          "staged": 28717855,
+          "overlapping": 691,
+          "after_cancel": 0,
+          "elapsed_sec": 3.34696
+        },
+        "open_us": 6249,
+        "closed_by": "METAL_EXIT_CLOSE",
+        "transport": {
+          "seed": 36,
+          "guest_to_host": 2535023,
+          "host_to_guest": 26174316,
+          "guest_to_host_sha256": "2ceb970e79164021f6af655f50b2f56e9ed21d904857db6d3f8ef75aa3eff8b0",
+          "batch": {
+            "expanded_bytes": 2533855,
+            "expanded_sha256": "7642efbbcac4d3350f664cc7fb510a614db105bba30039aa553aefc85ade4662",
+            "groups": 146,
+            "commands": 759,
+            "peak": 8,
+            "widths": {
+              "2": 4,
+              "3": 4,
+              "4": 90,
+              "7": 5,
+              "8": 43
+            },
+            "upload": 1171800,
+            "readback": 2513260,
+            "requests_saved": 1528,
+            "images": {
+              "textures": 380,
+              "renders": 96,
+              "writes_only": 253
+            }
+          },
+          "client_log_sha256": "ac784123b82ab8a8e44c990dc4e2a802753aa653e070a0b08d1997bfd0854ae0",
+          "host_log_sha256": "7ea2b7d0522c2921dac2f1fbc5ae376602ac1d54fd9eb66846c250f336cb2158",
+          "profile": {
+            "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+            "architecture": "vulkan_10de_28e0_105ed95d00972a06b250cab4392b9376",
+            "host_max_buffer": 2147483648,
+            "caps": {
+              "version": 3,
+              "info": 3,
+              "name_bytes": 34,
+              "formats": 151,
+              "families": 21,
+              "features": 3864250907893397508
+            },
+            "device": {
+              "id": 3223371144025329175,
+              "threads_x": 1024,
+              "threads_y": 1024,
+              "threads_z": 64,
+              "max_buffer": 65536,
+              "unified": 0,
+              "mac2": 1,
+              "sample1": 1
+            },
+            "sha256": "c3c356d4fce44889a8f6fda8a566f111f47df99fd5c9e6005ec9628f91f1a329"
+          },
+          "resource_sha256": "002088b33c8f4ff147c7e07c5e52cbfe3e21066a3b60a648d371b74b9605d707",
+          "async_sha256": "bf6062e8a97838bb939bc2cca7db29d5771980a183a3cbf6c7930d5e5704c543",
+          "async_gpu_ns": 2582016,
+          "resident_sha256": "c4671bd40e4b52f76e15569e26f262aa95980a8d33e76c4320ecce84077690d9",
+          "resident_gpu_ns": 3660736,
+          "pipeline": {
+            "object": 2199023255950,
+            "resource": 0,
+            "threads": 0,
+            "seq": 22
+          },
+          "pipeline_wire_identifier": 1,
+          "first_pipeline_events_sha256": "dd36f306b42bae72f26518e1de72db8e6041ad2ae1ea0cceff5c9a8a00cdc20c",
+          "draw_sha256": "011b51b957230a515694cbc0e3b604020de8207a55b25c12ff681ba1ba769fb1",
+          "texture_sha256": "98de384ab5aa4a905c5dc143665431fa69a3ec45e200da1a3299599f9a1f8fb8",
+          "readback_sha256": "462ed37907251f87bb9f2be1d1c69a8947c4eb783ad054abf6078200812ea507",
+          "events_without_times_sha256": "dd36f306b42bae72f26518e1de72db8e6041ad2ae1ea0cceff5c9a8a00cdc20c",
+          "gpu_ns": 13028256
+        },
+        "queue": {
+          "application": {
+            "rounds": 192,
+            "scheduled": 1327,
+            "completed": 1327,
+            "checked": 25828076,
+            "gpu_ns": 13028256
+          },
+          "async": {
+            "bursts": 48,
+            "lanes": 8,
+            "upload": 482168,
+            "checked": 961260,
+            "elapsed_us": 144981
+          },
+          "resident": {
+            "rounds": 32,
+            "writes": 256,
+            "reads": 128,
+            "checked": 1572864,
+            "elapsed_us": 230442
+          },
+          "image_batch": {
+            "textures": 380,
+            "renders": 96,
+            "writes_only": 253
+          },
+          "batch": {
+            "groups": 146,
+            "commands": 759,
+            "peak": 8,
+            "bells": 146,
+            "upload": 1171800,
+            "readback": 2513260
+          },
+          "interrupts": {
+            "received": 808
+          },
+          "device": {
+            "commands": 1327,
+            "created": 31,
+            "released": 31,
+            "upload": 2155512,
+            "readback": 26098028,
+            "bells": 1327,
+            "interrupts": 808,
+            "submit_bytes": 318672,
+            "complete_bytes": 63744,
+            "gpu_ns": 13028256
+          },
+          "host": {
+            "buffers": 11,
+            "fences": 8,
+            "submits": 1327,
+            "upload": 2155512,
+            "readback": 26098028,
+            "gpu_ns": 13028256,
+            "textures": 10,
+            "clears": 168,
+            "libraries": 1,
+            "pipelines": 1,
+            "draws": 512
+          },
+          "texture": {
+            "frames": 160,
+            "unchanged": 15,
+            "upload": 528896,
+            "checked": 10485760,
+            "surface_reads": 160,
+            "clears": 72
+          },
+          "resources": {
+            "commands": 15,
+            "checked": 225280,
+            "buffers": {
+              "peak": 8,
+              "reused": 6144,
+              "copied": 8192
+            },
+            "images": {
+              "peak": 4,
+              "replaced": 1,
+              "writes": 5,
+              "reads": 12
+            }
+          },
+          "pipeline": {
+            "object": 2199023255950,
+            "resource": 0,
+            "threads": 0,
+            "seq": 22
+          },
+          "accelerator": {
+            "entry": 4294968491,
+            "parent": 4294968474
+          },
+          "metal_device": {
+            "device": {
+              "id": 4294968491,
+              "threads_x": 1024,
+              "threads_y": 1024,
+              "threads_z": 64,
+              "max_buffer": 65536,
+              "unified": 0,
+              "mac2": 1,
+              "sample1": 1
+            },
+            "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+            "caps": {
+              "version": 3,
+              "info": 3,
+              "name_bytes": 34,
+              "formats": 151,
+              "families": 21,
+              "features": 3864250907893397508
+            },
+            "sha256": "c3c356d4fce44889a8f6fda8a566f111f47df99fd5c9e6005ec9628f91f1a329"
+          },
+          "iosurface_sha256": "98de384ab5aa4a905c5dc143665431fa69a3ec45e200da1a3299599f9a1f8fb8"
+        }
+      },
+      {
+        "connection": {
+          "slot": 2,
+          "client": 2281,
+          "frames": 1696,
+          "up": 2535047,
+          "down": 26174316,
+          "staged": 28717987,
+          "overlapping": 719,
+          "after_cancel": 0,
+          "elapsed_sec": 3.43975
+        },
+        "open_us": 12875,
+        "closed_by": "METAL_EXIT_CLOSE",
+        "transport": {
+          "seed": 53,
+          "guest_to_host": 2535047,
+          "host_to_guest": 26174316,
+          "guest_to_host_sha256": "2f035b89587c2673d02ae7ce8ede67f981e0731b0372b90d6a4ebe8566e1bdce",
+          "batch": {
+            "expanded_bytes": 2533855,
+            "expanded_sha256": "433d3e31fbdce2e8a014a9d678e54977df8f5e3af612aefe66db25d8e89b9e3f",
+            "groups": 149,
+            "commands": 757,
+            "peak": 8,
+            "widths": {
+              "2": 5,
+              "3": 4,
+              "4": 93,
+              "5": 1,
+              "6": 2,
+              "7": 6,
+              "8": 38
+            },
+            "upload": 1187556,
+            "readback": 2503152,
+            "requests_saved": 1519,
+            "images": {
+              "textures": 381,
+              "renders": 96,
+              "writes_only": 254
+            }
+          },
+          "client_log_sha256": "5fb9c17b4518457d9a4f9d04e5cd07bad67c2d838f79ed3465092ea4b0e22a34",
+          "host_log_sha256": "6f50eaf18f4034b91522b2ac0c8b9a5d61dcdc461d91ef7a26cf5dd2d8c5cc24",
+          "profile": {
+            "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+            "architecture": "vulkan_10de_28e0_105ed95d00972a06b250cab4392b9376",
+            "host_max_buffer": 2147483648,
+            "caps": {
+              "version": 3,
+              "info": 3,
+              "name_bytes": 34,
+              "formats": 151,
+              "families": 21,
+              "features": 3864250907893397508
+            },
+            "device": {
+              "id": 3223371144025329175,
+              "threads_x": 1024,
+              "threads_y": 1024,
+              "threads_z": 64,
+              "max_buffer": 65536,
+              "unified": 0,
+              "mac2": 1,
+              "sample1": 1
+            },
+            "sha256": "c3c356d4fce44889a8f6fda8a566f111f47df99fd5c9e6005ec9628f91f1a329"
+          },
+          "resource_sha256": "12231799a740b011c84b6fdd99d825bbfc2bc7875b0dd1c6acd7dd07c9a68200",
+          "async_sha256": "9fcc04c9b74d762a43fa7995535e57ff3a8e4aaf11f21165316807c48ad4870e",
+          "async_gpu_ns": 2556544,
+          "resident_sha256": "f0486601803209dfc22c162872824ab5f9f860062eeb261f61b42dd82bf3eca1",
+          "resident_gpu_ns": 3643392,
+          "pipeline": {
+            "object": 2199023255950,
+            "resource": 0,
+            "threads": 0,
+            "seq": 22
+          },
+          "pipeline_wire_identifier": 2,
+          "first_pipeline_events_sha256": "dd36f306b42bae72f26518e1de72db8e6041ad2ae1ea0cceff5c9a8a00cdc20c",
+          "draw_sha256": "7f59e4487e18035312caa1f4ea01700590481db71fde0bb3221b783b2da337b7",
+          "texture_sha256": "c7b3ac15700d41071fcb6b419dfa80b0b9c9a7ad38532aadd18eed736cf32cec",
+          "readback_sha256": "bff877d3179197d2fe25947773ef9db8e3d4eed5a60c609089aae0aa195a91c6",
+          "events_without_times_sha256": "e3d3a0cb0408ae896ce9821d4f6e47c6a8ec33d8675bd6da1967a8eaa35867b9",
+          "gpu_ns": 12973920
+        },
+        "queue": {
+          "application": {
+            "rounds": 192,
+            "scheduled": 1327,
+            "completed": 1327,
+            "checked": 25828076,
+            "gpu_ns": 12973920
+          },
+          "async": {
+            "bursts": 48,
+            "lanes": 8,
+            "upload": 482168,
+            "checked": 961260,
+            "elapsed_us": 178345
+          },
+          "resident": {
+            "rounds": 32,
+            "writes": 256,
+            "reads": 128,
+            "checked": 1572864,
+            "elapsed_us": 217548
+          },
+          "image_batch": {
+            "textures": 381,
+            "renders": 96,
+            "writes_only": 254
+          },
+          "batch": {
+            "groups": 149,
+            "commands": 757,
+            "peak": 8,
+            "bells": 149,
+            "upload": 1187556,
+            "readback": 2503152
+          },
+          "interrupts": {
+            "received": 812
+          },
+          "device": {
+            "commands": 1327,
+            "created": 31,
+            "released": 31,
+            "upload": 2155512,
+            "readback": 26098028,
+            "bells": 1327,
+            "interrupts": 812,
+            "submit_bytes": 318672,
+            "complete_bytes": 63744,
+            "gpu_ns": 12973920
+          },
+          "host": {
+            "buffers": 11,
+            "fences": 8,
+            "submits": 1327,
+            "upload": 2155512,
+            "readback": 26098028,
+            "gpu_ns": 12973920,
+            "textures": 10,
+            "clears": 168,
+            "libraries": 1,
+            "pipelines": 1,
+            "draws": 512
+          },
+          "texture": {
+            "frames": 160,
+            "unchanged": 15,
+            "upload": 528896,
+            "checked": 10485760,
+            "surface_reads": 160,
+            "clears": 72
+          },
+          "resources": {
+            "commands": 15,
+            "checked": 225280,
+            "buffers": {
+              "peak": 8,
+              "reused": 6144,
+              "copied": 8192
+            },
+            "images": {
+              "peak": 4,
+              "replaced": 1,
+              "writes": 5,
+              "reads": 12
+            }
+          },
+          "pipeline": {
+            "object": 2199023255950,
+            "resource": 0,
+            "threads": 0,
+            "seq": 22
+          },
+          "accelerator": {
+            "entry": 4294968491,
+            "parent": 4294968474
+          },
+          "metal_device": {
+            "device": {
+              "id": 4294968491,
+              "threads_x": 1024,
+              "threads_y": 1024,
+              "threads_z": 64,
+              "max_buffer": 65536,
+              "unified": 0,
+              "mac2": 1,
+              "sample1": 1
+            },
+            "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+            "caps": {
+              "version": 3,
+              "info": 3,
+              "name_bytes": 34,
+              "formats": 151,
+              "families": 21,
+              "features": 3864250907893397508
+            },
+            "sha256": "c3c356d4fce44889a8f6fda8a566f111f47df99fd5c9e6005ec9628f91f1a329"
+          },
+          "iosurface_sha256": "c7b3ac15700d41071fcb6b419dfa80b0b9c9a7ad38532aadd18eed736cf32cec"
+        }
+      },
+      {
+        "connection": {
+          "slot": 3,
+          "client": 2283,
+          "frames": 1701,
+          "up": 2535055,
+          "down": 26174316,
+          "staged": 28718055,
+          "overlapping": 722,
+          "after_cancel": 0,
+          "elapsed_sec": 3.42786
+        },
+        "open_us": 8447,
+        "closed_by": "METAL_EXIT_CLOSE",
+        "transport": {
+          "seed": 70,
+          "guest_to_host": 2535055,
+          "host_to_guest": 26174316,
+          "guest_to_host_sha256": "ae34bdd6fdfbfdaa38c8ec0d1518ac70e09aa056f3bb25bf501be0a5184801c0",
+          "batch": {
+            "expanded_bytes": 2533855,
+            "expanded_sha256": "3e7275fb18ec78ae9bb37e28e29852368ac0d5c9905ed850b6d1ea7d6781b17b",
+            "groups": 150,
+            "commands": 755,
+            "peak": 8,
+            "widths": {
+              "2": 10,
+              "3": 5,
+              "4": 87,
+              "6": 2,
+              "7": 8,
+              "8": 38
+            },
+            "upload": 1170900,
+            "readback": 2514296,
+            "requests_saved": 1514,
+            "images": {
+              "textures": 379,
+              "renders": 95,
+              "writes_only": 251
+            }
+          },
+          "client_log_sha256": "1dd886c82539cad1fe61dab853e1847220b81c350078714b9396aa926941db92",
+          "host_log_sha256": "de193f94e257ff3f4786a08bd8cce4856326a5aedb51d9b0e479b42ea82e34b3",
+          "profile": {
+            "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+            "architecture": "vulkan_10de_28e0_105ed95d00972a06b250cab4392b9376",
+            "host_max_buffer": 2147483648,
+            "caps": {
+              "version": 3,
+              "info": 3,
+              "name_bytes": 34,
+              "formats": 151,
+              "families": 21,
+              "features": 3864250907893397508
+            },
+            "device": {
+              "id": 3223371144025329175,
+              "threads_x": 1024,
+              "threads_y": 1024,
+              "threads_z": 64,
+              "max_buffer": 65536,
+              "unified": 0,
+              "mac2": 1,
+              "sample1": 1
+            },
+            "sha256": "c3c356d4fce44889a8f6fda8a566f111f47df99fd5c9e6005ec9628f91f1a329"
+          },
+          "resource_sha256": "acaae6db46b761c45b7dedbcbab8f5fd52da6709b6c9b0b648d83d6967846fea",
+          "async_sha256": "7619673bc2dc133cbd2bdbcc4630f7201b3c2344a6c39c4fb9b1c76470628882",
+          "async_gpu_ns": 2535136,
+          "resident_sha256": "a3c1f69a126c589eeb810d351c6404b40964af4e651797d0b58167cf7cab30b8",
+          "resident_gpu_ns": 3653344,
+          "pipeline": {
+            "object": 2199023255950,
+            "resource": 0,
+            "threads": 0,
+            "seq": 22
+          },
+          "pipeline_wire_identifier": 3,
+          "first_pipeline_events_sha256": "dd36f306b42bae72f26518e1de72db8e6041ad2ae1ea0cceff5c9a8a00cdc20c",
+          "draw_sha256": "a8f735d3827ec67307ff6d80c093bb7c11dd8c2adb9062c5ef266995b9cabc56",
+          "texture_sha256": "990fee08d2025ad58bc8a94cc4282844b11f5b19f623d6755e5225f2b23f6a49",
+          "readback_sha256": "bca80b3684f82ed7bf732b12f34817144c94d37285e41791e27d1d6c85e1718d",
+          "events_without_times_sha256": "88c0f0cdc87c613fb06872551f87681183c69c97b861c415bfb69c7b29fc7b0e",
+          "gpu_ns": 12974240
+        },
+        "queue": {
+          "application": {
+            "rounds": 192,
+            "scheduled": 1327,
+            "completed": 1327,
+            "checked": 25828076,
+            "gpu_ns": 12974240
+          },
+          "async": {
+            "bursts": 48,
+            "lanes": 8,
+            "upload": 482168,
+            "checked": 961260,
+            "elapsed_us": 139826
+          },
+          "resident": {
+            "rounds": 32,
+            "writes": 256,
+            "reads": 128,
+            "checked": 1572864,
+            "elapsed_us": 231132
+          },
+          "image_batch": {
+            "textures": 379,
+            "renders": 95,
+            "writes_only": 251
+          },
+          "batch": {
+            "groups": 150,
+            "commands": 755,
+            "peak": 8,
+            "bells": 150,
+            "upload": 1170900,
+            "readback": 2514296
+          },
+          "interrupts": {
+            "received": 803
+          },
+          "device": {
+            "commands": 1327,
+            "created": 31,
+            "released": 31,
+            "upload": 2155512,
+            "readback": 26098028,
+            "bells": 1327,
+            "interrupts": 803,
+            "submit_bytes": 318672,
+            "complete_bytes": 63744,
+            "gpu_ns": 12974240
+          },
+          "host": {
+            "buffers": 11,
+            "fences": 8,
+            "submits": 1327,
+            "upload": 2155512,
+            "readback": 26098028,
+            "gpu_ns": 12974240,
+            "textures": 10,
+            "clears": 168,
+            "libraries": 1,
+            "pipelines": 1,
+            "draws": 512
+          },
+          "texture": {
+            "frames": 160,
+            "unchanged": 15,
+            "upload": 528896,
+            "checked": 10485760,
+            "surface_reads": 160,
+            "clears": 72
+          },
+          "resources": {
+            "commands": 15,
+            "checked": 225280,
+            "buffers": {
+              "peak": 8,
+              "reused": 6144,
+              "copied": 8192
+            },
+            "images": {
+              "peak": 4,
+              "replaced": 1,
+              "writes": 5,
+              "reads": 12
+            }
+          },
+          "pipeline": {
+            "object": 2199023255950,
+            "resource": 0,
+            "threads": 0,
+            "seq": 22
+          },
+          "accelerator": {
+            "entry": 4294968491,
+            "parent": 4294968474
+          },
+          "metal_device": {
+            "device": {
+              "id": 4294968491,
+              "threads_x": 1024,
+              "threads_y": 1024,
+              "threads_z": 64,
+              "max_buffer": 65536,
+              "unified": 0,
+              "mac2": 1,
+              "sample1": 1
+            },
+            "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+            "caps": {
+              "version": 3,
+              "info": 3,
+              "name_bytes": 34,
+              "formats": 151,
+              "families": 21,
+              "features": 3864250907893397508
+            },
+            "sha256": "c3c356d4fce44889a8f6fda8a566f111f47df99fd5c9e6005ec9628f91f1a329"
+          },
+          "iosurface_sha256": "990fee08d2025ad58bc8a94cc4282844b11f5b19f623d6755e5225f2b23f6a49"
+        }
+      },
+      {
+        "connection": {
+          "slot": 4,
+          "client": 2285,
+          "frames": 1696,
+          "up": 2535055,
+          "down": 26174316,
+          "staged": 28717995,
+          "overlapping": 668,
+          "after_cancel": 0,
+          "elapsed_sec": 3.45382
+        },
+        "open_us": 10506,
+        "closed_by": "METAL_EXIT_CLOSE",
+        "transport": {
+          "seed": 87,
+          "guest_to_host": 2535055,
+          "host_to_guest": 26174316,
+          "guest_to_host_sha256": "78393a720947e144ac2755a5b21463d2c9ffc235ddd3adc6391bbc44376c803b",
+          "batch": {
+            "expanded_bytes": 2533855,
+            "expanded_sha256": "64dc71e569a59448ab703ce3e6c22547bb4dae4d2994ed664ed572a7ebfee050",
+            "groups": 150,
+            "commands": 755,
+            "peak": 8,
+            "widths": {
+              "2": 7,
+              "3": 9,
+              "4": 87,
+              "5": 1,
+              "6": 1,
+              "7": 5,
+              "8": 40
+            },
+            "upload": 1195868,
+            "readback": 2461424,
+            "requests_saved": 1519,
+            "images": {
+              "textures": 376,
+              "renders": 95,
+              "writes_only": 253
+            }
+          },
+          "client_log_sha256": "9fe02391703ed499aec982b1e06ea53f1c96a1fba31136dadbb2dd4cf44b6707",
+          "host_log_sha256": "895c3d21d973e4a59837c16d8c92b949f7420875d96eccbb49577ff33de3e8fa",
+          "profile": {
+            "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+            "architecture": "vulkan_10de_28e0_105ed95d00972a06b250cab4392b9376",
+            "host_max_buffer": 2147483648,
+            "caps": {
+              "version": 3,
+              "info": 3,
+              "name_bytes": 34,
+              "formats": 151,
+              "families": 21,
+              "features": 3864250907893397508
+            },
+            "device": {
+              "id": 3223371144025329175,
+              "threads_x": 1024,
+              "threads_y": 1024,
+              "threads_z": 64,
+              "max_buffer": 65536,
+              "unified": 0,
+              "mac2": 1,
+              "sample1": 1
+            },
+            "sha256": "c3c356d4fce44889a8f6fda8a566f111f47df99fd5c9e6005ec9628f91f1a329"
+          },
+          "resource_sha256": "4ea99c909dc40ead56b1a3a0969e7d945399f540dd8ddc096060b9215310d778",
+          "async_sha256": "d0ebd0e4002a12a493986484c54a4a6466508b05697b54d56168a9616e855c9f",
+          "async_gpu_ns": 2529216,
+          "resident_sha256": "3b7cf4ad083264bd01d0c84b081ed61eab349c84b7b96d701d0bc936f60fa8d8",
+          "resident_gpu_ns": 3649312,
+          "pipeline": {
+            "object": 2199023255950,
+            "resource": 0,
+            "threads": 0,
+            "seq": 22
+          },
+          "pipeline_wire_identifier": 4,
+          "first_pipeline_events_sha256": "dd36f306b42bae72f26518e1de72db8e6041ad2ae1ea0cceff5c9a8a00cdc20c",
+          "draw_sha256": "337f81c7933093d98a3562075886f7c4c10dee5589b729ef9cf09489c4c8c9e8",
+          "texture_sha256": "9e9e53f817599d2461351843600c7bff1d54b996c42740fac72155bf921fd79f",
+          "readback_sha256": "108e77496640248500bfbdc883219340e4a54701e75cec76feb06cf676a80520",
+          "events_without_times_sha256": "faa4b3ddbf1a87b16eb681770ebf7255381256077cdabb92b08d75f896ac15a8",
+          "gpu_ns": 12987488
+        },
+        "queue": {
+          "application": {
+            "rounds": 192,
+            "scheduled": 1327,
+            "completed": 1327,
+            "checked": 25828076,
+            "gpu_ns": 12987488
+          },
+          "async": {
+            "bursts": 48,
+            "lanes": 8,
+            "upload": 482168,
+            "checked": 961260,
+            "elapsed_us": 142622
+          },
+          "resident": {
+            "rounds": 32,
+            "writes": 256,
+            "reads": 128,
+            "checked": 1572864,
+            "elapsed_us": 216893
+          },
+          "image_batch": {
+            "textures": 376,
+            "renders": 95,
+            "writes_only": 253
+          },
+          "batch": {
+            "groups": 150,
+            "commands": 755,
+            "peak": 8,
+            "bells": 150,
+            "upload": 1195868,
+            "readback": 2461424
+          },
+          "interrupts": {
+            "received": 809
+          },
+          "device": {
+            "commands": 1327,
+            "created": 31,
+            "released": 31,
+            "upload": 2155512,
+            "readback": 26098028,
+            "bells": 1327,
+            "interrupts": 809,
+            "submit_bytes": 318672,
+            "complete_bytes": 63744,
+            "gpu_ns": 12987488
+          },
+          "host": {
+            "buffers": 11,
+            "fences": 8,
+            "submits": 1327,
+            "upload": 2155512,
+            "readback": 26098028,
+            "gpu_ns": 12987488,
+            "textures": 10,
+            "clears": 168,
+            "libraries": 1,
+            "pipelines": 1,
+            "draws": 512
+          },
+          "texture": {
+            "frames": 160,
+            "unchanged": 15,
+            "upload": 528896,
+            "checked": 10485760,
+            "surface_reads": 160,
+            "clears": 72
+          },
+          "resources": {
+            "commands": 15,
+            "checked": 225280,
+            "buffers": {
+              "peak": 8,
+              "reused": 6144,
+              "copied": 8192
+            },
+            "images": {
+              "peak": 4,
+              "replaced": 1,
+              "writes": 5,
+              "reads": 12
+            }
+          },
+          "pipeline": {
+            "object": 2199023255950,
+            "resource": 0,
+            "threads": 0,
+            "seq": 22
+          },
+          "accelerator": {
+            "entry": 4294968491,
+            "parent": 4294968474
+          },
+          "metal_device": {
+            "device": {
+              "id": 4294968491,
+              "threads_x": 1024,
+              "threads_y": 1024,
+              "threads_z": 64,
+              "max_buffer": 65536,
+              "unified": 0,
+              "mac2": 1,
+              "sample1": 1
+            },
+            "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+            "caps": {
+              "version": 3,
+              "info": 3,
+              "name_bytes": 34,
+              "formats": 151,
+              "families": 21,
+              "features": 3864250907893397508
+            },
+            "sha256": "c3c356d4fce44889a8f6fda8a566f111f47df99fd5c9e6005ec9628f91f1a329"
+          },
+          "iosurface_sha256": "9e9e53f817599d2461351843600c7bff1d54b996c42740fac72155bf921fd79f"
+        }
+      }
+    ],
+    "app_files": [
+      {
+        "MacOS/port-app": "c8b1e5d3f5985b97827a56f0d0d78472477e113d0004b10ab743b9740b6be6f0",
+        "Info.plist": "70ac54d648593c0a4a996955e59c6c44180f25feb2191e92b061835e9a4ae213",
+        "PlugIns/JKIOGPU.bundle/Contents/Info.plist": "b95577074738cb1393697bcec5634f3fa75256d269bdebf194716ed3837e9ecd",
+        "PlugIns/JKIOGPU.bundle/Contents/MacOS/JKIOGPU": "9d330385365e74f0ee150d3a466b322fa47d051646e85205e84aa97a2490ac3a"
+      },
+      {
+        "MacOS/port-app": "c8b1e5d3f5985b97827a56f0d0d78472477e113d0004b10ab743b9740b6be6f0",
+        "Info.plist": "3d6e9d7eeacc7b0ce2695473611b476f39b91817aeaede83f5bcbd1959aa4382",
+        "PlugIns/JKIOGPU.bundle/Contents/Info.plist": "b95577074738cb1393697bcec5634f3fa75256d269bdebf194716ed3837e9ecd",
+        "PlugIns/JKIOGPU.bundle/Contents/MacOS/JKIOGPU": "9d330385365e74f0ee150d3a466b322fa47d051646e85205e84aa97a2490ac3a"
+      },
+      {
+        "MacOS/port-app": "c8b1e5d3f5985b97827a56f0d0d78472477e113d0004b10ab743b9740b6be6f0",
+        "Info.plist": "29cac458718a9835f6526f304530a9274fc7d32d573d34df9b0379dff8b57444",
+        "PlugIns/JKIOGPU.bundle/Contents/Info.plist": "b95577074738cb1393697bcec5634f3fa75256d269bdebf194716ed3837e9ecd",
+        "PlugIns/JKIOGPU.bundle/Contents/MacOS/JKIOGPU": "9d330385365e74f0ee150d3a466b322fa47d051646e85205e84aa97a2490ac3a"
+      },
+      {
+        "MacOS/port-app": "c8b1e5d3f5985b97827a56f0d0d78472477e113d0004b10ab743b9740b6be6f0",
+        "Info.plist": "787c92822aa4d290b8fa958ed48718293b7a81f588eb01c48166b74544e88821",
+        "PlugIns/JKIOGPU.bundle/Contents/Info.plist": "b95577074738cb1393697bcec5634f3fa75256d269bdebf194716ed3837e9ecd",
+        "PlugIns/JKIOGPU.bundle/Contents/MacOS/JKIOGPU": "9d330385365e74f0ee150d3a466b322fa47d051646e85205e84aa97a2490ac3a"
+      }
+    ],
+    "completion_order": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "abandoned": null,
+    "host_log_sha256": "97cad45dfad37bffd2422a721f5b2632ed94cb138df39d5c8bfc3792cd1e0ade",
+    "service_log_sha256": "3e5edd5783d6794f7d662ddbc35a7c4a2f60f4bb0319453cfa41cfae5bb9634a",
+    "extra_controls": [
+      {
+        "transport": {
+          "seed": 53,
+          "guest_to_host": 2533855,
+          "guest_to_host_sha256": "433d3e31fbdce2e8a014a9d678e54977df8f5e3af612aefe66db25d8e89b9e3f",
+          "host_to_guest": 26174316,
+          "elapsed_sec": 6.41438,
+          "client_log_sha256": "262a110718077a209d572277716f1df632365f63a40e12d9512ab747e81185de",
+          "host_log_sha256": "b2c3cb088a3c6386ea561c89ec74b569dc12ee8be2329a9008d4b7ddd4669e9e",
+          "batch": {
+            "expanded_bytes": 2533855,
+            "expanded_sha256": "433d3e31fbdce2e8a014a9d678e54977df8f5e3af612aefe66db25d8e89b9e3f",
+            "groups": 0,
+            "commands": 0,
+            "peak": 0,
+            "widths": {},
+            "upload": 0,
+            "readback": 0,
+            "requests_saved": 0,
+            "images": {
+              "textures": 0,
+              "renders": 0,
+              "writes_only": 0
+            }
+          },
+          "profile": {
+            "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+            "architecture": "vulkan_10de_28e0_105ed95d00972a06b250cab4392b9376",
+            "host_max_buffer": 2147483648,
+            "caps": {
+              "version": 3,
+              "info": 3,
+              "name_bytes": 34,
+              "formats": 151,
+              "families": 21,
+              "features": 3864250907893397508
+            },
+            "device": {
+              "id": 3223371144025329175,
+              "threads_x": 1024,
+              "threads_y": 1024,
+              "threads_z": 64,
+              "max_buffer": 65536,
+              "unified": 0,
+              "mac2": 1,
+              "sample1": 1
+            },
+            "sha256": "c3c356d4fce44889a8f6fda8a566f111f47df99fd5c9e6005ec9628f91f1a329"
+          },
+          "resource_sha256": "12231799a740b011c84b6fdd99d825bbfc2bc7875b0dd1c6acd7dd07c9a68200",
+          "async_sha256": "9fcc04c9b74d762a43fa7995535e57ff3a8e4aaf11f21165316807c48ad4870e",
+          "async_gpu_ns": 2577152,
+          "resident_sha256": "f0486601803209dfc22c162872824ab5f9f860062eeb261f61b42dd82bf3eca1",
+          "resident_gpu_ns": 3674336,
+          "pipeline": {
+            "object": 2199023255950,
+            "resource": 0,
+            "threads": 0,
+            "seq": 22
+          },
+          "pipeline_wire_identifier": 1,
+          "first_pipeline_events_sha256": "dd36f306b42bae72f26518e1de72db8e6041ad2ae1ea0cceff5c9a8a00cdc20c",
+          "draw_sha256": "7f59e4487e18035312caa1f4ea01700590481db71fde0bb3221b783b2da337b7",
+          "texture_sha256": "c7b3ac15700d41071fcb6b419dfa80b0b9c9a7ad38532aadd18eed736cf32cec",
+          "readback_sha256": "bff877d3179197d2fe25947773ef9db8e3d4eed5a60c609089aae0aa195a91c6",
+          "events_without_times_sha256": "dd36f306b42bae72f26518e1de72db8e6041ad2ae1ea0cceff5c9a8a00cdc20c",
+          "gpu_ns": 13022112
+        },
+        "queue": {
+          "application": {
+            "rounds": 192,
+            "scheduled": 1327,
+            "completed": 1327,
+            "checked": 25828076,
+            "gpu_ns": 13022112
+          },
+          "async": {
+            "bursts": 48,
+            "lanes": 8,
+            "upload": 482168,
+            "checked": 961260,
+            "elapsed_us": 1780679
+          },
+          "resident": {
+            "rounds": 32,
+            "writes": 256,
+            "reads": 128,
+            "checked": 1572864,
+            "elapsed_us": 642778
+          },
+          "image_batch": {
+            "textures": 0,
+            "renders": 0,
+            "writes_only": 0
+          },
+          "batch": {
+            "groups": 0,
+            "commands": 0,
+            "peak": 0,
+            "bells": 0,
+            "upload": 0,
+            "readback": 0
+          },
+          "interrupts": {
+            "received": 479
+          },
+          "device": {
+            "commands": 1327,
+            "created": 31,
+            "released": 31,
+            "upload": 2155512,
+            "readback": 26098028,
+            "bells": 1326,
+            "interrupts": 479,
+            "submit_bytes": 318672,
+            "complete_bytes": 63744,
+            "gpu_ns": 13022112
+          },
+          "host": {
+            "buffers": 11,
+            "fences": 8,
+            "submits": 1327,
+            "upload": 2155512,
+            "readback": 26098028,
+            "gpu_ns": 13022112,
+            "textures": 10,
+            "clears": 168,
+            "libraries": 1,
+            "pipelines": 1,
+            "draws": 512
+          },
+          "texture": {
+            "frames": 160,
+            "unchanged": 15,
+            "upload": 528896,
+            "checked": 10485760,
+            "surface_reads": 160,
+            "clears": 72
+          },
+          "resources": {
+            "commands": 15,
+            "checked": 225280,
+            "buffers": {
+              "peak": 8,
+              "reused": 6144,
+              "copied": 8192
+            },
+            "images": {
+              "peak": 4,
+              "replaced": 1,
+              "writes": 5,
+              "reads": 12
+            }
+          },
+          "pipeline": {
+            "object": 2199023255950,
+            "resource": 0,
+            "threads": 0,
+            "seq": 22
+          },
+          "accelerator": null,
+          "metal_device": {
+            "device": {
+              "id": 3223371144025329175,
+              "threads_x": 1024,
+              "threads_y": 1024,
+              "threads_z": 64,
+              "max_buffer": 65536,
+              "unified": 0,
+              "mac2": 1,
+              "sample1": 1
+            },
+            "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+            "caps": {
+              "version": 3,
+              "info": 3,
+              "name_bytes": 34,
+              "formats": 151,
+              "families": 21,
+              "features": 3864250907893397508
+            },
+            "sha256": "c3c356d4fce44889a8f6fda8a566f111f47df99fd5c9e6005ec9628f91f1a329"
+          },
+          "iosurface_sha256": "c7b3ac15700d41071fcb6b419dfa80b0b9c9a7ad38532aadd18eed736cf32cec"
+        }
+      },
+      {
+        "transport": {
+          "seed": 70,
+          "guest_to_host": 2533855,
+          "guest_to_host_sha256": "3e7275fb18ec78ae9bb37e28e29852368ac0d5c9905ed850b6d1ea7d6781b17b",
+          "host_to_guest": 26174316,
+          "elapsed_sec": 5.91452,
+          "client_log_sha256": "e9e5df772584a93c1b76b8964cf8d75b19ec80641f615c37afae41fdf8761068",
+          "host_log_sha256": "91165a56caf0a76ea6ed2a47317e1b1a8019ec62ce06ed2d8acaf7289b3306b7",
+          "batch": {
+            "expanded_bytes": 2533855,
+            "expanded_sha256": "3e7275fb18ec78ae9bb37e28e29852368ac0d5c9905ed850b6d1ea7d6781b17b",
+            "groups": 0,
+            "commands": 0,
+            "peak": 0,
+            "widths": {},
+            "upload": 0,
+            "readback": 0,
+            "requests_saved": 0,
+            "images": {
+              "textures": 0,
+              "renders": 0,
+              "writes_only": 0
+            }
+          },
+          "profile": {
+            "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+            "architecture": "vulkan_10de_28e0_105ed95d00972a06b250cab4392b9376",
+            "host_max_buffer": 2147483648,
+            "caps": {
+              "version": 3,
+              "info": 3,
+              "name_bytes": 34,
+              "formats": 151,
+              "families": 21,
+              "features": 3864250907893397508
+            },
+            "device": {
+              "id": 3223371144025329175,
+              "threads_x": 1024,
+              "threads_y": 1024,
+              "threads_z": 64,
+              "max_buffer": 65536,
+              "unified": 0,
+              "mac2": 1,
+              "sample1": 1
+            },
+            "sha256": "c3c356d4fce44889a8f6fda8a566f111f47df99fd5c9e6005ec9628f91f1a329"
+          },
+          "resource_sha256": "acaae6db46b761c45b7dedbcbab8f5fd52da6709b6c9b0b648d83d6967846fea",
+          "async_sha256": "7619673bc2dc133cbd2bdbcc4630f7201b3c2344a6c39c4fb9b1c76470628882",
+          "async_gpu_ns": 2569568,
+          "resident_sha256": "a3c1f69a126c589eeb810d351c6404b40964af4e651797d0b58167cf7cab30b8",
+          "resident_gpu_ns": 3665600,
+          "pipeline": {
+            "object": 2199023255950,
+            "resource": 0,
+            "threads": 0,
+            "seq": 22
+          },
+          "pipeline_wire_identifier": 1,
+          "first_pipeline_events_sha256": "dd36f306b42bae72f26518e1de72db8e6041ad2ae1ea0cceff5c9a8a00cdc20c",
+          "draw_sha256": "a8f735d3827ec67307ff6d80c093bb7c11dd8c2adb9062c5ef266995b9cabc56",
+          "texture_sha256": "990fee08d2025ad58bc8a94cc4282844b11f5b19f623d6755e5225f2b23f6a49",
+          "readback_sha256": "bca80b3684f82ed7bf732b12f34817144c94d37285e41791e27d1d6c85e1718d",
+          "events_without_times_sha256": "dd36f306b42bae72f26518e1de72db8e6041ad2ae1ea0cceff5c9a8a00cdc20c",
+          "gpu_ns": 12991360
+        },
+        "queue": {
+          "application": {
+            "rounds": 192,
+            "scheduled": 1327,
+            "completed": 1327,
+            "checked": 25828076,
+            "gpu_ns": 12991360
+          },
+          "async": {
+            "bursts": 48,
+            "lanes": 8,
+            "upload": 482168,
+            "checked": 961260,
+            "elapsed_us": 1755501
+          },
+          "resident": {
+            "rounds": 32,
+            "writes": 256,
+            "reads": 128,
+            "checked": 1572864,
+            "elapsed_us": 597015
+          },
+          "image_batch": {
+            "textures": 0,
+            "renders": 0,
+            "writes_only": 0
+          },
+          "batch": {
+            "groups": 0,
+            "commands": 0,
+            "peak": 0,
+            "bells": 0,
+            "upload": 0,
+            "readback": 0
+          },
+          "interrupts": {
+            "received": 479
+          },
+          "device": {
+            "commands": 1327,
+            "created": 31,
+            "released": 31,
+            "upload": 2155512,
+            "readback": 26098028,
+            "bells": 1327,
+            "interrupts": 479,
+            "submit_bytes": 318672,
+            "complete_bytes": 63744,
+            "gpu_ns": 12991360
+          },
+          "host": {
+            "buffers": 11,
+            "fences": 8,
+            "submits": 1327,
+            "upload": 2155512,
+            "readback": 26098028,
+            "gpu_ns": 12991360,
+            "textures": 10,
+            "clears": 168,
+            "libraries": 1,
+            "pipelines": 1,
+            "draws": 512
+          },
+          "texture": {
+            "frames": 160,
+            "unchanged": 15,
+            "upload": 528896,
+            "checked": 10485760,
+            "surface_reads": 160,
+            "clears": 72
+          },
+          "resources": {
+            "commands": 15,
+            "checked": 225280,
+            "buffers": {
+              "peak": 8,
+              "reused": 6144,
+              "copied": 8192
+            },
+            "images": {
+              "peak": 4,
+              "replaced": 1,
+              "writes": 5,
+              "reads": 12
+            }
+          },
+          "pipeline": {
+            "object": 2199023255950,
+            "resource": 0,
+            "threads": 0,
+            "seq": 22
+          },
+          "accelerator": null,
+          "metal_device": {
+            "device": {
+              "id": 3223371144025329175,
+              "threads_x": 1024,
+              "threads_y": 1024,
+              "threads_z": 64,
+              "max_buffer": 65536,
+              "unified": 0,
+              "mac2": 1,
+              "sample1": 1
+            },
+            "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+            "caps": {
+              "version": 3,
+              "info": 3,
+              "name_bytes": 34,
+              "formats": 151,
+              "families": 21,
+              "features": 3864250907893397508
+            },
+            "sha256": "c3c356d4fce44889a8f6fda8a566f111f47df99fd5c9e6005ec9628f91f1a329"
+          },
+          "iosurface_sha256": "990fee08d2025ad58bc8a94cc4282844b11f5b19f623d6755e5225f2b23f6a49"
+        }
+      },
+      {
+        "transport": {
+          "seed": 87,
+          "guest_to_host": 2533855,
+          "guest_to_host_sha256": "64dc71e569a59448ab703ce3e6c22547bb4dae4d2994ed664ed572a7ebfee050",
+          "host_to_guest": 26174316,
+          "elapsed_sec": 5.90195,
+          "client_log_sha256": "b7806d899f42c74d6ae630495c0ba3a1eb0e913602f7e6f4f0b6378204c0fa96",
+          "host_log_sha256": "e48a5819a91549e13c5180e30e80b54c743ea9208842152a7a33baab4bc59b93",
+          "batch": {
+            "expanded_bytes": 2533855,
+            "expanded_sha256": "64dc71e569a59448ab703ce3e6c22547bb4dae4d2994ed664ed572a7ebfee050",
+            "groups": 0,
+            "commands": 0,
+            "peak": 0,
+            "widths": {},
+            "upload": 0,
+            "readback": 0,
+            "requests_saved": 0,
+            "images": {
+              "textures": 0,
+              "renders": 0,
+              "writes_only": 0
+            }
+          },
+          "profile": {
+            "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+            "architecture": "vulkan_10de_28e0_105ed95d00972a06b250cab4392b9376",
+            "host_max_buffer": 2147483648,
+            "caps": {
+              "version": 3,
+              "info": 3,
+              "name_bytes": 34,
+              "formats": 151,
+              "families": 21,
+              "features": 3864250907893397508
+            },
+            "device": {
+              "id": 3223371144025329175,
+              "threads_x": 1024,
+              "threads_y": 1024,
+              "threads_z": 64,
+              "max_buffer": 65536,
+              "unified": 0,
+              "mac2": 1,
+              "sample1": 1
+            },
+            "sha256": "c3c356d4fce44889a8f6fda8a566f111f47df99fd5c9e6005ec9628f91f1a329"
+          },
+          "resource_sha256": "4ea99c909dc40ead56b1a3a0969e7d945399f540dd8ddc096060b9215310d778",
+          "async_sha256": "d0ebd0e4002a12a493986484c54a4a6466508b05697b54d56168a9616e855c9f",
+          "async_gpu_ns": 2570592,
+          "resident_sha256": "3b7cf4ad083264bd01d0c84b081ed61eab349c84b7b96d701d0bc936f60fa8d8",
+          "resident_gpu_ns": 3664832,
+          "pipeline": {
+            "object": 2199023255950,
+            "resource": 0,
+            "threads": 0,
+            "seq": 22
+          },
+          "pipeline_wire_identifier": 1,
+          "first_pipeline_events_sha256": "dd36f306b42bae72f26518e1de72db8e6041ad2ae1ea0cceff5c9a8a00cdc20c",
+          "draw_sha256": "337f81c7933093d98a3562075886f7c4c10dee5589b729ef9cf09489c4c8c9e8",
+          "texture_sha256": "9e9e53f817599d2461351843600c7bff1d54b996c42740fac72155bf921fd79f",
+          "readback_sha256": "108e77496640248500bfbdc883219340e4a54701e75cec76feb06cf676a80520",
+          "events_without_times_sha256": "dd36f306b42bae72f26518e1de72db8e6041ad2ae1ea0cceff5c9a8a00cdc20c",
+          "gpu_ns": 12991808
+        },
+        "queue": {
+          "application": {
+            "rounds": 192,
+            "scheduled": 1327,
+            "completed": 1327,
+            "checked": 25828076,
+            "gpu_ns": 12991808
+          },
+          "async": {
+            "bursts": 48,
+            "lanes": 8,
+            "upload": 482168,
+            "checked": 961260,
+            "elapsed_us": 1773578
+          },
+          "resident": {
+            "rounds": 32,
+            "writes": 256,
+            "reads": 128,
+            "checked": 1572864,
+            "elapsed_us": 560117
+          },
+          "image_batch": {
+            "textures": 0,
+            "renders": 0,
+            "writes_only": 0
+          },
+          "batch": {
+            "groups": 0,
+            "commands": 0,
+            "peak": 0,
+            "bells": 0,
+            "upload": 0,
+            "readback": 0
+          },
+          "interrupts": {
+            "received": 479
+          },
+          "device": {
+            "commands": 1327,
+            "created": 31,
+            "released": 31,
+            "upload": 2155512,
+            "readback": 26098028,
+            "bells": 1326,
+            "interrupts": 479,
+            "submit_bytes": 318672,
+            "complete_bytes": 63744,
+            "gpu_ns": 12991808
+          },
+          "host": {
+            "buffers": 11,
+            "fences": 8,
+            "submits": 1327,
+            "upload": 2155512,
+            "readback": 26098028,
+            "gpu_ns": 12991808,
+            "textures": 10,
+            "clears": 168,
+            "libraries": 1,
+            "pipelines": 1,
+            "draws": 512
+          },
+          "texture": {
+            "frames": 160,
+            "unchanged": 15,
+            "upload": 528896,
+            "checked": 10485760,
+            "surface_reads": 160,
+            "clears": 72
+          },
+          "resources": {
+            "commands": 15,
+            "checked": 225280,
+            "buffers": {
+              "peak": 8,
+              "reused": 6144,
+              "copied": 8192
+            },
+            "images": {
+              "peak": 4,
+              "replaced": 1,
+              "writes": 5,
+              "reads": 12
+            }
+          },
+          "pipeline": {
+            "object": 2199023255950,
+            "resource": 0,
+            "threads": 0,
+            "seq": 22
+          },
+          "accelerator": null,
+          "metal_device": {
+            "device": {
+              "id": 3223371144025329175,
+              "threads_x": 1024,
+              "threads_y": 1024,
+              "threads_z": 64,
+              "max_buffer": 65536,
+              "unified": 0,
+              "mac2": 1,
+              "sample1": 1
+            },
+            "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+            "caps": {
+              "version": 3,
+              "info": 3,
+              "name_bytes": 34,
+              "formats": 151,
+              "families": 21,
+              "features": 3864250907893397508
+            },
+            "sha256": "c3c356d4fce44889a8f6fda8a566f111f47df99fd5c9e6005ec9628f91f1a329"
+          },
+          "iosurface_sha256": "9e9e53f817599d2461351843600c7bff1d54b996c42740fac72155bf921fd79f"
+        }
+      }
+    ],
+    "early_exit_test": {
+      "windows_pid": 28784,
+      "group_sec": 3.58738,
+      "threads": {
+        "4": 5,
+        "2": 3,
+        "3": 4,
+        "1": 2
+      },
+      "ready": {
+        "pid": 2320,
+        "entry": 4294968491,
+        "type": 1246429185,
+        "abi": 1,
+        "bytes": 393216,
+        "stride": 98304,
+        "slots": 4
+      },
+      "active": [
+        {
+          "slot": 1,
+          "client": 2323,
+          "seed": 36,
+          "live": 1,
+          "offset": 0
+        },
+        {
+          "slot": 2,
+          "client": 2325,
+          "seed": 53,
+          "live": 2,
+          "offset": 98304
+        },
+        {
+          "slot": 3,
+          "client": 2327,
+          "seed": 70,
+          "live": 3,
+          "offset": 196608
+        },
+        {
+          "slot": 4,
+          "client": 2329,
+          "seed": 87,
+          "live": 4,
+          "offset": 294912
+        }
+      ],
+      "closed": {
+        "active": 4,
+        "inflight": 4,
+        "queries": 4,
+        "guards": 1,
+        "released": 1
+      },
+      "driver_client": 4294969412,
+      "closed_clients": 0,
+      "runs": [
+        {
+          "connection": {
+            "slot": 1,
+            "client": 2323,
+            "frames": 1701,
+            "up": 2535055,
+            "down": 26174316,
+            "staged": 28718055,
+            "overlapping": 697,
+            "after_cancel": 596,
+            "elapsed_sec": 3.37253
+          },
+          "open_us": 5564,
+          "closed_by": "METAL_EXIT_CLOSE",
+          "transport": {
+            "seed": 36,
+            "guest_to_host": 2535055,
+            "host_to_guest": 26174316,
+            "guest_to_host_sha256": "be4669b8888b0de5ec09b15c31960dcb945b0dce7eaa605e05665d1a79b3c110",
+            "batch": {
+              "expanded_bytes": 2533855,
+              "expanded_sha256": "7642efbbcac4d3350f664cc7fb510a614db105bba30039aa553aefc85ade4662",
+              "groups": 150,
+              "commands": 754,
+              "peak": 8,
+              "widths": {
+                "2": 8,
+                "3": 6,
+                "4": 89,
+                "6": 2,
+                "7": 8,
+                "8": 37
+              },
+              "upload": 1188528,
+              "readback": 2505868,
+              "requests_saved": 1514,
+              "images": {
+                "textures": 378,
+                "renders": 95,
+                "writes_only": 251
+              }
+            },
+            "client_log_sha256": "38a13788797a7584d21cd9ad8fe936da6cd899110fe532472c313ede25a3dad1",
+            "host_log_sha256": "c9c332e3fa71bc2646e90c0dd5888ee6cd389abcacde08f878b891c4d0bff4ef",
+            "profile": {
+              "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+              "architecture": "vulkan_10de_28e0_105ed95d00972a06b250cab4392b9376",
+              "host_max_buffer": 2147483648,
+              "caps": {
+                "version": 3,
+                "info": 3,
+                "name_bytes": 34,
+                "formats": 151,
+                "families": 21,
+                "features": 3864250907893397508
+              },
+              "device": {
+                "id": 3223371144025329175,
+                "threads_x": 1024,
+                "threads_y": 1024,
+                "threads_z": 64,
+                "max_buffer": 65536,
+                "unified": 0,
+                "mac2": 1,
+                "sample1": 1
+              },
+              "sha256": "c3c356d4fce44889a8f6fda8a566f111f47df99fd5c9e6005ec9628f91f1a329"
+            },
+            "resource_sha256": "002088b33c8f4ff147c7e07c5e52cbfe3e21066a3b60a648d371b74b9605d707",
+            "async_sha256": "bf6062e8a97838bb939bc2cca7db29d5771980a183a3cbf6c7930d5e5704c543",
+            "async_gpu_ns": 2577536,
+            "resident_sha256": "c4671bd40e4b52f76e15569e26f262aa95980a8d33e76c4320ecce84077690d9",
+            "resident_gpu_ns": 3651488,
+            "pipeline": {
+              "object": 2199023255950,
+              "resource": 0,
+              "threads": 0,
+              "seq": 22
+            },
+            "pipeline_wire_identifier": 1,
+            "first_pipeline_events_sha256": "dd36f306b42bae72f26518e1de72db8e6041ad2ae1ea0cceff5c9a8a00cdc20c",
+            "draw_sha256": "011b51b957230a515694cbc0e3b604020de8207a55b25c12ff681ba1ba769fb1",
+            "texture_sha256": "98de384ab5aa4a905c5dc143665431fa69a3ec45e200da1a3299599f9a1f8fb8",
+            "readback_sha256": "462ed37907251f87bb9f2be1d1c69a8947c4eb783ad054abf6078200812ea507",
+            "events_without_times_sha256": "dd36f306b42bae72f26518e1de72db8e6041ad2ae1ea0cceff5c9a8a00cdc20c",
+            "gpu_ns": 13008576
+          },
+          "queue": {
+            "application": {
+              "rounds": 192,
+              "scheduled": 1327,
+              "completed": 1327,
+              "checked": 25828076,
+              "gpu_ns": 13008576
+            },
+            "async": {
+              "bursts": 48,
+              "lanes": 8,
+              "upload": 482168,
+              "checked": 961260,
+              "elapsed_us": 161724
+            },
+            "resident": {
+              "rounds": 32,
+              "writes": 256,
+              "reads": 128,
+              "checked": 1572864,
+              "elapsed_us": 226505
+            },
+            "image_batch": {
+              "textures": 378,
+              "renders": 95,
+              "writes_only": 251
+            },
+            "batch": {
+              "groups": 150,
+              "commands": 754,
+              "peak": 8,
+              "bells": 150,
+              "upload": 1188528,
+              "readback": 2505868
+            },
+            "interrupts": {
+              "received": 826
+            },
+            "device": {
+              "commands": 1327,
+              "created": 31,
+              "released": 31,
+              "upload": 2155512,
+              "readback": 26098028,
+              "bells": 1327,
+              "interrupts": 826,
+              "submit_bytes": 318672,
+              "complete_bytes": 63744,
+              "gpu_ns": 13008576
+            },
+            "host": {
+              "buffers": 11,
+              "fences": 8,
+              "submits": 1327,
+              "upload": 2155512,
+              "readback": 26098028,
+              "gpu_ns": 13008576,
+              "textures": 10,
+              "clears": 168,
+              "libraries": 1,
+              "pipelines": 1,
+              "draws": 512
+            },
+            "texture": {
+              "frames": 160,
+              "unchanged": 15,
+              "upload": 528896,
+              "checked": 10485760,
+              "surface_reads": 160,
+              "clears": 72
+            },
+            "resources": {
+              "commands": 15,
+              "checked": 225280,
+              "buffers": {
+                "peak": 8,
+                "reused": 6144,
+                "copied": 8192
+              },
+              "images": {
+                "peak": 4,
+                "replaced": 1,
+                "writes": 5,
+                "reads": 12
+              }
+            },
+            "pipeline": {
+              "object": 2199023255950,
+              "resource": 0,
+              "threads": 0,
+              "seq": 22
+            },
+            "accelerator": {
+              "entry": 4294968491,
+              "parent": 4294968474
+            },
+            "metal_device": {
+              "device": {
+                "id": 4294968491,
+                "threads_x": 1024,
+                "threads_y": 1024,
+                "threads_z": 64,
+                "max_buffer": 65536,
+                "unified": 0,
+                "mac2": 1,
+                "sample1": 1
+              },
+              "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+              "caps": {
+                "version": 3,
+                "info": 3,
+                "name_bytes": 34,
+                "formats": 151,
+                "families": 21,
+                "features": 3864250907893397508
+              },
+              "sha256": "c3c356d4fce44889a8f6fda8a566f111f47df99fd5c9e6005ec9628f91f1a329"
+            },
+            "iosurface_sha256": "98de384ab5aa4a905c5dc143665431fa69a3ec45e200da1a3299599f9a1f8fb8"
+          }
+        },
+        {
+          "connection": {
+            "slot": 2,
+            "client": 2325,
+            "frames": 1715,
+            "up": 2535055,
+            "down": 26174316,
+            "staged": 28718223,
+            "overlapping": 729,
+            "after_cancel": 630,
+            "elapsed_sec": 3.43845
+          },
+          "open_us": 7036,
+          "closed_by": "METAL_EXIT_CLOSE",
+          "transport": {
+            "seed": 53,
+            "guest_to_host": 2535055,
+            "host_to_guest": 26174316,
+            "guest_to_host_sha256": "12314207995d98de8b48531e6c73ac40cb980c9b9edd2cb4f97143479d394383",
+            "batch": {
+              "expanded_bytes": 2533855,
+              "expanded_sha256": "433d3e31fbdce2e8a014a9d678e54977df8f5e3af612aefe66db25d8e89b9e3f",
+              "groups": 150,
+              "commands": 748,
+              "peak": 8,
+              "widths": {
+                "2": 8,
+                "3": 9,
+                "4": 86,
+                "5": 1,
+                "7": 12,
+                "8": 34
+              },
+              "upload": 1181688,
+              "readback": 2480200,
+              "requests_saved": 1500,
+              "images": {
+                "textures": 376,
+                "renders": 93,
+                "writes_only": 250
+              }
+            },
+            "client_log_sha256": "200af3f3469e32dd33878b65556e59d1f0c1d04a3447d7ac973ea2709f68bc58",
+            "host_log_sha256": "6afbc3690c36b5cb8777df3ea5b161f51183ea02f1d0b071e5a0fd202442c8aa",
+            "profile": {
+              "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+              "architecture": "vulkan_10de_28e0_105ed95d00972a06b250cab4392b9376",
+              "host_max_buffer": 2147483648,
+              "caps": {
+                "version": 3,
+                "info": 3,
+                "name_bytes": 34,
+                "formats": 151,
+                "families": 21,
+                "features": 3864250907893397508
+              },
+              "device": {
+                "id": 3223371144025329175,
+                "threads_x": 1024,
+                "threads_y": 1024,
+                "threads_z": 64,
+                "max_buffer": 65536,
+                "unified": 0,
+                "mac2": 1,
+                "sample1": 1
+              },
+              "sha256": "c3c356d4fce44889a8f6fda8a566f111f47df99fd5c9e6005ec9628f91f1a329"
+            },
+            "resource_sha256": "12231799a740b011c84b6fdd99d825bbfc2bc7875b0dd1c6acd7dd07c9a68200",
+            "async_sha256": "9fcc04c9b74d762a43fa7995535e57ff3a8e4aaf11f21165316807c48ad4870e",
+            "async_gpu_ns": 2559296,
+            "resident_sha256": "f0486601803209dfc22c162872824ab5f9f860062eeb261f61b42dd82bf3eca1",
+            "resident_gpu_ns": 3656576,
+            "pipeline": {
+              "object": 2199023255950,
+              "resource": 0,
+              "threads": 0,
+              "seq": 22
+            },
+            "pipeline_wire_identifier": 2,
+            "first_pipeline_events_sha256": "dd36f306b42bae72f26518e1de72db8e6041ad2ae1ea0cceff5c9a8a00cdc20c",
+            "draw_sha256": "7f59e4487e18035312caa1f4ea01700590481db71fde0bb3221b783b2da337b7",
+            "texture_sha256": "c7b3ac15700d41071fcb6b419dfa80b0b9c9a7ad38532aadd18eed736cf32cec",
+            "readback_sha256": "bff877d3179197d2fe25947773ef9db8e3d4eed5a60c609089aae0aa195a91c6",
+            "events_without_times_sha256": "e3d3a0cb0408ae896ce9821d4f6e47c6a8ec33d8675bd6da1967a8eaa35867b9",
+            "gpu_ns": 12975744
+          },
+          "queue": {
+            "application": {
+              "rounds": 192,
+              "scheduled": 1327,
+              "completed": 1327,
+              "checked": 25828076,
+              "gpu_ns": 12975744
+            },
+            "async": {
+              "bursts": 48,
+              "lanes": 8,
+              "upload": 482168,
+              "checked": 961260,
+              "elapsed_us": 162511
+            },
+            "resident": {
+              "rounds": 32,
+              "writes": 256,
+              "reads": 128,
+              "checked": 1572864,
+              "elapsed_us": 229101
+            },
+            "image_batch": {
+              "textures": 376,
+              "renders": 93,
+              "writes_only": 250
+            },
+            "batch": {
+              "groups": 150,
+              "commands": 748,
+              "peak": 8,
+              "bells": 150,
+              "upload": 1181688,
+              "readback": 2480200
+            },
+            "interrupts": {
+              "received": 826
+            },
+            "device": {
+              "commands": 1327,
+              "created": 31,
+              "released": 31,
+              "upload": 2155512,
+              "readback": 26098028,
+              "bells": 1327,
+              "interrupts": 826,
+              "submit_bytes": 318672,
+              "complete_bytes": 63744,
+              "gpu_ns": 12975744
+            },
+            "host": {
+              "buffers": 11,
+              "fences": 8,
+              "submits": 1327,
+              "upload": 2155512,
+              "readback": 26098028,
+              "gpu_ns": 12975744,
+              "textures": 10,
+              "clears": 168,
+              "libraries": 1,
+              "pipelines": 1,
+              "draws": 512
+            },
+            "texture": {
+              "frames": 160,
+              "unchanged": 15,
+              "upload": 528896,
+              "checked": 10485760,
+              "surface_reads": 160,
+              "clears": 72
+            },
+            "resources": {
+              "commands": 15,
+              "checked": 225280,
+              "buffers": {
+                "peak": 8,
+                "reused": 6144,
+                "copied": 8192
+              },
+              "images": {
+                "peak": 4,
+                "replaced": 1,
+                "writes": 5,
+                "reads": 12
+              }
+            },
+            "pipeline": {
+              "object": 2199023255950,
+              "resource": 0,
+              "threads": 0,
+              "seq": 22
+            },
+            "accelerator": {
+              "entry": 4294968491,
+              "parent": 4294968474
+            },
+            "metal_device": {
+              "device": {
+                "id": 4294968491,
+                "threads_x": 1024,
+                "threads_y": 1024,
+                "threads_z": 64,
+                "max_buffer": 65536,
+                "unified": 0,
+                "mac2": 1,
+                "sample1": 1
+              },
+              "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+              "caps": {
+                "version": 3,
+                "info": 3,
+                "name_bytes": 34,
+                "formats": 151,
+                "families": 21,
+                "features": 3864250907893397508
+              },
+              "sha256": "c3c356d4fce44889a8f6fda8a566f111f47df99fd5c9e6005ec9628f91f1a329"
+            },
+            "iosurface_sha256": "c7b3ac15700d41071fcb6b419dfa80b0b9c9a7ad38532aadd18eed736cf32cec"
+          }
+        },
+        {
+          "connection": {
+            "slot": 3,
+            "client": 2327,
+            "frames": 1709,
+            "up": 2535103,
+            "down": 26174316,
+            "staged": 28718199,
+            "overlapping": 703,
+            "after_cancel": 651,
+            "elapsed_sec": 3.4318
+          },
+          "open_us": 7794,
+          "closed_by": "METAL_EXIT_CLOSE",
+          "transport": {
+            "seed": 70,
+            "guest_to_host": 2535103,
+            "host_to_guest": 26174316,
+            "guest_to_host_sha256": "c8fc200514d8c96c256082b9a78c760185bbaf2220642dd37e01ee6f6d0c0371",
+            "batch": {
+              "expanded_bytes": 2533855,
+              "expanded_sha256": "3e7275fb18ec78ae9bb37e28e29852368ac0d5c9905ed850b6d1ea7d6781b17b",
+              "groups": 156,
+              "commands": 753,
+              "peak": 8,
+              "widths": {
+                "2": 14,
+                "3": 9,
+                "4": 86,
+                "5": 3,
+                "6": 2,
+                "7": 9,
+                "8": 33
+              },
+              "upload": 1189124,
+              "readback": 2471312,
+              "requests_saved": 1506,
+              "images": {
+                "textures": 378,
+                "renders": 95,
+                "writes_only": 253
+              }
+            },
+            "client_log_sha256": "158f81407c5b394f090bd85dd0485269dfd45a780348efd4bde181708c75df71",
+            "host_log_sha256": "133702fd8b1ff989e04619a082f7a5a1049ed00195856c8867f1b76118cbe7a2",
+            "profile": {
+              "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+              "architecture": "vulkan_10de_28e0_105ed95d00972a06b250cab4392b9376",
+              "host_max_buffer": 2147483648,
+              "caps": {
+                "version": 3,
+                "info": 3,
+                "name_bytes": 34,
+                "formats": 151,
+                "families": 21,
+                "features": 3864250907893397508
+              },
+              "device": {
+                "id": 3223371144025329175,
+                "threads_x": 1024,
+                "threads_y": 1024,
+                "threads_z": 64,
+                "max_buffer": 65536,
+                "unified": 0,
+                "mac2": 1,
+                "sample1": 1
+              },
+              "sha256": "c3c356d4fce44889a8f6fda8a566f111f47df99fd5c9e6005ec9628f91f1a329"
+            },
+            "resource_sha256": "acaae6db46b761c45b7dedbcbab8f5fd52da6709b6c9b0b648d83d6967846fea",
+            "async_sha256": "7619673bc2dc133cbd2bdbcc4630f7201b3c2344a6c39c4fb9b1c76470628882",
+            "async_gpu_ns": 2558880,
+            "resident_sha256": "a3c1f69a126c589eeb810d351c6404b40964af4e651797d0b58167cf7cab30b8",
+            "resident_gpu_ns": 3662848,
+            "pipeline": {
+              "object": 2199023255950,
+              "resource": 0,
+              "threads": 0,
+              "seq": 22
+            },
+            "pipeline_wire_identifier": 3,
+            "first_pipeline_events_sha256": "dd36f306b42bae72f26518e1de72db8e6041ad2ae1ea0cceff5c9a8a00cdc20c",
+            "draw_sha256": "a8f735d3827ec67307ff6d80c093bb7c11dd8c2adb9062c5ef266995b9cabc56",
+            "texture_sha256": "990fee08d2025ad58bc8a94cc4282844b11f5b19f623d6755e5225f2b23f6a49",
+            "readback_sha256": "bca80b3684f82ed7bf732b12f34817144c94d37285e41791e27d1d6c85e1718d",
+            "events_without_times_sha256": "88c0f0cdc87c613fb06872551f87681183c69c97b861c415bfb69c7b29fc7b0e",
+            "gpu_ns": 13008896
+          },
+          "queue": {
+            "application": {
+              "rounds": 192,
+              "scheduled": 1327,
+              "completed": 1327,
+              "checked": 25828076,
+              "gpu_ns": 13008896
+            },
+            "async": {
+              "bursts": 48,
+              "lanes": 8,
+              "upload": 482168,
+              "checked": 961260,
+              "elapsed_us": 158896
+            },
+            "resident": {
+              "rounds": 32,
+              "writes": 256,
+              "reads": 128,
+              "checked": 1572864,
+              "elapsed_us": 219704
+            },
+            "image_batch": {
+              "textures": 378,
+              "renders": 95,
+              "writes_only": 253
+            },
+            "batch": {
+              "groups": 156,
+              "commands": 753,
+              "peak": 8,
+              "bells": 156,
+              "upload": 1189124,
+              "readback": 2471312
+            },
+            "interrupts": {
+              "received": 825
+            },
+            "device": {
+              "commands": 1327,
+              "created": 31,
+              "released": 31,
+              "upload": 2155512,
+              "readback": 26098028,
+              "bells": 1327,
+              "interrupts": 825,
+              "submit_bytes": 318672,
+              "complete_bytes": 63744,
+              "gpu_ns": 13008896
+            },
+            "host": {
+              "buffers": 11,
+              "fences": 8,
+              "submits": 1327,
+              "upload": 2155512,
+              "readback": 26098028,
+              "gpu_ns": 13008896,
+              "textures": 10,
+              "clears": 168,
+              "libraries": 1,
+              "pipelines": 1,
+              "draws": 512
+            },
+            "texture": {
+              "frames": 160,
+              "unchanged": 15,
+              "upload": 528896,
+              "checked": 10485760,
+              "surface_reads": 160,
+              "clears": 72
+            },
+            "resources": {
+              "commands": 15,
+              "checked": 225280,
+              "buffers": {
+                "peak": 8,
+                "reused": 6144,
+                "copied": 8192
+              },
+              "images": {
+                "peak": 4,
+                "replaced": 1,
+                "writes": 5,
+                "reads": 12
+              }
+            },
+            "pipeline": {
+              "object": 2199023255950,
+              "resource": 0,
+              "threads": 0,
+              "seq": 22
+            },
+            "accelerator": {
+              "entry": 4294968491,
+              "parent": 4294968474
+            },
+            "metal_device": {
+              "device": {
+                "id": 4294968491,
+                "threads_x": 1024,
+                "threads_y": 1024,
+                "threads_z": 64,
+                "max_buffer": 65536,
+                "unified": 0,
+                "mac2": 1,
+                "sample1": 1
+              },
+              "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+              "caps": {
+                "version": 3,
+                "info": 3,
+                "name_bytes": 34,
+                "formats": 151,
+                "families": 21,
+                "features": 3864250907893397508
+              },
+              "sha256": "c3c356d4fce44889a8f6fda8a566f111f47df99fd5c9e6005ec9628f91f1a329"
+            },
+            "iosurface_sha256": "990fee08d2025ad58bc8a94cc4282844b11f5b19f623d6755e5225f2b23f6a49"
+          }
+        }
+      ],
+      "app_files": [
+        {
+          "MacOS/port-app": "c8b1e5d3f5985b97827a56f0d0d78472477e113d0004b10ab743b9740b6be6f0",
+          "Info.plist": "70ac54d648593c0a4a996955e59c6c44180f25feb2191e92b061835e9a4ae213",
+          "PlugIns/JKIOGPU.bundle/Contents/Info.plist": "b95577074738cb1393697bcec5634f3fa75256d269bdebf194716ed3837e9ecd",
+          "PlugIns/JKIOGPU.bundle/Contents/MacOS/JKIOGPU": "9d330385365e74f0ee150d3a466b322fa47d051646e85205e84aa97a2490ac3a"
+        },
+        {
+          "MacOS/port-app": "c8b1e5d3f5985b97827a56f0d0d78472477e113d0004b10ab743b9740b6be6f0",
+          "Info.plist": "3d6e9d7eeacc7b0ce2695473611b476f39b91817aeaede83f5bcbd1959aa4382",
+          "PlugIns/JKIOGPU.bundle/Contents/Info.plist": "b95577074738cb1393697bcec5634f3fa75256d269bdebf194716ed3837e9ecd",
+          "PlugIns/JKIOGPU.bundle/Contents/MacOS/JKIOGPU": "9d330385365e74f0ee150d3a466b322fa47d051646e85205e84aa97a2490ac3a"
+        },
+        {
+          "MacOS/port-app": "c8b1e5d3f5985b97827a56f0d0d78472477e113d0004b10ab743b9740b6be6f0",
+          "Info.plist": "29cac458718a9835f6526f304530a9274fc7d32d573d34df9b0379dff8b57444",
+          "PlugIns/JKIOGPU.bundle/Contents/Info.plist": "b95577074738cb1393697bcec5634f3fa75256d269bdebf194716ed3837e9ecd",
+          "PlugIns/JKIOGPU.bundle/Contents/MacOS/JKIOGPU": "9d330385365e74f0ee150d3a466b322fa47d051646e85205e84aa97a2490ac3a"
+        },
+        {
+          "MacOS/port-app": "c8b1e5d3f5985b97827a56f0d0d78472477e113d0004b10ab743b9740b6be6f0",
+          "Info.plist": "e9c669a3eb101930ebc68b3d82c3c3ed3502c5a5cd7072cba7fb8eab113f7b74",
+          "PlugIns/JKIOGPU.bundle/Contents/Info.plist": "b95577074738cb1393697bcec5634f3fa75256d269bdebf194716ed3837e9ecd",
+          "PlugIns/JKIOGPU.bundle/Contents/MacOS/JKIOGPU": "9d330385365e74f0ee150d3a466b322fa47d051646e85205e84aa97a2490ac3a"
+        }
+      ],
+      "completion_order": [
+        4,
+        1,
+        2,
+        3
+      ],
+      "abandoned": {
+        "connection": {
+          "slot": 4,
+          "client": 2329,
+          "frames": 173,
+          "up": 46159,
+          "down": 2146707,
+          "staged": 2183202,
+          "overlapping": 64,
+          "after_cancel": 0,
+          "elapsed_sec": 0.42515
+        },
+        "partial": {
+          "completed": 64,
+          "profile": {
+            "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+            "architecture": "vulkan_10de_28e0_105ed95d00972a06b250cab4392b9376",
+            "host_max_buffer": 2147483648,
+            "caps": {
+              "version": 3,
+              "info": 3,
+              "name_bytes": 34,
+              "formats": 151,
+              "families": 21,
+              "features": 3864250907893397508
+            },
+            "device": {
+              "id": 3223371144025329175,
+              "threads_x": 1024,
+              "threads_y": 1024,
+              "threads_z": 64,
+              "max_buffer": 65536,
+              "unified": 0,
+              "mac2": 1,
+              "sample1": 1
+            },
+            "sha256": "c3c356d4fce44889a8f6fda8a566f111f47df99fd5c9e6005ec9628f91f1a329"
+          },
+          "gpu_ns": 593792,
+          "readback_sha256": "55e3c835f4e13715468ecf53d6f98a12adcab8f03699525b72fa8ccb4a210657",
+          "events_without_times_sha256": "9177ab6922ce8b0b17b5615d4e596b58de6cc33029c3a73c94f014428a61d921"
+        },
+        "batch": {
+          "expanded_bytes": 46159,
+          "expanded_sha256": "70f5a4bf59b522c95cf8b57aa96bc6956af0b05664719e570cb55c63dbf9b106",
+          "groups": 0,
+          "commands": 0,
+          "peak": 0,
+          "widths": {},
+          "upload": 0,
+          "readback": 0,
+          "requests_saved": 0,
+          "images": {
+            "textures": 0,
+            "renders": 0,
+            "writes_only": 0
+          }
+        },
+        "client_log_sha256": "5cb3285fbdcd8415ec3f4a97afb764dbfd6707b82e3c2477ed2e7f927e09f012"
+      },
+      "host_log_sha256": "66a6700d6b426119bb24e3767fd9936b5ee59572ffb0b53adad1bfdeac95c9cd",
+      "service_log_sha256": "0c11879adf3a18585263664e66de1c8e024a6b2965c7b3f1703e69bbe5b55229"
+    }
+  },
+  "after": {
+    "default_registry_id": 0,
+    "iogpu": 0,
+    "jk_metal": 0,
+    "metal_devices": 0,
+    "ioaccelerators": 0
+  },
+  "closed": {
+    "entry": 4294968491,
+    "elapsed_us": 2207,
+    "ready": 0,
+    "log_sha256": "0ef19cadb39aa60bcd95e04b7b4856f1f3ecee294a81668c5d80e8d963f3642d"
+  }
+}

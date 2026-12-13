@@ -1,0 +1,314 @@
+{
+  "boot": "0C6F2BC2-EFB6-4CF5-A0BA-B9C2AFE36B5C",
+  "guest": {
+    "ProductName": "macOS",
+    "ProductVersion": "26.7.3",
+    "BuildVersion": "25G342",
+    "arch": "x86_64"
+  },
+  "driver": {
+    "boot": "0C6F2BC2-EFB6-4CF5-A0BA-B9C2AFE36B5C",
+    "disk": "0DC9D540-6B2D-3311-BBE2-AB37D4A40F02",
+    "package": {
+      "version": "1.2.0",
+      "uuid": "0DC9D540-6B2D-3311-BBE2-AB37D4A40F02",
+      "sha256": {
+        "Contents/Info.plist": "178f6908bc9749e3b7cc0e7e38da4a32973ec876a43c3f9c9f8496e3cd53d4a0",
+        "Contents/MacOS/JKVgpuCatalog": "a05951add27b4afa9e68b1b137d503f1783669b68f8e1525c6092a58fcc6692b"
+      }
+    },
+    "aux": "0DC9D540-6B2D-3311-BBE2-AB37D4A40F02",
+    "loaded": "0DC9D540-6B2D-3311-BBE2-AB37D4A40F02"
+  },
+  "revision": "d2b13066a47ffecf4dc8fac8f8274f36630616f7",
+  "clean_checkout": true,
+  "host_binary_sha256": "5277986fea0b383d047f89f1623faacccd5e366b20f1aa0e69ad27a9cbe8724a",
+  "vmx": [
+    33612
+  ],
+  "backend": {
+    "class": "JKVgpuMetal",
+    "entry": 4294968515,
+    "parent": 4294968502,
+    "abi": 1,
+    "window": 393216
+  },
+  "console": {
+    "logged_in": true,
+    "locked": false
+  },
+  "window_server": "203",
+  "duration_limit": 35,
+  "build": {
+    "reims": "d06718de7bf23fa45668bd84c056a1ec6045c893",
+    "log_sha256": "ab6f7f0587d75e240e59916c0f7a28f2d12d00c69cc51d715cba8d58dd9ec982",
+    "archive_sha256": "21efff36d9b6b6a05f95b45fabcb4c2b3e32a408b84d14b189e9de5912a298f3"
+  },
+  "binaries": {
+    "gpu-provider": "9077ae8389abae3cc84bba21b3069b79b77bb3d411957f3ac1ffc5d95e456750",
+    "JKIOGPU.bundle/Contents/Info.plist": "b95577074738cb1393697bcec5634f3fa75256d269bdebf194716ed3837e9ecd",
+    "JKIOGPU.bundle/Contents/MacOS/JKIOGPU": "9d330385365e74f0ee150d3a466b322fa47d051646e85205e84aa97a2490ac3a"
+  },
+  "sources": {
+    "CatalogControl.c": "f5c294075010e1c2fde83153bd562763787c42e2a3a236aad5a945e793bccf23",
+    "Catalog.h": "be4b6252759ade943db438728e94d15e3d35ffcf6cff11359bfce2ee00843107"
+  },
+  "signed": {
+    "Contents/Info.plist": "b95577074738cb1393697bcec5634f3fa75256d269bdebf194716ed3837e9ecd",
+    "Contents/MacOS/JKIOGPU": "5e5080924b5008844752be8fc2bb096d9288f733d7fd58d28f9330faad5f8a3f",
+    "Contents/_CodeSignature/CodeResources": "6686de10a28a2fe11b36cbb86dcbacc827cfc4ea116b4dabf1845e5aee629e9b"
+  },
+  "transport": "launchd",
+  "tools": {
+    "catalog-control": "0d5ae88182a93bef7a79fa9f0d4defb72267aeeecb3eff11c3522f7dec96984c",
+    "metal-discovery": "69702737f1226785d6d84b09bd459d87e3ac72c6126451074a84a39bdf58f737"
+  },
+  "initial": {
+    "default": {},
+    "initial": [],
+    "events": [],
+    "framebuffers": [
+      {
+        "lookup": {
+          "status": 3758097084,
+          "accelerator": 0,
+          "index": 0
+        },
+        "id": 4294968466,
+        "path": "IOService:/AppleACPIPlatformExpert/PCI0@0/AppleACPIPCI/display@F/VMwareGfx/VMwareFramebuffer",
+        "class": "VMwareFramebuffer",
+        "parent": 4294968462
+      }
+    ],
+    "display_status": 0,
+    "displays": [
+      {
+        "id": 1535231424,
+        "main": 1,
+        "gpu": {},
+        "width": 2063,
+        "height": 1334,
+        "framebuffer": 4294968466
+      }
+    ],
+    "iogpu": [],
+    "accelerators": [],
+    "devices": [],
+    "pid": 16942
+  },
+  "launchd": {
+    "label": "local.jk.JKVgpuService",
+    "owner": 501,
+    "display_uid": 88,
+    "sockets": {
+      "Graphics": {
+        "path": "/Library/Application Support/local.jk.JKVgpuService/gpu-1000004c3.sock",
+        "mode": 384,
+        "acl": [
+          " 0: user:_windowserver allow read,write",
+          " 1: user:jk allow read,write"
+        ]
+      },
+      "Control": {
+        "path": "/Library/Application Support/local.jk.JKVgpuService/control.sock",
+        "mode": 384,
+        "acl": [
+          " 0: user:jk allow read,write"
+        ]
+      }
+    },
+    "spec": {
+      "Label": "local.jk.JKVgpuService",
+      "ProgramArguments": [
+        "/Library/Application Support/local.jk.JKVgpuService/gpu-provider",
+        "192.168.31.139",
+        "192.168.31.1",
+        "4",
+        "--launchd"
+      ],
+      "UserName": "jk",
+      "Umask": 63,
+      "ProcessType": "Interactive",
+      "Sockets": {
+        "Graphics": {
+          "SockPathName": "/Library/Application Support/local.jk.JKVgpuService/gpu-1000004c3.sock",
+          "SockType": "stream",
+          "SockPathMode": 384
+        },
+        "Control": {
+          "SockPathName": "/Library/Application Support/local.jk.JKVgpuService/control.sock",
+          "SockType": "stream",
+          "SockPathMode": 384
+        }
+      }
+    },
+    "process": {
+      "pid": 17019,
+      "owner": 501,
+      "display": 88
+    },
+    "verified": {
+      "pid": 17019,
+      "parent": 1,
+      "uid": 501,
+      "executable": "/Library/Application Support/local.jk.JKVgpuService/gpu-provider"
+    },
+    "removed": true
+  },
+  "ready": {
+    "pid": 17019,
+    "entry": 4294968515,
+    "type": 1246429185,
+    "abi": 1,
+    "bytes": 393216,
+    "stride": 98304,
+    "slots": 4
+  },
+  "windows_pid": 36880,
+  "lease": {
+    "pid": 17031,
+    "mode": 1246433284
+  },
+  "node": {
+    "IOObjectClass": "JKVgpuPublished",
+    "IORegistryEntryID": 4294971302,
+    "IOProviderClass": "JKVgpuMetal",
+    "JKPublicationMode": 1246433284,
+    "IOMatchCategory": "IOAccelerator",
+    "MetalPluginName": "JKIOGPU",
+    "MetalPluginClassName": "JKIOGPUDevice",
+    "JKWindowABI": 1,
+    "JKWindowSize": 393216
+  },
+  "active": {
+    "default": {
+      "id": 4294971302,
+      "bundle": "local.jk.JKIOGPU",
+      "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+      "class": "JKIOGPUDevice"
+    },
+    "initial": [
+      {
+        "id": 4294971302,
+        "bundle": "local.jk.JKIOGPU",
+        "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+        "class": "JKIOGPUDevice"
+      }
+    ],
+    "events": [
+      {
+        "event": "match",
+        "id": 4294971302
+      }
+    ],
+    "framebuffers": [
+      {
+        "lookup": {
+          "status": 0,
+          "accelerator": 4294971302,
+          "index": 0
+        },
+        "parent": 4294968462,
+        "IOAccelTypes": "IOService:/IOResources/JKVgpuBridge/JKVgpuMetal/JKVgpuPublished",
+        "id": 4294968466,
+        "IOAccelIndex": 0,
+        "class": "VMwareFramebuffer",
+        "path": "IOService:/AppleACPIPlatformExpert/PCI0@0/AppleACPIPCI/display@F/VMwareGfx/VMwareFramebuffer"
+      }
+    ],
+    "display_status": 0,
+    "displays": [
+      {
+        "id": 1535231424,
+        "main": 1,
+        "gpu": {},
+        "width": 2063,
+        "height": 1334,
+        "framebuffer": 4294968466
+      }
+    ],
+    "iogpu": [],
+    "accelerators": [
+      {
+        "MetalPluginClassName": "JKIOGPUDevice",
+        "parent": 4294968515,
+        "IOMatchCategory": "IOAccelerator",
+        "id": 4294971302,
+        "IOAccelIndex": 0,
+        "class": "JKVgpuPublished",
+        "MetalPluginName": "JKIOGPU",
+        "path": "IOService:/IOResources/JKVgpuBridge/JKVgpuMetal/JKVgpuPublished"
+      }
+    ],
+    "devices": [
+      {
+        "id": 4294971302,
+        "bundle": "local.jk.JKIOGPU",
+        "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+        "class": "JKIOGPUDevice"
+      }
+    ],
+    "pid": 17036
+  },
+  "route": {
+    "screen": 1535231424,
+    "framebuffer": 4294968466,
+    "accelerator": 4294971302,
+    "index": 0
+  },
+  "renewals": 12,
+  "active_seconds": 35.045,
+  "reason": "limit",
+  "withdrawn": true,
+  "host_sha256": "f2a26f4b8d208a59d7ac5d8c3738b30c124c0ae4c5978c01e333cb74044d77b2",
+  "provider_sha256": "ce242f3f878c2e7bf1a2e7c6ee2f22a28e196f9c90ec5b7f718678d063d00d45",
+  "stop": {
+    "sessions": 5,
+    "pings": 1
+  },
+  "removed": true,
+  "final": {
+    "default": {},
+    "initial": [],
+    "events": [],
+    "framebuffers": [
+      {
+        "lookup": {
+          "status": 3758097084,
+          "accelerator": 0,
+          "index": 0
+        },
+        "id": 4294968466,
+        "path": "IOService:/AppleACPIPlatformExpert/PCI0@0/AppleACPIPCI/display@F/VMwareGfx/VMwareFramebuffer",
+        "class": "VMwareFramebuffer",
+        "parent": 4294968462
+      }
+    ],
+    "display_status": 0,
+    "displays": [
+      {
+        "id": 1535231424,
+        "main": 1,
+        "gpu": {},
+        "width": 2063,
+        "height": 1334,
+        "framebuffer": 4294968466
+      }
+    ],
+    "iogpu": [],
+    "accelerators": [],
+    "devices": [],
+    "pid": 17173
+  },
+  "boot_after": "0C6F2BC2-EFB6-4CF5-A0BA-B9C2AFE36B5C",
+  "ws_after": "203",
+  "nodes": [],
+  "clients": [],
+  "closed": {
+    "active": 4,
+    "inflight": 4,
+    "queries": 8,
+    "guards": 1,
+    "released": 1
+  }
+}

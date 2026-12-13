@@ -1,0 +1,90 @@
+{
+  "producer": 17501,
+  "inputs": [
+    {
+      "texture": 2199023255565,
+      "buffer": 2199023255564,
+      "surface": 8,
+      "width": 511,
+      "height": 317,
+      "pitch": 2048
+    },
+    {
+      "texture": 2199023255567,
+      "buffer": 2199023255566,
+      "surface": 42,
+      "width": 511,
+      "height": 317,
+      "pitch": 2048
+    }
+  ],
+  "upload_bytes": [
+    1298432,
+    649216,
+    0,
+    649216,
+    649216
+  ],
+  "pixels": [
+    {
+      "index": 0,
+      "rgb": "1d6e5d1ffdc189cb0b808cf0b2569e564bc97551e8b9505458670e8b2ae6f816",
+      "bgra": "d4283d2d64211aea4f7bd3eadd3239279874b216eb09a0fe98afa812b43a64e3",
+      "drawable": 272
+    },
+    {
+      "index": 1,
+      "rgb": "8a9e8d931518bca83f51438a1e96b9b7642e1434639a4d3a69ad9e9f95bc24fc",
+      "bgra": "5823a12904b5f4d75dd9e9129e8025d26627e7d77ce6725087ccaf92d20a3dc9",
+      "drawable": 273
+    },
+    {
+      "index": 2,
+      "rgb": "8a9e8d931518bca83f51438a1e96b9b7642e1434639a4d3a69ad9e9f95bc24fc",
+      "bgra": "5823a12904b5f4d75dd9e9129e8025d26627e7d77ce6725087ccaf92d20a3dc9",
+      "drawable": 272
+    },
+    {
+      "index": 3,
+      "rgb": "16c4a511ada1bce51e42a3e888c82834d21f0d0f3685f700ddaa2fe7f936bcec",
+      "bgra": "78847850a0e60990dce8ee2c423c3b9e99f2ed4c7a19a03d9a2fc8640e94d1f2",
+      "drawable": 273
+    },
+    {
+      "index": 4,
+      "rgb": "c29e5c527d1b4badc70ce25361b752f35b70dde4574f84c5c270202c5a25a636",
+      "bgra": "962d9a4cdcbb2892410570470815c2d13a7d162448830237538f68f90ba07818",
+      "drawable": 272
+    }
+  ],
+  "total_pixels": 809935,
+  "app": {
+    "pid": 17500,
+    "entry": 4294971531
+  },
+  "host": {
+    "buffers": 4,
+    "fences": 8,
+    "submits": 5,
+    "upload": 3246080,
+    "readback": 3246080,
+    "gpu_ns": 385344,
+    "textures": 4,
+    "clears": 5,
+    "libraries": 1,
+    "pipelines": 1,
+    "draws": 5
+  },
+  "service": {
+    "commands": 5,
+    "created": 18,
+    "released": 18,
+    "upload": 3246080,
+    "readback": 3246080,
+    "bells": 5,
+    "interrupts": 5,
+    "submit_bytes": 2840,
+    "complete_bytes": 240,
+    "gpu_ns": 385344
+  }
+}

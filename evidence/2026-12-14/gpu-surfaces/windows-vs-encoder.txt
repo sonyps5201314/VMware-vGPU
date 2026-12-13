@@ -1,0 +1,10 @@
+Microsoft Visual Studio 版本 18.13.0。
+版权所有(C) Microsoft Corp。保留所有权利。
+重新生成开始于 3:34...
+1>------ 已启动全部重新生成: 项目: GuestEncoder, 配置: Release x64 ------
+1>  RgfxEncoder.cpp
+1>  transport.cpp
+1>  正在生成代码...
+1>  GuestEncoder.vcxproj -> F:\MyCppProjects\VMware-vGPU\target\encoder\windows\vgpu_encoder.lib
+========== 全部重新生成: 1 成功，0 失败，0 已跳过 ==========
+========== 重新生成 于 3:34 完成，耗时 03.476 秒 ==========
