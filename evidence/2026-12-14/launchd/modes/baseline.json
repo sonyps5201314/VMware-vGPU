@@ -1,0 +1,30 @@
+{
+  "boot": "0C6F2BC2-EFB6-4CF5-A0BA-B9C2AFE36B5C",
+  "ws": "203",
+  "modes": [
+    "1 2063 1334 2063 1334 0 15",
+    "1 2063 1334 2063 1334 0 15"
+  ],
+  "tool": "209afa838e2ec7b6452d01e815b864948b892f5d235eb8c76e6dc956b87263d5",
+  "switches": [
+    {
+      "rc": 0,
+      "out": "",
+      "err": "Requested resolution: 2048x1280\nEffective resolution: 2048x1280\n",
+      "mode": [
+        "1 2048 1280 2048 1280 0 15",
+        "1 2048 1280 2048 1280 0 15"
+      ]
+    },
+    {
+      "rc": 0,
+      "out": "",
+      "err": "Requested resolution: 2063x1334\nEffective resolution: 2063x1334\n",
+      "mode": [
+        "1 2063 1334 2063 1334 0 15",
+        "1 2063 1334 2063 1334 0 15"
+      ]
+    }
+  ],
+  "ws_after": "203"
+}

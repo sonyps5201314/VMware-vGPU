@@ -1,0 +1,5 @@
+VMNET_READY address=192.168.31.139 port=49239 host=192.168.31.1
+MUX_READY pid=9056 entry=4294968515 type=1246429185 abi=1 bytes=393216 stride=98304 slots=2
+LIVE_DRAIN active=0
+LIVE_STOP sessions=0 pings=0
+MUX_CLOSED active=0 inflight=0 queries=18 guards=1 released=1

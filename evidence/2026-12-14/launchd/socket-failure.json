@@ -1,0 +1,5 @@
+{
+  "guest_events": [
+    "2026-12-13 11:00:36.623 E  gpu-provider[9907:ad5e] JKVgpu launchd socket Graphics count=1 family=1 path=/Library/Application Support/local.jk.JKVgpuService/gpu-1000004c3.sock listen=0 errno=42"
+  ]
+}

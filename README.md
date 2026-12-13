@@ -6,6 +6,8 @@
 
 ## 运行系统 Metal 前台服务
 
+新构建默认由 macOS 系统域的 [launchd](https://developer.apple.com/documentation/xpc/launch_activate_socket) 管理两个本地套接字，GPU 进程以当前桌面用户身份执行。Windows 端仍控制启动和撤销，不写入开机目录。控制端点仅向测试用户授权，绘图端点另向图形服务账号授权，并在服务器核对对端身份。停服时依次撤销图形节点、排空队列、移除插件、卸载临时任务并核对目录。可用 `--transport private` 运行原来的用户私有端点。指定旧构建时默认保留其原接入方式。
+
 适用于已配置好本仓库四个内核扩展的 Tahoe 测试机，目录驱动版本为 1.2.0。该实验会改变整个客体的设备枚举，可能使图形会话退出。先保存工作并确认测试机快照可用。普通进程可以在服务启动后自行调用系统 API，程序无需携带 JKIOGPU。当前已实测共享缓冲复制和填充、sRGB 图层清屏、运行时 MSL 编译与简单的托管顶点绘制，仍不宜用作日常桌面驱动。
 
 ```powershell
@@ -19,6 +21,14 @@ $config = Get-Content -LiteralPath '.\artifacts\cua-guest\connection.json' -Raw 
 - [42 秒实机运行](evidence/2026-12-14/system-service/stopped.json)中，[提前启动的观察进程](evidence/2026-12-14/system-service/report.json)先后接收 `MTLDeviceWasAdded` 和 `MTLDeviceWasRemoved`。发布 12 秒后启动四个原版 Reims `submit_probe -t 1.5 rate.wait.tiny` 进程，[共 8,709 次提交](evidence/2026-12-14/system-service/sessions.json)，四路均有重叠。随后独立图层应用使用第五个队列编号，VIX 核对三幅 1080p 图像。服务退出时没有遗留驱动客户端。
 - [从源码启动后按 Ctrl+C](evidence/2026-12-14/system-service/drain/provider.txt)时仍有一个活跃客户端，等其完成 3,716 次提交后正常回收，但外层 PowerShell 返回 1。[改为按 Q](evidence/2026-12-14/system-service/keyboard/provider.txt)实测在一个活跃客户端完成 11,071 次提交后正常退出，外层返回 0。
 - 第十个[冷快照](evidence/2026-12-14/system-service/cold/cold.json)在停服且客体关机后创建，冷启动后四个驱动均与磁盘及 AuxKC 一致。[复测](evidence/2026-12-14/system-service/cold/sessions.json)同时运行上游的提交、同步等待、异步完成回调和调度计时四项，共 8,917 次提交，再用另一个应用绘制三幅 1080p 图像。观察者收到了设备加入和移除通知。该快照保存驱动和客体环境，插件在启动服务时临时安装。
+
+## 2026-12-14 系统服务与显示模式复测
+
+在 `64ce777` 的[系统服务记录](evidence/2026-12-14/launchd/stopped.json)中，提供程序 PID 10793 由 PID 1 启动，运行 UID 为 501。两个套接字的所有者均为 root，模式为 0600，并使用分开的访问控制列表。旧临时目录内没有私人端点。首次检查监听状态时 [SO_ACCEPTCONN 返回错误 42](evidence/2026-12-14/launchd/socket-failure.json)，改为核对类型、地址、对端账号和实际握手。已验证[中途断开和同槽位复用](evidence/2026-12-14/launchd/drain/provider.txt)。
+
+系统服务运行 50.07 秒，[四个原版上游程序](evidence/2026-12-14/launchd/sessions.json)并发完成 9,044 次提交，原版 01-primitive 随后在同一个服务上绘制 96 次。[VIX 核对](evidence/2026-12-14/launchd/verification.json)和原先两轮的误差分布一致。可执行 `scripts/verify_metalcpp_triangle.py evidence/2026-12-14/launchd` 复算。旧的私有接入路径也已用同版二进制重跑[四路及退出回归](evidence/2026-12-14/launchd/regression/queues.json)和[全部 24 幅桌面画面](evidence/2026-12-14/launchd/regression/drawable.json)。
+
+使用客体 VMware Tools 的 `vmware-resolutionSet` 临时切换到 2048×1280，再恢复到 2063×1334。[仅关联 IOKit](evidence/2026-12-14/launchd/modes/iokit.json)和[同时发布 Metal](evidence/2026-12-14/launchd/modes/linked.json)两组都由 VIX 和 [WindowServer 日志](evidence/2026-12-14/launchd/modes/events.json)确认显示模式真正改变。两组中显示系统均未返回主屏 GPU。该实验只覆盖在线更改分辨率。新服务的[主屏查询](evidence/2026-12-14/launchd/route.json)同样为空，[平台库验证失败](evidence/2026-12-14/launchd/windowserver.json)仍存在。全部五条绘制队列都由桌面用户创建，尚无 WindowServer 成功连接的证据。
 
 ## 2026-12-14 原版 metal-cpp 实时编译和顶点绘制
 

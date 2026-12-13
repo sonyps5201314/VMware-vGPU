@@ -54,6 +54,45 @@ def reference(image):
     }
 
 
+def queue_records(folder, run, pid):
+    provider = (folder / "provider.txt").read_bytes().splitlines()
+    host = (folder / "host.txt").read_bytes().splitlines()
+    done = [fields(row, b"MUX_DONE") for row in provider if row.startswith(b"MUX_DONE ")]
+    released = [fields(row, b"LIVE_RELEASE") for row in host if row.startswith(b"LIVE_RELEASE ")]
+    slots = {r["slot"] for r in done}
+    check(
+        len(slots) == len(done) == len(released) == run["stop"]["sessions"]
+        and {r["token"] for r in released} == slots
+        and all(not r["cancelled"] for r in released),
+        "未完整回收各队列",
+    )
+    if run.get("transport") == "launchd":
+        job = run["launchd"]
+        clients = [
+            fields(row, b"SYSTEM_QUEUE") for row in provider if row.startswith(b"SYSTEM_QUEUE ")
+        ]
+        check(
+            job["removed"]
+            and job["verified"]["parent"] == 1
+            and job["verified"]["uid"] == job["owner"] > 0
+            and job["verified"]["pid"] == run["ready"]["pid"]
+            and len(clients) == len(done)
+            and {(c["slot"], c["client"]) for c in clients}
+            == {(c["slot"], c["client"]) for c in done}
+            and all(c["uid"] in (job["owner"], job["display_uid"]) for c in clients),
+            "系统服务或客户端身份不符",
+        )
+    else:
+        check(slots == {1}, "单进程验收中出现额外队列")
+    (record,) = [r for r in done if r["client"] == pid]
+    (release,) = [r for r in released if r["token"] == record["slot"]]
+    check(
+        record["frames"] == release["frames"] and record["down"] == release["down"],
+        "宿主与客体传输计数不同",
+    )
+    return record
+
+
 def verify(folder):
     stopped = folder / "stopped.json"
     if stopped.is_file():
@@ -79,8 +118,7 @@ def verify(folder):
         and run["removed"]
         and run["withdrawn"]
         and not run["nodes"]
-        and not run["clients"]
-        and run["stop"]["sessions"] == 1,
+        and not run["clients"],
         "会话或清理不符",
     )
     for name in ("host", "provider"):
@@ -98,15 +136,14 @@ def verify(folder):
     text = client.read_bytes()
     service = counters(client, "METAL_SERVICE")
     n = service["commands"]
-    done = counters(folder / "provider.txt", "MUX_DONE")
+    done = queue_records(folder, run, vix["window"]["pid"])
     check(
         done["client"] == vix["window"]["pid"]
-        and done["slot"] == 1
         and counters(client, "METAL_IOGPU") == {"entry": entry, "initialized": 1}
         and counters(client, "METAL_POOLED")["entry"] == entry,
         "应用进程或加速器不匹配",
     )
-    prefix = b"MUX_TRACE slot=1 "
+    prefix = f"MUX_TRACE slot={done['slot']} ".encode()
     (host,) = [
         fields(row[len(prefix) :], b"RGFX07")
         for row in (folder / "host.txt").read_bytes().splitlines()
@@ -122,7 +159,7 @@ def verify(folder):
         and service["readback"] == host["readback"] == n * 1048576
         and service["gpu_ns"] == host["gpu_ns"] > 0
         and counters(client, "METAL_EXIT_CLOSE")["commands"] == n
-        and counters(folder / "host.txt", "LIVE_RELEASE")["cancelled"] == 0,
+        and counters(client, "METAL_IRQ")["received"] == service["interrupts"],
         "绘制、读写或资源释放不完整",
     )
     surfaces = [

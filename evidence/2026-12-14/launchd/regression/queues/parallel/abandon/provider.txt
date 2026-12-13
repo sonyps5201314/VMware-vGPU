@@ -1,0 +1,11 @@
+VMNET_READY address=192.168.31.139 port=49257 host=192.168.31.1
+MUX_READY pid=12293 entry=4294968515 type=1246429185 abi=1 bytes=393216 stride=98304 slots=4
+MUX_ACTIVE slot=1 client=12296 seed=36 live=1 offset=0
+MUX_ACTIVE slot=2 client=12298 seed=53 live=2 offset=98304
+MUX_ACTIVE slot=3 client=12300 seed=70 live=3 offset=196608
+MUX_ACTIVE slot=4 client=12302 seed=87 live=4 offset=294912
+MUX_CANCEL slot=4 client=12302 frames=173 up=46159 down=2146707 staged=2183202 overlapping=64 after_cancel=0
+MUX_DONE slot=1 client=12296 frames=1695 up=2535039 down=26174316 staged=28717967 overlapping=699 after_cancel=594
+MUX_DONE slot=2 client=12298 frames=1696 up=2535023 down=26174316 staged=28717963 overlapping=719 after_cancel=620
+MUX_DONE slot=3 client=12300 frames=1705 up=2535055 down=26174316 staged=28718103 overlapping=690 after_cancel=644
+MUX_CLOSED active=4 inflight=4 queries=4 guards=1 released=1

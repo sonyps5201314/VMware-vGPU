@@ -1,0 +1,299 @@
+{
+  "start_ws": "203",
+  "boot": "0C6F2BC2-EFB6-4CF5-A0BA-B9C2AFE36B5C",
+  "upstream": {
+    "path": "guest/bundle/tools/submit_probe.m",
+    "revision": "d06718de7bf23fa45668bd84c056a1ec6045c893",
+    "source_sha256": "4c6e91d132a52f009626c7122a6f391cadfd5465d80ab6cdbb8a6a47f833d2a7",
+    "binary_sha256": "6c3a2a6df7f78c9cec9096080360b65f9773fb94e2ab24da79a8b33f7ddc489d"
+  },
+  "sources": {
+    "DisplayRoute.m": "d6ba280d1ffa21c9a698f47cf3c9d1ebbd6b5efaca74f5b17ea42226bcba5bc5"
+  },
+  "route_binary_sha256": "a70ffd08fe1b48ac43c650fc98f12aae685539a4377549be2bd27e4c5bf46b12",
+  "tools": {
+    "catalog-control": "0d5ae88182a93bef7a79fa9f0d4defb72267aeeecb3eff11c3522f7dec96984c",
+    "metal-discovery": "69702737f1226785d6d84b09bd459d87e3ac72c6126451074a84a39bdf58f737"
+  },
+  "before": {
+    "default": {},
+    "initial": [],
+    "events": [],
+    "framebuffers": [
+      {
+        "lookup": {
+          "status": 3758097084,
+          "accelerator": 0,
+          "index": 0
+        },
+        "id": 4294968466,
+        "path": "IOService:/AppleACPIPlatformExpert/PCI0@0/AppleACPIPCI/display@F/VMwareGfx/VMwareFramebuffer",
+        "class": "VMwareFramebuffer",
+        "parent": 4294968462
+      }
+    ],
+    "display_status": 0,
+    "displays": [
+      {
+        "id": 1535231424,
+        "main": 1,
+        "gpu": {},
+        "width": 2063,
+        "height": 1334,
+        "framebuffer": 4294968466
+      }
+    ],
+    "iogpu": [],
+    "accelerators": [],
+    "devices": [],
+    "pid": 10290
+  },
+  "published": {
+    "default": {
+      "id": 4294970582,
+      "bundle": "local.jk.JKIOGPU",
+      "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+      "class": "JKIOGPUDevice"
+    },
+    "initial": [],
+    "events": [
+      {
+        "event": "match",
+        "id": 4294970582
+      },
+      {
+        "event": "MTLDeviceWasAdded",
+        "id": 4294970582
+      }
+    ],
+    "framebuffers": [
+      {
+        "lookup": {
+          "status": 0,
+          "accelerator": 4294970582,
+          "index": 0
+        },
+        "parent": 4294968462,
+        "IOAccelTypes": "IOService:/IOResources/JKVgpuBridge/JKVgpuMetal/JKVgpuPublished",
+        "id": 4294968466,
+        "IOAccelIndex": 0,
+        "class": "VMwareFramebuffer",
+        "path": "IOService:/AppleACPIPlatformExpert/PCI0@0/AppleACPIPCI/display@F/VMwareGfx/VMwareFramebuffer"
+      }
+    ],
+    "display_status": 0,
+    "displays": [
+      {
+        "id": 1535231424,
+        "main": 1,
+        "gpu": {},
+        "width": 2063,
+        "height": 1334,
+        "framebuffer": 4294968466
+      }
+    ],
+    "iogpu": [],
+    "accelerators": [
+      {
+        "MetalPluginClassName": "JKIOGPUDevice",
+        "parent": 4294968515,
+        "IOMatchCategory": "IOAccelerator",
+        "id": 4294970582,
+        "IOAccelIndex": 0,
+        "class": "JKVgpuPublished",
+        "MetalPluginName": "JKIOGPU",
+        "path": "IOService:/IOResources/JKVgpuBridge/JKVgpuMetal/JKVgpuPublished"
+      }
+    ],
+    "devices": [
+      {
+        "id": 4294970582,
+        "bundle": "local.jk.JKIOGPU",
+        "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+        "class": "JKIOGPUDevice"
+      }
+    ],
+    "pid": 10290
+  },
+  "diagnosis": {
+    "framebuffer": 4294968466,
+    "default": {
+      "entry": 4294970582,
+      "registry": 4294970582,
+      "selector": true,
+      "port": 10023
+    },
+    "display": 1535231424,
+    "screen": {
+      "status": 0,
+      "entry": 0,
+      "index": 0,
+      "port": 0
+    },
+    "current": 0,
+    "iokit": {
+      "status": 0,
+      "entry": 4294970582,
+      "index": 0,
+      "port": 10023
+    },
+    "pid": 10814
+  },
+  "private_socket": false,
+  "service_active": true,
+  "clients": [
+    {
+      "index": 0,
+      "case": "rate.commit.tiny",
+      "code": 0,
+      "start": 10.2175,
+      "duration": 2.2224,
+      "sha256": "187c79f1b83c747065ec05f5e72a1a47bc4a15ea4de43f45af0f61d88d2efabc"
+    },
+    {
+      "index": 1,
+      "case": "rate.wait.tiny",
+      "code": 0,
+      "start": 10.2172,
+      "duration": 2.2144,
+      "sha256": "03a016604fca24b36b1e1ac4987290c444a3e62babb9ff761224b86a4bb177c3"
+    },
+    {
+      "index": 2,
+      "case": "rate.handler.tiny",
+      "code": 0,
+      "start": 10.217,
+      "duration": 2.2114,
+      "sha256": "9431eddea4f7ec9de8da467f541ed7b462c28f53fbc5ad2736ff7ac24df6b105"
+    },
+    {
+      "index": 3,
+      "case": "lat.tiny.busy",
+      "code": 0,
+      "start": 10.2166,
+      "duration": 2.2126,
+      "sha256": "b1580b96c4976255de5b59808cefb47133c18afcbfb226567b259626b4f4b807"
+    }
+  ],
+  "open_status": 0,
+  "still_active": {
+    "default": {
+      "id": 4294970582,
+      "bundle": "local.jk.JKIOGPU",
+      "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+      "class": "JKIOGPUDevice"
+    },
+    "initial": [],
+    "events": [
+      {
+        "event": "match",
+        "id": 4294970582
+      },
+      {
+        "event": "MTLDeviceWasAdded",
+        "id": 4294970582
+      }
+    ],
+    "framebuffers": [
+      {
+        "lookup": {
+          "status": 0,
+          "accelerator": 4294970582,
+          "index": 0
+        },
+        "parent": 4294968462,
+        "IOAccelTypes": "IOService:/IOResources/JKVgpuBridge/JKVgpuMetal/JKVgpuPublished",
+        "id": 4294968466,
+        "IOAccelIndex": 0,
+        "class": "VMwareFramebuffer",
+        "path": "IOService:/AppleACPIPlatformExpert/PCI0@0/AppleACPIPCI/display@F/VMwareGfx/VMwareFramebuffer"
+      }
+    ],
+    "display_status": 0,
+    "displays": [
+      {
+        "id": 1535231424,
+        "main": 1,
+        "gpu": {},
+        "width": 2063,
+        "height": 1334,
+        "framebuffer": 4294968466
+      }
+    ],
+    "iogpu": [],
+    "accelerators": [
+      {
+        "MetalPluginClassName": "JKIOGPUDevice",
+        "parent": 4294968515,
+        "IOMatchCategory": "IOAccelerator",
+        "id": 4294970582,
+        "IOAccelIndex": 0,
+        "class": "JKVgpuPublished",
+        "MetalPluginName": "JKIOGPU",
+        "path": "IOService:/IOResources/JKVgpuBridge/JKVgpuMetal/JKVgpuPublished"
+      }
+    ],
+    "devices": [
+      {
+        "id": 4294970582,
+        "bundle": "local.jk.JKIOGPU",
+        "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+        "class": "JKIOGPUDevice"
+      }
+    ],
+    "pid": 10290
+  },
+  "after": {
+    "default": {},
+    "initial": [],
+    "events": [
+      {
+        "event": "match",
+        "id": 4294970582
+      },
+      {
+        "event": "MTLDeviceWasAdded",
+        "id": 4294970582
+      },
+      {
+        "event": "terminated",
+        "id": 4294970582
+      },
+      {
+        "event": "MTLDeviceWasRemoved",
+        "id": 4294970582
+      }
+    ],
+    "framebuffers": [
+      {
+        "lookup": {
+          "status": 3758097084,
+          "accelerator": 0,
+          "index": 0
+        },
+        "id": 4294968466,
+        "path": "IOService:/AppleACPIPlatformExpert/PCI0@0/AppleACPIPCI/display@F/VMwareGfx/VMwareFramebuffer",
+        "class": "VMwareFramebuffer",
+        "parent": 4294968462
+      }
+    ],
+    "display_status": 0,
+    "displays": [
+      {
+        "id": 1535231424,
+        "main": 1,
+        "gpu": {},
+        "width": 2063,
+        "height": 1334,
+        "framebuffer": 4294968466
+      }
+    ],
+    "iogpu": [],
+    "accelerators": [],
+    "devices": [],
+    "pid": 10290
+  },
+  "elapsed": 51.16410589998122,
+  "end_ws": "203",
+  "final_boot": "0C6F2BC2-EFB6-4CF5-A0BA-B9C2AFE36B5C"
+}
