@@ -96,6 +96,26 @@ void texture(RgfxEncoder &encoder, uint16_t x, uint16_t y, uint16_t w, uint16_t 
 }
 }
 
+extern "C" uint32_t vgpu_queue_fill(uint64_t round, uint32_t lane, uint8_t value,
+                                    uint8_t *out, uint32_t capacity) noexcept
+{
+    if (!out || !round || round > 4096 || lane > 1 || capacity < 896)
+        return 0;
+    try {
+        Packet p{out, round, 0};
+        RgfxRingWriter writer(forward, &p, capacity);
+        RgfxEncoder encoder(writer, queue + lane * 2, 200 + round * 2 + lane, 896);
+        encoder.beginBlitPass();
+        encoder.blitFillBuffer(output + lane * 2, 0, 65536, value);
+        encoder.endEncoder();
+        encoder.appendSubmitted();
+        uint64_t assigned = 0;
+        return encoder.finish(&assigned) && assigned == round ? p.size : 0;
+    } catch (...) {
+        return 0;
+    }
+}
+
 extern "C" uint32_t vgpu_encode(uint64_t seq, uint8_t value, uint16_t x, uint16_t y,
                                  uint16_t w, uint16_t h, uint8_t *out, uint32_t capacity) noexcept
 {

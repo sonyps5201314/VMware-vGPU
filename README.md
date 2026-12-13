@@ -12,6 +12,14 @@ Windows 上对照了 256 组填充、256 组几何绘制和 2,048 组纹理命�
 
 真实图形服务还有两个必须在目标系统上验证的条件。上游 `guest/kext/src/ReimsGraphics.cpp` 的 `start` 要求 IOPCIDevice，匹配表指定 1234:5247。上游 `guest/bundle/src/RgfxMetalDevice.mm` 的 `initWithAcceleratorPort:` 依赖 IOGPU 初始化及 IOKit 用户客户端。因此，仅让用户程序提交命令并不能使应用通过 `MTLCreateSystemDefaultDevice` 发现加速器。修改和验证这些组件需要具备 Xcode 和 macOS SDK 的 Mac 构建环境，以及可启动的目标客体。上游的导入与对象布局检查另需匹配版本的 KDK。
 
+## RGFX04 双队列提交
+
+[独立客户端](guest-macos/src/bin/queue-guest.rs)通过 C++ RgfxEncoder 给两个队列分别编码 64 KiB 填充。每轮将两个命令缓冲一起发出。[宿主](src/native/guest/queues.rs)先检查两条命令的目标、编号、长度和操作，再投递到两个提交环。完成环轮询可以交错推进，客户端按队列号、轮号和命令对象识别消息。每个队列只有一条在途命令。宿主收到对应完成事件后逐字节核对该队列的独立缓冲，客体校验两个事件、时间戳和末尾八字节样本。下一轮需等本轮两个队列都确认完成。
+
+使用 `scripts/verify.ps1` 会编译 Windows 客户端并运行[同等工作量比较](scripts/queue_test.py)。四组均提交 4,096 次，前 32 次预热，后 4,064 次计入吞吐。记录的轮次耗时包含编码、传输、提交、GPU 执行、宿主回读与客体响应校验。双队列每轮两条命令，单队列每轮一条。程序统计先观察到哪个完成事件，该顺序受轮询次序影响，不能单独证明物理 GPU 并行执行。
+
+在安装完成的测试机中需要独立使用 x86-64 Mach-O `target/guest/x86_64-apple-darwin/release/queue-guest`。运行方式为 `queue-guest 宿主地址:端口 队列数 轮数`，每次运行前启动一次 `guest-host 种子 --listen 宿主地址:端口 --peer 客体地址`。该命令行程序与已挂载的 Finder 客户端分开，原光盘继续使用 RGFX03。
+
 ## RGFX03 纹理试验
 
 ![三帧 GPU 实际回读，依次为整帧、局部修改、无变化时复用](evidence/2026-12-13/texture/texture.png)

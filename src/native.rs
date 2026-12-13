@@ -223,11 +223,17 @@ impl Native {
     fn receive(&self, ring: &mut Ring) -> Result<Vec<u8>> {
         let deadline = Instant::now() + Duration::from_secs(5);
         while Instant::now() < deadline {
-            let produced = self.counter(ring.cq).load(Ordering::Acquire);
-            if produced == ring.consumed {
-                std::thread::yield_now();
-                continue;
+            if let Some(reply) = self.try_receive(ring)? {
+                return Ok(reply);
             }
+            std::thread::yield_now();
+        }
+        Err("等待 Reims 完成环超时".into())
+    }
+
+    fn try_receive(&self, ring: &mut Ring) -> Result<Option<Vec<u8>>> {
+        let produced = self.counter(ring.cq).load(Ordering::Acquire);
+        while produced != ring.consumed {
             let avail = produced
                 .checked_sub(ring.consumed)
                 .ok_or("完成环计数回退")?;
@@ -260,9 +266,9 @@ impl Native {
             if head.seqno != ring.seq {
                 return Err("回复序号不一致".into());
             }
-            return Ok(reply);
+            return Ok(Some(reply));
         }
-        Err("等待 Reims 完成环超时".into())
+        Ok(None)
     }
 
     fn setup_queue(&mut self, i: u64) -> Result<Ring> {

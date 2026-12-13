@@ -1,19 +1,24 @@
 use super::render::draw;
 use super::*;
 use std::io::{Read, Write};
+mod queues;
 
 const QUEUE: u64 = (2u64 << RGFX_CONTEXT_OBJ_ID_SHIFT) + 1;
 const SIZE: usize = 65536;
 const LEN: usize = 104;
 
 fn validate(frame: &[u8; LEN], seq: u64, expected: u8) -> Result<u64> {
+    validate_fill(frame, seq, expected, QUEUE, 200 + seq)
+}
+
+fn validate_fill(frame: &[u8; LEN], seq: u64, expected: u8, queue: u64, cb: u64) -> Result<u64> {
     let (cmd, mut rest) =
         ops::RgfxCommandBuffer::read_from_prefix(frame).map_err(|_| "命令头不完整")?;
     if cmd.header.r#type != RGFX_CMD_COMMAND_BUFFER
         || cmd.header.size as usize != LEN
         || cmd.header.seqno != seq
-        || cmd.queue_obj_id != QUEUE
-        || cmd.cb_obj_id != 200 + seq
+        || cmd.queue_obj_id != queue
+        || cmd.cb_obj_id != cb
         || cmd.op_bytes != 64
     {
         return Err("客体提交的命令缓冲头不匹配".into());
@@ -32,7 +37,7 @@ fn validate(frame: &[u8; LEN], seq: u64, expected: u8) -> Result<u64> {
         if tag == RGFX_OP_BLIT_FILL_BUFFER {
             let (fill, end) =
                 RgfxBlitOpFillBuffer::read_from_prefix(rest).map_err(|_| "缺少 GPU 填充参数")?;
-            if fill.buffer_obj_id != QUEUE + 1
+            if fill.buffer_obj_id != queue + 1
                 || fill.range_location != 0
                 || fill.range_length != SIZE as u64
                 || fill.value != expected
@@ -60,9 +65,12 @@ impl Native {
             return Err("设备或测试种子无效".into());
         }
         self.queue_tested = true;
-        let mut ring = self.setup_queue(0)?;
         let mut hello = [0; 7];
         input.read_exact(&mut hello)?;
+        if &hello == b"RGFX04\n" {
+            return self.serve_queues(input, output, seed);
+        }
+        let mut ring = self.setup_queue(0)?;
         let textures = &hello == b"RGFX03\n";
         let graphics = textures || &hello == b"RGFX02\n";
         if !graphics && &hello != b"RGFX01\n" {
