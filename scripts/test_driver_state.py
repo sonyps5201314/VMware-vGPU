@@ -15,6 +15,28 @@ def evidence(name):
 
 
 class DriverStateTests(unittest.TestCase):
+    def test_log_only_update_needs_runtime_proof(self):
+        record = evidence("cua-approval")
+        uuid = record["target"]["uuid"]
+        self.assertNotEqual(uuid, record["prior"]["disk"])
+        self.assertEqual(record["target"]["version"], record["prior"]["package"]["version"])
+        self.assertEqual(
+            record["target"]["sha256"]["Contents/Info.plist"],
+            record["prior"]["package"]["sha256"]["Contents/Info.plist"],
+        )
+        request = record["request"]
+        state = load_result(request["rc"], request["output"])
+        self.assertEqual(state, "awaiting_approval")
+        last = {"state": state, "boot": record["boot"], "target": uuid}
+        for observation, expected in (
+            ("after_request", "awaiting_approval"),
+            ("after_cua_authentication", "awaiting_restart"),
+            ("after_reboot", "ready_to_load"),
+            ("final", "running"),
+        ):
+            self.assertEqual(decide(uuid, record[observation], last), expected)
+        self.assertTrue(any("JKLoadProbe CUA approval check 20261213" in s for s in record["log"]))
+
     def test_live_attachment_needs_matching_parent_and_properties(self):
         def node(name, ident):
             return {

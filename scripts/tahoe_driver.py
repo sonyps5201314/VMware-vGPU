@@ -65,12 +65,12 @@ def exclusive():
             msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
 
 
-def probe_sources():
+def probe_sources(*, extra_log=False):
     sys.path.insert(0, str(KERNEL / PROBE))
     try:
-        from variants import variants
+        from variants import approval_probe, variants
 
-        return dict(variants())["version-only"]
+        return approval_probe() if extra_log else dict(variants())["version-only"]
     finally:
         sys.path.pop(0)
 
@@ -139,6 +139,15 @@ def driver_config(kind):
             files,
             json.loads((src / "build.json").read_bytes()),
             "JKVgpuAccelerator ABI 1 attached",
+        )
+    if kind == "probe-log":
+        evidence = PROBE_EVIDENCE.with_name("cua-approval.json")
+        return (
+            PROBE,
+            PROBE_ID,
+            probe_sources(extra_log=True),
+            json.loads(evidence.read_bytes())["target"],
+            "JKLoadProbe CUA approval check 20261213",
         )
     if kind == "probe":
         target = {"version": "1.0.1", **json.loads(PROBE_EVIDENCE.read_bytes())["version-only"]}
@@ -230,7 +239,20 @@ class Guest:
     def execute(self, args, *, admin=False, allow_failure=False, timeout=90):
         cmd = shlex.join(args)
         if admin:
-            cmd = "/usr/bin/sudo -k -S -p '' " + cmd
+            status, output, error = self.execute(
+                ["/usr/bin/sudo", "-n", "--", *args], allow_failure=True, timeout=timeout
+            )
+            # 仅在 sudo 明确要求密码、目标命令尚未运行时才认证。其他失败不能重放安装操作。
+            if not (
+                self.login
+                and status == 1
+                and not output
+                and error.strip() == "sudo: a password is required"
+            ):
+                if status and not allow_failure:
+                    raise RuntimeError(f"{args[0]} 退出 {status}，{error[:400]}")
+                return status, output, error
+            cmd = "/usr/bin/sudo -k -S -p '' -- " + cmd
         source, out, err = self.ssh.exec_command(cmd, timeout=timeout)
         if admin:
             source.write(self.login + "\n")
@@ -451,7 +473,9 @@ def main():
     parser.add_argument("--user", required=True)
     parser.add_argument("--host-key", required=True)
     parser.add_argument(
-        "--driver", choices=["probe", "bridge", "accelerator", "metal", "catalog"], default="probe"
+        "--driver",
+        choices=["probe", "probe-log", "bridge", "accelerator", "metal", "catalog"],
+        default="probe",
     )
     parser.add_argument(
         "--batch-pairs", type=int, choices=range(11), default=0, help="追加逐条和批量对照组数"
@@ -467,7 +491,7 @@ def main():
     if opts.driver == "metal" and opts.regress:
         opts.standalone = True
     check(
-        not opts.batch_pairs or (opts.driver != "probe" and opts.regress),
+        not opts.batch_pairs or (opts.driver not in ("probe", "probe-log") and opts.regress),
         "批量对照要求图形驱动回归",
     )
     if opts.standalone:
@@ -590,9 +614,15 @@ def main():
                 if first and opts.action == "deploy" and state in ("absent", "different_file"):
                     if obs["package"]:
                         check(name == PROBE, "不同版本的桥接驱动需要单独核对，未覆盖")
-                        known = json.loads(PROBE_EVIDENCE.read_bytes())["code-only"]
+                        if opts.driver == "probe-log":
+                            known = driver_config("probe")[3]
+                        else:
+                            known = {
+                                "version": "1.0.0",
+                                **json.loads(PROBE_EVIDENCE.read_bytes())["code-only"],
+                            }
                         check(
-                            obs["package"] == {"version": "1.0.0", **known},
+                            obs["package"] == known,
                             "拒绝替换非本实验的驱动",
                         )
                     install(guest, sftp, source, name, bundle, target, obs)

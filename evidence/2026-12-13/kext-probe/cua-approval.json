@@ -1,0 +1,154 @@
+{
+  "guest": {
+    "ProductName": "macOS",
+    "ProductVersion": "26.7.3",
+    "BuildVersion": "25G342",
+    "arch": "x86_64"
+  },
+  "boot": "939224D8-318D-4776-AE60-279CB08BF8FB",
+  "prior": {
+    "boot": "939224D8-318D-4776-AE60-279CB08BF8FB",
+    "disk": "E012970E-BAAC-3EF5-8B97-D003FB49E0A6",
+    "package": {
+      "version": "1.0.1",
+      "uuid": "E012970E-BAAC-3EF5-8B97-D003FB49E0A6",
+      "sha256": {
+        "Contents/Info.plist": "a5ca3a2cf3ab8d82a8b15e3584fb53f004fd16430a24cc877c74d8c04a45a5c6",
+        "Contents/MacOS/JKLoadProbe": "ac0a28549b71eee43696e0b2a5dd86f1fdc1d2a60605b1ae608281c2ab269008"
+      }
+    },
+    "aux": "E012970E-BAAC-3EF5-8B97-D003FB49E0A6",
+    "loaded": null
+  },
+  "revision": "b0d58d30617ebbaf79794fd0f668e184318b9247",
+  "vmx": [
+    44408
+  ],
+  "no_password_test": [
+    1,
+    "",
+    "sudo: a password is required\n"
+  ],
+  "sudo_uid": "0",
+  "baseline_reproduced": true,
+  "target": {
+    "version": "1.0.1",
+    "uuid": "179142B2-9F0E-3427-B4CB-77BD3EFBC077",
+    "sha256": {
+      "Contents/Info.plist": "a5ca3a2cf3ab8d82a8b15e3584fb53f004fd16430a24cc877c74d8c04a45a5c6",
+      "Contents/MacOS/JKLoadProbe": "0ec6242db02f6c0f4a920e92690801b22831eadcc13eb091132a910467fc77c7"
+    }
+  },
+  "installed": {
+    "boot": "939224D8-318D-4776-AE60-279CB08BF8FB",
+    "disk": "179142B2-9F0E-3427-B4CB-77BD3EFBC077",
+    "package": {
+      "version": "1.0.1",
+      "uuid": "179142B2-9F0E-3427-B4CB-77BD3EFBC077",
+      "sha256": {
+        "Contents/Info.plist": "a5ca3a2cf3ab8d82a8b15e3584fb53f004fd16430a24cc877c74d8c04a45a5c6",
+        "Contents/MacOS/JKLoadProbe": "0ec6242db02f6c0f4a920e92690801b22831eadcc13eb091132a910467fc77c7"
+      }
+    },
+    "aux": "E012970E-BAAC-3EF5-8B97-D003FB49E0A6",
+    "loaded": null
+  },
+  "request": {
+    "state": "awaiting_approval",
+    "rc": 27,
+    "output": "Extension with identifiers local.jk.JKLoadProbe not approved to load. Please approve using System Settings.\n"
+  },
+  "after_request": {
+    "boot": "939224D8-318D-4776-AE60-279CB08BF8FB",
+    "disk": "179142B2-9F0E-3427-B4CB-77BD3EFBC077",
+    "package": {
+      "version": "1.0.1",
+      "uuid": "179142B2-9F0E-3427-B4CB-77BD3EFBC077",
+      "sha256": {
+        "Contents/Info.plist": "a5ca3a2cf3ab8d82a8b15e3584fb53f004fd16430a24cc877c74d8c04a45a5c6",
+        "Contents/MacOS/JKLoadProbe": "0ec6242db02f6c0f4a920e92690801b22831eadcc13eb091132a910467fc77c7"
+      }
+    },
+    "aux": "E012970E-BAAC-3EF5-8B97-D003FB49E0A6",
+    "loaded": null
+  },
+  "after_cua_authentication": {
+    "boot": "939224D8-318D-4776-AE60-279CB08BF8FB",
+    "disk": "179142B2-9F0E-3427-B4CB-77BD3EFBC077",
+    "package": {
+      "version": "1.0.1",
+      "uuid": "179142B2-9F0E-3427-B4CB-77BD3EFBC077",
+      "sha256": {
+        "Contents/Info.plist": "a5ca3a2cf3ab8d82a8b15e3584fb53f004fd16430a24cc877c74d8c04a45a5c6",
+        "Contents/MacOS/JKLoadProbe": "0ec6242db02f6c0f4a920e92690801b22831eadcc13eb091132a910467fc77c7"
+      }
+    },
+    "aux": "179142B2-9F0E-3427-B4CB-77BD3EFBC077",
+    "loaded": null
+  },
+  "after_reboot": {
+    "boot": "E6EA9301-498F-4CEC-A4B6-DF651120BC70",
+    "disk": "179142B2-9F0E-3427-B4CB-77BD3EFBC077",
+    "package": {
+      "version": "1.0.1",
+      "uuid": "179142B2-9F0E-3427-B4CB-77BD3EFBC077",
+      "sha256": {
+        "Contents/Info.plist": "a5ca3a2cf3ab8d82a8b15e3584fb53f004fd16430a24cc877c74d8c04a45a5c6",
+        "Contents/MacOS/JKLoadProbe": "0ec6242db02f6c0f4a920e92690801b22831eadcc13eb091132a910467fc77c7"
+      }
+    },
+    "aux": "179142B2-9F0E-3427-B4CB-77BD3EFBC077",
+    "loaded": null
+  },
+  "postboot_request": [
+    0,
+    "",
+    ""
+  ],
+  "final": {
+    "boot": "E6EA9301-498F-4CEC-A4B6-DF651120BC70",
+    "disk": "179142B2-9F0E-3427-B4CB-77BD3EFBC077",
+    "package": {
+      "version": "1.0.1",
+      "uuid": "179142B2-9F0E-3427-B4CB-77BD3EFBC077",
+      "sha256": {
+        "Contents/Info.plist": "a5ca3a2cf3ab8d82a8b15e3584fb53f004fd16430a24cc877c74d8c04a45a5c6",
+        "Contents/MacOS/JKLoadProbe": "0ec6242db02f6c0f4a920e92690801b22831eadcc13eb091132a910467fc77c7"
+      }
+    },
+    "aux": "179142B2-9F0E-3427-B4CB-77BD3EFBC077",
+    "loaded": "179142B2-9F0E-3427-B4CB-77BD3EFBC077"
+  },
+  "checks": {
+    "bridge": "30935E6C-1B61-324B-ACD0-93D9FE4E4BD1",
+    "accelerator": "233243CB-BD7F-361C-8591-D74F189482E5",
+    "metal": "6757E0E7-D9B7-3C6C-AD97-D169B3B30F9E",
+    "catalog": "51178509-258F-3F7C-B759-84B6D8A436FC"
+  },
+  "log": [
+    "2026-12-13 07:38:47.149 Df kernel[0:1418] KextLog: AuxKC bundle local.jk.JKLoadProbe marked as loadable",
+    "2026-12-13 07:38:47.150 Df kernel[0:1418] (JKLoadProbe) JKLoadProbe revision 2 start",
+    "2026-12-13 07:38:47.150 Df kernel[0:1418] (JKLoadProbe) JKLoadProbe revision 2 ready",
+    "2026-12-13 07:38:47.150 Df kernel[0:1418] (JKLoadProbe) JKLoadProbe CUA approval check 20261213"
+  ],
+  "console": {
+    "logged_in": true,
+    "locked": false
+  },
+  "input_test": {
+    "driver": "cua-driver 0.73.7",
+    "application": "VMware Workstation / VMware-vGPU-Tahoe26",
+    "label": "Unidentified - JKLoadProbe",
+    "approval": "允许",
+    "administrator_authentication": "修改设置",
+    "restart": "重新启动",
+    "password_entry": "foreground keys, masked field",
+    "checked_after_restart": "自动登录，隐私与安全性页面无待批准提示",
+    "manual_help_needed": false
+  },
+  "source_sha256": {
+    "Makefile": "22f8a96c8ce83d7daafa4deb7abb7517d2c68c46010309aa15988ce5bfd72c22",
+    "JKLoadProbe.c": "ba8bae702fef8e03561fad4594c3b658c73fc2109d5ea7e1904b630c36255748",
+    "Info.plist": "a5ca3a2cf3ab8d82a8b15e3584fb53f004fd16430a24cc877c74d8c04a45a5c6"
+  }
+}

@@ -1,4 +1,4 @@
-"""为同一扩展生成两个独立的源码目录，不安装或加载任何文件。"""
+"""为同一扩展生成源码对照组，不安装或加载任何文件。"""
 
 import argparse
 import plistlib
@@ -29,6 +29,16 @@ def variants():
             "JKLoadProbe.c": source.replace(b"1.0.0", version),
             "Info.plist": metadata,
         }
+
+
+def approval_probe():
+    files = dict(variants())["version-only"]
+    marker = b'    printf("JKLoadProbe revision 2 ready\\n");\n'
+    extra = b'    printf("JKLoadProbe CUA approval check 20261213\\n");\n'
+    if files["JKLoadProbe.c"].count(marker) != 1:
+        raise ValueError("找不到唯一的原版日志行")
+    files["JKLoadProbe.c"] = files["JKLoadProbe.c"].replace(marker, marker + extra)
+    return files
 
 
 if __name__ == "__main__":

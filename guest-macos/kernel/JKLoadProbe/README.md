@@ -83,6 +83,24 @@
 
 [两次复装及系统响应](../../../evidence/2026-12-13/kext-probe/mounted-reinstall.json) · [更新后复核及原配扩展匹配](../../../evidence/2026-12-13/kext-probe/mounted-result.json)
 
+## CUA 重新批准实测
+
+2026 年 12 月 13 日，在 VMware-vGPU-Tahoe26 上重建已批准的 1.0.1，核对原版二进制和属性表摘要一致后，用 `variants.py` 的 `approval_probe()` 只加一行启动日志。版本仍是 1.0.1，包标识仍是 `local.jk.JKLoadProbe`，属性表 SHA-256 保持不变。
+
+| 检查阶段 | 磁盘 UUID 前缀 | 辅助内核集合 | 正在运行 |
+|---|---|---|---|
+| 安装前 | E012970E | E012970E | 未加载 |
+| 首次请求加载，返回 27 | 179142B2 | E012970E | 未加载 |
+| CUA 完成批准和图形认证后 | 179142B2 | 179142B2 | 未加载 |
+| 系统正常重启后 | 179142B2 | 179142B2 | 未加载 |
+| 再次请求加载，返回 0 | 179142B2 | 179142B2 | 179142B2 |
+
+本次在 VMware 窗口中使用 CUA Driver 0.73.7 对标明 `Unidentified - JKLoadProbe` 的更新执行“允许”，在管理员密码框中逐键输入并点击“修改设置”。确认辅助内核集合更新后，在同一设置页选择“重新启动”。自动登录后再次运行加载命令，内核日志出现 `JKLoadProbe CUA approval check 20261213`。四个图形驱动保持原版本。此次结果仅覆盖该测试机、已登录桌面和这一份探针更新。
+
+安装和状态核验经 SSH 完成。驱动脚本的普通管理命令优先执行 `sudo -n`。若明确返回需要密码且没有命令输出，再使用已有的 SSH 会话向 `sudo -S` 提供认证，无需在桌面逐键输入。没有修改 sudoers。对当前已安装的加日志版本，可使用 `scripts/tahoe_driver.py` 的 `--driver probe-log status` 核对。
+
+[构建摘要、加载状态和内核日志](../../../evidence/2026-12-13/kext-probe/cua-approval.json)
+
 ## 只读核验
 
 ```sh
