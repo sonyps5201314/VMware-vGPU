@@ -148,7 +148,13 @@ int main() {
         [NSApplication sharedApplication];
         [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
         [NSApp finishLaunching];
+#if MIX_PRIMARY
+        CGDirectDisplayID display = CGMainDisplayID();
+        id<MTLDevice> device = CGDirectDisplayCopyCurrentMetalDevice(display);
+        std::fprintf(stderr, "MIX_PRIMARY display=%u entry=%llu\n", display, device.registryID);
+#else
         id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+#endif
         std::fprintf(stderr, "MIX_CLIENT pid=%d entry=%llu\n", getpid(),device.registryID);
         if (!device)
             return 2;

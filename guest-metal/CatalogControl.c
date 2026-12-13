@@ -59,7 +59,8 @@ static void mark(const char *step) {
 int main(void) {
     if (geteuid() || getppid() != 1)
         return 2;
-    alarm(90);
+    const int metal = JK_BOOT_DISPLAY == 3;
+    alarm(metal ? 270 : 90);
     // 输出文件同时是一次性标记。即使下次开机前还没来得及清理，也不会再次发布。
     const char *path = "/Library/Application Support/local.jk.JKBootDisplay/boot.ndjson";
     int fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
@@ -81,7 +82,8 @@ int main(void) {
         io_service_t service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching(JK_CATALOG));
         if (service) {
             const uint64_t start = micros();
-            const unsigned type = JK_BOOT_DISPLAY == 2 ? JK_PUBLISH_PCI_DISPLAY : JK_PUBLISH_DISPLAY;
+            const unsigned type = metal ? JK_PUBLISH_PCI_METAL :
+                JK_BOOT_DISPLAY == 2 ? JK_PUBLISH_PCI_DISPLAY : JK_PUBLISH_DISPLAY;
             status = IOServiceOpen(service, mach_task_self(), type, &handle);
             IOObjectRelease(service);
             printf("{\"attempt\":%u,\"begin_us\":%llu,\"end_us\":%llu,\"status\":%u}\n",
@@ -97,12 +99,15 @@ int main(void) {
     }
     mark("published");
     snapshot(handle);
-    for (unsigned i = 0; i < 60; ++i) {
+    for (unsigned i = 0; i < (metal ? 240u : 60u); ++i) {
         sleep(1);
-        if (i < 5 || i % 5 == 4) {
+        const int done = metal && access("/Library/Application Support/local.jk.JKBootDisplay/done", F_OK) == 0;
+        if (i < 5 || i % 5 == 4 || done) {
             mark("observe");
             snapshot(handle);
         }
+        if (done)
+            break;
     }
     status = IOServiceClose(handle);
     printf("{\"closed\":%u,\"time_us\":%llu}\n", (unsigned)status, micros());

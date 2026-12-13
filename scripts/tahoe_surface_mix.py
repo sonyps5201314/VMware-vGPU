@@ -9,13 +9,22 @@ import re
 import shlex
 import subprocess
 import time
+from contextlib import nullcontext
 from datetime import datetime
 from pathlib import Path
 
+import tahoe_boot_display as boot_display
 from client_test import HOST
 from PIL import Image
 from prepare_tahoe import CACHE, ROOT, check, digest
-from tahoe_catalog import backend, exposed, publication
+from tahoe_catalog import (
+    aqua,
+    backend,
+    build_probes,
+    display_link,
+    exposed,
+    publication,
+)
 from tahoe_display_pipe import DisplayStudy, verify_study
 from tahoe_driver import Guest, driver_config, exclusive, staging, write
 from tahoe_launchd import activation, verify_process
@@ -23,7 +32,7 @@ from tahoe_metal import console_ready, counters
 from tahoe_multiplex import fields, owners
 from tahoe_probe import preflight
 from tahoe_ssh import guest_info, session
-from tahoe_system_metal import installed, prepare
+from tahoe_system_metal import installed, prepare, route_diagnostic
 from vm_screen import screen
 
 W, H = 511, 317
@@ -32,7 +41,7 @@ SIZE = PITCH * H
 FRAMES = 5
 
 
-def compile_app(g, s, root, folder, gpu_producer, retry=False, multiple=False):
+def compile_app(g, s, root, folder, gpu_producer, retry=False, multiple=False, primary=False):
     app = root + "/SurfaceMix.app"
     helper = app + "/Contents/XPCServices/SurfaceProducer.xpc"
     record = {}
@@ -67,7 +76,7 @@ def compile_app(g, s, root, folder, gpu_producer, retry=False, multiple=False):
         exe = dst + "/Contents/MacOS/" + name
         frameworks = ["Foundation", "IOSurface"]
         if name == "SurfaceMix":
-            frameworks += ["AppKit", "Metal", "QuartzCore"]
+            frameworks += ["AppKit", "Metal", "QuartzCore", "CoreGraphics"]
         elif gpu_producer:
             frameworks.append("Metal")
         args = [
@@ -83,6 +92,7 @@ def compile_app(g, s, root, folder, gpu_producer, retry=False, multiple=False):
             f"-DMIX_METAL_PRODUCER={int(gpu_producer)}",
             f"-DMIX_RETRY={int(retry)}",
             f"-DMIX_MULTIPLE={int(multiple)}",
+            f"-DMIX_PRIMARY={int(primary)}",
             remote,
             "-o",
             exe,
@@ -94,8 +104,11 @@ def compile_app(g, s, root, folder, gpu_producer, retry=False, multiple=False):
         check(rc == 0, f"{name} 编译失败 {err[:400]}")
         s.get(exe, str(folder / name))
         imports = g.read("/usr/bin/xcrun", "nm", "-u", exe)
+        display = name == "SurfaceMix" and primary
         check(
-            ("_MTLCreateSystemDefaultDevice" in imports) == (name == "SurfaceMix" or gpu_producer)
+            ("_MTLCreateSystemDefaultDevice" in imports)
+            == (not display and (name == "SurfaceMix" or gpu_producer))
+            and ("_CGDirectDisplayCopyCurrentMetalDevice" in imports) == display
             and (
                 "_IOSurfaceLookupFromXPCObject"
                 if name == "SurfaceMix"
@@ -109,6 +122,12 @@ def compile_app(g, s, root, folder, gpu_producer, retry=False, multiple=False):
         )
         record[name] = {
             "src": digest(src),
+            "selection": [
+                x.split()[-1]
+                for x in imports.splitlines()
+                if "_CGDirectDisplayCopyCurrentMetalDevice" in x
+                or "_MTLCreateSystemDefaultDevice" in x
+            ],
             "exe": digest(folder / name),
             "dependencies": g.read("/usr/bin/xcrun", "otool", "-L", exe).splitlines()[1:],
         }
@@ -436,6 +455,32 @@ def verify(folder):
         result["pci"] = link
     if run.get("probe_display"):
         result["display_study"] = verify_study(run, folder, result)
+    if run.get("boot_publication"):
+        active = run["main_sample"]
+        entry = app["entry"]
+        route = run["route"]
+        link = display_link(active, entry)
+        selection = counters(log, "MIX_PRIMARY")
+        check(
+            selection == {"display": link["screen"], "entry": entry}
+            and route["display"] == link["screen"]
+            and route["framebuffer"] == link["framebuffer"]
+            and route["current"]
+            == route["screen"]["entry"]
+            == route["iokit"]["entry"]
+            == route["default"]["registry"]
+            == entry
+            and route["iokit"]["port"] == route["screen"]["port"] == route["default"]["port"] != 0
+            and active["displays"][0]["gpu"].get("id") == active["default"]["id"] == entry
+            and run["boot_study"]["entry"] == entry
+            and run["boot_study"]["ws"]["pid"] == int(run["ws"])
+            and run["applications"]["SurfaceMix"]["selection"]
+            == ["_CGDirectDisplayCopyCurrentMetalDevice"]
+            and run["applications"]["SurfaceProducer"]["selection"]
+            == ["_MTLCreateSystemDefaultDevice"],
+            "显示系统、独立应用、绘图队列与启动设备并非同一设备",
+        )
+        result["primary"] = selection
     return result
 
 
@@ -509,7 +554,15 @@ def run(
     retry=False,
     multiple=False,
     pci=False,
+    early=None,
 ):
+    if early is not None:
+        check(
+            not probe_display and gpu_producer and source is not None,
+            "开机主屏验收需要两个 GPU 进程和已构建的应用服务",
+        )
+        pci = True
+        early_node = boot_display.published(g, s, early)
     check(
         gpu_producer or not (probe_display or retry or multiple), "这一模式需要两个独立 GPU 客户端"
     )
@@ -520,7 +573,7 @@ def run(
         driver["loaded"] == driver["aux"] == target["uuid"]
         and driver["package"] == target
         and not owners(g.ssh)
-        and not exposed(g),
+        and (not exposed(g) if early is None else exposed(g) == [early_node]),
         "目录驱动或设备状态不符",
     )
     info = {
@@ -535,6 +588,7 @@ def run(
         "retry": retry,
         "multiple": multiple,
         "pci": pci,
+        "boot_publication": early.name if early else None,
         "backend": node,
         "host_binary_sha256": digest(HOST),
         "revision": subprocess.check_output(
@@ -546,21 +600,44 @@ def run(
         with staging(g.ssh, s) as root:
             prepare(g, s, root, source, info, service=True, folder=folder)
             app, info["applications"] = compile_app(
-                g, s, root, folder, gpu_producer, retry, multiple
+                g, s, root, folder, gpu_producer, retry, multiple, early is not None
             )
             study = DisplayStudy(g, s, root, folder, info) if probe_display else None
+            close = None
+            lease = publication(
+                g, root, "serve-pci" if pci else "serve-display", info, observe=True
+            )
+            if early is not None:
+                info["node"] = early_node
+                tools = root + "/startup"
+                s.mkdir(tools, 0o700)
+                info["tools"] = build_probes(g, s, tools, folder)
+                diagnose = route_diagnostic(g, s, tools, info)
+
+                def keep():
+                    check(exposed(g) == [early_node], "启动节点已退出")
+
+                def close():
+                    boot_display.stop_publication(g, s, early)
+                    info["withdrawn"] = not exposed(g)
+
+                lease = nullcontext((early_node["IORegistryEntryID"], keep, None))
             with (
                 screen(g.ssh.get_transport().get_username(), g.login) as capture,
                 activation(g, s, root, cfg, node, info, 4) as control,
-                installed(g, s, root, info),
+                installed(g, s, root, info, before_remove=close),
                 backend(
                     g, cfg, root, node, folder, info, slots=4, foreground=True, control=control
                 ) as monitor,
-                publication(
-                    g, root, "serve-pci" if pci else "serve-display", info, observe=True
-                ) as (entry, renew, read),
+                lease as (entry, renew, read),
             ):
                 verify_process(g, info)
+                if early is not None:
+                    renew()
+                    info["route"] = diagnose()
+                    info["main_sample"] = aqua(g, s, tools, "active")
+                    print("开机主屏路由", info["route"], flush=True)
+                    write(folder / "online.json", info)
                 if study:
                     study.before_render(capture, renew, read)
                 playback(g, s, app, folder, info, capture, renew, monitor)
@@ -574,6 +651,8 @@ def run(
             if original.exists():
                 (folder / (key + ".txt")).write_bytes(original.read_bytes())
         write(folder / "progress.json", info)
+        if early is not None:
+            info["boot_study"] = boot_display.collect(g, s, early)
         info.update(
             ws_after=g.read("/usr/bin/pgrep", "-x", "WindowServer"),
             boot_after=g.boot(),
@@ -595,6 +674,10 @@ if __name__ == "__main__":
     parser.add_argument("--host-key")
     parser.add_argument("--build", help="复用 artifacts 下已验证的系统服务构建")
     parser.add_argument("--pci", action="store_true", help="将发布节点挂接到 VMware 显示控制器")
+    parser.add_argument(
+        "--boot-publication",
+        help="使用本次开机保留的 PCI 节点，从主屏 API 取设备，结束时撤销和清理",
+    )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
         "--multiple-pipelines",
@@ -622,6 +705,9 @@ if __name__ == "__main__":
         folder.mkdir()
         print(folder, flush=True)
         source = (CACHE / args.build).resolve() if args.build else None
+        early = (CACHE / args.boot_publication).resolve() if args.boot_publication else None
+        if early:
+            check(early.parent == CACHE.resolve() and early.is_dir(), "开机任务目录错误")
         if source is not None:
             check(source.parent == CACHE.resolve() and source.is_dir(), "构建目录错误")
         login = getpass.getpass("Tahoe local account: ")
@@ -641,6 +727,7 @@ if __name__ == "__main__":
                 retry=args.retry_shaders,
                 multiple=args.multiple_pipelines,
                 pci=args.pci,
+                early=early,
             )
         write(folder / "verified.json", result)
     print(json.dumps(result, ensure_ascii=False, indent=2))

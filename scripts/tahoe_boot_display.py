@@ -13,7 +13,15 @@ from datetime import datetime
 from pathlib import Path
 
 from prepare_tahoe import CACHE, ROOT, check, digest
-from tahoe_catalog import CATALOG_HEADER, MODES, PCI_MODES, exposed, validate_access
+from tahoe_catalog import (
+    CATALOG_HEADER,
+    MODES,
+    PCI_MODES,
+    SYSTEM_MODES,
+    exposed,
+    validate_access,
+    wait_node,
+)
 from tahoe_driver import Guest, driver_config, exclusive, staging, write
 from tahoe_launchd import CTL, PARENT, loaded, owned
 from tahoe_multiplex import owners
@@ -44,7 +52,7 @@ def check_file(g, s, path, expected):
     )
 
 
-def compile_study(g, s, base, folder, pci=False):
+def compile_study(g, s, base, folder, pci=False, metal=False):
     sources = {}
     for src in [ROOT / "guest-metal/CatalogControl.c", CATALOG_HEADER]:
         dst = base + "/" + src.name
@@ -62,7 +70,7 @@ def compile_study(g, s, base, folder, pci=False):
         "-Wall",
         "-Wextra",
         "-Werror",
-        "-DJK_BOOT_DISPLAY=2" if pci else "-DJK_BOOT_DISPLAY=1",
+        f"-DJK_BOOT_DISPLAY={3 if metal else 2 if pci else 1}",
         base + "/CatalogControl.c",
         "-framework",
         "IOKit",
@@ -76,7 +84,8 @@ def compile_study(g, s, base, folder, pci=False):
     return sources
 
 
-def arm(g, s, cfg, folder, *, pci=False):
+def arm(g, s, cfg, folder, *, pci=False, metal=False):
+    check(not metal or pci, "启动期间的 Metal 节点必须连接同一 PCI 设备")
     name, bundle, _, target, _ = driver_config("catalog")
     driver = g.observe(s, name, bundle, target)
     check(
@@ -117,8 +126,8 @@ def arm(g, s, cfg, folder, *, pci=False):
     }
     data = plistlib.dumps(spec)
     with staging(g.ssh, s) as base:
-        info["mode"] = "pci-display" if pci else "display"
-        info["sources"] = compile_study(g, s, base, folder, pci)
+        info["mode"] = "serve-pci" if metal else "pci-display" if pci else "display"
+        info["sources"] = compile_study(g, s, base, folder, pci, metal)
         with s.open(base + "/job.plist", "wx") as f:
             f.write(data)
         g.read("/usr/bin/plutil", "-lint", base + "/job.plist")
@@ -182,17 +191,18 @@ def verify(folder):
     )
     (opened,) = [r for r in rows if r.get("status") == 0]
     snaps = [r for r in rows if "entry" in r]
-    check(len(snaps) == 17, "驱动快照缺失")
+    metal = info.get("mode") == "serve-pci"
+    check(2 <= len(snaps) <= 53 if metal else len(snaps) == 17, "驱动快照缺失")
     entry = snaps[0]["entry"]
     mode = info.get("mode", "display")
-    check(mode in ("display", "pci-display"), "开机观察只允许无插件显示模式")
+    check(mode in ("display", "pci-display", "serve-pci"), "开机观察模式错误")
     for r in snaps:
-        validate_access(r, entry, (MODES | PCI_MODES)[mode])
+        validate_access(r, entry, (MODES | PCI_MODES | SYSTEM_MODES)[mode])
     final = snaps[-1]
     check(not final["pending"] and not final["dropped"], "最终记录有遗漏")
     phases = [r for r in rows if "ws" in r]
     check(
-        [r["phase"] for r in phases] == ["begin", "published"] + ["observe"] * 16
+        [r["phase"] for r in phases] == ["begin", "published"] + ["observe"] * (len(snaps) - 1)
         and all(0 < r["process_count"] < 2048 for r in phases),
         "时序样本不完整",
     )
@@ -216,6 +226,37 @@ def verify(folder):
     }
 
 
+def published(g, s, folder):
+    meta = json.loads((folder / "armed.json").read_bytes())
+    check(meta.get("mode") == "serve-pci" and meta["boot"] != g.boot(), "开机发布凭据不符")
+    owned(s, BASE, stat.S_ISDIR)
+    check_file(g, s, EXE, meta["executable"])
+    check_file(g, s, CONFIG, meta["config"])
+    owned(s, LOG, stat.S_ISREG)
+    lines = g.read("/usr/bin/head", "-n", "64", LOG, admin=True).splitlines()
+    header = json.loads(lines[0])
+    check(
+        header["boot"] == g.boot()
+        and header["parent"] == 1
+        and header["uid"] == 0
+        and "state = running" in inspect(g),
+        "启动会话不一致",
+    )
+    first = next(json.loads(x) for x in lines if x.startswith('{"version":'))
+    node = wait_node(g, "serve-pci")
+    validate_access(first, node["IORegistryEntryID"], SYSTEM_MODES["serve-pci"])
+    return node
+
+
+def stop_publication(g, s, folder):
+    if not exposed(g):
+        return
+    published(g, s, folder)
+    if "done" not in s.listdir(BASE):
+        g.read("/bin/mkdir", "-m", "700", BASE + "/done", admin=True)
+    wait_node(g, None)
+
+
 def collect(g, s, folder):
     info = json.loads((folder / "armed.json").read_bytes())
     owned(s, BASE, stat.S_ISDIR)
@@ -223,6 +264,8 @@ def collect(g, s, folder):
     check_file(g, s, CONFIG, info["config"])
     boot = g.boot()
     check(boot != info["boot"], "尚未重启")
+    if info.get("mode") == "serve-pci":
+        stop_publication(g, s, folder)
     end = time.monotonic() + 100
     while True:
         state = inspect(g)
@@ -239,6 +282,8 @@ def collect(g, s, folder):
         (folder / "boot.ndjson").write_bytes(record)
     for path in [CONFIG, EXE] + ([LOG] if record else []):
         g.read("/bin/rm", path, admin=True)
+    if "done" in s.listdir(BASE):
+        g.read("/bin/rmdir", BASE + "/done", admin=True)
     g.read("/bin/rmdir", BASE, admin=True)
     summary = {
         "boot": boot,
@@ -261,6 +306,9 @@ if __name__ == "__main__":
     parser.add_argument("--user")
     parser.add_argument("--host-key")
     parser.add_argument("--pci", action="store_true", help="在 VMware 显示控制器下挂接加速器")
+    parser.add_argument(
+        "--metal", action="store_true", help="配合 --pci 为后续服务保留同一启动节点，最长四分钟"
+    )
     option = parser.add_mutually_exclusive_group(required=True)
     option.add_argument(
         "--arm-for-next-boot",
@@ -294,5 +342,5 @@ if __name__ == "__main__":
             if args.collect:
                 print(json.dumps(collect(g, s, folder), indent=2))
             else:
-                arm(g, s, cfg, folder, pci=args.pci)
+                arm(g, s, cfg, folder, pci=args.pci, metal=args.metal)
                 print("已部署，下次启动后使用 --collect", folder.name)

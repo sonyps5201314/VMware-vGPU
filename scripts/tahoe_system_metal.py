@@ -360,7 +360,7 @@ def check_session(folder, log, entry, token, count, draws, upload, readback, *, 
 
 
 @contextmanager
-def installed(g, s, base, state):
+def installed(g, s, base, state, *, before_remove=None):
     parent = s.lstat(PARENT)
     check(
         stat.S_ISDIR(parent.st_mode)
@@ -394,6 +394,8 @@ def installed(g, s, base, state):
         g.read("/usr/bin/codesign", "--verify", "--strict", BUNDLE)
         yield
     finally:
+        if before_remove:
+            before_remove()
         wait_node(g, None)
         for path, h in files.items():
             info = s.lstat(path)
