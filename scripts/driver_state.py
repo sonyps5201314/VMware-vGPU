@@ -19,6 +19,42 @@ def identity(lines, bundle_id):
     return str(UUID(ids[0])).upper()
 
 
+def attached_node(roots, nodes, name):
+    def one(records, cls):
+        if isinstance(records, dict):
+            records = [records]
+        matches = [x for x in records if x.get("IOObjectClass") == cls]
+        if len(matches) != 1:
+            raise ValueError(f"无法唯一确定 IORegistry 中的 {cls}")
+        record = matches[0]
+        if record.get("IORegistryEntryName") != cls or record.get("IORegistryEntryID", 0) <= 0:
+            raise ValueError("节点名称或编号无效")
+        return record
+
+    def check_device(record, cls):
+        if (
+            record.get("CFBundleIdentifier") != "local.jk." + cls
+            or record.get("JKWindowSize") != 393216
+            or record.get("JKWindowABI") != 1
+        ):
+            raise ValueError("节点标识或窗口协议不符")
+
+    root = one(roots, "JKVgpuBridge")
+    child = one(root.get("IORegistryEntryChildren", []), name)
+    node = one(nodes, name)
+    check_device(root, "JKVgpuBridge")
+    check_device(node, name)
+    entry = node["IORegistryEntryID"]
+    parent = root["IORegistryEntryID"]
+    if (
+        entry != child["IORegistryEntryID"]
+        or entry == parent
+        or node.get("IOProviderClass") != "JKVgpuBridge"
+    ):
+        raise ValueError("加速器与桥接服务的父子关系不符")
+    return {"class": name, "entry": entry, "parent": parent, "abi": 1, "window": 393216}
+
+
 def load_result(rc, text):
     if rc == 27 and "not approved to load" in text:
         return "awaiting_approval"

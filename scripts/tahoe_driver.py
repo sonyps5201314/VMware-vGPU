@@ -15,7 +15,7 @@ from contextlib import contextmanager, nullcontext
 from datetime import datetime
 
 import paramiko
-from driver_state import decide, identity, load_result, validate_window
+from driver_state import attached_node, decide, identity, load_result, validate_window
 from prepare_tahoe import CACHE, ROOT, check, digest
 from tahoe_probe import preflight
 from tahoe_ssh import command, guest_info, session
@@ -308,6 +308,14 @@ class Guest:
             f'process == "kernel" AND eventMessage CONTAINS "{name}"',
         ).splitlines()[-12:]
 
+    def registry(self, name):
+        def nodes(klass, depth):
+            return plistlib.loads(
+                command(self.ssh, ["/usr/sbin/ioreg", "-a", "-r", "-c", klass, "-d", str(depth)])
+            )
+
+        return attached_node(nodes(BRIDGE, 2), nodes(name, 1), name)
+
 
 def build(guest, sftp, base, name, bundle, files, folder):
     for key, data in files.items():
@@ -595,7 +603,18 @@ def main():
                         )
                     logs = guest.logs(name)
                     report["kernel"] = logs
-                    check(any(marker in s for s in logs), "缺少启动标记")
+                    report["startup_marker"] = any(marker in s for s in logs)
+                    if name in (ACCELERATOR, METAL):
+                        report["registry"] = guest.registry(name)
+                        if name == METAL:
+                            report["baseline_registry"] = guest.registry(ACCELERATOR)
+                            check(
+                                report["baseline_registry"]["entry"] != report["registry"]["entry"],
+                                "新旧加速器重复",
+                            )
+                        write(folder / "progress.json", report)
+                    else:
+                        check(report["startup_marker"], "缺少启动标记")
                     if name == BRIDGE and opts.action != "status":
                         with staging(ssh, sftp) as work:
                             _, rebuilt = build(guest, sftp, work, name, bundle, files, folder)
@@ -619,6 +638,26 @@ def main():
                         )
                         state, after = snapshot(last)
                         check(state == "running" and after == obs, "验收期间驱动状态变化")
+                        if name in (ACCELERATOR, METAL):
+                            check(
+                                report["registry"] == guest.registry(name), "验收期间节点发生变化"
+                            )
+                            metal_report = json.loads(
+                                (ROOT / report["regression"]["metal"]["path"]).read_bytes()
+                            )
+                            case = (
+                                metal_report["iogpu_app"]
+                                if name == METAL
+                                else metal_report["windows"]["accelerator"]
+                            )
+                            port = case["queue"]["accelerator"]
+                            check(
+                                all(
+                                    report["registry"][key] == port[key]
+                                    for key in ("entry", "parent")
+                                ),
+                                "运行时端口与已加载的加速器不符",
+                            )
                     check(preflight(require_media=False) == cfg, "验收期间目标或快照链变化")
                     write(folder / "passed.json", report)
                     print("驱动验收通过", folder, flush=True)

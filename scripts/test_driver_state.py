@@ -4,7 +4,7 @@ import json
 import unittest
 from pathlib import Path
 
-from driver_state import decide, identity, load_result, validate_window
+from driver_state import attached_node, decide, identity, load_result, validate_window
 
 DATA = Path(__file__).resolve().parents[1] / "evidence/2026-12-13/kext-probe"
 NAME = "local.jk.JKLoadProbe"
@@ -15,6 +15,35 @@ def evidence(name):
 
 
 class DriverStateTests(unittest.TestCase):
+    def test_live_attachment_needs_matching_parent_and_properties(self):
+        def node(name, ident):
+            return {
+                "IOObjectClass": name,
+                "IORegistryEntryName": name,
+                "IORegistryEntryID": ident,
+                "CFBundleIdentifier": "local.jk." + name,
+                "JKWindowSize": 393216,
+                "JKWindowABI": 1,
+            }
+
+        name = "JKVgpuMetal"
+        base = node("JKVgpuBridge", 10)
+        current = dict(node(name, 12), IOProviderClass="JKVgpuBridge")
+        base["IORegistryEntryChildren"] = [node("JKVgpuAccelerator", 11), current]
+        self.assertEqual(attached_node([base], current, name)["entry"], 12)
+        for values in (
+            [],
+            [current, current],
+            [dict(current, IORegistryEntryID=13)],
+            [dict(current, JKWindowSize=4096)],
+            [dict(current, IOProviderClass="IOResources")],
+            [dict(current, CFBundleIdentifier="local.jk.JKVgpuAccelerator")],
+        ):
+            with self.assertRaises(ValueError):
+                attached_node(base, values, name)
+        with self.assertRaises(ValueError):
+            attached_node(dict(base, IORegistryEntryChildren=[]), current, name)
+
     def setUp(self):
         self.raw = evidence("mounted-reinstall")
         self.old = self.raw["code-only"]["verified"]["uuid"]
