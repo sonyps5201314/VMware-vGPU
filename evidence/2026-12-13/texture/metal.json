@@ -1,0 +1,219 @@
+{
+  "revision": "72894ea4984742e0cea5bb910824c2c8a0c41b4c",
+  "clean_checkout": true,
+  "reims_revision": "d06718de7bf23fa45668bd84c056a1ec6045c893",
+  "guest": {
+    "ProductName": "macOS",
+    "ProductVersion": "26.7.3",
+    "BuildVersion": "25G342",
+    "arch": "x86_64"
+  },
+  "sdk": "26.5",
+  "host_sha256": "9a0dfaf10739456a370b91f28b888766b81f583286d6e2676f3c23498520e28e",
+  "sources": {
+    "Queue.mm": "6bbba289860e3b832e687a989ea43033ee3985dd9e234f505261c54a4ee5d492",
+    "BundleCheck.m": "8df385819ea1ca045199d05722185c257830e243dc6b3a316cde29a66fe9369e",
+    "Makefile": "9c5a2687c5fd7ba503f5f3db5d66e5ff1b99b1ff12c7e71185b2a9ba263bfda3",
+    "WindowTransport.hpp": "b4f7d3efecdfd63289d59140c10c7bc6a6aab8ae51e37b660410cfc2e6e76168"
+  },
+  "window_headers": {
+    "Window.h": "7864f29161a63e1d0d6e77b265db22c5624e808695acc6e639735a7f7f630d45",
+    "MappedWindow.h": "65266fe590dbabc59c027d783cd6434db397d4fa3fc6e85bb05e5f9901ad392f"
+  },
+  "binaries": {
+    "metal-queue": "8286a6be123c82112e2fffd9c40359dad8fd270af37ba749f95d7ffe53521515",
+    "bundle-check": "cd32307712c2a45e52748a9be39758312b662dd55a8c9353b25e7efd515b44c1",
+    "Reims.bundle/Contents/Info.plist": "573c1f2fca18f70c3311818493247c3a6843cee92554a6ceffce042e476c1a97",
+    "Reims.bundle/Contents/MacOS/reims-graphics": "8d6df167df4a35b780352979b075a53380b844841cf6e7a700529e72d58eecd3",
+    "vgpu-guest": "71fb6d621ab523e8c7854740cb5964d62007ef687b5af71b8532485abaaaf042"
+  },
+  "plugin": {
+    "bundle": "ai.aneesiqbal.reims-graphics",
+    "superclass": "IOGPUMetalDevice",
+    "system_default": 0,
+    "metal_protocol": true,
+    "class": "RgfxMetalDevice",
+    "devices_before": 0,
+    "accelerator": 0,
+    "devices_after": 0
+  },
+  "build_log_sha256": "d75c469b268d5ea7970c54a2fe0de80615f3105080ea3d94b36f46969ec404c9",
+  "transport": {
+    "seed": 58,
+    "guest_to_host": 900563,
+    "guest_to_host_sha256": "7bc6b014445a0aad9bf8c1d3d45f36d5bbdddb323c51a20d101075ab57752476",
+    "host_to_guest": 19167657,
+    "elapsed_sec": 10.90898,
+    "client_log_sha256": "e17361ae55627cc90932628aa93fddb27b961b2e1a602a87c9f315892461ae6c",
+    "host_log_sha256": "c51dd6484cb7deb05d20f7d2dc3beab4aa833e98d6b351e9dee7cd5cbbac9102",
+    "texture_sha256": "2d37834a95183436cec3b664f86474d9d73453931b2c5ca5eaf037be287e35b6",
+    "readback_sha256": "42b0a4efd9bab1aa77a166e316086efd777f2ac03eb79d2de1391e6e497046a4",
+    "events_without_times_sha256": "ba73a84e6ba6238dd54c0c1e48ff810d61e6b9d7c41b544dd523b59a77a59d44",
+    "gpu_ns": 5204288
+  },
+  "queue": {
+    "application": {
+      "rounds": 192,
+      "scheduled": 480,
+      "completed": 480,
+      "checked": 18874368,
+      "gpu_ns": 5204288
+    },
+    "interrupts": {
+      "received": 289
+    },
+    "device": {
+      "commands": 480,
+      "created": 11,
+      "released": 11,
+      "upload": 798848,
+      "readback": 19144320,
+      "bells": 479,
+      "interrupts": 289,
+      "submit_bytes": 80552,
+      "complete_bytes": 23056,
+      "gpu_ns": 5204288
+    },
+    "host": {
+      "buffers": 2,
+      "fences": 8,
+      "submits": 480,
+      "upload": 798848,
+      "readback": 19144320,
+      "gpu_ns": 5204288,
+      "textures": 1,
+      "clears": 8
+    },
+    "texture": {
+      "frames": 96,
+      "unchanged": 15,
+      "upload": 528896,
+      "checked": 6291456,
+      "surface_reads": 96,
+      "clears": 8
+    },
+    "iosurface_sha256": "2d37834a95183436cec3b664f86474d9d73453931b2c5ca5eaf037be287e35b6"
+  },
+  "windows": {
+    "ram": {
+      "queue": {
+        "application": {
+          "rounds": 192,
+          "scheduled": 480,
+          "completed": 480,
+          "checked": 18874368,
+          "gpu_ns": 8262176
+        },
+        "interrupts": {
+          "received": 480
+        },
+        "device": {
+          "commands": 480,
+          "created": 11,
+          "released": 11,
+          "upload": 798848,
+          "readback": 19144320,
+          "bells": 480,
+          "interrupts": 480,
+          "submit_bytes": 80552,
+          "complete_bytes": 23056,
+          "gpu_ns": 8262176
+        },
+        "host": {
+          "buffers": 2,
+          "fences": 8,
+          "submits": 480,
+          "upload": 798848,
+          "readback": 19144320,
+          "gpu_ns": 8262176,
+          "textures": 1,
+          "clears": 8
+        },
+        "texture": {
+          "frames": 96,
+          "unchanged": 15,
+          "upload": 528896,
+          "checked": 6291456,
+          "surface_reads": 96,
+          "clears": 8
+        },
+        "iosurface_sha256": "2d37834a95183436cec3b664f86474d9d73453931b2c5ca5eaf037be287e35b6"
+      },
+      "transport": {
+        "seed": 58,
+        "guest_to_host": 900563,
+        "guest_to_host_sha256": "7bc6b014445a0aad9bf8c1d3d45f36d5bbdddb323c51a20d101075ab57752476",
+        "host_to_guest": 19167657,
+        "elapsed_sec": 7.55284,
+        "client_log_sha256": "8e5322207a5283824abf798b7a159dd25ad97f781872f3fac7104194019dd791",
+        "host_log_sha256": "0d71ef0a07f571e75f7ac01c650a8a6c8288ea0401ce690b6b744911d09fc383",
+        "texture_sha256": "2d37834a95183436cec3b664f86474d9d73453931b2c5ca5eaf037be287e35b6",
+        "readback_sha256": "42b0a4efd9bab1aa77a166e316086efd777f2ac03eb79d2de1391e6e497046a4",
+        "events_without_times_sha256": "ba73a84e6ba6238dd54c0c1e48ff810d61e6b9d7c41b544dd523b59a77a59d44",
+        "gpu_ns": 8262176
+      }
+    },
+    "iokit": {
+      "queue": {
+        "application": {
+          "rounds": 192,
+          "scheduled": 480,
+          "completed": 480,
+          "checked": 18874368,
+          "gpu_ns": 6040928
+        },
+        "interrupts": {
+          "received": 480
+        },
+        "device": {
+          "commands": 480,
+          "created": 11,
+          "released": 11,
+          "upload": 798848,
+          "readback": 19144320,
+          "bells": 480,
+          "interrupts": 480,
+          "submit_bytes": 80552,
+          "complete_bytes": 23056,
+          "gpu_ns": 6040928
+        },
+        "host": {
+          "buffers": 2,
+          "fences": 8,
+          "submits": 480,
+          "upload": 798848,
+          "readback": 19144320,
+          "gpu_ns": 6040928,
+          "textures": 1,
+          "clears": 8
+        },
+        "texture": {
+          "frames": 96,
+          "unchanged": 15,
+          "upload": 528896,
+          "checked": 6291456,
+          "surface_reads": 96,
+          "clears": 8
+        },
+        "iosurface_sha256": "2d37834a95183436cec3b664f86474d9d73453931b2c5ca5eaf037be287e35b6"
+      },
+      "transport": {
+        "seed": 58,
+        "guest_to_host": 900563,
+        "guest_to_host_sha256": "7bc6b014445a0aad9bf8c1d3d45f36d5bbdddb323c51a20d101075ab57752476",
+        "host_to_guest": 19167657,
+        "elapsed_sec": 7.19681,
+        "client_log_sha256": "7daf70e57058dece3212e275e55d43e4a3d318f03913f82d3bddbfe9a8685177",
+        "host_log_sha256": "e02ab1ba1a40757769f1131fad9db030b31e6eb66f8add306d8ead862c9dc76b",
+        "texture_sha256": "2d37834a95183436cec3b664f86474d9d73453931b2c5ca5eaf037be287e35b6",
+        "readback_sha256": "42b0a4efd9bab1aa77a166e316086efd777f2ac03eb79d2de1391e6e497046a4",
+        "events_without_times_sha256": "ba73a84e6ba6238dd54c0c1e48ff810d61e6b9d7c41b544dd523b59a77a59d44",
+        "gpu_ns": 6040928
+      }
+    }
+  },
+  "driver_preflight": {
+    "registered": true,
+    "tested": false
+  }
+}

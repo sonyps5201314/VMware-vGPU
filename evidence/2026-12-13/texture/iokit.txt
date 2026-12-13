@@ -1,0 +1,8 @@
+METAL_IOSURFACE sha256=2d37834a95183436cec3b664f86474d9d73453931b2c5ca5eaf037be287e35b6
+METAL_TEXTURE frames=96 unchanged=15 upload=528896 checked=6291456 surface_reads=96 clears=8
+METAL_QUEUE rounds=192 scheduled=480 completed=480 checked=18874368 gpu_ns=6040928
+METAL_IRQ received=480
+METAL_SERVICE commands=480 created=11 released=11 upload=798848 readback=19144320 bells=480 interrupts=480 submit_bytes=80552 complete_bytes=23056 gpu_ns=6040928
+METAL_WINDOW mode=iokit bytes=393216
+IOKit ABI=1 bytes=393216
+RGFXPASS

@@ -2,7 +2,24 @@
 
 在 Windows Workstation 上验证 macOS 26 客体向独立 Reims 后端提交 Metal 工作的可行性。
 
-**Intel macOS Tahoe 26.7.3（25G342）已通过 JKVgpuBridge 的 384 KiB IOKit 映射完成 384 条原生 Metal 对象的 GPU 填充和拷贝。** 单独的图像回传回归中，309 帧均与 Windows GPU 回读逐字节一致。系统尚未枚举到默认 Metal 设备，WindowServer 加速仍待实现。
+**Intel macOS Tahoe 26.7.3（25G342）已通过 JKVgpuBridge 的 384 KiB IOKit 映射完成 480 条命令，包括私有纹理的局部更新、清屏渲染和 GPU 回读。** 客体应用使用上游 Reims 的 Metal 对象，系统尚未枚举到默认 Metal 设备，WindowServer 加速仍待实现。
+
+## 纹理及 IOSurface 实机核对
+
+在 `72894ea` 的干净构建上，原来的已批准驱动直接通过验收，没有再次申请加载。每条路径用相同的种子 58，先跑 192 轮缓冲区填充与局部拷贝，再创建一张 128×128 的 BGRA8 私有纹理并连续执行 96 帧。驱动、普通内存和双进程三条路径分别收到 480 次调度和 480 次完成，使用的两个缓冲区、八个栅栏、一张纹理均已释放。
+
+| 纹理操作 | 帧数 | 检查内容 |
+|---|---:|---|
+| 整帧上传 | 3 | 完整覆盖纹理，检查所有通道 |
+| 局部上传 | 70 | 右下角单像素、整行、整列和不规则矩形，行距按 256 字节对齐，行尾填入非零字节 |
+| 不上传直接读回 | 15 | 改写客体暂存区后，GPU 纹理仍保留上一帧 |
+| MTLRenderCommandEncoder 清屏 | 8 | 使用清除和保存动作写入颜色附件，随后局部更新必须保留未变区域 |
+
+每条路径的纹理上传量为 528,896 字节，回读量为 6,291,456 字节。Windows 按种子和帧号独立计算期望像素。客体在完成回调里比对 GPU 回读，再由 CPU 逐行复制到同一张 IOSurface 并在只读锁下重新计算 SHA-256。三个 IOSurface 摘要均与对应的 GPU 纹理回读一致。当前清屏没有执行顶点或片元着色器，IOSurface 也尚未交给 WindowServer 合成。
+
+使用下方 `resume --driver bridge --regress` 流程复测。独立的 309 帧图像回传测试也通过，未把它计入上述 96 帧。
+
+[IOKit 客户端日志](evidence/2026-12-13/texture/iokit.txt) · [三条路径的完整记录](evidence/2026-12-13/texture/metal.json) · [驱动状态](evidence/2026-12-13/texture/driver.json) · [Aqua 和图像回归](evidence/2026-12-13/texture/graphics.json) · [Windows 构建](evidence/2026-12-13/texture/windows.json)
 
 ## 桥接驱动实机验收
 
@@ -91,7 +108,7 @@ $driver = @("-X", "utf8", "-u", "scripts/tahoe_driver.py", "--user", "$GuestUser
 | GPU 时间 | Windows 和 macOS 报告的累计值均为 4,407,936 ns，端到端测试用时约 8.28 秒 |
 | 共享环（含尾部填充） | 提交 50,592 字节，完成 18,448 字节，两个环都发生回绕 |
 
-[原生插件和队列结果](evidence/2026-12-13/tahoe-metal/passed.json)、[跨机图像及 Aqua 回归](evidence/2026-12-13/tahoe-metal/graphics.json)、[Windows 构建和回归摘要](evidence/2026-12-13/tahoe-metal/build.json)。`gpu_ns` 是累计命令执行时长，不能用来代表传输延迟或桌面刷新率。当前 RGFX07 只接受每条命令缓冲区内一次填充或一次拷贝，以及上游队列自动附加的栅栏操作。
+[原生插件和队列结果](evidence/2026-12-13/tahoe-metal/passed.json)、[跨机图像及 Aqua 回归](evidence/2026-12-13/tahoe-metal/graphics.json)、[Windows 构建和回归摘要](evidence/2026-12-13/tahoe-metal/build.json)。`gpu_ns` 是累计命令执行时长，不能用来代表传输延迟或桌面刷新率。此早期版本的 RGFX07 只接受每条命令缓冲区内一次填充或一次拷贝，以及上游队列自动附加的栅栏操作。
 
 使用下方 SSH 构建流程准备好 `guest-host` 和 `vgpu-guest` 后，运行以下命令。脚本从固定上游提交导出源码，在测试机的独立临时目录编译，取回产物及哈希，结束后清理远端目录。运行时不需要 sudo。
 
