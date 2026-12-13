@@ -13,6 +13,8 @@ int main(int argc, char **argv) {
 #if JK_SYSTEM_TRIAL
     if (!strcmp(argv[1], "trial"))
         type = JK_PUBLISH_METAL;
+    if (!strcmp(argv[1], "trial-display"))
+        type = JK_PUBLISH_METAL_DISPLAY;
 #endif
     if (!type)
         return 2;
@@ -21,7 +23,7 @@ int main(int argc, char **argv) {
         fprintf(stderr, "CATALOG_MISSING\n");
         return 3;
     }
-    alarm(type == JK_PUBLISH_METAL ? 8 : 90);
+    alarm(type == JK_PUBLISH_METAL || type == JK_PUBLISH_METAL_DISPLAY ? 8 : 90);
     io_connect_t handle = IO_OBJECT_NULL;
     kern_return_t result = IOServiceOpen(service, mach_task_self(), type, &handle);
     IOObjectRelease(service);

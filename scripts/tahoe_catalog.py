@@ -29,7 +29,7 @@ from tahoe_ssh import command, guest_info, session
 from vmnet_metal import package, select_peer
 
 MODES = {"attach": 0x4A4B1000, "iokit": 0x4A4B1001, "display": 0x4A4B1003}
-TRIAL = 0x4A4B1002
+TRIALS = {"trial": 0x4A4B1002, "trial-display": 0x4A4B1004}
 PUBLIC = "JKVgpuPublished"
 
 
@@ -132,7 +132,7 @@ def wait_node(g, mode):
             check(len(present) == 1 and present[0]["IOObjectClass"] == PUBLIC, "临时设备不唯一")
             item = present[0]
             check(
-                item["JKPublicationMode"] == (TRIAL if mode == "trial" else MODES[mode])
+                item["JKPublicationMode"] == (MODES | TRIALS)[mode]
                 and item["IOProviderClass"] == "JKVgpuMetal"
                 and item["JKWindowABI"] == 1
                 and item["JKWindowSize"] == 393216
@@ -140,7 +140,7 @@ def wait_node(g, mode):
                 "临时设备属性错误",
             )
             keys = (item["MetalPluginName"], item["MetalPluginClassName"])
-            expected = ("JKIOGPU", "JKIOGPUDevice") if mode == "trial" else (None, None)
+            expected = ("JKIOGPU", "JKIOGPUDevice") if mode in TRIALS else (None, None)
             check(keys == expected, "系统插件配置不符合模式")
             return item
         check(time.monotonic() < limit, "临时节点未出现或未回收")
@@ -159,7 +159,7 @@ def publication(g, base, mode, state):
         if not first:
             raise RuntimeError("控制连接未开启 " + err.read(384).decode(errors="replace"))
         state["lease"] = fields(first.encode(), b"CATALOG_OPEN")
-        expected = TRIAL if mode == "trial" else MODES[mode]
+        expected = (MODES | TRIALS)[mode]
         check(state["lease"]["mode"] == expected, "控制连接模式错误")
         state["node"] = wait_node(g, mode)
         print(mode, state["node"], flush=True)

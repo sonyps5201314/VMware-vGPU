@@ -69,7 +69,7 @@ IOReturn JKVgpuCatalog::newUserClient(task_t owner, void *security, UInt32 type,
         return kIOReturnBadArgument;
     *handler = nullptr;
     if (type != JK_ATTACH_ONLY && type != JK_PUBLISH_IOKIT && type != JK_PUBLISH_METAL &&
-        type != JK_PUBLISH_DISPLAY)
+        type != JK_PUBLISH_DISPLAY && type != JK_PUBLISH_METAL_DISPLAY)
         return kIOReturnUnsupported;
     if (IOUserClient::clientHasPrivilege(owner, kIOClientPrivilegeAdministrator) != kIOReturnSuccess)
         return kIOReturnNotPrivileged;
@@ -178,7 +178,7 @@ bool JKPublicationClient::publish(IOService *bridge, UInt32 type) {
     if (child && child->init() && child->configure(type) && child->attach(parent)) {
         if (child->start(parent)) {
             device = child;
-            if (type == JK_PUBLISH_DISPLAY && !linkDisplay()) {
+            if ((type == JK_PUBLISH_DISPLAY || type == JK_PUBLISH_METAL_DISPLAY) && !linkDisplay()) {
                 unlinkDisplay();
                 child->terminate();
                 OSSafeReleaseNULL(device);
@@ -221,7 +221,7 @@ bool JKVgpuPublished::configure(UInt32 type) {
         !setProperty("JKPublicationMode", type, 32) ||
         !setProperty(JK_ABI_KEY, JK_ABI, 32) || !setProperty(JK_SIZE_KEY, JK_WINDOW_SIZE, 32))
         return false;
-    return type != JK_PUBLISH_METAL ||
+    return (type != JK_PUBLISH_METAL && type != JK_PUBLISH_METAL_DISPLAY) ||
            (setProperty("MetalPluginName", JK_PLUGIN_NAME) &&
             setProperty("MetalPluginClassName", JK_PLUGIN_CLASS));
 }
