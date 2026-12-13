@@ -33,6 +33,22 @@ $driver = @("-X", "utf8", "-u", "scripts/tahoe_driver.py", "--user", "$GuestUser
 - [客户端](guest-macos/kernel/JKVgpuBridge/WindowCheck.cpp)将普通内存对照和真实 IOKit 映射分开。真实测试必须成功打开服务、映射指定长度的内存、验证初始数据、执行 [96 条 GPU 操作](guest-macos/kernel/JKVgpuBridge/WindowGPU.cpp)、核对 3 MiB 回读并解除映射。缺少服务或映射失败会直接报错，不切换到对照模式。
 - [桥接组件构建和对照结果](evidence/2026-12-13/driver/bridge-build.json)、[首次部署](evidence/2026-12-13/driver/bridge-deploy.json)和[等待阶段记录](evidence/2026-12-13/driver/bridge-wait.json)分别记录了构建检查、系统批准请求和再次连接的状态。[Windows 回归](evidence/2026-12-13/driver/windows.json)已通过。普通内存对照成功不能证明真实映射通过，桥接服务也不等同于系统 Metal 设备。
 
+## 原生 Metal 队列与 384 KiB 窗口
+
+在 `92c9e92` 上，应用和后台工作线程可以在同一个 384 KiB 窗口中交换命令。客户端直接把上游 RgfxRingWriter、RgfxReplyReader 和两个 MTLBuffer 的内容放进窗口。后台线程从提交环读取命令，将命令和源数据传给 Windows，在目标数据写回后再发布完成记录。完成线程只在完成环已请求通知时接收唤醒。窗口索引沿用 [Window.h](guest-macos/kernel/JKVgpuBridge/Window.h)，跨机的对象编号和逻辑偏移沿用 RGFX07。
+
+| 路径 | 窗口来源 | 验收情况 |
+|---|---|---|
+| 双进程基准 | 进程共享的文件映射 | 384 次调度、384 次完成，全部通过 |
+| 单进程普通内存对照 | 384 KiB 进程内存 | 384 次调度、384 次完成，全部通过 |
+| 单进程 IOKit | JKVgpuBridge 的 IOConnectMapMemory64 映射 | 检查时服务未注册，程序返回 3，未发出 GPU 数据 |
+
+每条可运行的路径都用了同一随机种子，校验 192 轮填充及局部拷贝。两条已通过的路径，提交的 337,199 字节、回读的 12,852,864 字节和去掉 GPU 时间戳的完成事件分别具有相同的 SHA-256。[回传校验程序](scripts/metal_readback.py)独立检查事件顺序、对象、时间、每一段像素数据和清理回执。一次整套回归中双进程耗时 4.282 秒，普通内存对照耗时 9.793 秒，单次结果不适合作为性能结论。
+
+使用 `tahoe_driver.py resume --driver bridge --regress` 并补齐账户和主机指纹参数，桥接驱动验收通过后，Metal 测试还会要求第三条路径通过同样的比对。单独运行 `tahoe_metal.py` 默认只测试前两条路径，加 `--iokit` 可强制要求第三条。两种单进程模式共用 [WindowTransport.hpp](guest-metal/WindowTransport.hpp)，真实映射不会回退到普通内存，只有解除映射并关闭连接成功才写出通过标记。更新用户态客户端后复核了 kext 和 Info.plist，二者均与已提交审批的构建相同。
+
+[Metal 对照及驱动预检](evidence/2026-12-13/metal-window/metal.json) · [图形回读和 Aqua 结果](evidence/2026-12-13/metal-window/graphics.json) · [驱动任务记录](evidence/2026-12-13/metal-window/probe.json) · [宿主端回归](evidence/2026-12-13/metal-window/windows.json)
+
 ## 原生 Metal 对象与设备服务
 
 `0c0e78f` 使用客体自己的 Apple Clang 和系统框架，分别构建两个 macOS 程序和一个插件。两个程序运行在不同进程中。
