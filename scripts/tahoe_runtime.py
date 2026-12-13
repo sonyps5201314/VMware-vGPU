@@ -14,6 +14,7 @@ INITIAL = CACHE / "tahoe-first-boot" / "initial"
 MEDIA = ("Tahoe-Recovery.vmdk", "Tahoe-Recovery-flat.vmdk", "Tahoe-Client.iso")
 DISKS = {"sata0:0.filename":"macos.vmdk", "sata0:1.filename":"Tahoe-Recovery.vmdk",
          "sata0:2.filename":"Tahoe-Client.iso", "usb_xhci:0.filename":"opencore.vmdk"}
+OFFLINE = {**DISKS, "sata0:1.filename":"Tahoe-26.7.3-25G342.vmdk", "sata0:2.filename":"Tahoe-Probe.iso"}
 
 
 def settings(vmx):
@@ -25,7 +26,9 @@ def settings(vmx):
     check(config.get("displayname") == NAME and config.get("firmware") == "efi", "测试机身份不符")
     drives = {k:v for k,v in config.items() if re.fullmatch(
         r"(?:(?:sata|scsi|ide|nvme)\d+|usb_xhci\d*):\d+\.filename",k)}
-    check(drives == DISKS, "接入磁盘与初始测试机不一致，停止自动操作")
+    check(drives in (DISKS, OFFLINE), "出现未登记的磁盘组合，停止自动操作")
+    check(config.get("sata0:1.mode") == "independent-nonpersistent", "安装盘必须使用非持久模式")
+    check(config.get("sata0:2.devicetype") == "cdrom-image", "客户端必须是光盘")
     return config
 
 
@@ -38,6 +41,15 @@ def vm_list():
 def status():
     vmx = VM / "macos.vmx"
     cfg = settings(vmx.read_text(encoding="utf-8-sig"))
+    profile = OFFLINE if cfg["sata0:1.filename"] == OFFLINE["sata0:1.filename"] else DISKS
+    if profile == OFFLINE:
+        descriptor = VM / profile["sata0:1.filename"]
+        image = descriptor.with_suffix(".img")
+        report = json.loads(descriptor.with_suffix(".json").read_bytes())
+        check(digest(descriptor) == report["descriptor_sha256"], "离线盘描述已变化")
+        check(image.stat().st_size == report["image_bytes"], "离线镜像长度不符")
+        check(digest(VM/profile["sata0:2.filename"]) == digest(CACHE/"Tahoe-Probe.iso"),
+              "离线测试光盘与本次构建不同")
     for name in (*TEMPLATE, *MEDIA):
         file = VM / name
         check(file.is_file() and file.resolve().parent == VM.resolve(),f"不是本机独立文件 {name}")
@@ -56,7 +68,7 @@ def status():
     log = (VM / "vmware.log").read_text(encoding="utf-8",errors="replace")
     efi = [x.split("Guest: ",1)[1] for x in log.splitlines() if "Guest: About to do EFI boot:" in x]
     check(efi, "未找到固件引导记录")
-    return dict(vm=NAME, running=vmx in paths, total_running=len(paths), disks=DISKS,
+    return dict(vm=NAME, running=vmx in paths, total_running=len(paths), disks=profile,
                 boot=efi, disk_bytes=(VM/"macos.vmdk").stat().st_size,
                 host_free_bytes=shutil.disk_usage(VM).free,
                 vmx_hash=hashlib.sha256(vmx.read_bytes()).hexdigest(),

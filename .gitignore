@@ -1,8 +1,10 @@
 /.codegraph/
 /artifacts/
 /target/
+/offline-media/target/
 /OC4VM/
 /reims-vgpu/
+/reims-util/
 /metal2vulkan/
 /open-vm-tools/
 **/__pycache__/

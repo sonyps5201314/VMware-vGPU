@@ -77,7 +77,33 @@ python -X utf8 scripts\prepare_tahoe.py --verify
 
 本机已在 `F:\Virtual Machines\VMware-vGPU-Tahoe26` 建好测试机，不要重复创建。已经先建虚拟机的情况下，可用 `--attach-client` 在首次开机前将客户端光盘挂到 SATA 0:2。系统盘为模板的 500 GiB 稀疏盘，容量会随写入增长。恢复盘在 SATA 0:1，OpenCore 由模板的虚拟 USB 磁盘加载。恢复环境为 26.6.2 (25G83)，[Apple 公布的 26.7.3](https://support.apple.com/en-us/149719) 晚于该恢复版本。最终系统版本须以安装后的 sw_vers 和 Apple 更新目录为准。安装环境需符合[苹果 Tahoe 使用许可](https://www.apple.com/legal/sla/docs/macOSTahoe.pdf)。
 
-安装后，宿主单次验证程序可在指定的 VMnet 私有 IPv4 地址和端口监听，连接后停止监听。只在隔离测试网使用，程序不提供联网服务身份认证，不自动更改防火墙。客体从光盘打开 Terminal 执行下列命令，使用对应的宿主 VMnet 地址替换示例地址。光盘不可执行时把客户端复制到当前用户的目录，核验摘要后运行。
+### 完整包和离线安装盘
+
+Windows 侧从 [Apple 软件更新服务器](https://swcdn.apple.com/content/downloads/02/21/142-54128-A_OWMUBNYT6S/xlorkwl2msc8dgn34ayr8dk2jm8xka68z3/InstallAssistant.pkg) 下载 Intel Tahoe 26.7.3（25G342，产品号 142-54128）。[下载器](scripts/fetch_full.py) 支持分段续传，重复执行会检查已有分块。已预分配的文件大小不能用来判断进度。每块都要通过 Apple 完整性清单中的 SHA-256，整包回读时还核对 XAR 目录摘要。镜像版本和清单摘要固定，分块一致性检查不代替 macOS 对安装包签名的验证。
+
+[制盘工具](offline-media/src/main.rs) 复用 [reims-util 的 GPT、HFS+ 和 FAT32 实现](https://github.com/steelbrain/reims-util#offline-installers)。需要先按上文准备 OC4VM 和恢复环境。已有其他下载任务时不要重复启动主任务。以下命令只在目标机目录中新建镜像及描述文件，不改变开机配置。
+
+```powershell
+& ".\scripts\bootstrap.ps1"
+python -X utf8 scripts\fetch_full.py --workers 16
+cargo build --locked --release --manifest-path offline-media/Cargo.toml --target-dir target/media
+python -X utf8 scripts\offline_media.py
+python -X utf8 scripts\offline_media.py --verify
+```
+
+安装介质由同目录下的 `Tahoe-26.7.3-25G342.vmdk` 和 `.img` 组成。前者描述磁盘，后者保存 GPT、HFS+ 安装卷和 FAT32 恢复卷。镜像内的安装包与 BaseSystem.dmg 会逐块回读，另用 Python 解析主备 GPT、HFS+ 目录和 FAT32 簇链，用 VMware 检查磁盘链。可选的 `python -X utf8 scripts\boot_check.py` 创建一台单独的、无网卡和系统盘的试引导机，使用相同的恢复环境和小型 HFS+ 卷，不含完整安装包。启动它只能验证引导与挂载。
+
+使用完整盘时，先运行 `& ".\scripts\build-guest.ps1" -Finder` 生成双击版客户端光盘。在新 Tahoe 测试机正常关机、没有挂起状态和活动锁时，运行 `python -X utf8 scripts\attach_offline.py` 检查，追加 `--apply` 备份配置并切换 SATA 0:1 和 0:2。原来的安装介质仍保留。禁止在其他机器或有数据的磁盘上使用该流程。
+
+OpenCore 启动后，恢复工具的“重新安装”选项走联网流程。离线安装需在本次已同意 [Tahoe 许可](https://www.apple.com/legal/sla/docs/macOSTahoe.pdf) 的测试机上，从恢复环境的“实用工具 → 终端”运行以下命令。请先确认目标是这台新机的空 APFS 宗卷 `Macintosh HD`。[脚本](offline-media/install-macos.sh) 不会抹盘，不会自动选择其他卷，会调用 Apple 的 installer 和 startosinstall，准备完成后将重启。
+
+```sh
+sh /Volumes/Installer/install-macos.sh
+```
+
+### 客体图形验证
+
+安装后，宿主单次验证程序可在指定的 VMnet 私有 IPv4 地址和端口监听，连接后停止监听。只在隔离测试网使用，程序不提供联网服务身份认证，不自动更改防火墙。双击版光盘在 Finder 中打开 VMware vGPU.app，弹窗分别报告系统版本、系统 Metal 设备与外部 Reims 的执行结果。若使用命令行版光盘，客体从光盘打开 Terminal 执行下列命令，使用对应的宿主 VMnet 地址替换示例地址。光盘不可执行时把客户端复制到当前用户的目录，核验摘要后运行。
 
 ```powershell
 & ".\target\release\guest-host.exe" 53 --listen "192.168.100.1:43726"

@@ -38,6 +38,9 @@ try {
     }
     if ($LASTEXITCODE) { throw '客体介质生成或回读失败' }
 } finally {
-    foreach ($name in $old.Keys) { [Environment]::SetEnvironmentVariable($name, $old[$name]) }
+    foreach ($name in $old.Keys) {
+        if ($null -eq $old[$name]) { Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue }
+        else { [Environment]::SetEnvironmentVariable($name, $old[$name]) }
+    }
     Pop-Location
 }

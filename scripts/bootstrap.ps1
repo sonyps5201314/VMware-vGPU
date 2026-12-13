@@ -2,6 +2,7 @@ $ErrorActionPreference = 'Stop'
 $repos = [ordered]@{
     'DrDonk/OC4VM'             = 'd96aa006be696b70adaf2025e3289e52a4f1a709'
     'steelbrain/reims-vgpu'    = 'd06718de7bf23fa45668bd84c056a1ec6045c893'
+    'steelbrain/reims-util'    = '92ec95fa5cb351613c4505627c5076e0163a9884'
     'steelbrain/metal2vulkan'  = 'be289d6d80ebe0f837402283ef1805ba4ab09677'
     'vmware/open-vm-tools'     = 'ec3aeb7d90dcbb04604110f1c7a0ee60c7061cb0'
 }

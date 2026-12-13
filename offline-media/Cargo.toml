@@ -1,0 +1,12 @@
+[package]
+name = "tahoe-media"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+anyhow = "1.0"
+crc32fast = "1.5"
+getrandom = "0.4"
+serde = {version = "1",features=["derive"]}
+sha2 = "0.10"
