@@ -13,8 +13,8 @@ use std::{
 };
 use zerocopy::{FromBytes, IntoBytes};
 
-const CONTEXT: u32 = 2;
-const QUEUE: u64 = ((CONTEXT as u64) << RGFX_CONTEXT_OBJ_ID_SHIFT) + 1;
+pub const CONTEXT: u32 = 2;
+pub const QUEUE: u64 = ((CONTEXT as u64) << RGFX_CONTEXT_OBJ_ID_SHIFT) + 1;
 const HEADER: u64 = RGFX_RING_HEADER_SIZE as u64;
 const CONSUMER: u64 = std::mem::offset_of!(RgfxRingHeader, consumer) as u64;
 const COMPLETED: u64 = std::mem::offset_of!(RgfxRingHeader, completed_seqno) as u64;
@@ -31,7 +31,7 @@ pub fn require(ok: bool, msg: &'static str) -> Result<()> {
 }
 
 #[derive(Clone, Copy)]
-pub struct Ring(u64, u32);
+pub struct Ring(pub u64, pub u32);
 
 impl Ring {
     fn counters(self, region: &Region) -> Result<(u64, u64)> {
@@ -126,17 +126,24 @@ impl Ring {
     }
 }
 
-struct Forward(mpsc::Sender<(CompletionPoster, Vec<u8>)>);
+struct Forward {
+    pending: mpsc::Sender<(CompletionPoster, Vec<u8>)>,
+    notify: Box<dyn Fn() + Send + Sync>,
+    interrupt: Box<dyn Fn() + Send + Sync>,
+}
 impl Host for Forward {
-    fn raise_interrupt(&self, _: u32) {}
+    fn raise_interrupt(&self, _: u32) {
+        (self.interrupt)();
+    }
     fn command_buffer(
         &self,
         poster: &CompletionPoster,
         msg: Vec<u8>,
         _: &mut reims_vgpu_graphics::QueueClaim<'_>,
     ) {
-        if poster.queue_obj_id() == Some(QUEUE) {
-            let _ = self.0.send((poster.clone(), msg));
+        if poster.queue_obj_id() == Some(QUEUE) && self.pending.send((poster.clone(), msg)).is_ok()
+        {
+            (self.notify)();
         }
     }
 }
@@ -157,6 +164,36 @@ fn header<T>(kind: u32, seqno: u64) -> RgfxMsgHeader {
 
 impl Backend {
     pub fn new(region: Arc<Region>) -> Result<Self> {
+        let create = RgfxQueueCreate {
+            header: header::<RgfxQueueCreate>(RGFX_CMD_QUEUE_CREATE, 3),
+            obj_id: QUEUE,
+            submit_offset: SUBMIT.0,
+            complete_offset: COMPLETE.0,
+            submit_data_size: SUBMIT.1,
+            complete_data_size: COMPLETE.1,
+            priority: 0,
+            vector: 3,
+        };
+        Self::open(region, create, || {}, || {})
+    }
+
+    pub fn open(
+        region: Arc<Region>,
+        mut create: RgfxQueueCreate,
+        notify: impl Fn() + Send + Sync + 'static,
+        interrupt: impl Fn() + Send + Sync + 'static,
+    ) -> Result<Self> {
+        require(
+            create.header.r#type == RGFX_CMD_QUEUE_CREATE
+                && create.header.size as usize == size_of::<RgfxQueueCreate>()
+                && create.obj_id == QUEUE
+                && (create.submit_offset, create.submit_data_size) == (SUBMIT.0, SUBMIT.1)
+                && (create.complete_offset, create.complete_data_size) == (COMPLETE.0, COMPLETE.1)
+                && create.priority == 0
+                && matches!(create.vector, 0 | 3),
+            "队列创建请求与共享区不匹配",
+        )?;
+        create.header.seqno = 3;
         let (tx, pending) = mpsc::channel();
         let screen = FixedScreen(Mode {
             width: 128,
@@ -164,7 +201,12 @@ impl Backend {
             refresh_mhz: 60000,
             scale_120ths: 120,
         });
-        let device = Device::new(region.clone(), Box::new(Forward(tx)), Box::new(screen))
+        let host = Forward {
+            pending: tx,
+            notify: Box::new(notify),
+            interrupt: Box::new(interrupt),
+        };
+        let device = Device::new(region.clone(), Box::new(host), Box::new(screen))
             .ok_or_else(|| Error::other("Reims 设备初始化失败"))?;
         require(
             device.mmio_read(RGFX_REG_MAGIC.into()) == RGFX_MAGIC
@@ -182,16 +224,6 @@ impl Backend {
             };
             CONTROL.push(&region, grant.as_bytes())?;
         }
-        let create = RgfxQueueCreate {
-            header: header::<RgfxQueueCreate>(RGFX_CMD_QUEUE_CREATE, 3),
-            obj_id: QUEUE,
-            submit_offset: SUBMIT.0,
-            complete_offset: COMPLETE.0,
-            submit_data_size: SUBMIT.1,
-            complete_data_size: COMPLETE.1,
-            priority: 0,
-            vector: 3,
-        };
         CONTROL.push(&region, create.as_bytes())?;
         let backend = Self {
             device,
@@ -212,8 +244,18 @@ impl Backend {
     }
 
     pub fn take(&self, seq: u64) -> Result<(CompletionPoster, Vec<u8>)> {
+        self.kick();
+        let (poster, msg, cb) = self.receive(seq)?;
+        require(cb == 200 + seq, "图形探针提交对象不符")?;
+        Ok((poster, msg))
+    }
+
+    pub fn kick(&self) {
         self.device
             .mmio_write(RGFX_REG_DOORBELL.into(), SUBMIT.0 as u32);
+    }
+
+    pub fn receive(&self, seq: u64) -> Result<(CompletionPoster, Vec<u8>, u64)> {
         let (poster, msg) = self
             .pending
             .recv_timeout(Duration::from_secs(5))
@@ -223,7 +265,6 @@ impl Backend {
         if cb.header.r#type != RGFX_CMD_COMMAND_BUFFER
             || cb.header.seqno != seq
             || cb.queue_obj_id != QUEUE
-            || cb.cb_obj_id != 200 + seq
             || cb.op_bytes != ops.len() as u64
             || cb.header.size as usize != msg.len()
         {
@@ -232,7 +273,7 @@ impl Backend {
                 msg.len()
             )));
         }
-        Ok((poster, msg))
+        Ok((poster, msg, cb.cb_obj_id))
     }
 
     pub fn close(self, seq: u64) -> Result<(u64, u64)> {

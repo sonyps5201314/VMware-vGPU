@@ -14,6 +14,12 @@ mod link;
 mod macos;
 #[cfg(target_os = "macos")]
 mod mapped;
+#[cfg(target_os = "macos")]
+#[path = "metal/service.rs"]
+mod metal;
+#[cfg(target_os = "macos")]
+#[path = "../../guest-wire/metal.rs"]
+mod metal_wire;
 #[path = "../../guest-wire/packet.rs"]
 mod packet;
 #[path = "../../guest-wire/region.rs"]
@@ -42,8 +48,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .nth(1)
         .ok_or("请指定宿主的 VMnet IPv4 地址及端口")?;
     #[cfg(target_os = "macos")]
-    if target == "--mapped" {
-        return Ok(mapped::serve()?);
+    if matches!(target.as_str(), "--mapped" | "--metal-queue") {
+        return Ok(mapped::serve(target == "--metal-queue")?);
     }
     let mut args = std::env::args_os().skip(2);
     let source = args.next();

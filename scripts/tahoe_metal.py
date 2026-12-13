@@ -1,0 +1,239 @@
+"""在临时目录构建 Reims 原生 Metal 对象和插件，在独立进程中验收队列与系统枚举。"""
+
+import argparse
+import json
+import re
+import shlex
+import stat
+import subprocess
+import tarfile
+from datetime import datetime
+
+from client_test import HOST
+from guest_iso import verify_macho
+from prepare_tahoe import CACHE, ROOT, check, digest
+from ssh_graphics import BIN, exchange
+from tahoe_probe import preflight
+from tahoe_ssh import command, guest_info, session
+
+REV = "d06718de7bf23fa45668bd84c056a1ec6045c893"
+UPSTREAM = ROOT / "reims-vgpu"
+WRAPPERS = ("Queue.mm", "BundleCheck.m", "Makefile")
+HEADERS = (
+    "UserClientABI",
+    "DeviceName",
+    "DeferCarry",
+    "SurfaceRefill",
+    "QueuePublish",
+    "BlockTable",
+    "RegionMapping",
+    "SurfaceBlocks",
+    "SurfaceCaches",
+    "WindowSpans",
+)
+
+
+def archive(path):
+    paths = [
+        "guest/bundle/Makefile",
+        "guest/bundle/Info.plist",
+        "guest/bundle/src",
+        "crates/reims-vgpu-graphics/include",
+        *(f"guest/kext/src/Rgfx{name}.hpp" for name in HEADERS),
+    ]
+    check(
+        subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=UPSTREAM, text=True).strip()
+        == REV,
+        "上游版本已变化",
+    )
+    subprocess.run(
+        ["git", "archive", "--format=tar", "-o", path, REV, "--", *paths], cwd=UPSTREAM, check=True
+    )
+    with tarfile.open(path, "a") as tar:
+        for name in WRAPPERS:
+            dest = "vgpu.mk" if name == "Makefile" else name
+            tar.add(ROOT / "guest-metal" / name, "guest/bundle/" + dest, recursive=False)
+        check(all(m.isfile() or m.isdir() for m in tar.getmembers()), "构建包中出现意外文件类型")
+
+
+def cleanup(sftp, base):
+    check(re.fullmatch(r"/private/tmp/vgpu-metal-[a-zA-Z0-9]{8}", base), "拒绝清理非测试目录")
+
+    def remove(path):
+        check(stat.S_ISDIR(sftp.lstat(path).st_mode), "临时目录已变化")
+        for entry in sftp.listdir_attr(path):
+            check(
+                "/" not in entry.filename and entry.filename not in (".", ".."),
+                "临时目录内文件名异常",
+            )
+            item = path + "/" + entry.filename
+            if stat.S_ISDIR(entry.st_mode):
+                remove(item)
+            else:
+                sftp.remove(item)
+        sftp.rmdir(path)
+
+    remove(base)
+
+
+def counters(path, prefix):
+    lines = [
+        line
+        for line in path.read_text(encoding="utf8", errors="replace").splitlines()
+        if line.startswith(prefix + " ")
+    ]
+    check(len(lines) == 1, f"{prefix} 计数缺失或重复")
+    return {k: int(v) for k, v in re.findall(r"(\w+)=(\d+)", lines[0])}
+
+
+def ring_bytes(size, lengths):
+    total = 0
+    for n in lengths:
+        tail = size - total % size
+        total += n + (tail if tail < n else 0)
+    return total
+
+
+def validate(run):
+    log = run / "client.log"
+    pids = counters(log, "REIMS_PROCESSES")
+    check(pids["device"] != pids["client"], "进程未分离")
+    app = counters(log, "METAL_QUEUE")
+    irq = counters(log, "METAL_IRQ")
+    service = counters(log, "METAL_SERVICE")
+    remote = counters(run / "host.log", "RGFX07")
+    rounds = 192
+    submitted = rounds * 2
+    copied = sum(1024 + i * 4 for i in range(rounds))
+    readback = copied + 65536 * rounds
+    check(
+        app["rounds"] == rounds
+        and app["checked"] == rounds * 65536
+        and app["scheduled"] == app["completed"] == submitted,
+        "Metal 回调或读回计数不符",
+    )
+    check(
+        remote["buffers"] == 2
+        and remote["fences"] == 8
+        and remote["submits"] == service["commands"] == submitted,
+        "宿主对象或提交计数不符",
+    )
+    check(
+        service["created"] == service["released"] == 10 and service["bells"] > 0,
+        "对象未清空或未收到门铃",
+    )
+    check(0 < service["interrupts"] == irq["received"], "完成线程接收的中断计数不符")
+    check(
+        remote["upload"] == service["upload"] == copied
+        and remote["readback"] == service["readback"] == readback,
+        "跨机数据量不符",
+    )
+    check(
+        remote["gpu_ns"] == service["gpu_ns"] > 0
+        and abs(remote["gpu_ns"] - app["gpu_ns"]) <= submitted,
+        "Metal 完成时间与宿主 GPU 不符",
+    )
+    commands = [(112 if i % 2 == 0 else 120) + (16 if i >= 8 else 0) for i in range(submitted)]
+    check(
+        service["submit_bytes"] == ring_bytes(32768, commands)
+        and service["complete_bytes"] == ring_bytes(16384, [48] * submitted),
+        "共享队列累计字节不符",
+    )
+    return {"application": app, "interrupts": irq, "device": service, "host": remote}
+
+
+def build(ssh, sftp, base, folder):
+    dest = base + "/guest/bundle"
+    src = folder / "sources.tar"
+    archive(src)
+    sftp.put(str(src), base + "/sources.tar")
+
+    def sha(path):
+        return command(ssh, ["/usr/bin/shasum", "-a", "256", path]).decode().split()[0]
+
+    check(sha(base + "/sources.tar") == digest(src), "构建包摘要不符")
+    command(ssh, ["/usr/bin/tar", "-xf", base + "/sources.tar", "-C", base])
+    make = ["/usr/bin/make", "-C", dest, "-f", "vgpu.mk", "-j", "4", "vgpu-metal"]
+    stdin, output, _ = ssh.exec_command(shlex.join(make) + " 2>&1", timeout=300)
+    stdin.close()
+    with (folder / "make.log").open("xb") as log:
+        while chunk := output.read(16384):
+            log.write(chunk)
+    check(output.channel.recv_exit_status() == 0, f"客体构建失败，见 {folder}")
+    binaries = {}
+    out = dest + "/build/"
+    for name in [
+        "metal-queue",
+        "bundle-check",
+        "Reims.bundle/Contents/Info.plist",
+        "Reims.bundle/Contents/MacOS/reims-graphics",
+    ]:
+        path = folder / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        sftp.get(out + name, str(path))
+        binaries[name] = digest(path)
+        check(sha(out + name) == binaries[name], "取回的构建产物摘要不符")
+    exe = BIN / "vgpu-guest"
+    verify_macho(exe.read_bytes())
+    sftp.put(str(exe), out + "vgpu-guest")
+    sftp.chmod(out + "vgpu-guest", 0o700)
+    check(sha(out + "vgpu-guest") == digest(exe), "设备服务摘要不符")
+    binaries["vgpu-guest"] = digest(exe)
+    plugin = json.loads(command(ssh, [out + "bundle-check", out + "Reims.bundle"]))
+    check(
+        plugin["class"] == "RgfxMetalDevice"
+        and plugin["superclass"] == "IOGPUMetalDevice"
+        and plugin["metal_protocol"],
+        "插件主类不符",
+    )
+    print("bundle", plugin, flush=True)
+    return out + "vgpu-guest", binaries, plugin
+
+
+def exercise(ssh, cfg):
+    folder = CACHE / datetime.now().strftime("tahoe-metal-%Y%m%d-%H%M%S-%f")
+    folder.mkdir()
+    print(folder, flush=True)
+    report = {
+        "revision": subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
+        ).strip(),
+        "clean_checkout": not subprocess.check_output(
+            ["git", "status", "--porcelain"], cwd=ROOT
+        ).strip(),
+        "reims_revision": REV,
+        "guest": guest_info(ssh),
+        "sdk": command(ssh, ["/usr/bin/xcrun", "--sdk", "macosx", "--show-sdk-version"])
+        .decode()
+        .strip(),
+        "host_sha256": digest(HOST),
+        "sources": {name: digest(ROOT / "guest-metal" / name) for name in WRAPPERS},
+    }
+    base = (
+        command(ssh, ["/usr/bin/mktemp", "-d", "/private/tmp/vgpu-metal-XXXXXXXX"]).decode().strip()
+    )
+    check(re.fullmatch(r"/private/tmp/vgpu-metal-[a-zA-Z0-9]{8}", base), "临时目录异常")
+    with ssh.open_sftp() as sftp:
+        try:
+            exe, report["binaries"], report["plugin"] = build(ssh, sftp, base, folder)
+            report["build_log_sha256"] = digest(folder / "make.log")
+            report["transport"] = exchange(ssh, folder / "queue", exe, [], mode="--metal-queue")
+            report["queue"] = validate(folder / "queue")
+            print(report["queue"], flush=True)
+        finally:
+            cleanup(sftp, base)
+    check(preflight(require_media=False) == cfg, "测试期间网络、进程或磁盘链变化")
+    (folder / "passed.json").write_text(
+        json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf8", newline="\n"
+    )
+    print("Metal 原生队列验收通过", folder, flush=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--user", required=True)
+    parser.add_argument("--host-key", required=True)
+    options = parser.parse_args()
+    config = preflight(require_media=False)
+    with session(config, options.user, options.host_key) as client:
+        exercise(client, config)

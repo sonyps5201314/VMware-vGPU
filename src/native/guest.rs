@@ -2,6 +2,8 @@ use super::render::draw;
 use super::*;
 use std::io::{Read, Write};
 mod buffers;
+#[path = "../../guest-wire/metal.rs"]
+mod metal_wire;
 mod queues;
 #[path = "../../guest-wire/region.rs"]
 mod region;
@@ -73,8 +75,8 @@ impl Native {
         if &hello == b"RGFX04\n" {
             return self.serve_queues(input, output, seed);
         }
-        if &hello == b"RGFX05\n" {
-            return self.serve_buffers(input, output, seed);
+        if &hello == b"RGFX05\n" || &hello == b"RGFX07\n" {
+            return self.serve_buffers(input, output, seed, &hello == b"RGFX07\n");
         }
         let mut ring = self.setup_queue(0)?;
         let return_pixels = &hello == b"RGFX06\n";

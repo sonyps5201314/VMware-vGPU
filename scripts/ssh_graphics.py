@@ -105,7 +105,7 @@ def aqua_check(ssh, sftp, base):
             sftp.rmdir(d)
 
 
-def exchange(ssh, folder, exe, args, capture=False, *, mapped=False):
+def exchange(ssh, folder, exe, args, capture=False, *, mode="--stdio"):
     folder.mkdir()
     seed = secrets.randbelow(127) + 1
     env = os.environ.copy()
@@ -151,7 +151,7 @@ def exchange(ssh, folder, exe, args, capture=False, *, mapped=False):
         start = time.monotonic()
         with ThreadPoolExecutor(max_workers=3) as pool:
             try:
-                chan.exec_command(shlex.join([exe, "--mapped" if mapped else "--stdio", *args]))
+                chan.exec_command(shlex.join([exe, mode, *args]))
                 up = pool.submit(guest_to_host)
                 down = pool.submit(host_to_guest)
                 err = pool.submit(diagnostics)
@@ -287,7 +287,7 @@ def graphics(ssh, sftp, folder, base, generated):
             "客体长序列输入不同",
         )
         args.append(base + "/input.bgra")
-    stats = exchange(ssh, sub, base + "/vgpu-guest", args, True, mapped=True)
+    stats = exchange(ssh, sub, base + "/vgpu-guest", args, True, mode="--mapped")
     stats["device"] = check_mapped(sub / "client.log", ranges)
     if generated:
         path.rename(sub / "source.bgra")

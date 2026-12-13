@@ -12,6 +12,9 @@ struct Pool {
 
 impl Pool {
     fn allocate(&mut self, len: u64) -> Result<(u64, u64, bool)> {
+        self.allocate_named(len, None)
+    }
+    fn allocate_named(&mut self, len: u64, object: Option<u64>) -> Result<(u64, u64, bool)> {
         if len == 0 || len > SIZE as u64 {
             return Err("缓冲区长度无效".into());
         }
@@ -21,7 +24,7 @@ impl Pool {
             .position(Option::is_none)
             .ok_or("本连接的缓冲区已用完")?;
         self.serial += 1;
-        let id = QUEUE + 0x10000 + self.serial;
+        let id = object.unwrap_or(QUEUE + 0x10000 + self.serial);
         self.slots[lane] = Some((id, len));
         let fresh = lane >= self.granted;
         self.granted = self.granted.max(lane + 1);
@@ -130,14 +133,20 @@ impl Native {
         self.control_post(RGFX_CMD_BUFFER_OVER_HOST_MEMORY, &b.as_bytes()[16..])
     }
 
-    fn submit_blit(&self, ring: &mut Ring, data: &[u8], out: &mut impl Write) -> Result<()> {
+    fn submit_blit(
+        &self,
+        ring: &mut Ring,
+        data: &[u8],
+        out: &mut impl Write,
+        native_id: Option<u64>,
+    ) -> Result<()> {
         self.post(ring, RGFX_CMD_COMMAND_BUFFER, &data[16..])?;
         let mut submitted = false;
         loop {
             let message = self.receive(ring)?;
             let (h, _) = RgfxMsgHeader::read_from_prefix(&message).map_err(|_| "缺少事件头")?;
             match h.r#type {
-                RGFX_EVT_CB_SUBMITTED if !submitted => {
+                RGFX_EVT_CB_SUBMITTED if !submitted && native_id.is_none() => {
                     let ack =
                         RgfxCbSubmitted::read_from_bytes(&message).map_err(|_| "提交事件错误")?;
                     if ack.cb_obj_id != 200 + ring.seq {
@@ -146,10 +155,10 @@ impl Native {
                     submitted = true;
                 }
                 RGFX_EVT_CB_SCHEDULED => continue,
-                RGFX_EVT_CB_COMPLETE if submitted => {
+                RGFX_EVT_CB_COMPLETE if submitted || native_id.is_some() => {
                     let done =
                         RgfxCbComplete::read_from_bytes(&message).map_err(|_| "完成事件错误")?;
-                    if done.cb_obj_id != 200 + ring.seq
+                    if done.cb_obj_id != native_id.unwrap_or(200 + ring.seq)
                         || done.status != RGFX_CB_OK
                         || done.error_code != 0
                         || done.gpu_end_ns < done.gpu_start_ns
@@ -171,8 +180,12 @@ impl Native {
         input: &mut impl Read,
         out: &mut impl Write,
         seed: u8,
+        metal: bool,
     ) -> Result<()> {
         let mut pool = Pool::default();
+        let mut objects = metal_wire::Table::default();
+        let mut fences = 0;
+        let mut gpu_ns = 0;
         let mut ring = self.setup_queue(0)?;
         out.write_all(&[seed])?;
         out.flush()?;
@@ -189,15 +202,27 @@ impl Native {
             let mut data = vec![0; len];
             input.read_exact(&mut data)?;
             match (op, len) {
-                (1, 4) => {
+                (1, 4) if !metal => {
                     let size = u32::from_le_bytes(data[..4].try_into()?);
                     let (id, offset, fresh) = pool.allocate(u64::from(size))?;
                     self.register_buffer(id, offset, fresh)?;
                     out.write_all(&id.to_le_bytes())?;
                 }
+                (1, 24 | 56) if metal => {
+                    if let Some(b) = objects.create(&data)? {
+                        let (id, offset, fresh) = pool.allocate_named(b.length, Some(b.obj_id))?;
+                        self.register_buffer(id, offset, fresh)?;
+                    } else {
+                        self.control_post(RGFX_CMD_FENCE_CREATE, &data[16..])?;
+                        fences += 1;
+                    }
+                    out.write_all(&[1])?;
+                }
                 (2, 8) => {
                     let id = u64::from_le_bytes(data[..8].try_into()?);
-                    pool.release(id)?;
+                    if !metal || objects.release(id)? {
+                        pool.release(id)?;
+                    }
                     let drop = RgfxObjectDestroy {
                         obj_id: id,
                         ..Default::default()
@@ -230,15 +255,37 @@ impl Native {
                         out.write_all(&readback)?;
                     }
                 }
-                (5, 104 | 112) => {
+                (5, 104 | 112) if !metal => {
                     validate_blit(&pool, ring.seq + 1, &data)?;
-                    self.submit_blit(&mut ring, &data, out)?;
+                    self.submit_blit(&mut ring, &data, out, None)?;
                 }
-                (6, 0) if pool.slots.iter().all(Option::is_none) => {
-                    eprintln!(
-                        "RGFX05 created={} slots={} submits={} upload={uploaded} readback={downloaded}",
-                        pool.serial, pool.granted, ring.seq
-                    );
+                (5, 112 | 120 | 128 | 136) if metal => {
+                    let (id, src, dst) = objects.blit(ring.seq + 1, &data)?;
+                    for span in src.iter().chain([&dst]) {
+                        if !matches!(span.base, metal_wire::INPUT | metal_wire::OUTPUT) {
+                            return Err("客体缓冲区位置无效".into());
+                        }
+                        pool.range(span.id, u64::from(span.offset), u64::from(span.len))?;
+                    }
+                    let mut message = Vec::new();
+                    self.submit_blit(&mut ring, &data, &mut message, Some(id))?;
+                    let done = RgfxCbComplete::read_from_bytes(&message)
+                        .map_err(|_| "Metal 完成消息错误")?;
+                    gpu_ns += done.gpu_end_ns - done.gpu_start_ns;
+                    out.write_all(&message)?;
+                }
+                (6, 0) if pool.slots.iter().all(Option::is_none) && objects.empty() => {
+                    if metal {
+                        eprintln!(
+                            "RGFX07 buffers={} fences={fences} submits={} upload={uploaded} readback={downloaded} gpu_ns={gpu_ns}",
+                            pool.serial, ring.seq
+                        );
+                    } else {
+                        eprintln!(
+                            "RGFX05 created={} slots={} submits={} upload={uploaded} readback={downloaded}",
+                            pool.serial, pool.granted, ring.seq
+                        );
+                    }
                     out.write_all(b"RGFXPASS\n")?;
                     out.flush()?;
                     return Ok(());

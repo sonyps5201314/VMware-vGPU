@@ -8,8 +8,8 @@ use std::{
     fs::{File, OpenOptions},
     io::{self, Error, Read, Result, Write},
     os::{
-        fd::{AsFd, OwnedFd},
-        unix::{fs::OpenOptionsExt, net::UnixStream},
+        fd::{AsFd, AsRawFd, OwnedFd},
+        unix::{fs::OpenOptionsExt, net::UnixStream, process::CommandExt},
     },
     process::{Command, Stdio},
     sync::Arc,
@@ -172,7 +172,7 @@ fn check_event(data: &[u8], tag: u32, seq: u64) -> Result<()> {
     )
 }
 
-pub fn serve() -> Result<()> {
+pub fn serve(metal: bool) -> Result<()> {
     let exe = std::env::current_exe()?;
     let path = exe.with_file_name(format!(".vgpu-{}", std::process::id()));
     let file = OpenOptions::new()
@@ -186,18 +186,42 @@ pub fn serve() -> Result<()> {
     let region = Arc::new(mapping(&file)?);
     let (server, peer) = UnixStream::pair()?;
     let server = timed(server)?;
-    let mut app = Command::new(exe)
-        .arg("--mapped-client")
-        .args(std::env::args_os().skip(2))
+    let mut interrupts = None;
+    let mut cmd = if metal {
+        let (reader, writer) = io::pipe()?;
+        let mut cmd = Command::new(exe.with_file_name("metal-queue"));
+        cmd.arg(reader.as_raw_fd().to_string());
+        // 只将本次创建的中断管道读端传给子进程，fork 后只调用异步信号安全的 fcntl。
+        unsafe {
+            cmd.pre_exec(move || {
+                if libc::fcntl(reader.as_raw_fd(), libc::F_SETFD, 0) == -1 {
+                    return Err(Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        interrupts = Some(writer);
+        cmd
+    } else {
+        let mut cmd = Command::new(exe);
+        cmd.arg("--mapped-client").args(std::env::args_os().skip(2));
+        cmd
+    };
+    let mut app = cmd
         .stdin(file)
         .stdout(Stdio::from(OwnedFd::from(peer)))
         .spawn()?;
+    drop(cmd);
     eprintln!(
         "REIMS_PROCESSES device={} client={}",
         std::process::id(),
         app.id()
     );
-    let result = bridge(region, server);
+    let result = if let Some(writer) = interrupts {
+        crate::metal::serve(region, server, writer)
+    } else {
+        bridge(region, server)
+    };
     if result.is_err() {
         let _ = app.kill();
     }
