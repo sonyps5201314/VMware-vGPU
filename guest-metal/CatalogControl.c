@@ -26,6 +26,95 @@ static void snapshot(io_connect_t handle) {
     fflush(stdout);
 }
 
+#if JK_BOOT_DISPLAY
+#include <fcntl.h>
+#include <libproc.h>
+#include <sys/sysctl.h>
+#include <sys/time.h>
+
+static uint64_t micros(void) {
+    struct timeval now;
+    gettimeofday(&now, NULL);
+    return (uint64_t)now.tv_sec * 1000000 + now.tv_usec;
+}
+
+static void mark(const char *step) {
+    pid_t pids[2048];
+    int n = proc_listallpids(pids, sizeof(pids));
+    printf("{\"phase\":\"%s\",\"time_us\":%llu,\"process_count\":%d,\"ws\":[", step, micros(), n);
+    unsigned count = 0;
+    for (int i = 0; i < n && (size_t)i < sizeof(pids) / sizeof(pids[0]); ++i) {
+        char name[128] = {};
+        if (proc_name(pids[i], name, sizeof(name)) <= 0 || strcmp(name, "WindowServer"))
+            continue;
+        struct proc_bsdinfo details = {};
+        if (proc_pidinfo(pids[i], PROC_PIDTBSDINFO, 0, &details, sizeof(details)) != sizeof(details))
+            continue;
+        printf("%s{\"pid\":%d,\"uid\":%u,\"start_us\":%llu}", count++ ? "," : "", pids[i],
+               details.pbi_uid, (uint64_t)details.pbi_start_tvsec * 1000000 + details.pbi_start_tvusec);
+    }
+    puts("]}");
+}
+
+static int ready(const char *name) {
+    io_service_t service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching(name));
+    if (!service)
+        return 0;
+    IOObjectRelease(service);
+    return 1;
+}
+
+int main(void) {
+    if (geteuid() || getppid() != 1)
+        return 2;
+    alarm(90);
+    // 输出文件同时是一次性标记。即使下次开机前还没来得及清理，也不会再次发布。
+    const char *path = "/Library/Application Support/local.jk.JKBootDisplay/boot.ndjson";
+    int fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
+    if (fd < 0 || dup2(fd, STDOUT_FILENO) < 0)
+        return 3;
+    if (fd != STDOUT_FILENO)
+        close(fd);
+    setbuf(stdout, NULL);
+    char uuid[64] = {};
+    size_t length = sizeof(uuid);
+    if (sysctlbyname("kern.bootsessionuuid", uuid, &length, NULL, 0) || !length || length >= sizeof(uuid))
+        return 4;
+    printf("{\"boot\":\"%s\",\"pid\":%d,\"parent\":%d,\"uid\":%u}\n", uuid, getpid(), getppid(), geteuid());
+    mark("begin");
+    io_connect_t handle = IO_OBJECT_NULL;
+    kern_return_t status = kIOReturnNotReady;
+    for (unsigned i = 0; i < 300; ++i) {
+        if (ready("VMwareFramebuffer") && ready("JKVgpuMetal")) {
+            io_service_t service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching(JK_CATALOG));
+            if (service) {
+                const uint64_t start = micros();
+                status = IOServiceOpen(service, mach_task_self(), JK_PUBLISH_DISPLAY, &handle);
+                IOObjectRelease(service);
+                printf("{\"attempt\":%u,\"begin_us\":%llu,\"end_us\":%llu,\"status\":%u}\n",
+                       i, start, micros(), (unsigned)status);
+                if (status != kIOReturnNotReady)
+                    break;
+            }
+        }
+        usleep(50000);
+    }
+    if (status != KERN_SUCCESS || !handle)
+        return 5;
+    mark("published");
+    snapshot(handle);
+    for (unsigned i = 0; i < 60; ++i) {
+        sleep(1);
+        if (i < 5 || i % 5 == 4) {
+            mark("observe");
+            snapshot(handle);
+        }
+    }
+    status = IOServiceClose(handle);
+    printf("{\"closed\":%u,\"time_us\":%llu}\n", (unsigned)status, micros());
+    return status ? 6 : 0;
+}
+#else
 int main(int argc, char **argv) {
     if (argc != 2)
         return 2;
@@ -80,3 +169,4 @@ int main(int argc, char **argv) {
     printf("CATALOG_CLOSED status=%u\n", result);
     return result || (stop != 'Q' && stop != EOF) ? 5 : 0;
 }
+#endif
