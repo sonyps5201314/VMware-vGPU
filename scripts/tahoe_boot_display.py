@@ -172,11 +172,11 @@ def verify(folder):
         "未清理或证据不同",
     )
     rows = [json.loads(line) for line in log.splitlines()]
+    check(bool(rows) and rows[-1].get("closed") == 0, "没有完整的开启与关闭回执，启动观察未完成")
     check(
         rows[0]["boot"] == end["boot"] != info["boot"]
         and rows[0]["uid"] == 0
-        and rows[0]["parent"] == 1
-        and rows[-1]["closed"] == 0,
+        and rows[0]["parent"] == 1,
         "启动身份或关闭状态错误",
     )
     (opened,) = [r for r in rows if r.get("status") == 0]
@@ -239,6 +239,7 @@ def collect(g, s, folder):
     g.read("/bin/rmdir", BASE, admin=True)
     summary = {
         "boot": boot,
+        "exit": [line.strip() for line in state.splitlines() if "last exit code =" in line],
         "ws": g.read("/usr/bin/pgrep", "-x", "WindowServer"),
         "nodes": exposed(g),
         "clients": owners(g.ssh),

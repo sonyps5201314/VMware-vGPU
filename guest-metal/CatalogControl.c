@@ -56,14 +56,6 @@ static void mark(const char *step) {
     puts("]}");
 }
 
-static int ready(const char *name) {
-    io_service_t service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching(name));
-    if (!service)
-        return 0;
-    IOObjectRelease(service);
-    return 1;
-}
-
 int main(void) {
     if (geteuid() || getppid() != 1)
         return 2;
@@ -84,23 +76,24 @@ int main(void) {
     mark("begin");
     io_connect_t handle = IO_OBJECT_NULL;
     kern_return_t status = kIOReturnNotReady;
-    for (unsigned i = 0; i < 300; ++i) {
-        if (ready("VMwareFramebuffer") && ready("JKVgpuMetal")) {
-            io_service_t service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching(JK_CATALOG));
-            if (service) {
-                const uint64_t start = micros();
-                status = IOServiceOpen(service, mach_task_self(), JK_PUBLISH_DISPLAY, &handle);
-                IOObjectRelease(service);
-                printf("{\"attempt\":%u,\"begin_us\":%llu,\"end_us\":%llu,\"status\":%u}\n",
-                       i, start, micros(), (unsigned)status);
-                if (status != kIOReturnNotReady)
-                    break;
-            }
+    // JKVgpuMetal 只挂接，不参与匹配。目录驱动会沿 IOService 树核对后端和 framebuffer。
+    for (unsigned i = 0; i < 600; ++i) {
+        io_service_t service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching(JK_CATALOG));
+        if (service) {
+            const uint64_t start = micros();
+            status = IOServiceOpen(service, mach_task_self(), JK_PUBLISH_DISPLAY, &handle);
+            IOObjectRelease(service);
+            printf("{\"attempt\":%u,\"begin_us\":%llu,\"end_us\":%llu,\"status\":%u}\n",
+                   i, start, micros(), (unsigned)status);
+            if (status != kIOReturnNotReady)
+                break;
         }
-        usleep(50000);
+        usleep(25000);
     }
-    if (status != KERN_SUCCESS || !handle)
+    if (status != KERN_SUCCESS || !handle) {
+        printf("{\"open_failed\":%u,\"time_us\":%llu}\n", (unsigned)status, micros());
         return 5;
+    }
     mark("published");
     snapshot(handle);
     for (unsigned i = 0; i < 60; ++i) {
