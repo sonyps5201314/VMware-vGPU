@@ -1,0 +1,32 @@
+{
+  "entry": 4294968521,
+  "opened_us": 1797193780842018,
+  "ws": {
+    "pid": 203,
+    "uid": 88,
+    "start_us": 1797193778059257
+  },
+  "lead_us": -2782761,
+  "published_before_ws": false,
+  "pipe_attempts": 0,
+  "events": 21,
+  "window_server": [
+    {
+      "pid": 203,
+      "kind": 2,
+      "key": 4,
+      "result": 1,
+      "first": 1,
+      "count": 1
+    },
+    {
+      "pid": 203,
+      "kind": 2,
+      "key": 1,
+      "result": 0,
+      "first": 2,
+      "count": 2
+    }
+  ],
+  "opens": []
+}

@@ -9,6 +9,7 @@ from tahoe_surface_mix import (
     inspect_pixels,
     verify,
     verify_inputs,
+    verify_multiple,
     verify_output,
     verify_recovery,
 )
@@ -121,6 +122,34 @@ class SharedSurfaceTests(unittest.TestCase):
             verify_recovery([r for r in rows if not r.startswith(b"PIPELINE_REFUSED ")])
         with self.assertRaises(ValueError):
             verify_recovery([r.replace(b"seq=19", b"seq=17") for r in rows])
+
+    def test_multiple_libraries_and_resource_first(self):
+        path = ROOT.parent / "multi-library"
+        summary = verify(path)
+        self.assertEqual(summary, json.loads((path / "verified.json").read_bytes()))
+        self.assertEqual(summary["writer"]["host"]["pipelines"], 2)
+        recovery = verify(path / "recovery")
+        first = verify(path / "first")
+        for other in [first, recovery, self.summary]:
+            for key in ("rgb", "bgra"):
+                self.assertEqual(
+                    [p[key] for p in summary["pixels"]], [p[key] for p in other["pixels"]]
+                )
+        logs = [
+            r.split(b" ", 2)[2]
+            for r in (path / "host.txt").read_bytes().splitlines()
+            if r.startswith(b"MUX_TRACE slot=2 ")
+        ]
+        a, b = summary["sources"]
+        original = b"fragment=%d" % b["fragment"]
+        wrong = b"fragment=%d" % a["fragment"]
+        with self.assertRaises(ValueError):
+            verify_multiple(
+                [r.replace(original, wrong) for r in logs],
+                path / "client.txt",
+                summary["app"],
+                summary["producer"],
+            )
 
 
 if __name__ == "__main__":

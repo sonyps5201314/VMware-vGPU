@@ -1,0 +1,34 @@
+{
+  "boot": "38C784BD-6CD7-49FB-ACFC-DCC83A0098B7",
+  "tree": {
+    "id": 4294967875,
+    "class": "IOPCIDevice",
+    "name": "display",
+    "children": [
+      {
+        "id": 4294968434,
+        "class": "VMwareGfx",
+        "name": "VMwareGfx",
+        "children": [
+          {
+            "id": 4294968437,
+            "class": "VMwareFramebuffer",
+            "name": "VMwareFramebuffer",
+            "children": []
+          },
+          {
+            "id": 4294968563,
+            "class": "VMwareGfxUserClient",
+            "name": "VMwareGfxUserClient",
+            "children": []
+          }
+        ]
+      }
+    ]
+  },
+  "ids": {
+    "vendor-id": "ad150000",
+    "device-id": "05040000",
+    "class-code": "00000300"
+  }
+}

@@ -2,6 +2,12 @@
 
 原交接的 15 个文件已核对并继承，大图层与 op9 已完成。不再恢复旧补丁。用户最终目标仍然有效。下一轮先核对 Git、测试机启动会话和实际安装状态，再从系统显示端口及 WindowServer 的加载条件继续。
 
+## 04:32 的主屏分组诊断与多库绘制
+
+- 设备实现 `dd1fa15` 支持先建资源、同设备多库多管线。首次实机完成后，核验脚本读取应用身份过早，`15e618c` 修正后[原始记录离线通过](evidence/2026-12-14/multi-library/first/offline.json)。[复测](evidence/2026-12-14/multi-library/verified.json)同时切换分辨率，五幅真实合成图完全符合预期。还通过[拒绝恢复](evidence/2026-12-14/multi-library/recovery/verified.json)、[四路实机](evidence/2026-12-14/multi-library/service/sessions.json)、[24 幅和计时](evidence/2026-12-14/multi-library/regression/drawable.json)。本轮本地构建为 `system-service-20261214-041601-667844`。内核或插件再变更后需重新构建。旧版本中的单库、单管线限制已更新，仍只有一个可领取的队列。
+- [退出登录](evidence/2026-12-14/boot-display/logout.json)不会重建 WindowServer。独立校准的普通账号在控制台退出登录后类型 5 返回未授权。没有以此推断 WindowServer 的权限。一次性开机实验[第一轮](evidence/2026-12-14/boot-display/first/boot.ndjson)误将只挂接的 JKVgpuMetal 视作可匹配服务，未发布。已撤销任务，修正为通过已注册的目录服务执行。重启后，[第二轮](evidence/2026-12-14/boot-display/study.json)在 WindowServer 启动后 2.783 秒暂时只关联显示路径，持续 60 秒，内核记录显示 WindowServer 读到 IOAccelIndex，无类型 4 或 5 请求。客体 Tools 恢复后取得的[桌面样本](evidence/2026-12-14/boot-display/desktop.json)已在撤销之后。
+- [WindowServer 日志](evidence/2026-12-14/boot-display/display-service.txt)与[实际 PCI 树](evidence/2026-12-14/boot-display/pci.json)显示 GPUWrangler 的两个分组。15ad:0405 有 framebuffer 0x100000475，accel 为零。无 PCI 的另一组有项目加速器 0x1000004c9，framebuffer 数量为零。后续用同 PCI 挂接做对照，保留旧发布路径，分别核验分组、管线打开、插件加载、主屏和 GPU 队列归属。
+
 ## 04:10 的多应用错误恢复
 
 - `9421c41` 通过了[干净构建](evidence/2026-12-14/shader-recovery/build.json)。宿主和 Mac 插件已同步更新，旧构建不可混用。在这台机器复用 `--build system-service-20261214-040734-402700`，或省略从源码构建。此前编译错误见[生产者副本类型](evidence/2026-12-14/shader-recovery/initial-build-error.txt)。

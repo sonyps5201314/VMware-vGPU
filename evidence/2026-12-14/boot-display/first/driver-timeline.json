@@ -1,0 +1,14 @@
+{
+  "boot": "4073EE6F-E005-4E09-8D0E-C9C501C021BF",
+  "events": [
+    "2026-12-13 12:26:57.003 Df kernel[0:668] (VMwareGfx) gfx: Loaded com.vmware.kext.VMwareGfx Version 2248.42.50 Build 22484250 (Sep 22 2023 11:41:51)",
+    "2026-12-13 12:26:57.004 Df kernel[0:66a] (JKVgpuBridge) JKVgpuBridge ABI 1 ready",
+    "2026-12-13 12:26:57.012 Df kernel[0:69a] (JKVgpuAccelerator) JKVgpuAccelerator ABI 1 attached",
+    "2026-12-13 12:26:57.012 Df kernel[0:69a] (JKVgpuCatalog) JKVgpuCatalog ABI 1 ready",
+    "2026-12-13 12:26:57.012 Df kernel[0:69a] (JKVgpuMetal) JKVgpuMetal ABI 1 attached",
+    "2026-12-13 12:26:57.015 Df kernel[0:69d] (IOPCIFamily) [PCIe:0 5374660821 ns] [childPublished()] child VMwareFramebuffer(0x1000004a3) published",
+    "2026-12-13 12:26:57.016 Df kernel[0:69e] (IOPCIFamily) [PCIe:0 5375936204 ns] [childPublished()] child VMwareGfx(0x10000049a) published",
+    "2026-12-13 12:26:58.943 Df kernel[0:718] KextLog: AuxKC bundle com.vmware.kext.VMwareGfx marked as loadable",
+    "2026-12-13 12:26:59.100 Df kernel[0:64f] (VMwareGfx) gfx: fb: VMwareFramebufferGetLastCustomResolution: Last custom resolution: 2063x1334"
+  ]
+}

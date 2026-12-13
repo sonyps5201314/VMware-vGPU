@@ -6,6 +6,10 @@
 
 ## 运行系统 Metal 前台服务
 
+当前系统设备支持先建资源再取命令队列。运行时可同时持有多个库和管线，顶点和片元函数可以来自不同的库。实测仍为每个设备一个命令队列，每次库消息最多 16 KiB。[两个独立进程](evidence/2026-12-14/multi-library/verified.json)分别从着色器库和托管缓冲开始，在显式请求队列前完成管线配置。生产者通过两个独立管线分别绘制背景和前景，交由另一队列合成。使用 `scripts/tahoe_surface_mix.py --multiple-pipelines --probe-display` 并传入测试机参数可复测。
+
+[同版 1080p 复测](evidence/2026-12-14/multi-library/regression/drawable.json)中 24 幅桌面图像共 16,329,438 像素，与旧版 RGB、BGRA 摘要均一致。两对预热后 12 对同图回读中 op9 更快 11 次，op4 与 op9 中位数分别为 45.849 和 34.269 毫秒。另见[队列提前退出与释放](evidence/2026-12-14/multi-library/regression/queues.json)、[原版 Apple 应用 80 帧](evidence/2026-12-14/multi-library/service/verification.json)和[四进程 7,513 次提交](evidence/2026-12-14/multi-library/service/sessions.json)。
+
 当前系统服务允许 Metal 应用在 Reims 拒绝着色器库或绘制管线后继续使用原队列。使用 `scripts/tahoe_surface_mix.py --retry-shaders` 并传入下方的测试机参数，在两条活动队列上复测。见[拒绝与重试顺序](evidence/2026-12-14/shader-recovery/verified.json)、[宿主翻译器原因](evidence/2026-12-14/shader-recovery/host.txt)和[原版程序 VIX 复测](evidence/2026-12-14/shader-recovery/service/verification.json)。仅处理设备明确报告的这两类拒绝，传输错误和其他后端异常仍可能导致服务中断。
 
 新构建默认由 macOS 系统域的 [launchd](https://developer.apple.com/documentation/xpc/launch_activate_socket) 管理两个本地套接字，GPU 进程以当前桌面用户身份执行。Windows 端仍控制启动和撤销，不写入开机目录。控制端点仅向测试用户授权，绘图端点另向图形服务账号授权，并在服务器核对对端身份。停服时依次撤销图形节点、排空队列、移除插件、卸载临时任务并核对目录。可用 `--transport private` 运行原来的用户私有端点。指定旧构建时默认保留其原接入方式。

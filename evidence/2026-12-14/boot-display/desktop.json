@@ -1,0 +1,77 @@
+{
+  "boot": "38C784BD-6CD7-49FB-ACFC-DCC83A0098B7",
+  "tools": {
+    "catalog-control": "8d42a2b4ef120a4f8edd7669619ee3eb2a1f1a6587c5e7f9508d001a11fbaf24",
+    "metal-discovery": "69702737f1226785d6d84b09bd459d87e3ac72c6126451074a84a39bdf58f737"
+  },
+  "sources": {
+    "DisplayRoute.m": "d6ba280d1ffa21c9a698f47cf3c9d1ebbd6b5efaca74f5b17ea42226bcba5bc5"
+  },
+  "console": {
+    "logged_in": true,
+    "locked": false
+  },
+  "route_binary_sha256": "a70ffd08fe1b48ac43c650fc98f12aae685539a4377549be2bd27e4c5bf46b12",
+  "node": [],
+  "aqua": {
+    "default": {},
+    "initial": [],
+    "events": [],
+    "framebuffers": [
+      {
+        "lookup": {
+          "status": 3758097084,
+          "accelerator": 0,
+          "index": 0
+        },
+        "id": 4294968437,
+        "path": "IOService:/AppleACPIPlatformExpert/PCI0@0/AppleACPIPCI/display@F/VMwareGfx/VMwareFramebuffer",
+        "class": "VMwareFramebuffer",
+        "parent": 4294968434
+      }
+    ],
+    "display_status": 0,
+    "displays": [
+      {
+        "id": 1535231424,
+        "main": 1,
+        "gpu": {},
+        "width": 2063,
+        "height": 1334,
+        "framebuffer": 4294968437
+      }
+    ],
+    "iogpu": [],
+    "accelerators": [],
+    "devices": [],
+    "pid": 751
+  },
+  "route": {
+    "framebuffer": 4294968437,
+    "default": {
+      "entry": 0,
+      "registry": 0,
+      "selector": false,
+      "port": 0
+    },
+    "display": 1535231424,
+    "screen": {
+      "status": 0,
+      "entry": 0,
+      "index": 0,
+      "port": 0
+    },
+    "current": 0,
+    "iokit": {
+      "status": 3758097084,
+      "entry": 0,
+      "index": 0,
+      "port": 0
+    },
+    "pid": 757
+  },
+  "size": [
+    2063,
+    1334
+  ]
+}
