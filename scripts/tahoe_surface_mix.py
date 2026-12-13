@@ -306,14 +306,14 @@ def verify_recovery(rows):
     return {"library": lib, "pipeline": bad, "accepted": good}
 
 
-def verify_multiple(rows, log, result):
+def verify_multiple(rows, log, app, producer):
     text = log.read_bytes()
-    first = b"METAL_RESOURCE_FIRST kind=library entry=%d" % result["app"]["entry"]
+    first = b"METAL_RESOURCE_FIRST kind=library entry=%d" % app["entry"]
     check(
         text.count(first) == 1
         and text.index(first) < text.index(b"METAL_PIPELINE ") < text.index(b"METAL_QUEUE_CLAIM ")
-        and counters(log, "METAL_QUEUE_CLAIM")["entry"] == result["app"]["entry"]
-        and counters(log, "MIX_RESOURCES_FIRST")["producer"] == result["producer"],
+        and counters(log, "METAL_QUEUE_CLAIM")["entry"] == app["entry"]
+        and counters(log, "MIX_RESOURCES_FIRST")["producer"] == producer,
         "资源和队列初始化顺序错误",
     )
     sources = [fields(r, b"PIPELINE_SOURCES") for r in rows if r.startswith(b"PIPELINE_SOURCES ")]
@@ -397,7 +397,7 @@ def verify(folder):
             output_rows, text, app, result["inputs"], run.get("multiple", False)
         )
         if run.get("multiple"):
-            result["sources"] = verify_multiple(output_rows, log, result)
+            result["sources"] = verify_multiple(output_rows, log, app, result["producer"])
         if run.get("retry"):
             result["recovery"] = verify_recovery(output_rows)
     for slot in slots:
