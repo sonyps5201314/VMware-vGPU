@@ -4,6 +4,37 @@
 
 **Intel macOS Tahoe 26.7.3（25G342）已向 Windows Reims 后端提交图形命令，回传的 309 帧均与宿主 GPU 回读逐字节一致。** 当前是应用层调用。SSH 进程与本地 Aqua 图形会话均未发现默认 Metal 设备。WindowServer 加速尚未实现。
 
+## Tahoe 设备进程和共享队列
+
+在 `b6e368c` 的干净检出上，RGFX06 绘制和长序列各启动两个 macOS 进程。应用进程用 C++ 编码器生成命令。设备进程运行上游 `reims_vgpu_graphics::Device`，核对寄存器标识与协议版本，经控制环授权两段存储、创建队列、处理门铃，最后销毁队列并关闭上下文。设备进程把队列实际交出的命令发往 Windows，使用 `CompletionPoster` 把 Windows 返回的提交和完成事件分别写入完成环。
+
+共享映射仅覆盖 **Tahoe 内的两个进程**。映射文件创建后立即移除目录项，进程通过继承的文件描述符访问，最后一个进程退出后释放。图像和命令放入共享区，进程间的本地套接字传递启动信息、门铃、通知及回执。跨虚拟机仍用 SSH 双向标准流。当前每次等待一条命令完成才提交下一条，显示使用固定尺寸的回读图像。RGFX04 和 RGFX05 仍走直连标准流。
+
+| 核对项 | 短序列 | 长序列 |
+|---|---:|---:|
+| 命令数，含开头一次填充 | 7 | 304 |
+| 提交环累计字节，含填充 | 4,752 | 207,360 |
+| 完成环累计字节，含填充 | 504 | 21,904 |
+| 提交环 / 完成环回绕次数 | 0 / 0 | 6 / 1 |
+| 逐字节比对通过的帧数 | 6 | 303 |
+| 关闭上下文后剩余队列 | 0 | 0 |
+
+[跨机原始结果](evidence/2026-12-13/tahoe-mapped/passed.json)和[构建及回归摘要](evidence/2026-12-13/tahoe-mapped/build.json)。验收同时校验进程号不同、两端累计字节数、完成序号、队列释放、图像摘要和完整像素。Windows 回环测试中曾收到 WinError 10053，现连续测试两次错误来源断开、未取得种子且监听进程仍运行，正常来源另走完整回读测试。
+
+## Tahoe 原生开发工具
+
+测试机已安装 Command Line Tools for Xcode 26.6，使用 Apple Clang 21.0.0 和 macOS 26.5 SDK。安装前复核 Apple Software Update 分发描述、9 个 XAR 包的签名链及 28 个条目，客体另行复核 SHA-256 和苹果签名。安装了 5 个工具及 SDK 包，跳过 4 个旧 SDK 清理包。缓存留在宿主的 `artifacts/apple-clt`，下载脚本只缓存和验证。完整 Xcode、KDK 和新的图形 kext 均未安装。
+
+原生工具链已编译并运行 x86-64 Objective-C++ Metal 探针。另以 `-mkernel -fapple-kext` 编译 [QueueABI.cpp](guest-macos/kernel/QueueABI.cpp)，一起检查 IOKit 类型、357 个协议结构大小、23 个寄存器偏移以及环头布局。上游控制环和提交队列的用户态竞争测试各发布 100 万次，均未丢失唤醒。此检查止于 Mach-O 目标文件和用户态测试，不链接或装载内核扩展。
+
+[安装包清单](evidence/2026-12-13/clt-26.6.json)、[安装收据与本机探针](evidence/2026-12-13/clt-installed.json)、[内核接口编译和原生队列测试记录](evidence/2026-12-13/tahoe-mapped/sdk.json)。
+
+```powershell
+python -X utf8 scripts/fetch_clt.py --workers 16
+python -X utf8 scripts/fetch_clt.py --verify
+& ".\artifacts\ssh-env\Scripts\python.exe" -X utf8 scripts\tahoe_sdk.py --user "$GuestUser" --host-key "$ExpectedHostKey"
+```
+
 ## 真实 Tahoe 客体结果
 
 在用户新建的“开启自动登录和开启sshd后”快照之上验证。临时试引导机 MediaCheck 已从磁盘和虚拟机库移除。主机和 OpenCore 都使用第二层增量盘。
@@ -32,7 +63,7 @@
 & ".\artifacts\ssh-env\Scripts\python.exe" -X utf8 scripts\tahoe_ssh.py --user "$GuestUser" --host-key "$ExpectedHostKey"
 ```
 
-第三方驱动适配要先解决设备绑定。实机 46 个 PCI 节点里没有上游 `guest/kext/src/Info.plist` 匹配的 1234:5247。`ReimsGraphics.cpp` 的 `start` 还要映射 BAR0 并检查 RGFX 标识及协议版本。单改匹配表不能提供这些寄存器。下一步需为 VMware 的客体图形服务设计独立的设备接口，并让 Metal 插件使用该接口。
+第三方驱动适配要先解决设备绑定。实机 46 个 PCI 节点里没有上游 `guest/kext/src/Info.plist` 匹配的 1234:5247。`ReimsGraphics.cpp` 的 `start` 还要映射 BAR0 并检查 RGFX 标识及协议版本。单改匹配表不能提供这些寄存器。现在设备模型由用户态服务运行，仍需将其与 macOS 的图形服务、资源生命周期和 Metal 插件接通。
 
 ## Reims 客体编码器
 

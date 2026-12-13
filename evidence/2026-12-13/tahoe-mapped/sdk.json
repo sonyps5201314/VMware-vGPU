@@ -1,0 +1,34 @@
+{
+  "guest": {
+    "ProductName": "macOS",
+    "ProductVersion": "26.7.3",
+    "BuildVersion": "25G342",
+    "arch": "x86_64"
+  },
+  "sdk": "26.5",
+  "compiler": "Apple clang version 21.0.0 (clang-2100.1.1.101)",
+  "reims_revision": "d06718de7bf23fa45668bd84c056a1ec6045c893",
+  "source_sha256": {
+    "QueueABI.cpp": "7a33b9260cee1acd1a2b662ab699319029021fe2adde1b1ed4af8c7c6ed930d3",
+    "reims_graphics_wire.h": "b603c85e31424fe3c019b4dbef710a874b2b381d819e1734cf3e4ab9c3c966ac",
+    "reims_graphics_wire_sizes.h": "fbfdf91ffff8365b69ef3fa82e30fa39e734817971579fd73bedcf84536e0889",
+    "RgfxControlRing.hpp": "fbf1e990583c954aeb31abc86868fd51d00ea237a960c29aa9ffa5fef48ff2ff",
+    "RgfxUserClientABI.hpp": "c52c103d99958508346da678615f250a0e2a2ee3bb74f0cd9e2817c3651ae568",
+    "RgfxRegionMapping.hpp": "af5bb120f97cb4549c48c11842081125d72ca68b10c12128cca6571352b1d787",
+    "RgfxQueuePublish.hpp": "c21af0e6511705b08264e5bdef7e8a117e46b0b6424982cf452cba7672b887eb",
+    "ring_wakeups.hpp": "ffc703235e0ac630bf371028b0861b53cd782c126de9f9fd63bfe03276091737",
+    "control_ring_test.cpp": "717b8c75f8e4e9fbeceb9edeb278d941721b27663ab6ffed3d889776671012ae",
+    "queue_publish_test.cpp": "a795d354116d8a6b462a10eb0ccfa02d89423820c42bb0d68d2a2bcc6d265042"
+  },
+  "kernel_object": "Mach-O 64-bit object x86_64",
+  "records": 357,
+  "registers": 23,
+  "control_ring_test": [
+    "control_ring_test: the race (x86-64): 1000000 published, 900345 rung, 141773 looks found the message, 0 wakes lost",
+    "control_ring_test: 43 checks passed (x86-64)"
+  ],
+  "queue_publish_test": [
+    "queue_publish_test: the race: 1000000 published, 876705 rung, 184114 looks found the buffer, 0 wakes lost",
+    "queue_publish_test: 84 checks passed"
+  ]
+}
