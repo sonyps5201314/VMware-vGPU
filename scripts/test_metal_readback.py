@@ -10,13 +10,17 @@ from metal_readback import (
     DRAW_UPLOAD,
     FRAME,
     PROFILE_BYTES,
+    RESOURCE_CHECKED,
+    RESOURCE_UPLOAD,
     TEXTURE_FRAMES,
     clears,
     compare,
     device_profile,
     paint,
     rect,
+    resource_image,
     verify_reply,
+    verify_resources,
 )
 from vm_screen import WindowCheck, expected_rgb
 from vmnet_metal import select_peer, unpack_capture
@@ -35,6 +39,43 @@ def reply(ticks):
 
 
 class ReadbackTests(unittest.TestCase):
+    def test_resource_reuse_and_corrupted_replies(self):
+        self.assertEqual((RESOURCE_CHECKED, RESOURCE_UPLOAD), (225280, 86016))
+        copied = bytes((157 + 13 * i) & 255 for i in range(4096))
+        raw = bytearray(b"\x01" * 6 + b"\xd0" * 8192 + b"\x02\x01\x03" + copied + b"\x03" + copied)
+        raw += b"\x02" * 6 + b"\x01" * 6
+        for i in (0, 1, 2, 3):
+            raw += b"\x03" + resource_image(103, i)
+        for i in (3, 2, 1, 0):
+            raw += resource_image(103, i)
+        raw += b"\x02\x01\x03" + resource_image(103, 4)
+        for i in (3, 0, 2):
+            raw += resource_image(103, i)
+        raw += b"\x02" * 6
+
+        def parse(data):
+            pos = 0
+            seq = []
+
+            def take(n):
+                nonlocal pos
+                pos += n
+                return data[pos - n : pos]
+
+            digest = verify_resources(take, seq.append, 544, 103, hashlib.sha256())
+            self.assertEqual(seq, list(range(545, 560)))
+            self.assertEqual(pos, len(raw))
+            return digest
+
+        self.assertEqual(
+            parse(raw), "55239d2b500ae9810830fff9d16bdd0a18bb9b8be3943c67979dd8ccbccd522a"
+        )
+        for i in (0, 8198, 15000, 16395, 100000, -7, -1):
+            broken = raw.copy()
+            broken[i] ^= 1
+            with self.subTest(offset=i), self.assertRaises(ValueError):
+                parse(broken)
+
     def test_vmnet_endpoint_pinned_to_host_and_lease(self):
         cfg = {"host_ip": "192.168.17.1", "peer": "192.168.17.77"}
         line = b"VMNET_READY address=192.168.17.77 port=56001 host=192.168.17.1"

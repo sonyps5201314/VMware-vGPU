@@ -15,6 +15,9 @@ from guest_iso import verify_macho
 from metal_readback import (
     DRAW_FRAMES,
     DRAW_UPLOAD,
+    RESOURCE_CHECKED,
+    RESOURCE_COMMANDS,
+    RESOURCE_UPLOAD,
     ROUNDS,
     TEXTURE_FRAMES,
     clears,
@@ -37,6 +40,7 @@ WRAPPERS = (
     "BundleCheck.m",
     "Makefile",
     "WindowTransport.hpp",
+    "WindowResources.hpp",
     "VMnet.hpp",
 )
 MAPPING = ROOT / "guest-macos/kernel/JKVgpuBridge"
@@ -169,9 +173,18 @@ def validate(run, mode="process"):
     )
     regions = [rect(i) for i in range(TEXTURE_FRAMES)]
     uploads = [((w * 4 + 255) // 256) * 256 * h for _, _, w, h in regions]
-    submitted = rounds * 2 + TEXTURE_FRAMES
+    resources = counters(log, "METAL_RESOURCES")
+    buffers = counters(log, "METAL_BUFFERS")
+    images = counters(log, "METAL_IMAGES")
+    check(
+        resources == {"commands": len(RESOURCE_COMMANDS), "checked": RESOURCE_CHECKED}
+        and buffers == {"peak": 8, "reused": 6144, "copied": 8192}
+        and images == {"peak": 4, "replaced": 1, "writes": 5, "reads": 12},
+        "多资源对象或回读计数不符",
+    )
+    submitted = rounds * 2 + TEXTURE_FRAMES + len(RESOURCE_COMMANDS)
     copied = sum(1024 + i * 4 for i in range(rounds))
-    readback = copied + 65536 * (rounds + TEXTURE_FRAMES)
+    readback = copied + 65536 * (rounds + TEXTURE_FRAMES) + RESOURCE_CHECKED
     clear_count = sum(clears(i) for i in range(TEXTURE_FRAMES))
     check(
         textures["frames"] == textures["surface_reads"] == TEXTURE_FRAMES
@@ -183,24 +196,26 @@ def validate(run, mode="process"):
     )
     check(
         app["rounds"] == rounds
-        and app["checked"] == (rounds + TEXTURE_FRAMES) * 65536
+        and app["checked"] == (rounds + TEXTURE_FRAMES) * 65536 + RESOURCE_CHECKED
         and app["scheduled"] == app["completed"] == submitted,
         "Metal 回调或读回计数不符",
     )
     check(
-        remote["buffers"] == 2
+        remote["buffers"] == 11
         and remote["fences"] == 8
-        and remote["textures"] == 1
+        and remote["textures"] == 6
         and remote["submits"] == service["commands"] == submitted,
         "宿主对象或提交计数不符",
     )
     check(
-        service["created"] == service["released"] == 13 and service["bells"] > 0,
+        service["created"] == service["released"] == 27 and service["bells"] > 0,
         "对象未清空或未收到门铃",
     )
     check(0 < service["interrupts"] == irq["received"], "完成线程接收的中断计数不符")
     check(
-        remote["upload"] == service["upload"] == copied + sum(uploads) + DRAW_FRAMES * DRAW_UPLOAD
+        remote["upload"]
+        == service["upload"]
+        == copied + sum(uploads) + DRAW_FRAMES * DRAW_UPLOAD + RESOURCE_UPLOAD
         and remote["readback"] == service["readback"] == readback,
         "跨机数据量不符",
     )
@@ -214,6 +229,7 @@ def validate(run, mode="process"):
         504 if clears(i) else 312 if n else 200 for i, n in enumerate(uploads[:-DRAW_FRAMES])
     )
     commands.extend([968] * DRAW_FRAMES)
+    commands.extend(RESOURCE_COMMANDS)
     check(
         service["submit_bytes"] == ring_bytes(32768, commands)
         and service["complete_bytes"] == ring_bytes(16384, [48] * submitted),
@@ -225,6 +241,7 @@ def validate(run, mode="process"):
         "device": service,
         "host": remote,
         "texture": textures,
+        "resources": {**resources, "buffers": buffers, "images": images},
         "pipeline": pipeline,
         "accelerator": accelerator,
         "metal_device": {"device": api, "name": names[0], "caps": caps, "sha256": hashes[0]},
@@ -315,7 +332,11 @@ def run_queue(ssh, folder, exe, mode, seed=None, window_check=None):
 
 
 def validate_exchange(folder, mode, stats, reply):
-    stats.update(verify_reply(reply, stats["seed"], textures=TEXTURE_FRAMES, with_device=True))
+    stats.update(
+        verify_reply(
+            reply, stats["seed"], textures=TEXTURE_FRAMES, with_device=True, resources=True
+        )
+    )
     queue = validate(folder, mode)
     check(
         all(stats["profile"][k] == v for k, v in queue["metal_device"].items()),

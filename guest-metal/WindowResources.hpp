@@ -1,0 +1,128 @@
+#pragma once
+#include "Window.h"
+#include "reims_graphics_wire.h"
+#include <array>
+#include <cstdint>
+#include <cstring>
+#include <mutex>
+
+namespace jk {
+class WindowResources {
+    static constexpr uint64_t base = RGFX_CONTEXT_ALLOCATIONS_OFFSET;
+    struct Binding {
+        uint64_t id = 0, offset = 0, size = 0;
+    };
+    std::array<Binding, 8> buffers{};
+    std::array<uint64_t, 4> textures{};
+    mutable std::mutex lock;
+
+    static bool overlaps(uint64_t offset, uint64_t size, const Binding &b) {
+        return b.id && offset < b.offset + b.size && b.offset < offset + size;
+    }
+
+public:
+    static constexpr uint64_t alignment = 256;
+    static constexpr uint64_t limit = 65536;
+
+    // 对齐后的最早可用区间。提交和完成环不参与分配。
+    uint64_t fit(uint64_t size) const {
+        std::lock_guard<std::mutex> guard(lock);
+        if (!size || size > limit)
+            return 0;
+        bool free = false;
+        for (const auto &b : buffers)
+            free |= !b.id;
+        if (!free)
+            return 0;
+        uint64_t at = JK_UPLOAD;
+        while (at <= JK_WINDOW_SIZE - size) {
+            uint64_t next = at;
+            for (const auto &b : buffers) {
+                if (overlaps(at, size, b))
+                    next = (b.offset + b.size + alignment - 1) & ~(alignment - 1);
+            }
+            if (next == at)
+                return at;
+            at = next;
+        }
+        return 0;
+    }
+
+    uint64_t resolve(uint64_t id, uint64_t position, uint64_t size) const {
+        std::lock_guard<std::mutex> guard(lock);
+        for (const auto &b : buffers)
+            if (id && b.id == id && size && position < b.size && size <= b.size - position &&
+                !((position | size) & 3))
+                return b.offset + position;
+        return 0;
+    }
+
+    bool hasTexture(uint64_t id) const {
+        std::lock_guard<std::mutex> guard(lock);
+        for (auto texture : textures)
+            if (id && id == texture)
+                return true;
+        return false;
+    }
+
+    bool canCreateTexture() const {
+        std::lock_guard<std::mutex> guard(lock);
+        for (auto texture : textures)
+            if (!texture)
+                return true;
+        return false;
+    }
+
+    bool track(uint32_t type, const void *data, uint32_t length) {
+        std::lock_guard<std::mutex> guard(lock);
+        if (type == RGFX_CMD_BUFFER_OVER_HOST_MEMORY) {
+            RgfxBufferOverHostMemory msg{};
+            if (length != sizeof(msg))
+                return false;
+            std::memcpy(&msg, data, sizeof(msg));
+            if (!msg.obj_id || !msg.length || msg.length > limit ||
+                msg.region_offset < base + JK_UPLOAD || msg.region_offset % alignment ||
+                msg.region_offset > base + JK_WINDOW_SIZE - msg.length)
+                return false;
+            const auto offset = msg.region_offset - base;
+            for (const auto &b : buffers)
+                if (b.id == msg.obj_id || overlaps(offset, msg.length, b))
+                    return false;
+            for (auto &b : buffers)
+                if (!b.id) {
+                    b = {msg.obj_id, offset, msg.length};
+                    return true;
+                }
+            return false;
+        }
+        if (type == RGFX_CMD_TEXTURE_CREATE) {
+            RgfxTextureCreate msg{};
+            if (length != sizeof(msg))
+                return false;
+            std::memcpy(&msg, data, sizeof(msg));
+            for (auto id : textures)
+                if (!msg.obj_id || id == msg.obj_id)
+                    return false;
+            for (auto &id : textures)
+                if (!id) {
+                    id = msg.obj_id;
+                    return true;
+                }
+            return false;
+        }
+        if (type == RGFX_CMD_OBJECT_DESTROY) {
+            RgfxObjectDestroy msg{};
+            if (length != sizeof(msg))
+                return false;
+            std::memcpy(&msg, data, sizeof(msg));
+            for (auto &b : buffers)
+                if (b.id == msg.obj_id)
+                    b = {};
+            for (auto &id : textures)
+                if (id == msg.obj_id)
+                    id = 0;
+        }
+        return true;
+    }
+};
+}

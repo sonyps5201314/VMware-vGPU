@@ -59,6 +59,8 @@ struct Connection {
     std::mutex lock;
     bool present = false;
     jk::WindowTransport *local = nullptr;
+    jk::WindowResources owned;
+    jk::WindowResources &resources() { return local ? local->resources : owned; }
     RgfxPipelineReflection reflection{};
     uint64_t request(uint32_t length, const void *message = nullptr) {
         std::lock_guard<std::mutex> guard(lock);
@@ -78,6 +80,7 @@ struct Connection {
         require(answer != 0, "设备拒绝请求");
         if (reply)
             transfer(reply, sizeof(*reply), false);
+        require(owned.track(header.type, message, length), "设备进程资源登记");
         return answer;
     }
 };
@@ -212,9 +215,8 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
     std::unique_ptr<RemoteSession> _remote;
     Context *_ctx;
     RgfxCommandQueue *_queue;
-    NSUInteger _buffers;
     NSUInteger _libraryBytes;
-    bool _texture, _pipeline;
+    bool _pipeline;
     NSString *_name;
 }
 
@@ -341,32 +343,46 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
 }
 
 - (id<MTLBuffer>)newBufferWithLength:(NSUInteger)length options:(MTLResourceOptions)options {
-    if (!_queue || length != capacity || options != MTLResourceStorageModeShared || _buffers >= 2)
+    if (!_queue || !length || length > capacity || options != MTLResourceStorageModeShared)
         return nil;
-    const uint64_t offset = _buffers ? JK_DOWNLOAD : JK_UPLOAD;
-    auto *buffer = [RgfxBuffer bufferOverHostMemoryWithContents:_ctx->window + offset
+    @synchronized(self) {
+        const uint64_t offset = _ctx->connection.resources().fit(length);
+        if (!offset)
+            return nil;
+        std::memset(_ctx->window + offset, 0, length);
+        return [RgfxBuffer bufferOverHostMemoryWithContents:_ctx->window + offset
                                                   regionOffset:Context::base + offset
                                                         length:length
                                                        options:options
                                                    deallocator:nil
                                                         device:self
                                                     serializer:&_ctx->serializer];
+    }
+}
+
+- (id<MTLBuffer>)newBufferWithBytes:(const void *)bytes length:(NSUInteger)length
+                             options:(MTLResourceOptions)options {
+    if (!bytes)
+        return nil;
+    auto buffer = [self newBufferWithLength:length options:options];
     if (buffer)
-        ++_buffers;
+        std::memcpy(buffer.contents, bytes, length);
     return buffer;
 }
 
 - (id<MTLTexture>)newTextureWithDescriptor:(MTLTextureDescriptor *)desc {
-    if (!_queue || _texture || _buffers != 2 || desc.width != 128 || desc.height != 128 ||
+    if (!_queue || !desc.width || desc.width > 128 || !desc.height || desc.height > 128 ||
         desc.depth != 1 || desc.arrayLength != 1 || desc.mipmapLevelCount != 1 ||
         desc.textureType != MTLTextureType2D || desc.pixelFormat != MTLPixelFormatBGRA8Unorm ||
         desc.sampleCount != 1 || desc.resourceOptions != MTLResourceStorageModePrivate ||
         desc.usage != (MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget))
         return nil;
-    auto *texture = [RgfxTexture textureWithDescriptor:desc heap:0 heapOffset:0
-                                                 device:self serializer:&_ctx->serializer];
-    _texture = texture != nil;
-    return texture;
+    @synchronized(self) {
+        if (!_ctx->connection.resources().canCreateTexture())
+            return nil;
+        return [RgfxTexture textureWithDescriptor:desc heap:0 heapOffset:0
+                                             device:self serializer:&_ctx->serializer];
+    }
 }
 
 - (id<MTLLibrary>)newLibraryWithData:(dispatch_data_t)data error:(NSError **)error {

@@ -38,7 +38,7 @@ struct Counters {
 };
 
 void track(id<MTLCommandBuffer> command, Counters *counts, unsigned index, const void *actual = nullptr,
-           const void *expected = nullptr) {
+           const void *expected = nullptr, size_t length = capacity) {
     [command addScheduledHandler:^(id<MTLCommandBuffer> cb) {
       if (counts->scheduled.fetch_add(1) != index || cb.error)
           counts->errors++;
@@ -53,7 +53,7 @@ void track(id<MTLCommandBuffer> command, Counters *counts, unsigned index, const
       else
           counts->gpuNs += std::llround(delta * 1e9);
       if (expected) {
-          if (std::memcmp(expected, actual, capacity) != 0)
+          if (std::memcmp(expected, actual, length) != 0)
               counts->errors++;
           dispatch_semaphore_signal(counts->pairReady);
       }
@@ -344,6 +344,159 @@ void exerciseTexture(id<MTLCommandQueue> queue, id<MTLBuffer> src, id<MTLBuffer>
                  textureFrames, unchanged, uploaded, capacity * textureFrames, surfaceReads, clears);
 }
 
+constexpr unsigned firstExtra = 2 * rounds + textureFrames;
+constexpr unsigned extraCommands = 15;
+
+struct ResourceCheck {
+    Counters &counts;
+    unsigned submitted = 0;
+    size_t checked = 0;
+
+    void finish(id<MTLCommandBuffer> command, const void *actual, const void *expected, size_t n) {
+        const unsigned index = firstExtra + submitted;
+        track(command, &counts, index, actual, expected, n);
+        [command commit];
+        require(dispatch_semaphore_wait(counts.pairReady,
+                                        dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) == 0,
+                "多资源命令超时");
+        [command waitUntilCompleted];
+        require(!counts.errors && counts.completed == index + 1 && counts.scheduled == index + 1 &&
+                    std::memcmp(actual, expected, n) == 0,
+                "多资源回读或完成顺序不符");
+        ++submitted;
+        checked += n;
+    }
+};
+
+void exerciseBuffers(id<MTLCommandQueue> queue, uint8_t seed, ResourceCheck &test) {
+    auto device = queue.device;
+    constexpr auto shared = MTLResourceStorageModeShared;
+    constexpr size_t lengths[] = {4096, 8192, 16384, 257, 1024, 2048};
+    id<MTLBuffer> buf[6] = {};
+    std::array<uint8_t, 16384> data{};
+    require(![device newBufferWithLength:0 options:shared], "接受了零长度缓冲区");
+    for (unsigned i = 0; i < 6; ++i)
+        @autoreleasepool {
+            for (size_t j = 0; j < lengths[i]; ++j)
+                data[j] = seed + 13 * j + 27 * i;
+            buf[i] = [device newBufferWithBytes:data.data() length:lengths[i] options:shared];
+            require(buf[i] && buf[i].device == device && buf[i].length == lengths[i] &&
+                        buf[i].contents != data.data() &&
+                        std::memcmp(buf[i].contents, data.data(), lengths[i]) == 0,
+                    "创建不同尺寸的独立缓冲区");
+        }
+    require(![device newBufferWithLength:4 options:shared], "超过对象数仍可分配");
+    uint8_t fill = seed ^ 0xb7;
+    uintptr_t old = 0;
+    @autoreleasepool {
+        auto command = [queue commandBuffer];
+        auto encoder = [command blitCommandEncoder];
+        [encoder fillBuffer:buf[1] range:NSMakeRange(0, lengths[1]) value:fill];
+        [encoder endEncoding];
+        data.fill(fill);
+        test.finish(command, buf[1].contents, data.data(), lengths[1]);
+        // contents 返回内部指针，先排空本次访问的自动释放池再检查复用。
+        old = reinterpret_cast<uintptr_t>(buf[1].contents);
+    }
+    buf[1] = nil;
+    @autoreleasepool {
+        buf[1] = [device newBufferWithLength:6144 options:shared];
+        data.fill(0);
+        require(buf[1] && old == reinterpret_cast<uintptr_t>(buf[1].contents) &&
+                    !std::memcmp(buf[1].contents, data.data(), 6144), "中间区间未正确复用或残留旧数据");
+    }
+    for (size_t j = 0; j < 4096; ++j)
+        data[j] = seed + 13 * (j + 256) + 54;
+    for (unsigned i = 0; i < 2; ++i)
+        @autoreleasepool {
+            auto command = [queue commandBuffer];
+            auto encoder = [command blitCommandEncoder];
+            id<MTLBuffer> source = buf[2 - i], target = buf[1 - i];
+            const size_t to = i ? 0 : 512;
+            [encoder copyFromBuffer:source sourceOffset:(i ? 512 : 256)
+                           toBuffer:target destinationOffset:to size:4096];
+            [encoder endEncoding];
+            test.finish(command, static_cast<uint8_t *>(target.contents) + to, data.data(), 4096);
+        }
+    auto *partial = static_cast<uint8_t *>(buf[1].contents);
+    for (size_t i = 0; i < 6144; ++i)
+        require(partial[i] == (i < 512 || i >= 4608 ? 0 : data[i - 512]), "局部拷贝越界");
+    for (unsigned i = 2; i < 6; ++i) {
+        auto *p = static_cast<uint8_t *>(buf[i].contents);
+        for (size_t j = 0; j < lengths[i]; ++j)
+            require(p[j] == static_cast<uint8_t>(seed + 13 * j + 27 * i), "相邻缓冲区受影响");
+    }
+    for (auto &item : buf)
+        item = nil;
+    std::fprintf(stderr, "METAL_BUFFERS peak=8 reused=6144 copied=8192\n");
+}
+
+void exerciseImages(id<MTLCommandQueue> queue, uint8_t seed, ResourceCheck &test) {
+    auto device = queue.device;
+    constexpr auto shared = MTLResourceStorageModeShared;
+    auto a = [device newBufferWithLength:capacity options:shared];
+    auto b = [device newBufferWithLength:capacity options:shared];
+    require(a && b && ![device newBufferWithLength:1 options:shared], "映射区容量不符");
+    id<MTLTexture> textures[4] = {};
+    auto make = [&](unsigned w, unsigned h) -> id<MTLTexture> {
+        auto *desc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
+                                                                        width:w height:h mipmapped:NO];
+        desc.storageMode = MTLStorageModePrivate;
+        desc.usage = MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget;
+        return [device newTextureWithDescriptor:desc];
+    };
+    require(!make(129, 32), "超过纹理尺寸限制");
+    for (unsigned i = 0; i < 4; ++i)
+        @autoreleasepool {
+            textures[i] = make(i & 1 ? 128 : 64, i & 2 ? 64 : 32);
+            require(textures[i] && textures[i].device == device, "并存纹理创建失败");
+        }
+    require(!make(64, 32), "超过纹理对象数仍可分配");
+    std::array<uint8_t, capacity> expected{};
+    constexpr unsigned order[] = {0, 1, 2, 3, 3, 2, 1, 0, 1, 3, 0, 2};
+    for (unsigned step = 0; step < 12; ++step)
+        @autoreleasepool {
+            if (step == 8) {
+                textures[1] = nil;
+                textures[1] = make(64, 16);
+                require(textures[1] && textures[1].height == 16, "替换纹理失败");
+            }
+            const unsigned slot = order[step], pattern = step == 8 ? 4 : slot;
+            auto texture = textures[slot];
+            const size_t w = texture.width, h = texture.height, n = w * h * 4;
+            const size_t pitch = w * 4;
+            const auto size = MTLSizeMake(w, h, 1);
+            for (size_t i = 0; i < n; i += 4) {
+                expected[i] = seed + 53 * pattern + i / 4;
+                expected[i + 1] = pattern + i / pitch;
+                expected[i + 2] = (seed ^ pattern) + i % pitch;
+                expected[i + 3] = 255;
+            }
+            id<MTLBuffer> source = step & 1 ? a : b, target = step & 1 ? b : a;
+            std::memset(source.contents, 0x7f, capacity);
+            std::memset(target.contents, 0xcc, capacity);
+            auto command = [queue commandBuffer];
+            auto encoder = [command blitCommandEncoder];
+            if (step < 4 || step == 8) {
+                std::memcpy(static_cast<uint8_t *>(source.contents) + 256, expected.data(), n);
+                [encoder copyFromBuffer:source sourceOffset:256 sourceBytesPerRow:pitch
+                    sourceBytesPerImage:n sourceSize:size toTexture:texture destinationSlice:0
+                    destinationLevel:0 destinationOrigin:MTLOriginMake(0, 0, 0)];
+            }
+            [encoder copyFromTexture:texture sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0,0,0)
+                          sourceSize:size toBuffer:target destinationOffset:512 destinationBytesPerRow:pitch
+                     destinationBytesPerImage:n];
+            [encoder endEncoding];
+            const auto *bytes = static_cast<const uint8_t *>(target.contents);
+            test.finish(command, bytes + 512, expected.data(), n);
+            for (size_t i = 0; i < capacity; ++i)
+                if (i < 512 || i >= 512 + n)
+                    require(bytes[i] == 0xcc, "纹理回读越界");
+        }
+    for (auto &item : textures)
+        item = nil;
+    std::fprintf(stderr, "METAL_IMAGES peak=4 replaced=1 writes=5 reads=12\n");
+}
 void exercise(id<MTLCommandQueue> queue, id<MTLBuffer> src, id<MTLBuffer> dst,
               uint8_t seed, bool present) {
     require(queue && src && dst && src.contents && dst.contents, "Metal 对象创建");
@@ -389,10 +542,21 @@ void exercise(id<MTLCommandQueue> queue, id<MTLBuffer> src, id<MTLBuffer> dst,
                     "回调顺序或状态");
             require(std::memcmp(expected.data(), dst.contents, capacity) == 0, "共享缓冲区数据不一致");
         }
-    exerciseTexture(queue, src, dst, seed, counts, present);
+    @autoreleasepool {
+        exerciseTexture(queue, src, dst, seed, counts, present);
+    }
+    ResourceCheck test{counts};
+    @autoreleasepool {
+        exerciseBuffers(queue, seed, test);
+    }
+    @autoreleasepool {
+        exerciseImages(queue, seed, test);
+    }
+    require(test.submitted == extraCommands, "多资源命令总数");
+    std::fprintf(stderr, "METAL_RESOURCES commands=%u checked=%zu\n", test.submitted, test.checked);
     std::fprintf(stderr, "METAL_QUEUE rounds=%u scheduled=%u completed=%u checked=%zu gpu_ns=%llu\n",
                  rounds, counts.scheduled.load(), counts.completed.load(),
-                 (rounds + textureFrames) * capacity, counts.gpuNs.load());
+                 (rounds + textureFrames) * capacity + test.checked, counts.gpuNs.load());
 }
 
 uint64_t drawSession(id<MTLDevice> device, NSBundle *bundle, uint8_t seed, bool present) {
@@ -411,11 +575,11 @@ uint64_t drawSession(id<MTLDevice> device, NSBundle *bundle, uint8_t seed, bool 
     require(queue && queue.device == device && ![device newCommandQueue], "设备队列配额");
     require(![device newBufferWithLength:capacity + 1 options:MTLResourceStorageModeShared],
             "设备缓冲上限");
-    auto input = [device newBufferWithLength:capacity options:MTLResourceStorageModeShared];
-    auto output = [device newBufferWithLength:capacity options:MTLResourceStorageModeShared];
+    __attribute__((objc_precise_lifetime)) id<MTLBuffer> input = [device newBufferWithLength:capacity options:MTLResourceStorageModeShared];
+    __attribute__((objc_precise_lifetime)) id<MTLBuffer> output = [device newBufferWithLength:capacity options:MTLResourceStorageModeShared];
     require(input.device == device && output.device == device && input != output, "缓冲设备错误");
     exercise(queue, input, output, seed, present);
-    return 2 * rounds + textureFrames;
+    return firstExtra + extraCommands;
 }
 }
 

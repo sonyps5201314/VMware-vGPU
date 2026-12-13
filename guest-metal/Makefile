@@ -16,7 +16,7 @@ build/metal-queue: Queue.mm JKMetalSession.h build/Paint.inc
 		-framework QuartzCore -o $@
 
 build/JKWindow.bundle/Contents/MacOS/JKWindow: $(CORE_OBJ_ARCH) $(WRAP_OBJ_ARCH) Device.mm \
-		JKMetalSession.h JKWindow.plist VMnet.hpp WindowTransport.hpp Window.h Accelerator.h MappedWindow.h build/Paint.inc
+		JKMetalSession.h JKWindow.plist VMnet.hpp WindowTransport.hpp WindowResources.hpp Window.h Accelerator.h MappedWindow.h build/Paint.inc
 	@mkdir -p $(@D)
 	plutil -lint JKWindow.plist
 	cp JKWindow.plist build/JKWindow.bundle/Contents/Info.plist

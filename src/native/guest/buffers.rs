@@ -151,7 +151,7 @@ impl Native {
         Ok(())
     }
 
-    fn register_buffer(&mut self, id: u64, offset: u64, fresh: bool) -> Result<()> {
+    fn register_buffer(&mut self, id: u64, offset: u64, length: u64, fresh: bool) -> Result<()> {
         if fresh {
             let grant = RgfxBlockGrant {
                 context: 2,
@@ -168,7 +168,7 @@ impl Native {
         let b = RgfxBufferOverHostMemory {
             obj_id: id,
             region_offset: offset,
-            length: SIZE as u64,
+            length,
             ..Default::default()
         };
         self.control_post(RGFX_CMD_BUFFER_OVER_HOST_MEMORY, &b.as_bytes()[16..])
@@ -254,7 +254,7 @@ impl Native {
                 (1, 4) if !metal => {
                     let size = u32::from_le_bytes(data[..4].try_into()?);
                     let (id, offset, fresh) = pool.allocate(u64::from(size))?;
-                    self.register_buffer(id, offset, fresh)?;
+                    self.register_buffer(id, offset, u64::from(size), fresh)?;
                     out.write_all(&id.to_le_bytes())?;
                 }
                 (1, metal_wire::LIBRARY_BYTES) if metal => {
@@ -307,7 +307,7 @@ impl Native {
                 (1, 24 | 56) if metal => {
                     if let Some(b) = objects.create(&data)? {
                         let (id, offset, fresh) = pool.allocate_named(b.length, Some(b.obj_id))?;
-                        self.register_buffer(id, offset, fresh)?;
+                        self.register_buffer(id, offset, b.length, fresh)?;
                     } else {
                         self.control_post(RGFX_CMD_FENCE_CREATE, &data[16..])?;
                         fences += 1;
@@ -358,7 +358,10 @@ impl Native {
                 (5, 112 | 120 | 128 | 136 | 184 | 200 | 296 | 312 | 504 | 968) if metal => {
                     let (id, src, dst) = objects.blit(ring.seq + 1, &data)?;
                     for span in src.iter().chain([&dst]) {
-                        if !matches!(span.base, metal_wire::INPUT | metal_wire::OUTPUT) {
+                        if !metal_wire::window_range(
+                            span.base,
+                            u64::from(span.offset) + u64::from(span.len),
+                        ) {
                             return Err("客体缓冲区位置无效".into());
                         }
                         pool.range(span.id, u64::from(span.offset), u64::from(span.len))?;

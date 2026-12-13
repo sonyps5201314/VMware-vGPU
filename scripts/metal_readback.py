@@ -111,7 +111,62 @@ def device_profile(raw):
     }
 
 
-def verify_reply(data, seed, rounds=ROUNDS, textures=0, *, with_device=False):
+IMAGE_SIZES = ((64, 32), (128, 32), (64, 64), (128, 64), (64, 16))
+IMAGE_ORDER = (0, 1, 2, 3, 3, 2, 1, 0, 4, 3, 0, 2)
+RESOURCE_COMMANDS = (128, 136, 136) + tuple(312 if i < 4 or i == 8 else 200 for i in range(12))
+RESOURCE_CHECKED = 16384 + sum(4 * IMAGE_SIZES[i][0] * IMAGE_SIZES[i][1] for i in IMAGE_ORDER)
+RESOURCE_UPLOAD = 8192 + sum(4 * w * h for w, h in IMAGE_SIZES)
+
+
+def resource_image(seed, pattern):
+    w, h = IMAGE_SIZES[pattern]
+    result = bytearray()
+    for y in range(h):
+        for x in range(w):
+            result.extend(
+                (
+                    (seed + 53 * pattern + y * w + x) % 256,
+                    pattern + y,
+                    ((seed ^ pattern) + 4 * x) % 256,
+                    255,
+                )
+            )
+    return result
+
+
+def verify_resources(take, completion, previous, seed, pixels):
+    summary = hashlib.sha256()
+    index = previous
+
+    def command(prefix, expected):
+        nonlocal index
+        index += 1
+        check(take(len(prefix)) == prefix, f"多资源命令 {index} 的创建、上传或释放回执不符")
+        completion(index)
+        data = take(len(expected))
+        check(data == expected, f"多资源命令 {index} 内容不同")
+        pixels.update(data)
+        summary.update(data)
+
+    command(b"\x01" * 6, bytes([seed ^ 0xB7]) * 8192)
+    copied = bytes((seed + 54 + 13 * i) % 256 for i in range(256, 4352))
+    command(b"\x02\x01\x03", copied)
+    command(b"\x03", copied)
+    images = [resource_image(seed, i) for i in range(5)]
+    for i, pattern in enumerate(IMAGE_ORDER):
+        prefix = b""
+        if i == 0:
+            prefix = b"\x02" * 6 + b"\x01" * 6
+        if i == 8:
+            prefix = b"\x02\x01"
+        if i < 4 or i == 8:
+            prefix += b"\x03"
+        command(prefix, images[pattern])
+    check(take(6) == b"\x02" * 6, "新分配的纹理或缓冲区未完全归还")
+    return summary.hexdigest()
+
+
+def verify_reply(data, seed, rounds=ROUNDS, textures=0, *, with_device=False, resources=False):
     pos = 0
     total = 0
     previous = 0
@@ -191,12 +246,18 @@ def verify_reply(data, seed, rounds=ROUNDS, textures=0, *, with_device=False):
             if i >= DRAW_START:
                 drawing.update(frame)
         check(take(3) == b"\x02" * 3, "纹理、库或管线未释放")
+    extra = (
+        verify_resources(take, completion, rounds * 2 + textures, seed, pixels)
+        if resources
+        else None
+    )
     check(
         take(10) == b"\x02" * 10 and take(9) == b"RGFXPASS\n" and pos == len(data),
         "资源释放、结束回执或总长度错误",
     )
     return {
         "profile": profile,
+        "resource_sha256": extra,
         "pipeline": pipeline,
         "draw_sha256": drawing.hexdigest() if textures > DRAW_START else None,
         "texture_sha256": texture_bytes.hexdigest() if textures else None,
@@ -217,6 +278,7 @@ def compare(reference, candidate):
         "draw_sha256",
         "pipeline",
         "profile",
+        "resource_sha256",
         "events_without_times_sha256",
     ):
         check(reference[field] == candidate[field], f"两条传输路径的 {field} 不一致")
