@@ -2,6 +2,12 @@
 
 原交接的 15 个文件已核对并继承，大图层与 op9 已完成。不再恢复旧补丁。系统默认 Metal 设备和主显示器设备均已在实机上用于绘图。WindowServer 本身的 GPU 合成仍未通过。后文按阶段保留旧记录，旧 UUID、旧命令和旧结论只适用于当时的条件。
 
+## 05:10 的真实 WindowServer 绑定结果
+
+- [第 13 个冷快照](evidence/2026-12-14/display-association/driver/snapshots.txt)保存了主屏 1.4.0 环境。1.5.0 驱动由客体 CUA 批准并重启。重启打断一次 shasum（远端状态 -1），原部署记录保留，后续通过 [resume](evidence/2026-12-14/display-association/driver/resume.json) 核验 CE50A89C-C962-3912-9DD5-2B7F9CA108D4，脚本已修复重启中断处理。新的启动会话与四个驱动状态见[停服后](evidence/2026-12-14/display-association/after.json)。
+- `a2dd9a6` 的 `scripts/tahoe_system_service.py --primary --display-pipe --seconds 55` 已实测。若仍用这套构建，本机目录为 `system-service-20261214-050533-470230`。选项会重启测试机。新增类型 4 的调用记录中 kind 3 是绑定前的选择器，kind 4 是绑定成功及之后的选择器，kind 1 才是打开类型。空回执不能计为呈现成功。离线执行 `scripts/test_display_association.py`。
+- [普通程序](evidence/2026-12-14/display-association/unprivileged.json)能读取能力表，无法绑定主屏。真正的 [WindowServer 203](evidence/2026-12-14/display-association/boot/study.json) 两次打开并绑定成功，随后 4、7、8 各五次返回不支持。没有启动事务后的成功呈现、类型 5 或 Windows 渲染队列。类型 0 仍为不支持。主屏 API 和 [四路提交](evidence/2026-12-14/display-association/sessions.json)、[Apple 原版窗口](evidence/2026-12-14/display-association/verification.json)继续通过。
+
 ## 04:57 的主屏接入结果
 
 - 目录驱动 1.4.0 经开发机上的正常 CUA 流程升级并重启。[第十二个冷快照](evidence/2026-12-14/pci-display/driver/snapshots.txt)在这次升级前。[重启记录](evidence/2026-12-14/pci-display/driver/deploy.json)和[操作经验](scripts/tahoe_cua.md)。显示 PCI 节点由唯一的 VMwareFramebuffer 向上定位，核对 VMwareGfx 及硬件编号，只挂接项目加速器。原有 IOResources 后端仍负责绘图端点。

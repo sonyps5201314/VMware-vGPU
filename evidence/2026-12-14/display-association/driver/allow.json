@@ -1,0 +1,14 @@
+{
+  "boot": "6BA8C928-225F-4E7F-975F-26AD1F33E4EE",
+  "disk": "CE50A89C-C962-3912-9DD5-2B7F9CA108D4",
+  "package": {
+    "version": "1.5.0",
+    "uuid": "CE50A89C-C962-3912-9DD5-2B7F9CA108D4",
+    "sha256": {
+      "Contents/Info.plist": "f53a4b3243aa4a65ed569f68c7426b96fe2e853af0944fe558a00791bd8153fc",
+      "Contents/MacOS/JKVgpuCatalog": "be85256d3fc986ffe4f952655b77dce3dc55e059f433f0430e4679a8829ffaa2"
+    }
+  },
+  "aux": "CE50A89C-C962-3912-9DD5-2B7F9CA108D4",
+  "loaded": null
+}

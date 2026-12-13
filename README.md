@@ -12,6 +12,8 @@
 
 ## 运行系统 Metal 前台服务
 
+目录驱动 1.5.0 在 `--primary` 基础上接受 `--display-pipe`。真实 [WindowServer 两次绑定成功](evidence/2026-12-14/display-association/boot/study.json)。程序会如实报告尚未支持呈现事务。[普通进程校准](evidence/2026-12-14/display-association/unprivileged.json)验证显示绑定的权限限制。该选项未实现桌面合成。对照记录还包括[主屏服务状态](evidence/2026-12-14/display-association/stopped.json)、[四路 8,400 次提交](evidence/2026-12-14/display-association/sessions.json)及[原版应用的 105 帧](evidence/2026-12-14/display-association/verification.json)。
+
 当前系统设备支持先建资源再取命令队列。运行时可同时持有多个库和管线，顶点和片元函数可以来自不同的库。实测仍为每个设备一个命令队列，每次库消息最多 16 KiB。[两个独立进程](evidence/2026-12-14/multi-library/verified.json)分别从着色器库和托管缓冲开始，在显式请求队列前完成管线配置。生产者通过两个独立管线分别绘制背景和前景，交由另一队列合成。使用 `scripts/tahoe_surface_mix.py --multiple-pipelines --probe-display` 并传入测试机参数可复测。
 
 [同版 1080p 复测](evidence/2026-12-14/multi-library/regression/drawable.json)中 24 幅桌面图像共 16,329,438 像素，与旧版 RGB、BGRA 摘要均一致。两对预热后 12 对同图回读中 op9 更快 11 次，op4 与 op9 中位数分别为 45.849 和 34.269 毫秒。另见[队列提前退出与释放](evidence/2026-12-14/multi-library/regression/queues.json)、[原版 Apple 应用 80 帧](evidence/2026-12-14/multi-library/service/verification.json)和[四进程 7,513 次提交](evidence/2026-12-14/multi-library/service/sessions.json)。
