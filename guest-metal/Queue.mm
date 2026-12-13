@@ -160,8 +160,10 @@ NSWindow *paintWindow() {
     [NSApp finishLaunching];
     NSScreen *screen = NSScreen.mainScreen;
     require(screen && screen.frame.size.width >= 256 && screen.frame.size.height >= 256, "图形会话屏幕");
-    NSRect frame = NSMakeRect(std::floor(NSMidX(screen.frame) - 128),
-                              std::floor(NSMidY(screen.frame) - 128), 256, 256);
+    const NSRect area = screen.visibleFrame;
+    require(NSWidth(area) >= 256 && NSHeight(area) >= 256, "可见桌面不足");
+    NSRect frame = NSMakeRect(std::floor(NSMinX(area) + (NSWidth(area) - 256) / 10),
+                              std::floor(NSMidY(area) - 128), 256, 256);
     auto *window = [[NSWindow alloc] initWithContentRect:frame styleMask:NSWindowStyleMaskBorderless
                                                  backing:NSBackingStoreBuffered defer:NO];
     window.releasedWhenClosed = NO;
@@ -392,40 +394,64 @@ void exercise(id<MTLCommandQueue> queue, id<MTLBuffer> src, id<MTLBuffer> dst,
                  rounds, counts.scheduled.load(), counts.completed.load(),
                  (rounds + textureFrames) * capacity, counts.gpuNs.load());
 }
+
+uint64_t drawSession(id<MTLDevice> device, NSBundle *bundle, uint8_t seed, bool present) {
+    require(device && [device conformsToProtocol:@protocol(MTLDevice)] &&
+                [NSBundle bundleForClass:device.class] == bundle && device.name.length > 0 &&
+                device.maxBufferLength == capacity && [device supportsTextureSampleCount:1],
+            "设备能力信息错误");
+    auto threads = device.maxThreadsPerThreadgroup;
+    std::fprintf(stderr, "METAL_DEVICE id=%llu threads_x=%zu threads_y=%zu threads_z=%zu "
+                         "max_buffer=%zu unified=%d mac2=%d sample1=%d\n",
+                 device.registryID, size_t(threads.width), size_t(threads.height), size_t(threads.depth),
+                 size_t(device.maxBufferLength), device.hasUnifiedMemory, [device supportsFamily:MTLGPUFamilyMac2],
+                 [device supportsTextureSampleCount:1]);
+    std::fprintf(stderr, "METAL_NAME %s\n", device.name.UTF8String);
+    auto queue = [device newCommandQueue];
+    require(queue && queue.device == device && ![device newCommandQueue], "设备队列配额");
+    require(![device newBufferWithLength:capacity + 1 options:MTLResourceStorageModeShared],
+            "设备缓冲上限");
+    auto input = [device newBufferWithLength:capacity options:MTLResourceStorageModeShared];
+    auto output = [device newBufferWithLength:capacity options:MTLResourceStorageModeShared];
+    require(input.device == device && output.device == device && input != output, "缓冲设备错误");
+    exercise(queue, input, output, seed, present);
+    return 2 * rounds + textureFrames;
+}
 }
 
 int main(int argc, char **argv) {
     alarm(90);
-    require(argc == 2, "命令行参数");
+    const bool direct = argc == 4 && (!std::strcmp(argv[1], "--direct-iokit") ||
+                                      !std::strcmp(argv[1], "--direct-accelerator"));
+    require(direct || argc == 2, "命令行参数");
     @autoreleasepool {
-        NSString *dir = NSProcessInfo.processInfo.arguments.firstObject.stringByDeletingLastPathComponent;
+        NSBundle *app = NSBundle.mainBundle;
+        NSString *dir = direct ? app.builtInPlugInsPath :
+            NSProcessInfo.processInfo.arguments.firstObject.stringByDeletingLastPathComponent;
         NSBundle *bundle = [NSBundle bundleWithPath:[dir stringByAppendingPathComponent:@"JKWindow.bundle"]];
         NSError *error = nil;
         require(bundle && [bundle loadAndReturnError:&error], "加载 JKWindow 设备插件");
         Class<JKMetalSession> plugin = bundle.principalClass;
         require(plugin && [NSBundle bundleForClass:plugin] == bundle &&
                     [bundle.principalClass conformsToProtocol:@protocol(JKMetalSession)], "设备插件入口错误");
+        if (direct) {
+            require([app.bundleIdentifier isEqualToString:@"local.jk.WindowTest"], "请从开发应用启动");
+            require(freopen("/dev/null", "r", stdin) && freopen("/dev/null", "w", stdout),
+                    "断开标准输入输出");
+            std::fprintf(stderr, "METAL_APP pid=%d detached=1\n", getpid());
+            const bool accelerator = !std::strcmp(argv[1], "--direct-accelerator");
+            id<JKRemoteDevice> device = [plugin newDeviceAtAddress:argv[2] host:argv[3] accelerator:accelerator];
+            require(device && device.sessionSeed, "VMnet 设备初始化失败");
+            uint64_t expected;
+            @autoreleasepool {
+                expected = drawSession(device, bundle, device.sessionSeed, true);
+            }
+            require([device endSession] == expected && [device endSession] == 0, "远程会话收尾异常");
+            std::fprintf(stderr, "RGFXPASS\n");
+            return 0;
+        }
         return [plugin runMode:argv[1] work:^uint64_t(id<MTLDevice> device, uint8_t seed, bool present) {
-          require(device && [device conformsToProtocol:@protocol(MTLDevice)] &&
-                      [NSBundle bundleForClass:device.class] == bundle && device.name.length > 0 &&
-                      device.maxBufferLength == capacity && [device supportsTextureSampleCount:1],
-                  "设备能力信息错误");
-          auto threads = device.maxThreadsPerThreadgroup;
-          std::fprintf(stderr, "METAL_DEVICE id=%llu threads_x=%zu threads_y=%zu threads_z=%zu "
-                               "max_buffer=%zu unified=%d mac2=%d sample1=%d\n",
-                       device.registryID, size_t(threads.width), size_t(threads.height), size_t(threads.depth),
-                       size_t(device.maxBufferLength), device.hasUnifiedMemory, [device supportsFamily:MTLGPUFamilyMac2],
-                       [device supportsTextureSampleCount:1]);
-          std::fprintf(stderr, "METAL_NAME %s\n", device.name.UTF8String);
-          auto queue = [device newCommandQueue];
-          require(queue && queue.device == device && ![device newCommandQueue], "设备队列配额");
-          require(![device newBufferWithLength:capacity + 1 options:MTLResourceStorageModeShared],
-                  "设备缓冲上限");
-          auto input = [device newBufferWithLength:capacity options:MTLResourceStorageModeShared];
-          auto output = [device newBufferWithLength:capacity options:MTLResourceStorageModeShared];
-          require(input.device == device && output.device == device && input != output, "缓冲设备错误");
-          exercise(queue, input, output, seed, present);
-          return 2 * rounds + textureFrames;
+          return drawSession(device, bundle, seed, present);
         }];
     }
 }

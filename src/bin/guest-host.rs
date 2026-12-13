@@ -5,11 +5,15 @@ use std::{
 };
 use vmware_vgpu::native::Native;
 
+#[path = "../vmnet.rs"]
+mod vmnet;
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
     let seed = args.next().ok_or("需要种子")?.parse::<u8>()?;
     let mut device = Native::open(128, 96)?;
     match args.next().as_deref() {
+        Some("--vmnet-queue") => vmnet::run(&mut device, seed, args),
         Some("--listen") => {
             let addr = args
                 .next()

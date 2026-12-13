@@ -19,6 +19,7 @@ from metal_readback import (
     verify_reply,
 )
 from vm_screen import WindowCheck, expected_rgb
+from vmnet_metal import select_peer, unpack_capture
 
 
 def reply(ticks):
@@ -34,6 +35,35 @@ def reply(ticks):
 
 
 class ReadbackTests(unittest.TestCase):
+    def test_vmnet_endpoint_pinned_to_host_and_lease(self):
+        cfg = {"host_ip": "192.168.17.1", "peer": "192.168.17.77"}
+        line = b"VMNET_READY address=192.168.17.77 port=56001 host=192.168.17.1"
+        self.assertEqual(select_peer(line, cfg), "192.168.17.77:56001")
+        for wrong in (
+            line.replace(b".77", b".78"),
+            line.replace(b"host=192", b"host=193"),
+            line.replace(b"56001", b"0"),
+            line.replace(b"56001", b"65536"),
+            line + b" unexpected",
+        ):
+            with self.assertRaises(ValueError):
+                select_peer(wrong, cfg)
+
+    def test_vmnet_record_preserves_boundaries(self):
+        request = b"RGFX07\n" + struct.pack("<II", 7, 0)
+        answer = b"\x10RGFXPASS\n"
+        record = b"".join(struct.pack("<Q", len(b)) + b for b in (request, answer))
+        self.assertEqual(unpack_capture(record), [request, answer])
+        for wrong in (
+            record[:-1],
+            record + b"!",
+            record[:8],
+            record.replace(b"07", b"05"),
+            struct.pack("<Q", 1 << 32) + record[8:],
+        ):
+            with self.assertRaises(ValueError):
+                unpack_capture(wrong)
+
     def test_device_profile_requires_matching_version_and_identity(self):
         raw = bytearray(PROFILE_BYTES)
         struct.pack_into("<IIQ", raw, 0, 0x58464752, 3, 4)

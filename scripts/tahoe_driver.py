@@ -340,7 +340,9 @@ def install(guest, sftp, source, name, bundle, target, observation):
     check(guest.package(sftp, path, name, bundle, installed=True) == target, "安装后校验未通过")
 
 
-def regression(ssh, cfg, facts, folder, *, iokit, display=None, accelerator=False):
+def regression(
+    ssh, cfg, facts, folder, *, iokit, display=None, accelerator=False, standalone=False
+):
     import ssh_graphics
     import tahoe_metal
 
@@ -349,7 +351,12 @@ def regression(ssh, cfg, facts, folder, *, iokit, display=None, accelerator=Fals
         (
             "metal",
             lambda: tahoe_metal.exercise(
-                ssh, cfg, iokit=iokit, display=display, accelerator=accelerator
+                ssh,
+                cfg,
+                iokit=iokit,
+                display=display,
+                accelerator=accelerator,
+                standalone=standalone,
             ),
         ),
         ("graphics", lambda: ssh_graphics.exercise(ssh, cfg, facts)),
@@ -366,6 +373,7 @@ def main():
     parser.add_argument("--user", required=True)
     parser.add_argument("--host-key", required=True)
     parser.add_argument("--driver", choices=["probe", "bridge", "accelerator"], default="probe")
+    parser.add_argument("--standalone", action="store_true", help="追加 VMnet8 独立应用及屏幕核对")
     parser.add_argument("--present", action="store_true", help="桥接驱动回归时核对 VMware 屏幕输出")
     parser.add_argument("action", choices=["build", "status", "deploy", "resume"])
     parser.add_argument(
@@ -373,6 +381,8 @@ def main():
     )
     parser.add_argument("--wait", type=int, default=0, help="等待批准及用户重启的最长秒数")
     opts = parser.parse_args()
+    if opts.standalone:
+        opts.present = True
     check(
         not opts.present or (opts.driver in ("bridge", "accelerator") and opts.regress),
         "显示验收要求桥接或加速器驱动，并启用 --regress",
@@ -529,6 +539,7 @@ def main():
                             folder,
                             iokit=name in (BRIDGE, ACCELERATOR),
                             accelerator=name == ACCELERATOR,
+                            standalone=opts.standalone,
                             display=(opts.user, login) if opts.present else None,
                         )
                         state, after = snapshot(last)

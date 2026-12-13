@@ -27,6 +27,7 @@ class WindowTransport {
                   JK_DOWNLOAD + bufferBytes <= JK_WINDOW_SIZE);
 
     uint8_t *window;
+    const int input, output;
     RgfxRingHeader *sq, *cq;
     std::mutex wire, state;
     std::condition_variable work, replies;
@@ -44,10 +45,10 @@ class WindowTransport {
         }
     }
 
-    static void sendBytes(const void *data, size_t length) {
+    void sendBytes(const void *data, size_t length) {
         auto *bytes = static_cast<const uint8_t *>(data);
         while (length) {
-            const auto n = write(STDOUT_FILENO, bytes, length);
+            const auto n = write(output, bytes, length);
             if (n < 0 && errno == EINTR)
                 continue;
             ensure(n > 0, "宿主写入");
@@ -56,10 +57,10 @@ class WindowTransport {
         }
     }
 
-    static void receive(void *data, size_t length) {
+    void receive(void *data, size_t length) {
         auto *bytes = static_cast<uint8_t *>(data);
         while (length) {
-            const auto n = read(STDIN_FILENO, bytes, length);
+            const auto n = read(input, bytes, length);
             if (n < 0 && errno == EINTR)
                 continue;
             ensure(n > 0, "宿主回传");
@@ -68,14 +69,14 @@ class WindowTransport {
         }
     }
 
-    static void request(uint32_t kind, const void *data, uint32_t n) {
+    void request(uint32_t kind, const void *data, uint32_t n) {
         const uint32_t head[] = {kind, n};
         sendBytes(head, sizeof(head));
         if (n)
             sendBytes(data, n);
     }
 
-    static void ack(uint8_t expected) {
+    void ack(uint8_t expected) {
         uint8_t value = 0;
         receive(&value, 1);
         ensure(value == expected, "对象操作回执");
@@ -247,13 +248,19 @@ class WindowTransport {
     }
 
   public:
-    explicit WindowTransport(uint8_t *p) : window(p) {
+    explicit WindowTransport(uint8_t *p, int in = STDIN_FILENO, int out = STDOUT_FILENO)
+        : window(p), input(in), output(out) {
         for (size_t i = 0; i < JK_WINDOW_SIZE; ++i)
             ensure(!window[i], "窗口未清零");
         sq = new (window + JK_SUBMIT) RgfxRingHeader{};
         cq = new (window + JK_COMPLETE) RgfxRingHeader{};
         sq->consumer_idle = RGFX_CONSUMER_ASLEEP;
         worker = std::thread(&WindowTransport::service, this);
+    }
+
+    ~WindowTransport() {
+        if (worker.joinable())
+            requestLocal(1, nullptr, nullptr);
     }
 
     uint8_t start(void *profile, size_t size) {

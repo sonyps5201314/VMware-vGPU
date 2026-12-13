@@ -17,6 +17,8 @@
 #include "MappedWindow.h"
 #include "Accelerator.h"
 #include "WindowTransport.hpp"
+#include "VMnet.hpp"
+#include <memory>
 
 #include <array>
 #include <atomic>
@@ -29,6 +31,8 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
+
+@class JKWindowDevice;
 
 namespace {
 constexpr size_t capacity = 65536;
@@ -169,10 +173,32 @@ struct Context {
     }
 };
 
+struct RemoteSession {
+    jk::VMnet network;
+    std::unique_ptr<jk::WindowTransport> transport;
+    Notifications notifications{-1};
+    Connection connection;
+    std::unique_ptr<Context> context;
+    uint8_t seed = 0;
+
+    bool start(uint8_t *window, const char *address, const char *host) {
+        const int socket = network.acceptHost(address, host);
+        if (socket < 0)
+            return false;
+        transport = std::make_unique<jk::WindowTransport>(window, socket, socket);
+        connection.local = notifications.local = transport.get();
+        Profile profile{};
+        seed = transport->start(&profile, sizeof(profile));
+        context = std::make_unique<Context>(connection, notifications, window, profile);
+        return true;
+    }
+};
+
 static int runSession(const char *mode, JKMetalWork work);
+static JKWindowDevice *openMapped(bool accelerator, int &status);
 }
 
-@interface JKWindowDevice : NSObject <MTLDevice, JKMetalSession>
+@interface JKWindowDevice : NSObject <MTLDevice, JKMetalSession, JKRemoteDevice>
 - (instancetype)initWithAcceleratorPort:(mach_port_t)port;
 - (instancetype)initWithBridgePort:(mach_port_t)port;
 - (uint8_t *)window;
@@ -183,6 +209,7 @@ static int runSession(const char *mode, JKMetalWork work);
 
 @implementation JKWindowDevice {
     jk::WindowMapping _mapping;
+    std::unique_ptr<RemoteSession> _remote;
     Context *_ctx;
     RgfxCommandQueue *_queue;
     NSUInteger _buffers;
@@ -193,6 +220,42 @@ static int runSession(const char *mode, JKMetalWork work);
 
 + (int)runMode:(const char *)mode work:(JKMetalWork)work {
     return runSession(mode, work);
+}
+
++ (id<JKRemoteDevice>)newDeviceAtAddress:(const char *)address host:(const char *)host
+                            accelerator:(BOOL)accelerator {
+    int status = 0;
+    JKWindowDevice *device = openMapped(accelerator, status);
+    if (!device)
+        return nil;
+    device->_remote = std::make_unique<RemoteSession>();
+    if (!device->_remote->start(device.window, address, host) ||
+        ![device bindContext:device->_remote->context.get()])
+        return nil;
+    std::fprintf(stderr, "METAL_WINDOW mode=%s bytes=%d\n", accelerator ? "accelerator" : "iokit", JK_WINDOW_SIZE);
+    return device;
+}
+
+- (uint8_t)sessionSeed { return _remote ? _remote->seed : 0; }
+
+- (uint64_t)endSession {
+    if (!_remote)
+        return 0;
+    auto &ctx = *_remote->context;
+    if (_queue) {
+        @autoreleasepool {
+            [self finish];
+        }
+    } else {
+        ctx.connection.request(1);
+        _ctx = nullptr;
+    }
+    require(ctx.serializer.postWaitingDestroys() && ctx.lifecycle.flushLater(), "远程设备资源释放");
+    const auto count = ctx.connection.request(UINT32_MAX);
+    _remote.reset();
+    require([self closeWindow], "释放远程设备映射");
+    std::fprintf(stderr, "IOKit ABI=%d bytes=%d\n", JK_ABI, JK_WINDOW_SIZE);
+    return count;
 }
 
 - (instancetype)initWithAcceleratorPort:(mach_port_t)port {
@@ -383,7 +446,9 @@ static void runQueue(Connection &connection, Notifications &notifications, uint8
     uint64_t expected;
     @autoreleasepool {
         require([device bindContext:&ctx], "Metal 设备创建");
-        expected = work(device, seed, connection.present);
+        @autoreleasepool {
+            expected = work(device, seed, connection.present);
+        }
         [device finish];
     }
     require(ctx.serializer.postWaitingDestroys() && ctx.lifecycle.flushLater(), "资源释放");
@@ -403,11 +468,12 @@ static bool runWindow(uint8_t *p, const char *mode, JKMetalWork work, JKWindowDe
     return true;
 }
 
-static int runMapped(bool accelerator, bool present, JKMetalWork work) {
+static JKWindowDevice *openMapped(bool accelerator, int &status) {
+    status = 3;
     auto service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching(JK_SERVICE));
     if (!service) {
         std::fprintf(stderr, "JKVgpuBridge 未注册\n");
-        return 3;
+        return nil;
     }
     require(![[JKWindowDevice alloc] initWithAcceleratorPort:service], "不能以桥接服务冒充加速器");
     JKWindowDevice *device = nil;
@@ -428,15 +494,25 @@ static int runMapped(bool accelerator, bool present, JKMetalWork work) {
         if (!found) {
             IOObjectRelease(service);
             std::fprintf(stderr, "JKVgpuAccelerator 未附加\n");
-            return 3;
+            return nil;
         }
         require(found == 1 && device, "加速器服务重复或连接失败");
     } else {
         device = [[JKWindowDevice alloc] initWithBridgePort:service];
     }
     IOObjectRelease(service);
+    status = 4;
     if (!device || !device.window)
-        return 4;
+        return nil;
+    status = 0;
+    return device;
+}
+
+static int runMapped(bool accelerator, bool present, JKMetalWork work) {
+    int status = 0;
+    JKWindowDevice *device = openMapped(accelerator, status);
+    if (!device)
+        return status;
     runWindow(device.window, accelerator ? "accelerator" : "iokit", work, device, present);
     require([device closeWindow], "释放驱动映射");
     std::fprintf(stderr, "IOKit ABI=%d bytes=%d\nRGFXPASS\n", JK_ABI, JK_WINDOW_SIZE);

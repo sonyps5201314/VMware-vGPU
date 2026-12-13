@@ -1,0 +1,178 @@
+"""由 Launch Services 启动设备测试应用，直接从 VMnet8 收发原生 Metal 协议。"""
+
+import hashlib
+import ipaddress
+import plistlib
+import re
+import secrets
+import shlex
+import struct
+import subprocess
+import time
+
+from client_test import HOST
+from prepare_tahoe import check, digest
+
+
+def unpack_capture(data):
+    parts = []
+    offset = 0
+    for _ in range(2):
+        check(len(data) - offset >= 8, "VMnet 核对数据缺少长度")
+        n = struct.unpack_from("<Q", data, offset)[0]
+        offset += 8
+        check(0 < n <= 32 * 1024 * 1024 and offset + n <= len(data), "VMnet 核对数据长度异常")
+        parts.append(data[offset : offset + n])
+        offset += n
+    check(offset == len(data) and parts[0].startswith(b"RGFX07\n"), "VMnet 核对数据边界或协议不符")
+    return parts
+
+
+def select_peer(line, cfg):
+    match = re.fullmatch(rb"VMNET_READY address=([0-9.]+) port=(\d+) host=([0-9.]+)", line)
+    check(match, "VMnet 地址记录格式不符")
+    guest, port, host = match[1].decode(), int(match[2]), match[3].decode()
+    check(
+        guest == cfg["peer"] and host == cfg["host_ip"] and host != guest and 1024 <= port <= 65535,
+        "VMnet 连接端点不匹配",
+    )
+    for addr in (host, guest):
+        ip = ipaddress.IPv4Address(addr)
+        check(
+            ip.is_private and not ip.is_loopback and not ip.is_link_local,
+            "只允许本测试机的私有网络",
+        )
+    return f"{guest}:{port}"
+
+
+def package(ssh, sftp, root, binaries):
+    from tahoe_ssh import command
+
+    app = root + f"/Metal-{secrets.token_hex(4)}.app"
+    contents = app + "/Contents"
+    info = {
+        "CFBundleExecutable": "metal-queue",
+        "CFBundleIdentifier": "local.jk.WindowTest",
+        "CFBundleName": "JK Window Test",
+        "CFBundleVersion": "1.0.0",
+        "CFBundlePackageType": "APPL",
+        "LSUIElement": True,
+        "LSMultipleInstancesProhibited": False,
+    }
+    for part in (
+        "",
+        "/Contents",
+        "/Contents/MacOS",
+        "/Contents/PlugIns",
+        "/Contents/PlugIns/JKWindow.bundle",
+        "/Contents/PlugIns/JKWindow.bundle/Contents",
+        "/Contents/PlugIns/JKWindow.bundle/Contents/MacOS",
+    ):
+        sftp.mkdir(app + part, 0o700)
+    with sftp.open(contents + "/Info.plist", "wx") as f:
+        f.write(plistlib.dumps(info))
+    for name in (
+        "metal-queue",
+        "JKWindow.bundle/Contents/Info.plist",
+        "JKWindow.bundle/Contents/MacOS/JKWindow",
+    ):
+        dest = contents + ("/MacOS/" if name == "metal-queue" else "/PlugIns/") + name
+        command(ssh, ["/bin/ln", root + "/" + name, dest])
+        check(
+            command(ssh, ["/usr/bin/shasum", "-a", "256", dest]).decode().split()[0]
+            == binaries[name],
+            "应用打包产物摘要不符",
+        )
+    return app
+
+
+def execute(ssh, sftp, cfg, exe, binaries, folder, mode, seed, on_line):
+    check(mode in ("iokit", "accelerator"), "直接连接要求驱动映射")
+    folder.mkdir()
+    app = package(ssh, sftp, exe.rsplit("/", 1)[0], binaries)
+    log = app + ".log"
+    with sftp.open(log, "wx"):
+        pass
+    args = [
+        "/usr/bin/open",
+        "-n",
+        "-g",
+        "-W",
+        "--stderr",
+        log,
+        app,
+        "--args",
+        "--direct-" + mode,
+        cfg["peer"],
+        cfg["host_ip"],
+    ]
+    start = time.monotonic()
+    source, output, error = ssh.exec_command(shlex.join(args), timeout=110)
+    source.close()
+    proc = None
+    endpoint = None
+    pending = b""
+    app_pid = None
+    with (folder / "client.log").open("xb") as record, (folder / "host.log").open("xb") as diag:
+        try:
+            with sftp.open(log, "rb", bufsize=0) as stream:
+                while True:
+                    check(time.monotonic() - start < 100, "等待桌面应用超时")
+                    buf = stream.read(16384)
+                    if buf:
+                        record.write(buf)
+                        record.flush()
+                        *lines, pending = (pending + buf).split(b"\n")
+                        for line in lines:
+                            if line.startswith(b"METAL_APP "):
+                                item = re.fullmatch(rb"METAL_APP pid=([0-9]+) detached=1", line)
+                                check(item and app_pid is None, "独立应用进程信息异常")
+                                app_pid = int(item[1])
+                            if line.startswith(b"VMNET_READY "):
+                                check(proc is None and app_pid, "重复监听或应用未就绪")
+                                endpoint = select_peer(line, cfg)
+                                proc = subprocess.Popen(
+                                    [HOST, str(seed), "--vmnet-queue", cfg["host_ip"], endpoint],
+                                    stdin=subprocess.DEVNULL,
+                                    stdout=subprocess.PIPE,
+                                    stderr=diag,
+                                )
+                            if on_line:
+                                on_line(line)
+                        continue
+                    if output.channel.exit_status_ready():
+                        break
+                    if proc and proc.poll() not in (None, 0):
+                        raise RuntimeError(f"Windows 后端提前退出，见 {folder}")
+                    time.sleep(0.035)
+            rc = output.channel.recv_exit_status()
+            check(rc == 0, f"启动桌面应用失败 {error.read(512).decode(errors='replace')}")
+            check(proc is not None, "应用未启动 GPU 连接")
+            data, _ = proc.communicate(timeout=20)
+            check(proc.returncode == 0, "VMnet 后端失败")
+            up, reply = unpack_capture(data)
+        finally:
+            output.channel.close()
+            if proc and proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=10)
+    elapsed = round(time.monotonic() - start, 5)
+    check(b"RGFXPASS" in (folder / "client.log").read_bytes().splitlines(), "桌面应用没有完成")
+    expected = f"VMNET_QUEUE local={cfg['host_ip']} peer={endpoint}"
+    check(
+        (folder / "host.log").read_bytes().splitlines().count(expected.encode()) == 1,
+        "宿主地址回证不符",
+    )
+    return {
+        "seed": seed,
+        "guest_to_host": len(up),
+        "guest_to_host_sha256": hashlib.sha256(up).hexdigest(),
+        "host_to_guest": len(reply),
+        "elapsed_sec": elapsed,
+        "client_log_sha256": digest(folder / "client.log"),
+        "host_log_sha256": digest(folder / "host.log"),
+        "app_pid": app_pid,
+        "mode": mode,
+        "standalone": True,
+        "transport": "VMnet8 TCP",
+    }, reply

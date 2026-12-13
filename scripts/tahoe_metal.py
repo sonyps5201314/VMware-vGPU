@@ -37,6 +37,7 @@ WRAPPERS = (
     "BundleCheck.m",
     "Makefile",
     "WindowTransport.hpp",
+    "VMnet.hpp",
 )
 MAPPING = ROOT / "guest-macos/kernel/JKVgpuBridge"
 ACCEL_HEADER = MAPPING.parent / "JKVgpuAccelerator/Accelerator.h"
@@ -310,6 +311,10 @@ def run_queue(ssh, folder, exe, mode, seed=None, window_check=None):
         reply=reply,
         on_line=window_check.observe if window_check else None,
     )
+    return validate_exchange(folder, mode, stats, reply)
+
+
+def validate_exchange(folder, mode, stats, reply):
     stats.update(verify_reply(reply, stats["seed"], textures=TEXTURE_FRAMES, with_device=True))
     queue = validate(folder, mode)
     check(
@@ -384,7 +389,64 @@ def console_ready(ssh):
     return {"logged_in": True, "locked": False}
 
 
-def exercise(ssh, cfg, *, iokit=False, display=None, accelerator=False):
+def standalone_app(ssh, sftp, cfg, folder, exe, report, display):
+    import vmnet_metal
+    from vm_screen import WindowCheck, screen
+
+    mode = report["presentation_mode"]
+    seed = report["transport"]["seed"]
+    before = console_ready(ssh)
+    location = folder / "desktop"
+    failures = []
+    with screen(*display) as capture:
+        trial = WindowCheck(capture, seed)
+
+        def observe(line):
+            if failures:
+                return
+            try:
+                trial.observe(line)
+            except (ValueError, RuntimeError) as error:
+                failures.append(str(error))
+
+        stats, reply = vmnet_metal.execute(
+            ssh, sftp, cfg, exe, report["binaries"], location, mode, seed, observe
+        )
+    transport, queue = validate_exchange(location, mode, stats, reply)
+    compare(report["transport"], transport)
+    check(
+        queue["accelerator"] == report["windows"][mode]["queue"]["accelerator"],
+        "桌面应用与命令行使用了不同的驱动实例",
+    )
+    result = {
+        "queue": queue,
+        "transport": transport,
+        "console_before": before,
+        "console_after": console_ready(ssh),
+        "screen_errors": failures,
+    }
+    (location / "transport.json").write_text(
+        json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf8", newline="\n"
+    )
+    check(not failures, f"独立应用回读核对成功，屏幕核对失败 {failures}")
+    result["presentation"] = trial.result()
+    check(
+        [(f["frame"], f["rgb_sha256"]) for f in result["presentation"]]
+        == [(f["frame"], f["rgb_sha256"]) for f in report["presentation"]],
+        "两次实际显示不同",
+    )
+    print(
+        "桌面应用直连通过",
+        transport["app_pid"],
+        transport["guest_to_host"],
+        transport["host_to_guest"],
+        flush=True,
+    )
+    return result
+
+
+def exercise(ssh, cfg, *, iokit=False, display=None, accelerator=False, standalone=False):
+    check(not standalone or display, "直接连接的桌面应用需要显示验收")
     check(not display or iokit, "桌面显示验收要求 IOKit 驱动")
     if display:
         console_ready(ssh)
@@ -450,6 +512,8 @@ def exercise(ssh, cfg, *, iokit=False, display=None, accelerator=False):
                 compare(report["transport"], transport)
                 report["windows"][mode] = {"queue": window, "transport": transport}
                 print(mode, window, flush=True)
+            if standalone:
+                report["standalone"] = standalone_app(ssh, sftp, cfg, folder, exe, report, display)
         finally:
             cleanup(sftp, base)
     check(preflight(require_media=False) == cfg, "测试期间网络、进程或磁盘链变化")
@@ -467,12 +531,15 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--user", required=True)
     parser.add_argument("--host-key", required=True)
+    parser.add_argument("--standalone", action="store_true", help="额外通过独立桌面应用直连 VMnet8")
     parser.add_argument("--accelerator", action="store_true", help="要求第四条加速器路径通过")
     parser.add_argument("--present", action="store_true", help="在 IOKit 路径额外核验桌面实际显示")
     parser.add_argument(
         "--iokit", action="store_true", help="额外要求 IOKit 驱动窗口通过原生 Metal 回调验收"
     )
     options = parser.parse_args()
+    if options.standalone:
+        options.present = options.iokit = True
     check(sys.stdin.isatty(), "请在终端中输入测试机本地密码")
     check(not options.present or options.iokit or options.accelerator, "显示验收需要驱动")
     config = preflight(require_media=False)
@@ -485,4 +552,5 @@ if __name__ == "__main__":
             iokit=options.iokit or options.accelerator,
             display=display,
             accelerator=options.accelerator,
+            standalone=options.standalone,
         )
