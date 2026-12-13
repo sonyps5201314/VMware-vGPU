@@ -4,6 +4,30 @@
 
 **Intel macOS Tahoe 26.7.3（25G342）上的测试应用已经能把原生 Metal 绘制命令发送到 Windows Reims 后端，并在客体桌面显示结果。** 从 VMware 实际屏幕输出核对的四幅 256×256 画面逐像素相符。系统仍未枚举出默认 Metal 设备，WindowServer 自身的 GPU 合成加速仍待实现。
 
+## 从加速器端口创建设备
+
+在 `ba89bc5` 的干净构建中，[独立端口应用](guest-metal/PortApp.mm)查找已加载的 JKVgpuAccelerator 子节点，显式加载私有的 JKWindow.bundle，并且只向 `initWithAcceleratorPort:` 传入该端口。应用在初始化返回后即释放端口引用，后续使用 `id<MTLDevice>`。端口应用和原有测试程序链接同一个 [Metal 绘制工作负载](guest-metal/Queue.mm)。构建脚本核对端口应用的 Mach-O，检查其中有初始化入口且没有专用会话工厂、会话种子和手工结束方法，也没有直接连接后端或映射内存的入口。
+
+这是应用私有的端口初始化路径。封装工具将本次启动的加速器编号、客体和宿主地址写入临时插件的 JKEndpoint.plist。测试种子放在应用的 Info.plist。应用没有收到连接命令行参数，也没有调用 `newDeviceAtAddress:host:accelerator:`。插件本身仍需通过 VMnet8 接入 Windows 后端。加速器路径上，`device.registryID` 现在与客体注册表编号 `0x1000004b7` 相同，宿主 GPU 标识仍保存在能力页。
+
+| 同一次启动的检查 | 结果 |
+|---|---|
+| 端点配置缺失、注册表编号过期 | 均返回 nil，未建立网络连接 |
+| 握手时断开、能力页截断、能力内容无效 | 均返回 nil，应用以 0 退出，随后同一节点可再打开 |
+| 端口应用的正常路径 | 1,327 次调度和完成、512 次绘制、31 个资源对象全部释放。ARC 释放最后一个设备引用后，插件自行关闭连接，应用的弱引用归零 |
+| IORegistry 运行及结束采样 | 测试运行期间可见 JKVgpuClient 子节点。回归结束后该节点消失，桥接与加速器两个服务的编号保持不变 |
+| 对照结果 | 双进程、内存窗口、桥接端口、加速器端口、原独立应用和新端口应用六种路径的展开请求、事件及读回一致。三种显示路径均通过四张单图层和一张四图层屏幕比对 |
+
+测试脚本仅处理握手失败的安全退出，已经提交命令后的链路中断仍可能导致实验进程退出。当前物理 GPU 为 NVIDIA GeForce RTX 4060 Laptop GPU，测试种子 85，启动会话与获批后的首次验收相同，未更换内核扩展。
+
+### 与原版插件的差异
+
+锁定版本的 `guest/kext/src/RgfxAccelerator.hpp` 将 IOGPU 设备客户端类型定义为 5，`RgfxIOGPUReplies.hpp` 记录了基类建立设备时的两种查询及应答布局。实际向本项目节点打开类型 5 和原版 RGFX 类型 `0x52474658` 都得到 `kIOReturnUnsupported`。类型 5 是一项已确认的接口差异。原版插件的日志仍停在父类初始化失败，尚无实机证据证明只实现类型 5 就足够。JK 端口在检查前后均能打开。系统仍返回 0 个 Metal 设备。
+
+使用下方加速器验收命令即可包含端口应用和五个失败场景。上游插件对照使用 `scripts/tahoe_port.py`，当前脚本会从锁定版本源码提取设备类型。
+
+[端口应用实测](evidence/2026-12-13/port-device/port-client.txt) · [宿主回执](evidence/2026-12-13/port-device/port-host.txt) · [完整对照与失败场景](evidence/2026-12-13/port-device/metal.json) · [使用中的连接](evidence/2026-12-13/port-device/attached.json) · [结束后的连接](evidence/2026-12-13/port-device/closed.json) · [原版初始化结果](evidence/2026-12-13/port-device/upstream.json) · [驱动](evidence/2026-12-13/port-device/driver.json) · [系统设备枚举](evidence/2026-12-13/port-device/graphics.json) · [构建清单](evidence/2026-12-13/port-device/windows.json)
+
 ## 新加速器端口实机验收
 
 2026 年 12 月 13 日，用户批准 JKVgpuAccelerator 1.0.0 后，核实辅助内核集合已包含目标版本。使用 vmrun 正常关机，创建不含运行内存的冷快照 `Tahoe-26.7.3-Accelerator-Approved-Cold-20261213-1956` 后在 Workstation 控制台启动。新启动会话为 `622971B6-30EC-4522-99D0-EA7BD2EF8B94`，磁盘、辅助内核集合和已加载模块均报告 `233243CB-BD7F-361C-8591-D74F189482E5`。首次检查时图形会话尚在自动登录，桌面就绪后复测通过。

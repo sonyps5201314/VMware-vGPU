@@ -1,0 +1,73 @@
+{
+  "revision": "ba89bc5a6d88c7e98556f53cd02b460251618465",
+  "action": "resume",
+  "clean_checkout": true,
+  "observations": [
+    {
+      "state": "running",
+      "boot": "622971B6-30EC-4522-99D0-EA7BD2EF8B94",
+      "disk": "233243CB-BD7F-361C-8591-D74F189482E5",
+      "package": {
+        "version": "1.0.0",
+        "uuid": "233243CB-BD7F-361C-8591-D74F189482E5",
+        "sha256": {
+          "Contents/Info.plist": "a2b48d98b7fd129323f49b0871c7d24f11fa4979feb8c304c70f1a915ad7ad99",
+          "Contents/MacOS/JKVgpuAccelerator": "2a2ed89821baa3bd79b63b7fc3c3989848758291b0af328d12d09ad8bccb3a03"
+        }
+      },
+      "aux": "233243CB-BD7F-361C-8591-D74F189482E5",
+      "loaded": "233243CB-BD7F-361C-8591-D74F189482E5"
+    }
+  ],
+  "bundle": "local.jk.JKVgpuAccelerator",
+  "target": {
+    "version": "1.0.0",
+    "uuid": "233243CB-BD7F-361C-8591-D74F189482E5",
+    "sha256": {
+      "Contents/Info.plist": "a2b48d98b7fd129323f49b0871c7d24f11fa4979feb8c304c70f1a915ad7ad99",
+      "Contents/MacOS/JKVgpuAccelerator": "2a2ed89821baa3bd79b63b7fc3c3989848758291b0af328d12d09ad8bccb3a03"
+    }
+  },
+  "sources": {
+    "Makefile": "19d9f37be0514f6ae6205bed2c9deaaec4a7dae47fa9e859e81dbbf6531086dc",
+    "Accelerator.cpp": "d209bb4dc594a44234388ca550c81f6664d08edb7da9962dc6b199bd8a7f0452",
+    "Accelerator.h": "00d4d48421ba13abdc990847b5e1be48f727f18682023e000e7d0ba37efc8ecb",
+    "Info.plist": "a2b48d98b7fd129323f49b0871c7d24f11fa4979feb8c304c70f1a915ad7ad99",
+    "Module.c": "10084d92bb6aae9a540289187145bc3f2246b2d267092201011548d0cc3cde87",
+    "Window.h": "7864f29161a63e1d0d6e77b265db22c5624e808695acc6e639735a7f7f630d45"
+  },
+  "guest": {
+    "ProductName": "macOS",
+    "ProductVersion": "26.7.3",
+    "BuildVersion": "25G342",
+    "arch": "x86_64"
+  },
+  "provider": {
+    "boot": "622971B6-30EC-4522-99D0-EA7BD2EF8B94",
+    "disk": "30935E6C-1B61-324B-ACD0-93D9FE4E4BD1",
+    "package": {
+      "version": "1.0.0",
+      "uuid": "30935E6C-1B61-324B-ACD0-93D9FE4E4BD1",
+      "sha256": {
+        "Contents/Info.plist": "c2992725c7d42b93eb1d1ddc143bd17ea9054f2d42391d5b200513bed4cf9629",
+        "Contents/MacOS/JKVgpuBridge": "89cd790eeaf489a0945a87a6595e63e1aad9e363b1438a7ae23c8722a6f80916"
+      }
+    },
+    "aux": "30935E6C-1B61-324B-ACD0-93D9FE4E4BD1",
+    "loaded": "30935E6C-1B61-324B-ACD0-93D9FE4E4BD1"
+  },
+  "kernel": [
+    "Timestamp               Ty Process[PID:TID]",
+    "2026-12-13 03:56:48.573 Df kernel[0:68d] (JKVgpuAccelerator) JKVgpuAccelerator ABI 1 attached"
+  ],
+  "regression": {
+    "metal": {
+      "path": "artifacts\\tahoe-metal-20261213-201745-939856\\passed.json",
+      "sha256": "376164c095d45914bd7f61f585182e07cb4bb3d24634f93b7e09a7809d3836d6"
+    },
+    "graphics": {
+      "path": "artifacts\\tahoe-ssh-20261213-201947-033225\\passed.json",
+      "sha256": "680351463d6a8bfd8306b3ec36fd9155f1414ef2ebb3f996547bc96b97fb1994"
+    }
+  }
+}
