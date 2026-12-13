@@ -1,0 +1,94 @@
+{
+  "vm": "VMware-vGPU-Tahoe26",
+  "installer_build": "25G342",
+  "image_sha256": "a8cd7ed82ec31adcf70b55a201c8bff60934299e83335cc091c1f2e8166a2885",
+  "efi_starts": [
+    "2026-12-13T08:36:26+08:00",
+    "2026-12-13T09:06:32+08:00",
+    "2026-12-13T09:17:08+08:00",
+    "2026-12-13T09:18:11+08:00",
+    "2026-12-13T09:19:12+08:00"
+  ],
+  "guest_resets": [
+    "2026-12-13T09:06:21+08:00",
+    "2026-12-13T09:17:06+08:00",
+    "2026-12-13T09:18:08+08:00",
+    "2026-12-13T09:19:10+08:00"
+  ],
+  "observed_screen": "macOS 设置助理，选择国家或地区",
+  "verified_installed_build": null,
+  "checkpoints": [
+    {
+      "time": "2026-12-13T08:36:41+08:00",
+      "efi_count": 1,
+      "disk_mib": 8503.19,
+      "host_free_gib": 52.4,
+      "read_mib": 923.35,
+      "written_mib": 6.93
+    },
+    {
+      "time": "2026-12-13T08:59:51+08:00",
+      "efi_count": 1,
+      "disk_mib": 8503.19,
+      "host_free_gib": 52.38,
+      "read_mib": 944.9,
+      "written_mib": 9.04
+    },
+    {
+      "time": "2026-12-13T09:00:52+08:00",
+      "efi_count": 1,
+      "disk_mib": 21467.62,
+      "host_free_gib": 39.72,
+      "read_mib": 18801.59,
+      "written_mib": 18216.4
+    },
+    {
+      "time": "2026-12-13T09:02:14+08:00",
+      "efi_count": 1,
+      "disk_mib": 39631.56,
+      "host_free_gib": 21.98,
+      "read_mib": 54820.87,
+      "written_mib": 37178.99
+    },
+    {
+      "time": "2026-12-13T09:06:42+08:00",
+      "efi_count": 2,
+      "disk_mib": 41004.25,
+      "host_free_gib": 20.64,
+      "read_mib": 74593.76,
+      "written_mib": 38854.97
+    },
+    {
+      "time": "2026-12-13T09:17:11+08:00",
+      "efi_count": 3,
+      "disk_mib": 54798.19,
+      "host_free_gib": 14.66,
+      "read_mib": 110072.14,
+      "written_mib": 60867.5
+    },
+    {
+      "time": "2026-12-13T09:18:13+08:00",
+      "efi_count": 4,
+      "disk_mib": 55173.5,
+      "host_free_gib": 14.29,
+      "read_mib": 112292.73,
+      "written_mib": 63150.82
+    },
+    {
+      "time": "2026-12-13T09:19:15+08:00",
+      "efi_count": 5,
+      "disk_mib": 55277.31,
+      "host_free_gib": 14.19,
+      "read_mib": 114120.27,
+      "written_mib": 63559.9
+    },
+    {
+      "time": "2026-12-13T09:23:24+08:00",
+      "efi_count": 5,
+      "disk_mib": 55734.69,
+      "host_free_gib": 13.74,
+      "read_mib": 116919.83,
+      "written_mib": 66471.08
+    }
+  ]
+}
