@@ -1,0 +1,164 @@
+{
+  "plugin": {
+    "signature": [
+      "Identifier=local.jk.JKIOGPU",
+      "Format=bundle with Mach-O thin (x86_64)",
+      "Signature=adhoc",
+      "TeamIdentifier=not set"
+    ],
+    "signed_sha256": {
+      "Contents/Info.plist": "b95577074738cb1393697bcec5634f3fa75256d269bdebf194716ed3837e9ecd",
+      "Contents/MacOS/JKIOGPU": "ddc62690e4e86114e153f9fc871375c5f8b01aa7ffa5584b289e71dccd84f85c",
+      "Contents/_CodeSignature/CodeResources": "6686de10a28a2fe11b36cbb86dcbacc827cfc4ea116b4dabf1845e5aee629e9b"
+    },
+    "path": "/Library/GPUBundles/JKIOGPU.bundle",
+    "removed": true
+  },
+  "restored": {
+    "boot": "9A21365E-00D1-4A29-937A-63CFD430DC7C",
+    "node": [],
+    "windows": "1650",
+    "clients": [],
+    "gpu_dir": "",
+    "console": {
+      "logged_in": true,
+      "locked": false
+    }
+  },
+  "observer": {
+    "pid": 1635,
+    "procName": "metal-discovery",
+    "captureTime": "2026-12-13 06:31:33.2597 -0800",
+    "exception": {
+      "codes": "0x000000000000000d, 0x0000000000000000",
+      "rawCodes": [
+        13,
+        0
+      ],
+      "type": "EXC_BAD_ACCESS",
+      "signal": "SIGSEGV",
+      "subtype": "UNKNOWN_0xD at 0x0000000000000000"
+    },
+    "termination": {
+      "flags": 0,
+      "code": 11,
+      "namespace": "SIGNAL",
+      "indicator": "Segmentation fault: 11",
+      "byProc": "exc handler",
+      "byPid": 1635
+    },
+    "faultingThread": 1,
+    "frames": [
+      {
+        "image": "libunwind.dylib",
+        "symbol": "_Unwind_RaiseException",
+        "offset": 9392
+      },
+      {
+        "image": "libc++abi.dylib",
+        "symbol": "__cxa_throw",
+        "offset": 7604
+      },
+      {
+        "image": "libobjc.A.dylib",
+        "symbol": "objc_exception_throw",
+        "offset": 82225
+      },
+      {
+        "image": "CoreFoundation",
+        "symbol": "-[NSObject(NSObject) doesNotRecognizeSelector:]",
+        "offset": 1685533
+      },
+      {
+        "image": "CoreFoundation",
+        "symbol": "___forwarding___",
+        "offset": 378942
+      },
+      {
+        "image": "CoreFoundation",
+        "symbol": "_CF_forwarding_prep_0",
+        "offset": 378040
+      },
+      {
+        "image": "Metal",
+        "symbol": "-[_MTLDevice initLimits]",
+        "offset": 9636
+      },
+      {
+        "image": "Metal",
+        "symbol": "MTLAddDevice",
+        "offset": 9308
+      },
+      {
+        "image": "Metal",
+        "symbol": "-[MTLIOAccelService initWithAcceleratorPort:deviceClass:]",
+        "offset": 1938977
+      },
+      {
+        "image": "Metal",
+        "symbol": "-[MTLIOAccelServiceGlobalContext registerService:deviceClass:]",
+        "offset": 1937447
+      },
+      {
+        "image": "Metal",
+        "symbol": "_mtlIOAccelDeviceMatched",
+        "offset": 1936401
+      },
+      {
+        "image": "IOKit",
+        "symbol": "IODispatchCalloutFromCFMessage",
+        "offset": 20063
+      },
+      {
+        "image": "IOKit",
+        "symbol": "_IODispatchCalloutWithDispatch",
+        "offset": 19873
+      },
+      {
+        "image": "libdispatch.dylib",
+        "symbol": "dispatch_mig_server",
+        "offset": 112183
+      },
+      {
+        "image": "libdispatch.dylib",
+        "symbol": "_dispatch_client_callout",
+        "offset": 96434
+      },
+      {
+        "image": "libdispatch.dylib",
+        "symbol": "_dispatch_continuation_pop",
+        "offset": 20085
+      },
+      {
+        "image": "libdispatch.dylib",
+        "symbol": "_dispatch_source_invoke",
+        "offset": 83546
+      },
+      {
+        "image": "libdispatch.dylib",
+        "symbol": "_dispatch_lane_serial_drain",
+        "offset": 32815
+      },
+      {
+        "image": "libdispatch.dylib",
+        "symbol": "_dispatch_lane_invoke",
+        "offset": 35909
+      }
+    ],
+    "plugin_in_images": true
+  },
+  "relevant_events": [
+    "2026-12-13 06:31:28.054 Df amfid[113:2771] /Library/GPUBundles/JKIOGPU.bundle/Contents/MacOS/JKIOGPU not valid: Error Domain=AppleMobileFileIntegrityError Code=-423 \"The file is adhoc signed or signed by an unknown certificate chain\"",
+    "2026-12-13 06:31:28.065 E  kernel[0:2735] [com.apple.MobileFileIntegrity:library_validation_failure] Library Validation failed: Rejecting '/Library/GPUBundles/JKIOGPU.bundle/Contents/MacOS/JKIOGPU' (Team ID: none, platform: no) for process 'WindowServer(203)' (Team ID: N/A, platform: yes), reason: mapping process is a platform binary, but mapped file is not",
+    "2026-12-13 06:31:28.065 E  WindowServer[203:2735] [com.apple.CFBundle:loading] Error loading /Library/GPUBundles/JKIOGPU.bundle/Contents/MacOS/JKIOGPU (57):  dlopen(/Library/GPUBundles/JKIOGPU.bundle/Contents/MacOS/JKIOGPU, 0x0109",
+    "2026-12-13 06:31:28.084 Df kernel[0:28b0] metal-discovery[1635] Corpse allowed 5 of 5",
+    "2026-12-13 06:31:28.224 E  WindowServer[203:330] [com.apple.CoreDisplay:default] [ERROR] - Setting main display 0x5b81c5c0 offline \t"
+  ],
+  "local_codesigning_identities": 0,
+  "missing_before_fix": [
+    "METAL_LIMITS_BEGIN result=v",
+    "METAL_MISSING featureProfile",
+    "METAL_LIMITS_ERROR -[JKIOGPUDevice featureProfile]: unrecognized selector"
+  ],
+  "missing_log_sha256": "e0f87ea2cd1b1e3c7ab595c80dca812c7d352c6045cac607ad7d0f91dc40e4b7"
+}

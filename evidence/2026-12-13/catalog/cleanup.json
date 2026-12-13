@@ -1,0 +1,140 @@
+{
+  "boot_session": "9A21365E-00D1-4A29-937A-63CFD430DC7C",
+  "guest": {
+    "ProductName": "macOS",
+    "ProductVersion": "26.7.3",
+    "BuildVersion": "25G342",
+    "arch": "x86_64"
+  },
+  "at": "2026-12-13T22:42:04+08:00",
+  "display": {
+    "displays": [
+      {
+        "_name": "spdisplays_display",
+        "spdisplays_vram": "128 MB",
+        "spdisplays_device-id": "0x0405"
+      }
+    ],
+    "classes": {
+      "IOFramebuffer": [
+        "VMwareFramebuffer"
+      ],
+      "IOAccelerator": [
+        "JKVgpuAccelerator",
+        "JKVgpuMetal"
+      ],
+      "IOGPU": []
+    },
+    "display_pci": [
+      {
+        "id": "15ad:0405",
+        "class_code": "030000"
+      }
+    ],
+    "pci_nodes_checked": 46,
+    "upstream_device": "1234:5247",
+    "matching_pci_device": false
+  },
+  "native_io_services": {
+    "AppleGraphicsDeviceControl": [
+      "AppleGPUWrangler"
+    ],
+    "JKVgpuClient": [],
+    "JKMetalInfoClient": [],
+    "IOGPU": [],
+    "IOFramebuffer": [
+      "VMwareFramebuffer"
+    ],
+    "IOAccelerator": [
+      "JKVgpuAccelerator",
+      "JKVgpuMetal"
+    ]
+  },
+  "branches": [
+    {
+      "classes": [
+        "IORegistryEntry",
+        "IOPlatformExpertDevice",
+        "AppleACPIPlatformExpert",
+        "IOACPIPlatformDevice",
+        "AppleACPIPCI",
+        "IOPCIDevice",
+        "VMwareGfx",
+        "VMwareFramebuffer"
+      ],
+      "entry": "0x1000004a5",
+      "parent": "0x10000049f",
+      "state": "registered, matched, active"
+    },
+    {
+      "classes": [
+        "IORegistryEntry",
+        "IOPlatformExpertDevice",
+        "IOResources",
+        "AppleGPUWrangler"
+      ],
+      "entry": "0x10000047f",
+      "parent": "0x100000117",
+      "state": "registered, matched, active"
+    },
+    {
+      "classes": [
+        "IORegistryEntry",
+        "IOPlatformExpertDevice",
+        "IOResources",
+        "JKVgpuBridge"
+      ],
+      "entry": "0x10000048b",
+      "parent": "0x100000117",
+      "state": "registered, matched, active"
+    },
+    {
+      "classes": [
+        "IORegistryEntry",
+        "IOPlatformExpertDevice",
+        "IOResources",
+        "JKVgpuBridge",
+        "JKVgpuAccelerator"
+      ],
+      "entry": "0x1000004a9",
+      "parent": "0x10000048b",
+      "state": "!registered, !matched, active"
+    },
+    {
+      "classes": [
+        "IORegistryEntry",
+        "IOPlatformExpertDevice",
+        "IOResources",
+        "JKVgpuBridge",
+        "JKVgpuMetal"
+      ],
+      "entry": "0x1000004ab",
+      "parent": "0x10000048b",
+      "state": "!registered, !matched, active"
+    }
+  ],
+  "socket_absent": true,
+  "windows_vmx": [
+    47148
+  ],
+  "console": {
+    "logged_in": true,
+    "locked": false
+  },
+  "catalog": {
+    "class": "JKVgpuCatalog",
+    "entry": 4294968490,
+    "parent": 4294968459,
+    "abi": 1,
+    "window": 393216
+  },
+  "exposed": [],
+  "plugin_absent": true,
+  "ws_pid": "1650",
+  "leftover": {
+    "catalog-control": [],
+    "gpu-provider": [],
+    "port-app": [],
+    "metal-discovery": []
+  }
+}

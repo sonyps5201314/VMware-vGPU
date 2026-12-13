@@ -4,6 +4,50 @@
 
 **Intel macOS Tahoe 26.7.3（25G342）上的测试应用已经能把原生 Metal 绘制命令发送到 Windows Reims 后端，并在客体桌面显示结果。** 从 VMware 实际屏幕输出核对的四幅 256×256 画面逐像素相符。系统仍未枚举出默认 Metal 设备，WindowServer 自身的 GPU 合成加速仍待实现。
 
+## 设备发现与系统插件实测
+
+在 Intel macOS Tahoe 26.7.3 上，通用 IOKit 客户端已经能在测试期间发现本项目发布的 `IOAccelerator`。独立绘图应用可以经这个端口、Apple `IOGPUMetalDevice` 基类和自带的 JKIOGPU 插件使用 Windows GPU。**系统默认 Metal 设备仍为空，WindowServer 未获得 GPU 合成加速。**
+
+### 已验证的系统匹配
+
+[JKVgpuCatalog](guest-macos/kernel/JKVgpuCatalog/Catalog.cpp) 是单独安装并经系统批准的控制驱动。重启后已加载 UUID 为 `51178509-258F-3F7C-B759-84B6D8A436FC`，与磁盘和辅助内核集合一致。原有三个驱动保留。本次启动的控制服务编号为 `0x1000004aa`，既有 JKVgpuMetal 后端编号为 `0x1000004ab`。控制服务启动时不发布加速器。普通用户直接申请发布被拒绝，管理员测试程序持有控制连接期间才会创建临时节点。
+
+在 `5319b76` 的干净检出上，[独立枚举程序](guest-metal/Discovery.m)从图形会话查询设备，另一个持续运行的进程观察匹配和撤销通知。枚举程序不包含项目的设备插件，也不调用 IOServiceOpen。绘制进程单独加载自己的插件。
+
+| 测量项目 | 只附加节点 | 调用 registerService |
+|---|---|---|
+| 临时设备编号 | `0x100000a1e` | `0x100000a27` |
+| 独立桌面枚举程序 PID | 3353 | 3379 |
+| 通用 IOAccelerator 匹配到的项目设备 | 0 | 1 |
+| 持续观察程序收到的通知 | terminated | match、terminated |
+| Metal 枚举、默认设备、主显示器 GPU | 均为空 | 均为空 |
+| 自带插件的绘图进程 PID | 3355 | 3381 |
+| Apple 设备限制初始化 | 通过 | 通过 |
+| GPU 提交与绘制 | 1,327 次提交，512 次绘制 | 1,327 次提交，512 次绘制 |
+
+在注册模式下，绘图程序通过 `IOServiceMatching("IOAccelerator")` 找到端口。设备 API 返回新发布的编号，图形传输仍连接父节点的端点。两组展开请求和 IOSurface 摘要都与前期独立对照一致。最终复测期间 WindowServer 的 PID 保持 1650，显示器为 2063×1334，由 VMwareFramebuffer 驱动。测试结束后没有残留的发布节点、通信文件、测试进程或驱动客户端。
+
+### 全局发布失败与恢复
+
+早先的一次实验临时放置了项目的本地 ad hoc 签名插件，并发布了带 Metal 插件属性的节点。测试机的图形会话重启了，WindowServer 的 PID 从 203 变为 1650，macOS 启动会话未变。插件已删除，临时加速器已撤销，桌面恢复。该配置没有写入启动流程。保留的[诊断记录](evidence/2026-12-13/catalog/plugin-failure.json)显示了两个不同的问题。
+
+- WindowServer 尝试加载项目插件时，内核记录了 Library Validation 拒绝。该进程属于平台二进制，插件没有平台签名。日志还记录了主显示器下线。未找到此次 WindowServer 自身的崩溃栈，无法仅凭这些日志证明重启的全部原因。当前测试账号下没有查到有效的本地代码签名身份。驱动的系统批准与用户态插件的加载条件要分别验证。可参考 [Apple 的库验证说明](https://developer.apple.com/library/archive/documentation/Security/Conceptual/CodeSigningGuide/Procedures/Procedures.html)。
+- 普通枚举进程的崩溃报告确认插件已进入该进程，调用栈包含 `_mtlIOAccelDeviceMatched`、`MTLAddDevice`、`-[_MTLDevice initLimits]` 和未识别方法异常。单独调用同一初始化方法时复现了 `featureProfile` 缺失。插件现按锁定版 Reims 的 `RgfxFeatureProfile.hpp` 选择 Intel 客体配置，实测值为 10002。两个独立端口均通过了修复后的初始化和绘制。没有再次全局发布，无法据此推断系统已能完成自动加载。
+
+这里只将[系统 Metal 设备列表和通知](https://developer.apple.com/documentation/metal/mtlcopyalldeviceswithobserver)及主显示器 GPU 查询作为系统发现证据。应用自行载入插件的绘制成功单独记录。
+
+### 复测方式
+
+已安装并批准目录控制驱动时，运行以下命令。脚本从终端读取测试机本地账号密码，对两个临时设备执行受限的管理操作。验收程序只提供附加和 IOKit 注册两种方式，不写入系统 GPU 插件目录。已装控制驱动仍保留供后续研究的管理员接口。
+
+```powershell
+& ".\artifacts\ssh-env\Scripts\python.exe" -X utf8 -u scripts/tahoe_catalog.py --user "$GuestUser" --host-key "$ExpectedHostKey"
+```
+
+首次复测中 Launch Services 提前返回，采集到的[应用日志](evidence/2026-12-13/catalog/early-read-client.txt)截止于队列创建，[服务日志](evidence/2026-12-13/catalog/early-read-provider.txt)却显示绘制进程仍在提交。现在会等待应用写完工作和退出记录，再检查客体与宿主计数。
+
+[驱动安装](evidence/2026-12-13/catalog/install.json) · [重启后驱动状态](evidence/2026-12-13/catalog/driver.json) · [系统发现与绘制](evidence/2026-12-13/catalog/catalog.json) · [注册后应用日志](evidence/2026-12-13/catalog/iokit-client.txt) · [服务清理](evidence/2026-12-13/catalog/cleanup.json) · [Windows 构建](evidence/2026-12-13/catalog/windows.json)
+
 ## 持续服务与空闲队列复用
 
 在 `a084116` 的干净检出上，Tahoe 26.7.3 已能按应用启停复用同一个驱动窗口和同一条 VMnet8 连接。前台服务支持一至四个并发位置，启动时无需预先指定总共会运行多少个应用。Windows 在首次收到实际请求时创建对应的 Reims 上下文，应用退出后释放该上下文，保留工作线程。测试结束时已停止服务并清理临时程序。此次未更新内核扩展或重启虚拟机。
