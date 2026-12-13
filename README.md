@@ -4,6 +4,27 @@
 
 **Intel macOS Tahoe 26.7.3（25G342）上的测试应用已经能把原生 Metal 绘制命令发送到 Windows Reims 后端，并在客体桌面显示结果。** 从 VMware 实际屏幕输出核对的四幅 256×256 画面逐像素相符。系统仍未枚举出默认 Metal 设备，WindowServer 自身的 GPU 合成加速仍待实现。
 
+## 新加速器端口实机验收
+
+2026 年 12 月 13 日，用户批准 JKVgpuAccelerator 1.0.0 后，核实辅助内核集合已包含目标版本。使用 vmrun 正常关机，创建不含运行内存的冷快照 `Tahoe-26.7.3-Accelerator-Approved-Cold-20261213-1956` 后在 Workstation 控制台启动。新启动会话为 `622971B6-30EC-4522-99D0-EA7BD2EF8B94`，磁盘、辅助内核集合和已加载模块均报告 `233243CB-BD7F-361C-8591-D74F189482E5`。首次检查时图形会话尚在自动登录，桌面就绪后复测通过。
+
+在 `c978752` 的干净检出上，IORegistry 对 JKVgpuAccelerator 及 IOAccelerator 的查询都返回活动节点 `0x1000004b7`，其父节点 JKVgpuBridge 为 `0x1000004aa`。命令行、独立应用和四组性能对照都以连接类型 `0x4a4b0001` 打开该加速器，服务编号与父节点编号均与注册表一致。加速器将连接转交给原桥接驱动执行权限检查和分配 384 KiB 窗口。
+
+双进程、普通内存、普通桥接窗口、新加速器窗口、独立应用 VMnet8 直连五种运行方式各完成 1,327 条命令、512 次三角形绘制，31 个资源对象全部释放。种子为 123，五份请求展开后及各项 GPU 回读核对一致。新端口的标准流与 VMnet8 直连各通过四张 256×256 画面和一张 256×192 四图层画面的桌面比对，合计 622,592 个像素。旧图形回归 309 帧也通过。
+
+| 新端口上四组同路径对照 | 逐条耗时中位数 | 批量耗时中位数 | 中位数之比 |
+|---|---:|---:|---:|
+| 缓冲区填充与拷贝 | 1,768.397 ms | 166.526 ms | 10.62 |
+| 纹理写入、绘制、局部更新与读回 | 625.093 ms | 224.753 ms | 2.78 |
+
+IORegistry 同时标明该节点为 `!registered, !matched, active`。现有应用从桥接服务查找子节点并显式加载开发插件，系统的 MTLCopyAllDevices 仍返回 0，IOGPU 为空，显示仍由 VMwareFramebuffer 驱动。下文各版本的“待批准”是首次加载前的历史记录，当前驱动已运行。
+
+```powershell
+& ".\artifacts\ssh-env\Scripts\python.exe" -X utf8 -u scripts/tahoe_driver.py --user "$GuestUser" --host-key "$ExpectedHostKey" resume --driver accelerator --regress --standalone --batch-pairs 4
+```
+
+[驱动运行记录](evidence/2026-12-13/accelerator/driver.json) · [IORegistry 父子关系及快照链](evidence/2026-12-13/accelerator/attached.json) · [加速器客户端](evidence/2026-12-13/accelerator/accelerator.txt) · [独立应用](evidence/2026-12-13/accelerator/desktop.txt) · [完整回读和性能记录](evidence/2026-12-13/accelerator/metal.json) · [系统枚举及图形回归](evidence/2026-12-13/accelerator/graphics.json)
+
 ## 纹理按需回读、绘制批处理与四图层核对
 
 在 `51c2ef3` 的干净构建上，Metal 应用可以连续对同一张私有纹理绘制和局部上传，直到应用显式拷贝到缓冲区时才把像素传回客体。完成事件仍按每条命令回传。[客体传输](guest-metal/WindowTransport.hpp)与 [Windows 后端](src/native/guest/buffers/batch.rs)都检查纹理编号和缓冲区范围。即使两次访问的缓冲区没有相交，只要访问同一纹理就要分开提交。

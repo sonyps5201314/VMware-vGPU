@@ -1,0 +1,57 @@
+{
+  "guest": {
+    "ProductName": "macOS",
+    "ProductVersion": "26.7.3",
+    "BuildVersion": "25G342",
+    "arch": "x86_64"
+  },
+  "boot": "622971B6-30EC-4522-99D0-EA7BD2EF8B94",
+  "observed_at": "2026-12-13T19:59:18.175878+08:00",
+  "classes": {
+    "JKVgpuBridge": [
+      "+-o JKVgpuBridge  <class JKVgpuBridge, id 0x1000004aa, registered, matched, active, busy 0 (1 ms), retain 7>",
+      "\"JKWindowABI\" = 1",
+      "\"JKWindowSize\" = 393216"
+    ],
+    "JKVgpuAccelerator": [
+      "+-o JKVgpuAccelerator  <class JKVgpuAccelerator, id 0x1000004b7, !registered, !matched, active, busy 0, retain 4>",
+      "\"JKWindowABI\" = 1",
+      "\"JKWindowSize\" = 393216"
+    ],
+    "IOAccelerator": [
+      "+-o JKVgpuAccelerator  <class JKVgpuAccelerator, id 0x1000004b7, !registered, !matched, active, busy 0, retain 4>",
+      "\"JKWindowABI\" = 1",
+      "\"JKWindowSize\" = 393216"
+    ],
+    "IOGPU": [],
+    "IOFramebuffer": [
+      "+-o VMwareFramebuffer  <class VMwareFramebuffer, id 0x100000481, registered, matched, active, busy 0 (141 ms), retain 21>"
+    ]
+  },
+  "children": [
+    "+-o JKVgpuBridge  <class JKVgpuBridge, id 0x1000004aa, registered, matched, active, busy 0 (1 ms), retain 7>",
+    "+-o JKVgpuAccelerator  <class JKVgpuAccelerator, id 0x1000004b7, !registered, !matched, active, busy 0, retain 4>"
+  ],
+  "vmx_pids": [
+    48232
+  ],
+  "disk_chains": {
+    "sata0:0.filename": [
+      "macos-000005.vmdk",
+      "macos-000004.vmdk",
+      "macos-000003.vmdk",
+      "macos-000002.vmdk",
+      "macos-000001.vmdk",
+      "macos.vmdk"
+    ],
+    "usb_xhci:0.filename": [
+      "opencore-000005.vmdk",
+      "opencore-000004.vmdk",
+      "opencore-000003.vmdk",
+      "opencore-000002.vmdk",
+      "opencore-000001.vmdk",
+      "opencore.vmdk"
+    ]
+  },
+  "snapshots": "Tahoe-26.7.3-Accelerator-Approved-Cold-20261213-1956"
+}
