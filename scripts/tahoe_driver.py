@@ -27,6 +27,7 @@ PROBE_ID = "local.jk.JKLoadProbe"
 BRIDGE = "JKVgpuBridge"
 ACCELERATOR = "JKVgpuAccelerator"
 METAL = "JKVgpuMetal"
+CATALOG = "JKVgpuCatalog"
 PROBE_EVIDENCE = ROOT / "evidence/2026-12-13/kext-probe/variant-builds.json"
 AUX = "/Library/KernelCollections/AuxiliaryKernelExtensions.kc"
 TRANSIENT = {
@@ -75,6 +76,21 @@ def probe_sources():
 
 
 def driver_config(kind):
+    if kind == "catalog":
+        src = KERNEL / CATALOG
+        files = {
+            key: (src / key).read_bytes().replace(b"\r\n", b"\n")
+            for key in ("Makefile", "Catalog.cpp", "Catalog.h", "Module.c", "Info.plist")
+        }
+        for parent, key in ((METAL, "MetalNode.h"), (BRIDGE, "Window.h")):
+            files[key] = (KERNEL / parent / key).read_bytes().replace(b"\r\n", b"\n")
+        return (
+            CATALOG,
+            "local.jk.JKVgpuCatalog",
+            files,
+            json.loads((src / "build.json").read_bytes()),
+            "JKVgpuCatalog ABI 1 ready",
+        )
     if kind == "metal":
         from tahoe_metal import REV, UPSTREAM
         from tahoe_port import iogpu_type
@@ -340,7 +356,7 @@ def build(guest, sftp, base, name, bundle, files, folder):
             in stdout.splitlines(),
             "设备查询单元检查未通过",
         )
-    if name in (ACCELERATOR, METAL):
+    if name in (ACCELERATOR, METAL, CATALOG):
         for symbol in (
             "__ZTV13IOAccelerator",
             "__ZN13IOAccelerator10gMetaClassE",
@@ -435,7 +451,7 @@ def main():
     parser.add_argument("--user", required=True)
     parser.add_argument("--host-key", required=True)
     parser.add_argument(
-        "--driver", choices=["probe", "bridge", "accelerator", "metal"], default="probe"
+        "--driver", choices=["probe", "bridge", "accelerator", "metal", "catalog"], default="probe"
     )
     parser.add_argument(
         "--batch-pairs", type=int, choices=range(11), default=0, help="追加逐条和批量对照组数"
@@ -457,7 +473,8 @@ def main():
     if opts.standalone:
         opts.present = True
     check(
-        not opts.present or (opts.driver in ("bridge", "accelerator", "metal") and opts.regress),
+        not opts.present
+        or (opts.driver in ("bridge", "accelerator", "metal", "catalog") and opts.regress),
         "显示验收要求桥接或加速器驱动，并启用 --regress",
     )
     check(sys.stdin.isatty(), "请在本机终端执行")
@@ -525,11 +542,19 @@ def main():
                     report["connectivity"] = {"state": "reconnected", "failed_checks": failures}
                     write(folder / "progress.json", report)
                 connecting = False
-                if name in (ACCELERATOR, METAL) and opts.action != "build":
+                if name in (ACCELERATOR, METAL, CATALOG) and opts.action != "build":
                     _, provider_id, _, provider_target, _ = driver_config("bridge")
                     bridge = guest.observe(sftp, BRIDGE, provider_id, provider_target)
                     check(decide(provider_target["uuid"], bridge) == "running", "桥接驱动尚未就绪")
                     report["provider"] = bridge
+                    if name == CATALOG:
+                        _, metal_id, _, metal_target, _ = driver_config("metal")
+                        backend = guest.observe(sftp, METAL, metal_id, metal_target)
+                        check(
+                            decide(metal_target["uuid"], backend) == "running", "Metal 驱动未就绪"
+                        )
+                        report["metal_backend"] = backend
+                        report["backend_registry"] = guest.registry(METAL)
                     if name == METAL:
                         _, baseline_id, _, baseline_target, _ = driver_config("accelerator")
                         baseline = guest.observe(sftp, ACCELERATOR, baseline_id, baseline_target)
@@ -604,8 +629,14 @@ def main():
                     logs = guest.logs(name)
                     report["kernel"] = logs
                     report["startup_marker"] = any(marker in s for s in logs)
-                    if name in (ACCELERATOR, METAL):
+                    if name in (ACCELERATOR, METAL, CATALOG):
                         report["registry"] = guest.registry(name)
+                        if name == CATALOG:
+                            check(
+                                report["registry"]["parent"]
+                                == report["backend_registry"]["parent"],
+                                "控制器和后端未附加到同一桥接服务",
+                            )
                         if name == METAL:
                             report["baseline_registry"] = guest.registry(ACCELERATOR)
                             check(
@@ -629,8 +660,8 @@ def main():
                             cfg,
                             facts,
                             folder,
-                            iokit=name in (BRIDGE, ACCELERATOR, METAL),
-                            accelerator=name in (ACCELERATOR, METAL),
+                            iokit=name in (BRIDGE, ACCELERATOR, METAL, CATALOG),
+                            accelerator=name in (ACCELERATOR, METAL, CATALOG),
                             native_base=name == METAL,
                             standalone=opts.standalone,
                             batch_pairs=opts.batch_pairs,
