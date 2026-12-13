@@ -1,0 +1,2 @@
+clang++ -c -Wall -std=c++17 -I./metal-cpp -I./metal-cpp-extensions -fno-objc-arc -O2  learn-metal/01-primitive/01-primitive.cpp -o learn-metal/01-primitive/01-primitive.o
+clang++ -Wall -std=c++17 -I./metal-cpp -I./metal-cpp-extensions -fno-objc-arc -O2  -framework Metal -framework Foundation -framework Cocoa -framework CoreGraphics -framework MetalKit  learn-metal/01-primitive/01-primitive.o -o build/01-primitive

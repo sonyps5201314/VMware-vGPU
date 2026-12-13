@@ -1,0 +1,28 @@
+Compiling vgpu-guest v0.1.0 (F:\MyCppProjects\VMware-vGPU\guest-macos)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.80s
+     Running unittests src\bin\buffer-guest.rs (target/guest\debug\build\vgpu-guest/69f4c628d525bbf7\out\buffer_guest-69f4c628d525bbf7.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\bin\queue-guest.rs (target/guest\debug\build\vgpu-guest/8e3eb253cadfceab\out\queue_guest-8e3eb253cadfceab.exe)
+
+running 2 tests
+test tests::encoder_addresses_two_separate_buffers ... ok
+test tests::accepts_interleaved_replies_and_rejects_stale_or_crossed_objects ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\main.rs (target/guest\debug\build\vgpu-guest/791a9fde3af49f4c\out\vgpu_guest-791a9fde3af49f4c.exe)
+
+running 7 tests
+test encoder::tests::invalid_commands_are_rejected ... ok
+test tests::check_each_response_field ... ok
+test device::tests::ring_rejects_corrupt_or_unconsumed_records ... ok
+test texture::tests::bounds_include_alpha_and_bottom_edge ... ok
+test surface::tests::incomplete_and_wrong_frames_do_not_swap ... ok
+test device::tests::upstream_device_serves_and_releases_wrapped_queue ... ok
+test encoder::tests::original_encoder_matches_guest ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s

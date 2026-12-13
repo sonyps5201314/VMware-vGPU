@@ -1,0 +1,2 @@
+Checking vmware-vgpu v0.1.0 (F:\MyCppProjects\VMware-vGPU)
+    Finished `dev` profile [unoptimized] target(s) in 0.97s

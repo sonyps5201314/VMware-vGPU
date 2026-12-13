@@ -1,0 +1,69 @@
+Compiling vmware-vgpu v0.1.0 (F:\MyCppProjects\VMware-vGPU)
+    Finished `test` profile [unoptimized] target(s) in 1.15s
+     Running unittests src\lib.rs (target\debug\build\vmware-vgpu/ce0c105cfc602e9f\out\vmware_vgpu-ce0c105cfc602e9f.exe)
+
+running 23 tests
+test native::guest::buffers::batch::tests::texture_identity_delimits_batches_even_without_buffer_access ... ok
+test native::guest::buffers::batch::tests::test_overlap_in_both_copy_directions ... ok
+test native::guest::buffers::tests::validate_copy_and_fill_against_live_ranges ... ok
+test native::guest::metal_wire::tests::command_can_precede_a_later_resource_only_once ... ok
+test native::guest::metal_wire::tests::runtime_metallib_requires_bounded_sections_and_matching_length ... ok
+test native::guest::metal_wire::tests::live_srgb_clear_derives_size_only_from_bound_attachment ... ok
+test native::guest::metal_wire::tests::paint_objects_reject_unrelated_bytes_names_and_stale_ids ... ok
+test native::guest::metal_wire::tests::runtime_pipeline_checks_entry_offsets_padding_and_managed_bindings ... ok
+test native::guest::buffers::tests::logical_lifetime_and_bounds ... ok
+test native::guest::buffers::tests::wide_readback_slots_are_distinct_and_reusable ... ok
+test native::guest::buffers::tests::complete_layer_only_and_exact_short_tail ... ok
+test native::guest::metal_wire::tests::upload_without_readback_can_initialize_only_after_a_valid_end ... ok
+test native::guest::metal_wire::tests::wide_surface_needs_live_mode_and_nonoverlapping_address ... ok
+test native::guest::metal_wire::tests::validates_fence_rotation_and_object_lifetime ... ok
+test native::guest::tests::decode_guest_wire ... ok
+test native::render::checks::texture_wire_matches_reims ... ok
+test native::guest::metal_wire::tests::buffers_reuse_only_released_nonoverlapping_ranges ... ok
+test native::guest::metal_wire::tests::render_clear_checks_attachments_and_both_fences ... ok
+test native::guest::metal_wire::tests::texture_requires_full_init_and_valid_ranges ... ok
+test native::guest::buffers::batch::tests::reject_overlap_invalid_records_and_bad_batch_limits ... ok
+test native::guest::metal_wire::tests::texture_initialization_and_replacement_are_independent ... ok
+test native::guest::metal_wire::tests::draw_checks_buffers_scissors_and_triangles ... ok
+test native::render::checks::wire_matches_reims ... ok
+
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running unittests src\bin\bridge.rs (target\debug\build\vmware-vgpu/a9b905da21219d77\out\bridge-a9b905da21219d77.exe)
+
+running 3 tests
+test tests::bounds ... ok
+test tests::reject_broken_records ... ok
+test tests::sequence_and_capacity ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\bin\guest-host.rs (target\debug\build\vmware-vgpu/6a97641e2d365136\out\guest_host-6a97641e2d365136.exe)
+
+running 12 tests
+test vmnet::multiplex::live::tests::cancel_after_last_block_then_reuse_same_lane ... ok
+test vmnet::multiplex::live::tests::reject_old_and_skipped_generations ... ok
+test vmnet::multiplex::live::tests::only_live_full_layer_requests_can_reserve_reply_sequences ... ok
+test vmnet::tests::frame_at_flush_and_keep_plain_capture ... ok
+test vmnet::tests::reject_oversized_frame_before_transmission ... ok
+test vmnet::tests::restrict_endpoints_and_record_only_transferred_bytes ... ok
+test vmnet::multiplex::tests::interleave_cancel_and_finish ... ok
+test vmnet::multiplex::tests::independent_sequence_and_header_on_shared_writer ... ok
+test vmnet::multiplex::live::tests::heartbeat_and_idle_stop_without_device ... ok
+test vmnet::multiplex::tests::reject_bad_slot_sequence_and_packet_before_delivery ... ok
+test vmnet::multiplex::live::tests::no_drain_with_incomplete_client_or_invalid_control ... ok
+test vmnet::multiplex::tests::closed_slot_cannot_reopen_in_same_group ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\bin\offscreen.rs (target\debug\build\vmware-vgpu/da49e4b61c2192bd\out\offscreen-da49e4b61c2192bd.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\bin\ring.rs (target\debug\build\vmware-vgpu/58f43e831296667b\out\ring-58f43e831296667b.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

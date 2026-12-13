@@ -1,0 +1,30 @@
+{
+  "sources": {
+    "DisplayRoute.m": "d6ba280d1ffa21c9a698f47cf3c9d1ebbd6b5efaca74f5b17ea42226bcba5bc5"
+  },
+  "route_binary_sha256": "a70ffd08fe1b48ac43c650fc98f12aae685539a4377549be2bd27e4c5bf46b12",
+  "route": {
+    "framebuffer": 4294968466,
+    "default": {
+      "entry": 4294970101,
+      "registry": 4294970101,
+      "selector": true,
+      "port": 8755
+    },
+    "display": 1535231424,
+    "screen": {
+      "status": 0,
+      "entry": 0,
+      "index": 0,
+      "port": 0
+    },
+    "current": 0,
+    "iokit": {
+      "status": 0,
+      "entry": 4294970101,
+      "index": 0,
+      "port": 8755
+    },
+    "pid": 8711
+  }
+}

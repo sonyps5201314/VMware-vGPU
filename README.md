@@ -6,7 +6,7 @@
 
 ## 运行系统 Metal 前台服务
 
-适用于已配置好本仓库四个内核扩展的 Tahoe 测试机，目录驱动版本为 1.2.0。该实验会改变整个客体的设备枚举，可能使图形会话退出。先保存工作并确认测试机快照可用。普通进程可以在服务启动后自行调用系统 API，程序无需携带 JKIOGPU。当前设备仍只支持部分 Metal 操作，例如共享缓冲复制和填充、特定 BGRA8 渲染路径。着色器库和管线仍限已验证的绘制样例，不宜用作日常桌面驱动。
+适用于已配置好本仓库四个内核扩展的 Tahoe 测试机，目录驱动版本为 1.2.0。该实验会改变整个客体的设备枚举，可能使图形会话退出。先保存工作并确认测试机快照可用。普通进程可以在服务启动后自行调用系统 API，程序无需携带 JKIOGPU。当前已实测共享缓冲复制和填充、sRGB 图层清屏、运行时 MSL 编译与简单的托管顶点绘制，仍不宜用作日常桌面驱动。
 
 ```powershell
 $python = '.\artifacts\ssh-env\Scripts\python.exe'
@@ -19,6 +19,27 @@ $config = Get-Content -LiteralPath '.\artifacts\cua-guest\connection.json' -Raw 
 - [42 秒实机运行](evidence/2026-12-14/system-service/stopped.json)中，[提前启动的观察进程](evidence/2026-12-14/system-service/report.json)先后接收 `MTLDeviceWasAdded` 和 `MTLDeviceWasRemoved`。发布 12 秒后启动四个原版 Reims `submit_probe -t 1.5 rate.wait.tiny` 进程，[共 8,709 次提交](evidence/2026-12-14/system-service/sessions.json)，四路均有重叠。随后独立图层应用使用第五个队列编号，VIX 核对三幅 1080p 图像。服务退出时没有遗留驱动客户端。
 - [从源码启动后按 Ctrl+C](evidence/2026-12-14/system-service/drain/provider.txt)时仍有一个活跃客户端，等其完成 3,716 次提交后正常回收，但外层 PowerShell 返回 1。[改为按 Q](evidence/2026-12-14/system-service/keyboard/provider.txt)实测在一个活跃客户端完成 11,071 次提交后正常退出，外层返回 0。
 - 第十个[冷快照](evidence/2026-12-14/system-service/cold/cold.json)在停服且客体关机后创建，冷启动后四个驱动均与磁盘及 AuxKC 一致。[复测](evidence/2026-12-14/system-service/cold/sessions.json)同时运行上游的提交、同步等待、异步完成回调和调度计时四项，共 8,917 次提交，再用另一个应用绘制三幅 1080p 图像。观察者收到了设备加入和移除通知。该快照保存驱动和客体环境，插件在启动服务时临时安装。
+
+## 2026-12-14 原版 metal-cpp 实时编译和顶点绘制
+
+[Apple LearnMetalCPP](https://developer.apple.com/metal/LearnMetalCPP.zip) 的 `01-primitive` 用系统默认设备、MetalKit 和运行时 MSL 生成渐变三角形。对照同一个未改动的可执行文件，[初次失败](evidence/2026-12-14/primitive/failed-0/client.txt)发生在创建管线时。接入运行时编译后又遇到[默认顶点描述对象](evidence/2026-12-14/primitive/failed-2/client.txt)的判断错误。Tahoe 即使没有启用布局也会提供对象，现按 31 项实际步长和属性格式判断。
+
+当前持续服务通过 `JKDRAW` 协商。Reims 的 `RgfxCompileOverMetal` 使用系统编译器生成库，设备用编译后的库和应用指定的两个入口名创建渲染管线。应用调用 `didModifyRange:` 时，服务把托管顶点缓冲的指定字节发送给 Windows 后端。新路径限一个库、一个管线、最多 16 KiB 的库创建消息、未启用显式顶点布局的单颜色目标和每个渲染通道一次非索引三角形绘制。尚未支持通用计算、任意材质、间接参数和多管线应用。
+
+在[干净提交 219b49c](evidence/2026-12-14/primitive/report.json)上，测试机执行原版 Makefile 的 `build/01-primitive` 目标，并直接运行生成的应用。[宿主](evidence/2026-12-14/primitive/host.txt)收到 96 字节的两份顶点数据，完成 106 次提交及 106 次绘制。[应用](evidence/2026-12-14/primitive/client.txt)的 106 张静态回读内容相同，18 个远端对象都已释放。用客体 CUA 定位并正常关闭窗口。下图保留来自 VIX 的完整 512×512 客体画面区域。
+
+![原版 01-primitive 客体窗口内容](evidence/2026-12-14/primitive/frame.png)
+
+[独立核对](evidence/2026-12-14/primitive/verification.json)使用像素中心、重心插值、半精度输入输出及 sRGB 转换。去掉窗口圆角所在的 20 像素边缘后，138,734 个背景像素严格相等。84,050 个三角形像素中，71,742 个严格相等，12,308 个的最大通道差为 1。宿主有颜色转换、插值、半精度等精度提示，保留了差异分布。另用[独立前台服务入口](evidence/2026-12-14/primitive/service/stopped.json)重新编译并运行相同应用，完成 88 次绘制。两次 VIX 截图有 152 个像素不同，均位于下方两处圆角，核对区域的每个像素完全一致。两次完整 BGRA 回读摘要也完全一致。可用下列命令重新计算。
+
+```powershell
+& '.\artifacts\ssh-env\Scripts\python.exe' -X utf8 scripts/verify_metalcpp_triangle.py evidence/2026-12-14/primitive
+& '.\artifacts\ssh-env\Scripts\python.exe' -X utf8 scripts/verify_metalcpp_triangle.py evidence/2026-12-14/primitive/service
+```
+
+[同一构建的回归](evidence/2026-12-14/primitive/regression/drawable.json)重新核对全部 24 幅屏幕区域，画面与旧版 op4 相同，另测 28 帧同图读回。去掉前两对预热后，op4 与 op9 的中位数为 43.676 ms 和 32.615 ms。op9 在 12 对中均更快，读回中位数下降 25.3%。不同批次的绝对耗时存在明显波动。此前两条失败程序的系统提示遮挡了[959×539 窗口](evidence/2026-12-14/primitive/regression/obstructed-layer-2.json)和[1080p 窗口](evidence/2026-12-14/primitive/regression/obstructed-layer-3.json)，在客体 CUA 中确认并关闭后重新完成验收。[兼容性回归](evidence/2026-12-14/primitive/regression/queues.json)和[宿主、驱动及介质检查](evidence/2026-12-14/primitive/windows-passed.json)均通过。
+
+[同版显示诊断](evidence/2026-12-14/primitive/service/route.json)显示 IOKit 和默认设备在该进程中的端口同为 8755，注册表编号为 4294970101。显示系统仍返回空加速器端口，主屏 Metal 设备为空。[WindowServer 日志](evidence/2026-12-14/primitive/service/windowserver.json)再次记录了平台库验证失败。[已安装的 Apple 虚拟 GPU 驱动](evidence/2026-12-14/system-service/cold/builtin.json)要求另一种 PCI 设备和配套宿主实现，见 [Apple 的 Paravirtualized Graphics 文档](https://developer.apple.com/documentation/paravirtualizedgraphics/)。
 
 ## 2026-12-14 原版 Apple metal-cpp 窗口
 

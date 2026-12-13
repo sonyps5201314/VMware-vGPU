@@ -1,0 +1,64 @@
+{
+  "boot": "0C6F2BC2-EFB6-4CF5-A0BA-B9C2AFE36B5C",
+  "window_server": "203",
+  "host_binary_sha256": "aba4d85ad8594cf3fe96528104aa1d92924e272023beac1da84352023f07f146",
+  "revision": "219b49c1696b7177e1884e67ca7c7e2e073d43b3",
+  "clean_checkout": true,
+  "build": {
+    "reims": "d06718de7bf23fa45668bd84c056a1ec6045c893",
+    "log_sha256": "ab6f7f0587d75e240e59916c0f7a28f2d12d00c69cc51d715cba8d58dd9ec982",
+    "archive_sha256": "616b35e05db77e109c14832166553e7da2e36cd408ec9d98eb82b0ab1e9e53eb"
+  },
+  "binaries": {
+    "gpu-provider": "c0bfd822e8ba488e17f222faac88e31df16bbcef69ef7fec05c5a03fc46074f5",
+    "JKIOGPU.bundle/Contents/Info.plist": "b95577074738cb1393697bcec5634f3fa75256d269bdebf194716ed3837e9ecd",
+    "JKIOGPU.bundle/Contents/MacOS/JKIOGPU": "39ca1658d6082fe1a220d5744eec8d6d17820b1a1485aa1b63bcaf31f5235fb4"
+  },
+  "sources": {
+    "CatalogControl.c": "f5c294075010e1c2fde83153bd562763787c42e2a3a236aad5a945e793bccf23",
+    "Catalog.h": "be4b6252759ade943db438728e94d15e3d35ffcf6cff11359bfce2ee00843107"
+  },
+  "signed": {
+    "Contents/Info.plist": "b95577074738cb1393697bcec5634f3fa75256d269bdebf194716ed3837e9ecd",
+    "Contents/MacOS/JKIOGPU": "16c70011ba3dd7c9410e07cb28222a6c612fbab41235931ccdba257db6d84c05",
+    "Contents/_CodeSignature/CodeResources": "6686de10a28a2fe11b36cbb86dcbacc827cfc4ea116b4dabf1845e5aee629e9b"
+  },
+  "ready": {
+    "pid": 6106,
+    "entry": 4294968515,
+    "type": 1246429185,
+    "abi": 1,
+    "bytes": 393216,
+    "stride": 98304,
+    "slots": 4
+  },
+  "windows_pid": 26768,
+  "lease": {
+    "pid": 6110,
+    "mode": 1246433284
+  },
+  "node": {
+    "IOObjectClass": "JKVgpuPublished",
+    "IORegistryEntryID": 4294969941,
+    "IOProviderClass": "JKVgpuMetal",
+    "JKPublicationMode": 1246433284,
+    "IOMatchCategory": "IOAccelerator",
+    "MetalPluginName": "JKIOGPU",
+    "MetalPluginClassName": "JKIOGPUDevice",
+    "JKWindowABI": 1,
+    "JKWindowSize": 393216
+  },
+  "exited": true,
+  "open_status": 0,
+  "withdrawn": true,
+  "host_sha256": "0202cdb4d715b15b016cf0f20aa55c77a9a932a9faa305879ab04fd3586c9cb1",
+  "provider_sha256": "f3db24c884cc91093033d2a8afd2c670d428725ed64f598b0291916523a356b4",
+  "stop": {
+    "sessions": 1,
+    "pings": 0
+  },
+  "removed": true,
+  "ws_after": "203",
+  "clients": [],
+  "nodes": []
+}
