@@ -43,7 +43,7 @@ class DriverStateTests(unittest.TestCase):
         self.assertEqual(decide(self.new, obs, last), "awaiting_approval")
         self.assertEqual(decide(self.new, dict(obs, boot="after"), last), "awaiting_approval")
         obs["aux"] = self.new
-        self.assertEqual(decide(self.new, obs, last), "awaiting_approval")
+        self.assertEqual(decide(self.new, obs, last), "awaiting_restart")
         obs["boot"] = "after"
         self.assertEqual(decide(self.new, obs, last), "ready_to_load")
         obs["loaded"] = self.new

@@ -42,6 +42,8 @@ def decide(target, observation, last=None):
         state = last["state"]
         if state in ("signature_rejected", "request_failed"):
             return state
+        if state == "awaiting_approval" and aux == target and last["boot"] == observation["boot"]:
+            return "awaiting_restart"
         if last["boot"] == observation["boot"] and state in (
             "submitting",
             "load_requested",
