@@ -261,6 +261,8 @@ class Guest:
         text = out.read().decode(errors="replace")
         error = err.read().decode(errors="replace")
         code = out.channel.recv_exit_status()
+        if code == -1 and not allow_failure:
+            raise ConnectionError(f"{args[0]} 未收到远端退出状态")
         if code and not allow_failure:
             raise RuntimeError(f"{args[0]} 退出 {code}，{error[:400]}")
         return code, text, error
