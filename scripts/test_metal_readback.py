@@ -29,6 +29,7 @@ from vmnet_metal import (
     captures,
     check_close,
     compare_session,
+    provider_finished,
     select_peer,
     unpack_capture,
 )
@@ -47,6 +48,23 @@ def reply(ticks):
 
 
 class ReadbackTests(unittest.TestCase):
+    def test_partial_provider_log_is_not_completion(self):
+        prefix = b"METAL_PROVIDER entry=1\nMETAL_LIMITS_OK\nMETAL_POOLED entry=2 parent=1\n"
+        work = b"METAL_WORK_DONE\n"
+        close = b"METAL_EXIT_CLOSE commands=1327\n"
+        for partial in (
+            b"",
+            prefix,
+            prefix + work,
+            prefix + close,
+            prefix + work + close[:-1],
+            b"METAL_ABANDON completed=64 seed=",
+        ):
+            self.assertFalse(provider_finished(partial))
+        self.assertTrue(provider_finished(prefix + work + close))
+        self.assertTrue(provider_finished(prefix + b"METAL_AUTOCLOSE commands=1327\n" + work))
+        self.assertTrue(provider_finished(prefix + b"METAL_ABANDON completed=64 seed=70\n"))
+
     def test_provider_stream_is_exactly_partitioned(self):
         def part(value):
             return struct.pack("<Q", len(value)) + value

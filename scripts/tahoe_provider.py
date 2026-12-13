@@ -30,7 +30,14 @@ from tahoe_metal import (
 )
 from tahoe_probe import preflight
 from tahoe_ssh import command, guest_info, session
-from vmnet_metal import captures, check_close, compare_session, package, select_peer
+from vmnet_metal import (
+    captures,
+    check_close,
+    compare_session,
+    package,
+    provider_finished,
+    select_peer,
+)
 
 
 def app_identity(sftp, app, binaries, seed):
@@ -249,9 +256,24 @@ def app_run(ssh, sftp, app, index, folder, on_active, *, files=None):
             raise RuntimeError(f"启动应用失败 {err.read(256)!r}")
     finally:
         out.channel.close()
+    # Launch Services 可能在应用写完回调和退出日志前返回。
+    while True:
+        with access, sftp.open(log, "rb") as f:
+            lines = f.read(65536)
+        if provider_finished(lines):
+            break
+        if (
+            len(lines) >= 65536
+            or time.monotonic() - start >= 100
+            or any(
+                x in lines
+                for x in (b"METAL_LIMITS_ERROR ", b"METAL_MISSING ", b"METAL_UNRELEASED ")
+            )
+        ):
+            (folder / "client.log").write_bytes(lines)
+            raise RuntimeError(f"独立应用没有写完退出记录，见 {folder}")
+        time.sleep(0.075)
     elapsed = round(time.monotonic() - start, 5)
-    with access, sftp.open(log, "rb") as f:
-        lines = f.read(65536)
     (folder / "client.log").write_bytes(lines)
     check(
         b"VMNET_READY" not in lines and b"METAL_PROVIDER " in lines,

@@ -173,6 +173,14 @@ def package(
     return app
 
 
+def provider_finished(data):
+    if re.search(rb"^METAL_ABANDON completed=64 seed=\d+\n", data, re.MULTILINE):
+        return True
+    return b"METAL_WORK_DONE\n" in data and bool(
+        re.search(rb"^METAL_(?:EXIT_CLOSE|AUTOCLOSE) commands=\d+\n", data, re.MULTILINE)
+    )
+
+
 def check_close(log_lines, reply, native_base):
     check(
         log_lines.count(b"METAL_WORK_DONE" if native_base else b"RGFXPASS") == 1, "桌面应用没有完成"
