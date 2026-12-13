@@ -1,0 +1,13 @@
+METAL_IOGPU entry=4294969366 initialized=1
+METAL_DISCOVER entry=4294969366 parent=4294968515 mapped=0
+METAL_FEATURE_PROFILE value=10002
+METAL_FEATURE_PROFILE value=10002
+METAL_FEATURE_PROFILE value=10002
+METAL_PROVIDER entry=4294968515
+METAL_CAPS version=3 info=3 name_bytes=34 formats=151 families=21 features=3864250907893397508
+METAL_PROFILE sha256=c3c356d4fce44889a8f6fda8a566f111f47df99fd5c9e6005ec9628f91f1a329
+METAL_WINDOW mode=pooled bytes=393216
+METAL_POOLED entry=4294969366 parent=4294968515
+LAYER_SURFACE id=53 width=512 height=512 format=81 stride=2048 plane=0 tex_usage=4 options=16 mode=1 type=2 fourcc=1111970369 bpe=4 planes=0 bytes=1048576
+LAYER_SURFACE id=53 width=512 height=512 format=81 stride=2048 plane=0 tex_usage=4 options=16 mode=1 type=2 fourcc=1111970369 bpe=4 planes=0 bytes=1048576
+窗口传输失败 渲染通道长度错误

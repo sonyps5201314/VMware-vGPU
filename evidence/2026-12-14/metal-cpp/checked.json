@@ -1,0 +1,104 @@
+{
+  "device": 4294969609,
+  "zip_files_matched": 126,
+  "bgra_sha256": "83c9fa2eb14545e965af907268065267b196a6f0fc25d91a0d13f5017a6e48ff",
+  "vix_rgb_sha256": "f390f1c823fd7d57a06843bd78661fc6813528a6d3aebcc64a1e00301a81e73f",
+  "summary": [
+    {
+      "pass_number": 3,
+      "slot": 1,
+      "host": {
+        "buffers": 3,
+        "fences": 8,
+        "submits": 92,
+        "upload": 0,
+        "readback": 96468992,
+        "gpu_ns": 8655520,
+        "textures": 3,
+        "clears": 92,
+        "libraries": 0,
+        "pipelines": 0,
+        "draws": 0
+      },
+      "completion": {
+        "slot": 1,
+        "client": 3035,
+        "frames": 307,
+        "up": 50183,
+        "down": 96485134,
+        "staged": 96526169,
+        "overlapping": 0,
+        "after_cancel": 0
+      },
+      "release": {
+        "token": 1,
+        "seed": 36,
+        "frames": 307,
+        "down": 96485134,
+        "cancelled": 0
+      },
+      "service": {
+        "commands": 92,
+        "created": 14,
+        "released": 14,
+        "upload": 0,
+        "readback": 96468992,
+        "bells": 92,
+        "interrupts": 92,
+        "submit_bytes": 46376,
+        "complete_bytes": 4416,
+        "gpu_ns": 8655520
+      },
+      "client_sha256": "4ad1179d3ee4256131a7e8dd9efe5039fa8cff1cfdc942d6dd56f721dc8e16c6",
+      "vix_pixels": 668352
+    },
+    {
+      "pass_number": 4,
+      "slot": 5,
+      "host": {
+        "buffers": 3,
+        "fences": 8,
+        "submits": 415,
+        "upload": 0,
+        "readback": 435159040,
+        "gpu_ns": 87928992,
+        "textures": 3,
+        "clears": 415,
+        "libraries": 0,
+        "pipelines": 0,
+        "draws": 0
+      },
+      "completion": {
+        "slot": 5,
+        "client": 3046,
+        "frames": 1276,
+        "up": 223311,
+        "down": 435190686,
+        "staged": 435412601,
+        "overlapping": 0,
+        "after_cancel": 0
+      },
+      "release": {
+        "token": 5,
+        "seed": 53,
+        "frames": 1276,
+        "down": 435190686,
+        "cancelled": 0
+      },
+      "service": {
+        "commands": 415,
+        "created": 14,
+        "released": 14,
+        "upload": 0,
+        "readback": 435159040,
+        "bells": 415,
+        "interrupts": 415,
+        "submit_bytes": 209208,
+        "complete_bytes": 19936,
+        "gpu_ns": 87928992
+      },
+      "client_sha256": "afd6df00e4b5a80cd07f2c69fbae8a6644c69ba0ae2746db0481772323675c93",
+      "vix_pixels": 668352
+    }
+  ]
+}

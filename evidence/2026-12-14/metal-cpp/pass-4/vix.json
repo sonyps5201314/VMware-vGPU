@@ -1,0 +1,84 @@
+{
+  "window": {
+    "app_name": "00-window",
+    "bounds": {
+      "height": 544.0,
+      "width": 512.0,
+      "x": 100.0,
+      "y": 690.0
+    },
+    "current_space_id": 1,
+    "is_on_screen": true,
+    "layer": 0,
+    "on_current_space": true,
+    "pid": 3046,
+    "space_ids": [
+      1
+    ],
+    "title": "00 - Window",
+    "window_id": 68,
+    "z_index": 1
+  },
+  "records": [
+    {
+      "size": [
+        2063,
+        1334
+      ],
+      "rect": [
+        120,
+        742,
+        472,
+        472
+      ],
+      "digest": "f390f1c823fd7d57a06843bd78661fc6813528a6d3aebcc64a1e00301a81e73f",
+      "red": true,
+      "pixel": [
+        255,
+        0,
+        0
+      ],
+      "full_rgb_sha256": "2d9e5c14b62d34c13d8fb6236968ae09df21927104f9acfd71d3be3ea62c9ecc"
+    },
+    {
+      "size": [
+        2063,
+        1334
+      ],
+      "rect": [
+        120,
+        742,
+        472,
+        472
+      ],
+      "digest": "f390f1c823fd7d57a06843bd78661fc6813528a6d3aebcc64a1e00301a81e73f",
+      "red": true,
+      "pixel": [
+        255,
+        0,
+        0
+      ],
+      "full_rgb_sha256": "2d9e5c14b62d34c13d8fb6236968ae09df21927104f9acfd71d3be3ea62c9ecc"
+    },
+    {
+      "size": [
+        2063,
+        1334
+      ],
+      "rect": [
+        120,
+        742,
+        472,
+        472
+      ],
+      "digest": "f390f1c823fd7d57a06843bd78661fc6813528a6d3aebcc64a1e00301a81e73f",
+      "red": true,
+      "pixel": [
+        255,
+        0,
+        0
+      ],
+      "full_rgb_sha256": "2d9e5c14b62d34c13d8fb6236968ae09df21927104f9acfd71d3be3ea62c9ecc"
+    }
+  ]
+}

@@ -14,10 +14,19 @@ $config = Get-Content -LiteralPath '.\artifacts\cua-guest\connection.json' -Raw 
 & $python -X utf8 -u scripts/tahoe_system_service.py --user $config.user --host-key $config.host_key
 ```
 
-在终端提示时认证。默认从当前源码和固定版本的 Reims 编译插件与客体服务。看到系统设备已就绪后，在客体启动应用。默认最多四个并行客户端。可用 `--slots` 指定一到四个位置，`--seconds` 设置运行时长。按 **Q** 正常停服，等待已有客户端退出，核对恢复情况和 `artifacts/system-service-*/stopped.json`。控制器定期续期，失联后自动撤销节点。强制终止宿主进程可能使临时插件留在磁盘，重新启动时脚本拒绝覆盖已经存在的插件目录。
+在终端提示时认证。默认从当前源码和固定版本的 Reims 编译插件与客体服务。可用 `--build` 指定 artifacts 下已经干净构建并正常停服、与当前宿主哈希一致的目录名。看到系统设备已就绪后，在客体启动应用。默认最多四个并行客户端。可用 `--slots` 指定一到四个位置，`--seconds` 设置运行时长。按 **Q** 正常停服，等待已有客户端退出，核对恢复情况和 `artifacts/system-service-*/stopped.json`。控制器定期续期，失联后自动撤销节点。强制终止宿主进程可能使临时插件留在磁盘，重新启动时脚本拒绝覆盖已经存在的插件目录。
 
 - [42 秒实机运行](evidence/2026-12-14/system-service/stopped.json)中，[提前启动的观察进程](evidence/2026-12-14/system-service/report.json)先后接收 `MTLDeviceWasAdded` 和 `MTLDeviceWasRemoved`。发布 12 秒后启动四个原版 Reims `submit_probe -t 1.5 rate.wait.tiny` 进程，[共 8,709 次提交](evidence/2026-12-14/system-service/sessions.json)，四路均有重叠。随后独立图层应用使用第五个队列编号，VIX 核对三幅 1080p 图像。服务退出时没有遗留驱动客户端。
 - [从源码启动后按 Ctrl+C](evidence/2026-12-14/system-service/drain/provider.txt)时仍有一个活跃客户端，等其完成 3,716 次提交后正常回收，但外层 PowerShell 返回 1。[改为按 Q](evidence/2026-12-14/system-service/keyboard/provider.txt)实测在一个活跃客户端完成 11,071 次提交后正常退出，外层返回 0。
+- 第十个[冷快照](evidence/2026-12-14/system-service/cold/cold.json)在停服且客体关机后创建，冷启动后四个驱动均与磁盘及 AuxKC 一致。[复测](evidence/2026-12-14/system-service/cold/sessions.json)同时运行上游的提交、同步等待、异步完成回调和调度计时四项，共 8,917 次提交，再用另一个应用绘制三幅 1080p 图像。观察者收到了设备加入和移除通知。该快照保存驱动和客体环境，插件在启动服务时临时安装。
+
+## 2026-12-14 原版 Apple metal-cpp 窗口
+
+从 [Apple 官方示例](https://developer.apple.com/news/?id=yrb1yuf3)下载 [LearnMetalCPP.zip](https://developer.apple.com/metal/LearnMetalCPP.zip)，在项目根目录的 `LearnMetalCPP` 独立 Git 仓库保留原始内容。核对压缩包中全部 126 个文件后，使用原版 Makefile 和 `make build/00-window` 在客体编译。将生成的可执行文件和最小 Info.plist 打包成普通应用，未修改源码或附加驱动。见[来源和依赖摘要](evidence/2026-12-14/metal-cpp/build.json)。
+
+该应用通过系统默认设备和 MTKView 将 512×512 的 sRGB 窗口清为红色。首次运行时驱动[拒绝格式 81](evidence/2026-12-14/metal-cpp/pass-0/client.txt)。允许 sRGB 附件及从单个附件推导渲染尺寸后，[宿主拒绝命令编号](evidence/2026-12-14/metal-cpp/pass-1/host.txt)。MTKView 在创建命令缓冲后才索取 drawable，资源登记可以先于较早编号的命令到达。持续服务现在只对命令保留最近 63 个位置中从未使用的编号，禁止重用已经消费或释放的编号。下一次[图像正确但退出不完整](evidence/2026-12-14/metal-cpp/pass-2/client.txt)，AppKit 退出时仍持有对象。现在仅在进程退出且提交、完成两环均排空时逆序撤销余下远端对象，逐个等待确认，保留本地析构所需上下文。
+
+[最终两次运行](evidence/2026-12-14/metal-cpp/checked.json)分别完成 92 和 415 次 GPU 清屏，未使用绘制管线。每一帧的完整 BGRA 回读摘要都与 CPU 红色参考相符。每次借助客体 CUA 读取窗口边界，VIX 对[首次](evidence/2026-12-14/metal-cpp/pass-3/vix.json)和[再次启动](evidence/2026-12-14/metal-cpp/pass-4/vix.json)各采样三次。屏幕比较限于去除边缘后的中心 472×472 区域，六次共 1,336,704 个像素全部相符。通过正常关闭窗口退出，每次释放 14 个对象，[服务和宿主均正常结束](evidence/2026-12-14/metal-cpp/provider.txt)。这些是重复的纯色清屏，不能证明任意着色器程序已可用。
 
 ## 2026-12-14 同一节点同时发布系统 Metal 设备和主屏 IOKit 路径
 
@@ -37,7 +46,7 @@ WindowServer 的 [Library Validation 拒绝](evidence/2026-12-14/metal-display/w
 - 另一个[桌面应用](guest-metal/SystemLayer.mm)没有自带插件，通过 `MTLCreateSystemDefaultDevice` 获取设备。[客体日志](evidence/2026-12-14/system-metal/layer/client.txt)与[宿主日志](evidence/2026-12-14/system-metal/host.txt)对应 3 次提交、12 次绘制和 48 块回读。[VIX 桌面区域](evidence/2026-12-14/system-metal/layer/screen.json)共 6,220,800 像素全部相符。这两个应用由本项目编写。
 - 本次发布用时 5.2132 秒。系统默认设备可用时，`CGDirectDisplayCopyCurrentMetalDevice` 仍为空。WindowServer PID 保持 203，[系统日志](evidence/2026-12-14/system-metal/windowserver.json)明确记录了对本次 ad hoc 插件的 Library Validation 拒绝。详见 [Apple 的库验证规则](https://developer.apple.com/library/archive/documentation/Security/Conceptual/CodeSigningGuide/Procedures/Procedures.html)。退出后已移除插件和临时节点，驱动客户端为零。
 
-专用验收脚本为 `scripts/tahoe_system_metal.py`。传入账号、主机指纹和 `--build` 指向 artifacts 内通过主屏回归的构建目录名，并显式选择 `--temporary-system-trial`。脚本先检查 SHA-256。实验会临时改变全局设备枚举，有图形会话退出风险，只在专用测试机上进行。报告中 `host_binary_sha256` 对应 Windows 程序，`host_sha256` 对应本次宿主日志。
+专用验收脚本为 `scripts/tahoe_system_metal.py`。传入账号和主机指纹，并显式选择 `--temporary-system-trial`。默认从源码构建，也可用 `--build` 复用通过校验的构建。实验会临时改变全局设备枚举，有图形会话退出风险，只在专用测试机上进行。报告中 `host_binary_sha256` 对应 Windows 程序，`host_sha256` 对应本次宿主日志。
 
 ## 2026-12-14 从主屏找到加速器
 
