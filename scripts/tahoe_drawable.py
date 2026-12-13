@@ -15,7 +15,15 @@ from statistics import median
 from client_test import HOST
 from metal_readback import DRAW_START, FRAME, PROFILE_BYTES, paint
 from prepare_tahoe import CACHE, ROOT, check, digest
-from tahoe_catalog import MODES, backend, build_probes, exposed, publication
+from tahoe_catalog import (
+    MODES,
+    aqua,
+    backend,
+    build_probes,
+    display_link,
+    exposed,
+    publication,
+)
 from tahoe_driver import Guest, staging, write
 from tahoe_metal import REV, WRAPPERS, build, cleanup, console_ready, counters
 from tahoe_multiplex import fields, owners
@@ -471,10 +479,11 @@ def drain_test(g, cfg, root, node, folder):
     return result
 
 
-def exercise(g, s, cfg, root, binaries, path, user, login):
+def exercise(g, s, cfg, root, binaries, path, user, login, mode="iokit"):
     node = g.registry("JKVgpuMetal")
     check(not owners(g.ssh) and not exposed(g), "已有窗口或发布节点")
     result = {
+        "mode": mode,
         "before": console_ready(g.ssh),
         "window_server": g.read("/usr/bin/pgrep", "-x", "WindowServer"),
         "backend": node,
@@ -482,6 +491,8 @@ def exercise(g, s, cfg, root, binaries, path, user, login):
     }
     with staging(g.ssh, s) as tools:
         result["tools"] = build_probes(g, s, tools, path)
+        if mode == "display":
+            result["initial"] = aqua(g, s, tools, "initial")
         apps = []
         sizes = [DEFAULT, DEFAULT, *WIDE, WIDE[-1]]
         for i, size in enumerate(sizes):
@@ -497,7 +508,7 @@ def exercise(g, s, cfg, root, binaries, path, user, login):
                     native_base=True,
                     seed=seed,
                     check_limits=True,
-                    publication=MODES["iokit"],
+                    publication=MODES[mode],
                     drawable=True,
                     framebuffer_only=only,
                     drawable_size=None if size == DEFAULT else size,
@@ -507,8 +518,11 @@ def exercise(g, s, cfg, root, binaries, path, user, login):
         with (
             screen(user, login) as capture,
             backend(g, cfg, root, node, path, result),
-            publication(g, tools, "iokit", result) as entry,
+            publication(g, tools, mode, result) as entry,
         ):
+            if mode == "display":
+                result["aqua"] = aqua(g, s, tools, "active")
+                result["route"] = display_link(result["aqua"], entry)
             for i, app in enumerate(apps):
                 compare = i == len(apps) - 1
                 case = {
@@ -526,6 +540,17 @@ def exercise(g, s, cfg, root, binaries, path, user, login):
                     case["screen"] = playback(g, s, app, folder, capture, case["seed"], sizes[i])
                 result["cases"].append(case)
                 write(path / "progress.json", result)
+        if mode == "display":
+            result["final"] = aqua(g, s, tools, "final")
+            check(
+                result["initial"]["framebuffers"] == result["final"]["framebuffers"]
+                and result["initial"]["displays"] == result["final"]["displays"]
+                and all(
+                    counters(path / case["name"] / "client.log", "METAL_DISPLAY") == result["route"]
+                    for case in result["cases"]
+                ),
+                "绘制进程主屏路由或撤销状态不符",
+            )
     result["drain"] = drain_test(g, cfg, root, node, path / "drain")
     result["after"] = console_ready(g.ssh)
     check(
@@ -540,7 +565,7 @@ def exercise(g, s, cfg, root, binaries, path, user, login):
     return result
 
 
-def run(ssh, cfg, user, login):
+def run(ssh, cfg, user, login, mode="iokit"):
     root = CACHE / datetime.now().strftime("tahoe-drawable-%Y%m%d-%H%M%S-%f")
     root.mkdir()
     print(root, flush=True)
@@ -576,7 +601,7 @@ def run(ssh, cfg, user, login):
                     for name in ("src/RgfxCommandObjects.mm", "JKCommands.mm")
                 }
             report["display"] = exercise(
-                g, s, cfg, exe.rsplit("/", 1)[0], binaries, root, user, login
+                g, s, cfg, exe.rsplit("/", 1)[0], binaries, root, user, login, mode
             )
         finally:
             cleanup(s, base)
@@ -594,8 +619,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--user", required=True)
     parser.add_argument("--host-key", required=True)
+    parser.add_argument("--mode", choices=("iokit", "display"), default="iokit")
     args = parser.parse_args()
     cfg = preflight(require_media=False)
     login = getpass.getpass("Tahoe local account: ")
     with session(cfg, args.user, args.host_key, login=login) as ssh:
-        run(ssh, cfg, args.user, login)
+        run(ssh, cfg, args.user, login, args.mode)

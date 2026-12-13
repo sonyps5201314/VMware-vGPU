@@ -1,4 +1,4 @@
-"""在指定 Tahoe 测试机上构建、核对、按需安装并验收项目驱动。系统审批由用户完成。"""
+"""在指定 Tahoe 测试机上构建、核对、按需安装并验收项目驱动。系统审批走系统设置。"""
 
 import argparse
 import getpass
@@ -613,8 +613,10 @@ def main():
                 state, obs = snapshot(last)
                 if first and opts.action == "deploy" and state in ("absent", "different_file"):
                     if obs["package"]:
-                        check(name == PROBE, "不同版本的桥接驱动需要单独核对，未覆盖")
-                        if opts.driver == "probe-log":
+                        check(name in (PROBE, CATALOG), "其他驱动的升级需要单独核对，未覆盖")
+                        if name == CATALOG:
+                            known = json.loads((KERNEL / CATALOG / "build-1.0.0.json").read_bytes())
+                        elif opts.driver == "probe-log":
                             known = driver_config("probe")[3]
                         else:
                             known = {
@@ -625,6 +627,18 @@ def main():
                             obs["package"] == known,
                             "拒绝替换非本实验的驱动",
                         )
+                        if name == CATALOG and obs["loaded"]:
+                            from tahoe_catalog import exposed, owners
+
+                            check(
+                                obs["loaded"] == obs["aux"] == known["uuid"]
+                                and not exposed(guest)
+                                and not owners(ssh),
+                                "旧目录驱动状态不一致或仍有活动设备",
+                            )
+                            guest.read("/usr/bin/kmutil", "unload", "-b", bundle, admin=True)
+                            state, obs = snapshot(last)
+                            check(not obs["loaded"] and obs["package"] == known, "目录驱动尚未停用")
                     install(guest, sftp, source, name, bundle, target, obs)
                     state, obs = snapshot(last)
                 submit = opts.action in ("deploy", "resume") and state == "ready_to_load"

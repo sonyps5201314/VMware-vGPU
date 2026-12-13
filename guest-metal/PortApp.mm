@@ -1,4 +1,5 @@
 #import "Workload.h"
+#import <CoreGraphics/CoreGraphics.h>
 #import <IOKit/IOKitLib.h>
 #include "Accelerator.h"
 #include "MetalNode.h"
@@ -12,6 +13,27 @@
 @protocol AcceleratorEntry
 - (instancetype)initWithAcceleratorPort:(mach_port_t)port;
 @end
+
+extern "C" IOReturn IOAccelFindAccelerator(io_service_t, io_service_t *, UInt32 *);
+
+static io_service_t primaryPort() {
+    const CGDirectDisplayID screen = CGMainDisplayID();
+    io_service_t framebuffer = CGDisplayIOServicePort(screen), accelerator = IO_OBJECT_NULL;
+    uint64_t fb = 0, entry = 0;
+    UInt32 index = 0;
+    if (!framebuffer || IORegistryEntryGetRegistryEntryID(framebuffer, &fb) != KERN_SUCCESS ||
+        IOAccelFindAccelerator(framebuffer, &accelerator, &index) != kIOReturnSuccess ||
+        !accelerator)
+        return IO_OBJECT_NULL;
+    if (index || !IOObjectConformsTo(accelerator, JK_PUBLISHED) ||
+        IORegistryEntryGetRegistryEntryID(accelerator, &entry) != KERN_SUCCESS) {
+        IOObjectRelease(accelerator);
+        return IO_OBJECT_NULL;
+    }
+    std::fprintf(stderr, "METAL_DISPLAY screen=%u framebuffer=%llu accelerator=%llu index=%u\n",
+                 screen, fb, entry, index);
+    return accelerator;
+}
 
 static io_service_t acceleratorPort(bool metal) {
     auto bridge = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching(JK_SERVICE));
@@ -41,6 +63,8 @@ static io_service_t acceleratorPort(bool metal) {
 }
 
 static io_service_t publishedPort(unsigned mode) {
+    if (mode == JK_PUBLISH_DISPLAY)
+        return primaryPort();
     io_iterator_t iter = IO_OBJECT_NULL;
     if (mode == JK_ATTACH_ONLY) {
         auto parent = acceleratorPort(true);

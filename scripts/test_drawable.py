@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 from metal_readback import DRAW_START, FRAME, paint
+from tahoe_catalog import display_link
 from tahoe_drawable import (
     CHUNK,
     FRAMES,
@@ -40,6 +41,35 @@ def sample(seed):
 
 
 class LayerTests(unittest.TestCase):
+    def test_main_display_requires_actual_accelerator_lookup(self):
+        path = "IOService:/test/JKVgpuPublished"
+        fb = {
+            "class": "VMwareFramebuffer",
+            "id": 8,
+            "IOAccelTypes": path,
+            "IOAccelIndex": 0,
+            "lookup": {"status": 0, "accelerator": 27, "index": 0},
+        }
+        dev = {"class": "JKVgpuPublished", "id": 27, "path": path, "IOAccelIndex": 0}
+        main = {"id": 7, "main": 1, "framebuffer": 8, "gpu": {}}
+        sample = {
+            "display_status": 0,
+            "displays": [main],
+            "accelerators": [dev],
+            "framebuffers": [fb],
+        }
+        self.assertEqual(display_link(sample, 27)["accelerator"], 27)
+        for key, rows in [
+            ("displays", [main, main]),
+            ("displays", [main | {"framebuffer": 9}]),
+            ("accelerators", [dev | {"id": 28}]),
+            ("framebuffers", [fb | {"IOAccelTypes": "stale"}]),
+            ("framebuffers", [fb | {"lookup": fb["lookup"] | {"accelerator": 26}}]),
+            ("framebuffers", [fb | {"lookup": fb["lookup"] | {"status": 1}}]),
+        ]:
+            with self.assertRaises(ValueError):
+                display_link(sample | {key: rows}, 27)
+
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)

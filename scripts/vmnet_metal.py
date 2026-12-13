@@ -155,7 +155,7 @@ def package(
         check(provider and native_base, "设备限制初始化需要 Apple 设备基类")
         info["TestLimits"] = True
     if publication:
-        check(provider and publication in (0x4A4B1000, 0x4A4B1001), "未知的临时发布模式")
+        check(provider and publication in (0x4A4B1000, 0x4A4B1001, 0x4A4B1003), "未知的临时发布模式")
         info["TestPublication"] = publication
     if stop_after_copies:
         check(provider and offscreen, "中途退出只用于离屏并发测试")

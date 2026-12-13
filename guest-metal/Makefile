@@ -21,7 +21,7 @@ build/metal-queue: build/workload.o QueueMain.mm Workload.h JKMetalSession.h
 build/port-app: build/workload.o PortApp.mm Workload.h Accelerator.h MetalNode.h Catalog.h Window.h
 	$(CXX) -arch $(ARCH) $(CXXFLAGS) $(OBJCXXFLAGS) PortApp.mm build/workload.o \
 		-framework Metal -framework Foundation -framework IOSurface -framework AppKit \
-		-framework QuartzCore -framework IOKit -o $@
+		-framework QuartzCore -framework IOKit -framework CoreGraphics -o $@
 
 build/gpu-provider: Provider.cpp ProviderLink.hpp Multiplex.hpp Profile.hpp MetalNode.h VMnet.hpp Window.h MappedWindow.h Accelerator.h
 	@mkdir -p $(@D)

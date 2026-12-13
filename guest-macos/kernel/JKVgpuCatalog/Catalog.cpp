@@ -27,6 +27,11 @@ public:
 class JKPublicationClient final : public IOUserClient {
     OSDeclareDefaultStructors(JKPublicationClient)
     JKVgpuPublished *device = nullptr;
+    IOService *display = nullptr;
+    OSString *path = nullptr;
+    OSNumber *index = nullptr;
+    bool linkDisplay();
+    void unlinkDisplay();
 public:
     bool start(IOService *provider) override;
     bool publish(IOService *bridge, UInt32 type);
@@ -63,7 +68,8 @@ IOReturn JKVgpuCatalog::newUserClient(task_t owner, void *security, UInt32 type,
     if (!handler || !owner)
         return kIOReturnBadArgument;
     *handler = nullptr;
-    if (type != JK_ATTACH_ONLY && type != JK_PUBLISH_IOKIT && type != JK_PUBLISH_METAL)
+    if (type != JK_ATTACH_ONLY && type != JK_PUBLISH_IOKIT && type != JK_PUBLISH_METAL &&
+        type != JK_PUBLISH_DISPLAY)
         return kIOReturnUnsupported;
     if (IOUserClient::clientHasPrivilege(owner, kIOClientPrivilegeAdministrator) != kIOReturnSuccess)
         return kIOReturnNotPrivileged;
@@ -117,6 +123,53 @@ static IOService *findBackend(IOService *bridge) {
     return found;
 }
 
+// 只关联唯一且尚无加速器的 VMware 显示器。不改显示模式、显存或已有的路由。
+bool JKPublicationClient::linkDisplay() {
+    auto *match = IOService::serviceMatching("IOFramebuffer");
+    if (!match)
+        return false;
+    auto *iter = IOService::getMatchingServices(match);
+    match->release();
+    if (!iter)
+        return false;
+    auto *fb = OSDynamicCast(IOService, iter->getNextObject());
+    if (fb && fb->metaCast("VMwareFramebuffer") && !iter->getNextObject() && iter->isValid()) {
+        fb->retain();
+        display = fb;
+    }
+    iter->release();
+    if (!display || display->isInactive() || display->getProperty("IOAccelTypes") ||
+        display->getProperty("IOAccelIndex"))
+        return false;
+    char location[512] = {};
+    int length = sizeof(location);
+    if (!device->getPath(location, &length, gIOServicePlane) || length <= 0 ||
+        length >= static_cast<int>(sizeof(location)))
+        return false;
+    auto *resolved = IORegistryEntry::fromPath(location);
+    const bool same = resolved == device;
+    OSSafeReleaseNULL(resolved);
+    if (!same)
+        return false;
+    path = OSString::withCString(location);
+    index = OSNumber::withNumber(0ull, 32);
+    return path && index && device->setProperty("IOAccelIndex", index) &&
+           display->setProperty("IOAccelIndex", index) && display->setProperty("IOAccelTypes", path);
+}
+
+void JKPublicationClient::unlinkDisplay() {
+    if (!display)
+        return;
+    // 只撤回本次发布写入的对象，保留其他驱动随后设置的值。
+    if (path && display->getProperty("IOAccelTypes") == path)
+        display->removeProperty("IOAccelTypes");
+    if (index && display->getProperty("IOAccelIndex") == index)
+        display->removeProperty("IOAccelIndex");
+    OSSafeReleaseNULL(path);
+    OSSafeReleaseNULL(index);
+    OSSafeReleaseNULL(display);
+}
+
 bool JKPublicationClient::publish(IOService *bridge, UInt32 type) {
     IOService *parent = findBackend(bridge);
     if (!parent)
@@ -125,6 +178,13 @@ bool JKPublicationClient::publish(IOService *bridge, UInt32 type) {
     if (child && child->init() && child->configure(type) && child->attach(parent)) {
         if (child->start(parent)) {
             device = child;
+            if (type == JK_PUBLISH_DISPLAY && !linkDisplay()) {
+                unlinkDisplay();
+                child->terminate();
+                OSSafeReleaseNULL(device);
+                parent->release();
+                return false;
+            }
             if (type != JK_ATTACH_ONLY)
                 device->registerService();
         } else {
@@ -144,6 +204,7 @@ IOReturn JKPublicationClient::clientClose() {
 }
 
 void JKPublicationClient::stop(IOService *provider) {
+    unlinkDisplay();
     if (device && !device->isInactive())
         device->terminate();
     OSSafeReleaseNULL(device);

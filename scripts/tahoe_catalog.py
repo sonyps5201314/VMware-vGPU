@@ -28,7 +28,7 @@ from tahoe_provider import app_run
 from tahoe_ssh import command, guest_info, session
 from vmnet_metal import package, select_peer
 
-MODES = {"attach": 0x4A4B1000, "iokit": 0x4A4B1001}
+MODES = {"attach": 0x4A4B1000, "iokit": 0x4A4B1001, "display": 0x4A4B1003}
 PUBLIC = "JKVgpuPublished"
 
 
@@ -90,6 +90,7 @@ def build_probes(g, s, base, folder):
                 "_MTLCreateSystemDefaultDevice",
                 "_MTLCopyAllDevicesWithObserver",
                 "_CGDirectDisplayCopyCurrentMetalDevice",
+                "_IOAccelFindAccelerator",
             )
         )
         and not any(x in symbols for x in ("_IOServiceOpen", "_dlopen", "_dlsym", "_socket")),
@@ -341,10 +342,32 @@ def check_drawing(folder, entry, parent):
     }
 
 
+def display_link(snapshot, entry):
+    frames = snapshot["framebuffers"]
+    main = [d for d in snapshot["displays"] if d["main"]]
+    found = [item for item in snapshot["accelerators"] if item["class"] == PUBLIC]
+    check(
+        snapshot["display_status"] == 0
+        and len(frames) == len(main) == len(found) == 1
+        and frames[0]["class"] == "VMwareFramebuffer"
+        and main[0]["framebuffer"] == frames[0]["id"]
+        and found[0]["id"] == entry,
+        "无法唯一确认主屏 framebuffer 和项目加速器",
+    )
+    fb = frames[0]
+    check(
+        fb.get("IOAccelTypes") == found[0]["path"]
+        and fb.get("IOAccelIndex") == found[0].get("IOAccelIndex") == 0
+        and fb["lookup"] == {"status": 0, "index": 0, "accelerator": entry},
+        "IOKit 无法从主显示器解析到本次发布的加速器",
+    )
+    return {"screen": main[0]["id"], "framebuffer": fb["id"], "accelerator": entry, "index": 0}
+
+
 def trial(g, s, cfg, root, binaries, base, folder, node, mode):
     folder.mkdir()
     state = {"mode": mode, "ws_before": g.read("/usr/bin/pgrep", "-x", "WindowServer")}
-    check(mode in MODES, "只验收附加或 IOKit 注册模式")
+    check(mode in MODES, "未知的目录控制模式")
     app = package(
         g.ssh,
         s,
@@ -387,6 +410,16 @@ def trial(g, s, cfg, root, binaries, base, folder, node, mode):
             )
         else:
             check(not found, "不应有已发布节点")
+        if mode == "display" and key in ("during", "aqua"):
+            check(
+                display_link(snapshot, entry) == counters(folder / "client.log", "METAL_DISPLAY"),
+                "绘制应用和独立程序未使用同一主屏端口",
+            )
+        else:
+            check(
+                snapshot["framebuffers"] == state["before"]["framebuffers"],
+                "显示关联发生意外变化",
+            )
     history = [e["event"] for e in state["after"]["events"] if e["id"] == entry]
     check(("match" in history) == (mode != "attach") and "terminated" in history, "设备通知不完整")
     state["drawing"] = check_drawing(folder, entry, node["entry"])
@@ -432,8 +465,7 @@ def verify(g, s, cfg, folder, report):
                 write(folder / "progress.json", report)
         report["final"] = aqua(g, s, base, "final")
     check(
-        report["attach"]["node"]["IORegistryEntryID"]
-        != report["iokit"]["node"]["IORegistryEntryID"]
+        len({report[mode]["node"]["IORegistryEntryID"] for mode in MODES}) == len(MODES)
         and report["initial"]["framebuffers"] == report["final"]["framebuffers"]
         and report["initial"]["displays"] == report["final"]["displays"]
         and report["initial"]["devices"] == report["final"]["devices"]
