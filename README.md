@@ -79,6 +79,16 @@ python -X utf8 scripts\prepare_tahoe.py --verify
 
 ### 完整包和离线安装盘
 
+2026-12-13 已在新测试机完成一次离线盘引导。启动前核对了 [Apple 签名和每个分块](evidence/2026-12-13/offline/hash-check.json)以及 [GPT 镜像位置与摘要](evidence/2026-12-13/offline/Tahoe-26.7.3-25G342.json)。[本次运行记录](evidence/2026-12-13/offline/tahoe-runtime.json)显示 OpenCore 启动，SATA 0:1 使用独立非持久模式。恢复环境的磁盘工具显示以下宗卷。
+
+| 宗卷 | 实际观察 |
+| --- | --- |
+| Installer | Mac OS 扩展，容量 18.69 GB，已用 18.39 GB，挂载于 `/Volumes/Installer` |
+| Macintosh HD | APFS，容量 536.66 GB，挂载于 `/Volumes/Macintosh HD`。容量为客体虚拟容量，宿主 F 盘当时实际剩余 52.4 GiB |
+| RECOVERY、OPENCORE、VGPUPROBE | 分别提供恢复系统、启动管理器和客户端光盘 |
+
+恢复系统是 26.6.2（25G83），安装包是 26.7.3（25G342），安装结果须由新系统中的 `sw_vers` 确定。[本轮运行检查与产物摘要](evidence/2026-12-13/offline/passed.json)对应源码 a268a02，路径已相对项目根目录保存。[300 帧读回](evidence/2026-12-13/offline/stream.json)在 Windows 回环中完成，输入和输出摘要一致。macOS 客户端和系统 Metal 的结果需要另行获取。
+
 Windows 侧从 [Apple 软件更新服务器](https://swcdn.apple.com/content/downloads/02/21/142-54128-A_OWMUBNYT6S/xlorkwl2msc8dgn34ayr8dk2jm8xka68z3/InstallAssistant.pkg) 下载 Intel Tahoe 26.7.3（25G342，产品号 142-54128）。[下载器](scripts/fetch_full.py) 支持分段续传，重复执行会检查已有分块。已预分配的文件大小不能用来判断进度。每块都要通过 Apple 完整性清单中的 SHA-256，整包回读时还核对 XAR 目录摘要。镜像版本和清单摘要固定，分块一致性检查不代替 macOS 对安装包签名的验证。
 
 [制盘工具](offline-media/src/main.rs) 复用 [reims-util 的 GPT、HFS+ 和 FAT32 实现](https://github.com/steelbrain/reims-util#offline-installers)。需要先按上文准备 OC4VM 和恢复环境。已有其他下载任务时不要重复启动主任务。以下命令只在目标机目录中新建镜像及描述文件，不改变开机配置。

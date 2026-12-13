@@ -1,0 +1,58 @@
+{
+  "revision": "a268a02e02bd7c7303e9e597e76d77d3a42d45f0",
+  "worktree": [],
+  "gpu": [
+    "NVIDIA",
+    "Intel"
+  ],
+  "loops": 100,
+  "wire": false,
+  "tahoeInitial": false,
+  "tahoeRunning": true,
+  "hashes": [
+    {
+      "Path": "target/release/guest-host.exe",
+      "Hash": "C7EB2E717CFEA56EDEB44DBA015C68B5F506542FCB7A04C5E108389C570A47E4"
+    },
+    {
+      "Path": "target/release/bridge.exe",
+      "Hash": "26A98345277BE5BE2444A5E4463ED7710C0AA727CE182210AED21CFB4AACB285"
+    },
+    {
+      "Path": "target/release/offscreen.exe",
+      "Hash": "98CB79BA0A0A2A15E1A2625B4723D9A79230F8DAC50962239B7850A4ACABFB10"
+    },
+    {
+      "Path": "target/release/ring.exe",
+      "Hash": "C73FA94B229F84A98CD76EDC43E4985D0A39FC0F76F9DEC8266D752125FB508C"
+    },
+    {
+      "Path": "target/reims/release/reims_vgpu_c.dll",
+      "Hash": "FF2A0A9F509DEC10ABF3CE74558375376797720153203FBEC6A46B8E56618552"
+    },
+    {
+      "Path": "target/guest/release/vgpu-guest.exe",
+      "Hash": "1BE75A1BD833105CFA28DD3FB290760C51235E6B859C9C707C3D137D323CBB46"
+    },
+    {
+      "Path": "target/encoder/windows/vgpu_encoder.lib",
+      "Hash": "C8A8E77CF70ED76C402644842C50C5D9AAB531F5D96CD20F9484EE0E59C85E18"
+    },
+    {
+      "Path": "reims-vgpu/guest/bundle/src/RgfxEncoder.cpp",
+      "Hash": "F01A76C64968A1FAEE2A9E3ACFD139B71A19D11B6DADB7F885767D1689D512E0"
+    },
+    {
+      "Path": "target/encoder/darwin/libvgpu_encoder.a",
+      "Hash": "DE4097A25566F83C344E11007113EB774F7DEA6884795C408E3EB7CC44D40978"
+    },
+    {
+      "Path": "artifacts/Tahoe-Probe.iso",
+      "Hash": "4A9C83404A28682506EB0AC3606FF78C5CB62DCAD125BBFB6D0631348D6446A3"
+    },
+    {
+      "Path": "target/guest/x86_64-apple-darwin/release/vgpu-guest",
+      "Hash": "5BE1203570937EBF94579D84271999D5E621EF6F2436B537EC19D992E40F37AC"
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "vm": "VMware-vGPU-Tahoe26",
+  "running": true,
+  "total_running": 1,
+  "disks": {
+    "sata0:0.filename": "macos.vmdk",
+    "sata0:1.filename": "Tahoe-26.7.3-25G342.vmdk",
+    "sata0:2.filename": "Tahoe-Probe.iso",
+    "usb_xhci:0.filename": "opencore.vmdk"
+  },
+  "boot": [
+    "About to do EFI boot: OpenCore"
+  ],
+  "disk_bytes": 8916238336,
+  "host_free_bytes": 56260956160,
+  "vmx_hash": "38acae66f67a3165ed44c46ab1ec2680367588d10f9316db46058681e74d497e",
+  "recovery_disk_mode": "independent-nonpersistent",
+  "initial_media_match": true,
+  "initial_backup_match": true
+}
