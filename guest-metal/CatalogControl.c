@@ -10,6 +10,10 @@ int main(int argc, char **argv) {
     unsigned type = !strcmp(argv[1], "attach") ? JK_ATTACH_ONLY :
                     !strcmp(argv[1], "iokit") ? JK_PUBLISH_IOKIT :
                     !strcmp(argv[1], "display") ? JK_PUBLISH_DISPLAY : 0;
+#if JK_SYSTEM_TRIAL
+    if (!strcmp(argv[1], "trial"))
+        type = JK_PUBLISH_METAL;
+#endif
     if (!type)
         return 2;
     io_service_t service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching(JK_CATALOG));
@@ -17,7 +21,7 @@ int main(int argc, char **argv) {
         fprintf(stderr, "CATALOG_MISSING\n");
         return 3;
     }
-    alarm(90);
+    alarm(type == JK_PUBLISH_METAL ? 8 : 90);
     io_connect_t handle = IO_OBJECT_NULL;
     kern_return_t result = IOServiceOpen(service, mach_task_self(), type, &handle);
     IOObjectRelease(service);
