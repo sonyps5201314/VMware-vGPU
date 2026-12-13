@@ -255,17 +255,25 @@ def aqua(g, s, base, label):
 
 
 @contextmanager
-def backend(g, cfg, root, node, folder, state, *, slots=2, foreground=False):
+def backend(g, cfg, root, node, folder, state, *, slots=2, foreground=False, control=None):
     check(not owners(g.ssh), "已有窗口客户端")
     check(1 <= slots <= 4, "并行数超出范围")
-    args = [root + "/gpu-provider", cfg["peer"], cfg["host_ip"], str(slots), "--live"]
-    src, out, err = g.ssh.exec_command(shlex.join(args), timeout=55)
+    args = (
+        ["/usr/bin/nc", "-U", control]
+        if control
+        else [root + "/gpu-provider", cfg["peer"], cfg["host_ip"], str(slots), "--live"]
+    )
+    src, out, err = g.ssh.exec_command(shlex.join(args), timeout=9 if control else 55)
+    stream, other = (out, err) if control else (err, out)
     proc = None
     with (folder / "host.log").open("xb") as diag, (folder / "provider.log").open("xb") as log:
         try:
-            hello = err.readline().encode()
+            hello = stream.readline().encode()
             log.write(hello)
+            if not hello and control:
+                raise RuntimeError(f"系统服务没有返回端点 {other.read(256)!r}")
             peer = select_peer(hello.strip(), cfg)
+            out.channel.settimeout(55)
             proc = subprocess.Popen(
                 [HOST, "36", "--vmnet-live", str(slots), cfg["host_ip"], peer],
                 stdin=subprocess.DEVNULL,
@@ -273,7 +281,7 @@ def backend(g, cfg, root, node, folder, state, *, slots=2, foreground=False):
                 stderr=diag,
                 creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if foreground else 0,
             )
-            line = err.readline().encode()
+            line = stream.readline().encode()
             log.write(line)
             ready = fields(line, b"MUX_READY")
             check(
@@ -283,27 +291,37 @@ def backend(g, cfg, root, node, folder, state, *, slots=2, foreground=False):
             state.update(ready=ready, windows_pid=proc.pid)
 
             def next_event(tag):
-                event = err.readline().encode()
+                event = stream.readline().encode()
                 log.write(event)
                 log.flush()
                 return fields(event, tag)
 
             def monitor():
                 check(proc.poll() is None and not out.channel.exit_status_ready(), "后端提前退出")
-                while out.channel.recv_stderr_ready():
-                    block = out.channel.recv_stderr(65536)
+                pending = out.channel.recv_ready if control else out.channel.recv_stderr_ready
+                receive = out.channel.recv if control else out.channel.recv_stderr
+                while pending():
+                    block = receive(65536)
                     log.write(block)
                     log.flush()
-                    print(block.decode(errors="replace"),end="",flush=True)
+                    print(block.decode(errors="replace"), end="", flush=True)
 
+            if control:
+                launched = next_event(b"SYSTEM_READY")
+                job = state["launchd"]
+                check(
+                    launched == {"pid": ready["pid"], "owner": job["owner"], "display": job["display_uid"]},
+                    "启动用户或显示用户不符",
+                )
+                job["process"] = launched
             yield monitor if foreground else next_event
             src.write(b"Q")
             src.flush()
             if foreground:
                 out.channel.settimeout(None)
-            log.write(err.read())
+            log.write(stream.read())
             check(
-                not out.read()
+                not other.read()
                 and out.channel.recv_exit_status() == 0
                 and proc.wait(timeout=15) == 0,
                 "退出服务失败",

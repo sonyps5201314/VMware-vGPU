@@ -8,6 +8,7 @@ import subprocess
 import sys
 import threading
 import time
+from contextlib import nullcontext
 from datetime import datetime
 
 from client_test import HOST
@@ -21,6 +22,7 @@ from tahoe_catalog import (
     publication,
 )
 from tahoe_driver import Guest, driver_config, exclusive, staging, write
+from tahoe_launchd import activation, verify_process
 from tahoe_metal import console_ready, counters
 from tahoe_multiplex import owners
 from tahoe_probe import preflight
@@ -28,7 +30,7 @@ from tahoe_ssh import guest_info, session
 from tahoe_system_metal import installed, prepare
 
 
-def serve(g, s, cfg, folder, source, seconds=0, slots=4):
+def serve(g, s, cfg, folder, source, seconds=0, slots=4, transport="auto"):
     name, bundle, _, target = driver_config("catalog")[:4]
     driver = g.observe(s, name, bundle, target)
     check(
@@ -60,6 +62,16 @@ def serve(g, s, cfg, folder, source, seconds=0, slots=4):
     try:
         with staging(g.ssh, s) as root:
             prepare(g, s, root, source, info, service=True, folder=folder)
+            support = "_launch_activate_socket" in g.read(
+                "/usr/bin/xcrun", "nm", "-u", root + "/gpu-provider"
+            )
+            if transport == "auto":
+                transport = "launchd" if support or source is None else "private"
+            check(
+                transport in ("private", "launchd") and (transport == "private" or support),
+                "指定构建不支持系统服务，请省略 --build 重编",
+            )
+            info["transport"] = transport
             tools = root + "/probes"
             s.mkdir(tools, 0o700)
             info["tools"] = build_probes(g, s, tools, folder)
@@ -70,10 +82,17 @@ def serve(g, s, cfg, folder, source, seconds=0, slots=4):
             )
             check(not stop.is_set(), "已取消启动")
             with (
+                activation(g, s, root, cfg, node, info, slots)
+                if transport == "launchd"
+                else nullcontext() as control,
                 installed(g, s, root, info),
-                backend(g, cfg, root, node, folder, info, slots=slots, foreground=True) as monitor,
+                backend(
+                    g, cfg, root, node, folder, info, slots=slots, foreground=True, control=control
+                ) as monitor,
                 publication(g, root, "serve-display", info) as (entry, renew),
             ):
+                if control:
+                    verify_process(g, info)
                 start = time.monotonic()
                 info["active"] = aqua(g, s, tools, "online")
                 info["route"] = display_link(info["active"], entry)
@@ -83,7 +102,7 @@ def serve(g, s, cfg, folder, source, seconds=0, slots=4):
                     "系统默认设备未切换为本次发布的设备",
                 )
                 print(
-                    f"系统 Metal 设备已就绪，编号 {entry}，可用队列 {slots}。按 Q 停止。",
+                    f"系统 Metal 设备已就绪，编号 {entry}，可用队列 {slots}，接入方式 {transport}。按 Q 停止。",
                     flush=True,
                 )
                 count = 0
@@ -122,6 +141,7 @@ def serve(g, s, cfg, folder, source, seconds=0, slots=4):
         check(
             info["withdrawn"]
             and info["removed"]
+            and (transport == "private" or info["launchd"]["removed"])
             and info["closed"]["released"] == 1
             and info["closed"]["guards"] == 1
             and not info["nodes"]
@@ -149,6 +169,12 @@ if __name__ == "__main__":
     parser.add_argument("--host-key", required=True)
     parser.add_argument("--build", help="复用 artifacts 下已验证的主屏构建，默认从源码构建")
     parser.add_argument("--slots", type=int, choices=range(1, 5), default=4)
+    parser.add_argument(
+        "--transport",
+        choices=("auto", "launchd", "private"),
+        default="auto",
+        help="新构建默认由 launchd 管理接入，旧构建使用原账号的私人端点",
+    )
     parser.add_argument("--seconds", type=int, default=0, help="运行秒数，默认等待 Q 或 Ctrl+C")
     args = parser.parse_args()
     check(args.seconds >= 0, "时长不能为负数")
@@ -165,4 +191,4 @@ if __name__ == "__main__":
         session(cfg, args.user, args.host_key, login=login) as ssh,
         ssh.open_sftp() as s,
     ):
-        serve(Guest(ssh, login), s, cfg, folder, source, args.seconds, args.slots)
+        serve(Guest(ssh, login), s, cfg, folder, source, args.seconds, args.slots, args.transport)

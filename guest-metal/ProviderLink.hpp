@@ -50,12 +50,22 @@ inline bool providerPath(uint64_t entry, sockaddr_un &address) {
     return n > 0 && static_cast<size_t>(n) < sizeof(address.sun_path);
 }
 
-inline bool localChannel(int fd, int milliseconds) {
+constexpr const char systemDirectory[] = "/Library/Application Support/local.jk.JKVgpuService";
+
+inline bool systemPath(uint64_t entry, sockaddr_un &address) {
+    address.sun_family = AF_UNIX;
+    address.sun_len = sizeof(address);
+    const int n = std::snprintf(address.sun_path, sizeof(address.sun_path),
+                                "%s/gpu-%llx.sock", systemDirectory, entry);
+    return entry && n > 0 && static_cast<size_t>(n) < sizeof(address.sun_path);
+}
+
+inline bool localChannel(int fd, int milliseconds, uid_t allowed = geteuid()) {
     uid_t uid;
     gid_t gid;
     int one = 1;
     timeval timeout{milliseconds / 1000, (milliseconds % 1000) * 1000};
-    return getpeereid(fd, &uid, &gid) == 0 && uid == geteuid() &&
+    return getpeereid(fd, &uid, &gid) == 0 && uid == allowed &&
            fcntl(fd, F_SETFD, FD_CLOEXEC) == 0 &&
            setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one)) == 0 &&
            setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout)) == 0 &&
@@ -64,8 +74,13 @@ inline bool localChannel(int fd, int milliseconds) {
 
 class ProviderLink {
     Descriptor connection;
+    uid_t owner = 0;
 
 public:
+    bool ready(int milliseconds) const {
+        return localChannel(connection.fd(), milliseconds, owner);
+    }
+
     bool supportsDraw(uint64_t entry) {
         const int fd = open(entry);
         uint8_t enabled = 0;
@@ -93,8 +108,18 @@ public:
     int open(uint64_t entry) {
         sockaddr_un dest{};
         struct stat info{};
-        if (!providerPath(entry, dest) || lstat(dest.sun_path, &info) || !S_ISSOCK(info.st_mode) ||
-            info.st_uid != geteuid() || (info.st_mode & 0077))
+        // launchd 监听时，对端凭据是监听者的。目录存在但校验失败时禁止改走私人端点。
+        if (lstat(systemDirectory, &info) == 0) {
+            if (!S_ISDIR(info.st_mode) || info.st_uid || (info.st_mode & 0022) || !systemPath(entry, dest))
+                return -1;
+            owner = 0;
+        } else {
+            if (errno != ENOENT || !providerPath(entry, dest))
+                return -1;
+            owner = geteuid();
+        }
+        if (lstat(dest.sun_path, &info) || !S_ISSOCK(info.st_mode) ||
+            info.st_uid != owner || (info.st_mode & 0077))
             return -1;
         connection.reset(socket(AF_UNIX, SOCK_STREAM, 0));
         const int fd = connection.fd();
@@ -110,7 +135,7 @@ public:
                 getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &n) != 0 || error != 0)
                 return -1;
         }
-        return !fcntl(fd, F_SETFL, 0) && localChannel(fd, 400) ? fd : -1;
+        return !fcntl(fd, F_SETFL, 0) && ready(400) ? fd : -1;
     }
 };
 }

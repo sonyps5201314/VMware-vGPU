@@ -10,6 +10,10 @@
 #include <array>
 #include <chrono>
 #include <cstdlib>
+#include <launch.h>
+#include <os/log.h>
+#include <pwd.h>
+#include <string>
 #include <vector>
 
 namespace {
@@ -240,7 +244,7 @@ bool drainProbe(uint64_t entry, bool abandon) {
     jk::Profile profile{};
     const Header info{7, 0}, create{1, sizeof(RgfxBufferOverHostMemory)}, readback{9, 16};
     const int fd = link.open(entry);
-    if (fd < 0 || !jk::localChannel(fd, 5000) || !sendAll(fd, "JKMUX1\n", 7) ||
+    if (fd < 0 || !link.ready(5000) || !sendAll(fd, "JKMUX1\n", 7) ||
         !receive(fd, &seed, 1) || !sendAll(fd, &info, sizeof(info)) ||
         !receive(fd, &profile, sizeof(profile)) || !profile.valid())
         return false;
@@ -271,12 +275,64 @@ bool drainProbe(uint64_t entry, bool abandon) {
                 getpid(), seed, static_cast<unsigned long long>(buffer.length), bytes.size());
     return true;
 }
+
+bool activate(jk::Descriptor &listener, const char *name, const char *path) {
+    int *fds = nullptr;
+    size_t count = 0;
+    const auto status = launch_activate_socket(name, &fds, &count);
+    if (status) {
+        os_log_error(OS_LOG_DEFAULT, "JKVgpu launchd socket %{public}s failed: %d", name, status);
+        return false;
+    }
+    if (count == 1)
+        listener.reset(fds[0]);
+    else
+        for (size_t i = 0; i < count; ++i)
+            close(fds[i]);
+    std::free(fds);
+    struct sockaddr_un address{};
+    socklen_t length = sizeof(address);
+    int type = 0;
+    socklen_t n = sizeof(type);
+    const bool valid = listener.fd() >= 0 && !getsockname(listener.fd(), reinterpret_cast<sockaddr *>(&address), &length) &&
+           address.sun_family == AF_UNIX && !std::strncmp(address.sun_path, path, sizeof(address.sun_path)) &&
+           !getsockopt(listener.fd(), SOL_SOCKET, SO_TYPE, &type, &n) && type == SOCK_STREAM &&
+           !fcntl(listener.fd(), F_SETFD, FD_CLOEXEC);
+    if (!valid)
+        os_log_error(OS_LOG_DEFAULT, "JKVgpu launchd socket %{public}s count=%zu family=%u path=%{public}s type=%d errno=%d",
+                     name, count, address.sun_family, address.sun_path, type, errno);
+    return valid;
+}
+
+bool systemChannels(uint64_t entry, jk::Descriptor &graphics) {
+    sockaddr_un expected{};
+    jk::Descriptor control;
+    const auto path = std::string(jk::systemDirectory) + "/control.sock";
+    if (!geteuid() || !jk::systemPath(entry, expected) ||
+        !activate(graphics, "Graphics", expected.sun_path) ||
+        !activate(control, "Control", path.c_str()))
+        return false;
+    pollfd event{control.fd(), POLLIN, 0};
+    if (poll(&event, 1, 8000) != 1 || !(event.revents & POLLIN)) {
+        os_log_error(OS_LOG_DEFAULT, "JKVgpu control unavailable: %d", event.revents);
+        return false;
+    }
+    jk::Descriptor peer(accept(control.fd(), nullptr, nullptr));
+    const int fd = peer.fd();
+    if (fd < 0 || !jk::localChannel(fd, 5000) || fcntl(fd, F_SETFL, 0) ||
+        dup2(fd, STDIN_FILENO) < 0 || dup2(fd, STDERR_FILENO) < 0) {
+        os_log_error(OS_LOG_DEFAULT, "JKVgpu control connection failed: %d", errno);
+        return false;
+    }
+    return true;
+}
 }
 
 int main(int argc, char **argv) {
     if (argc == 2 && (!std::strcmp(argv[1], "--drop-read") || !std::strcmp(argv[1], "--reuse-read")))
         return drainProbe(deviceID(), !std::strcmp(argv[1], "--drop-read")) ? 0 : 7;
-    const bool live = argc == 5 && !std::strcmp(argv[4], "--live");
+    const bool systemService = argc == 5 && !std::strcmp(argv[4], "--launchd");
+    const bool live = systemService || (argc == 5 && !std::strcmp(argv[4], "--live"));
     const bool multiplex = argc == 5 && !std::strcmp(argv[4], "--mux");
     if (argc != 4 && !multiplex && !live)
         return 2;
@@ -288,12 +344,15 @@ int main(int argc, char **argv) {
     if ((multiplex && (sessions < 2 || sessions > 4)) || (live && sessions > 4))
         return 3;
     umask(0077);
+    jk::Descriptor graphics;
+    if (systemService && !systemChannels(entry, graphics))
+        return 8;
     jk::VMnet network;
     const int host = network.acceptHost(argv[1], argv[2]);
     if (host < 0)
         return 4;
     if (multiplex || live)
-        return Multiplex().run(host, entry, static_cast<unsigned>(sessions), live) ? 0 : 6;
+        return Multiplex().run(host, entry, static_cast<unsigned>(sessions), live, graphics) ? 0 : 6;
     std::fprintf(stderr, "PROVIDER_START pid=%d sessions=%ld entry=%llu\n", getpid(), sessions, entry);
     for (unsigned i = 1; i <= static_cast<unsigned>(sessions); ++i) {
         if (!serve(host, entry, i)) {

@@ -319,7 +319,7 @@ struct RemoteSession {
         connection.local = notifications.local = transport.get();
         Profile profile{};
         seed = transport->start(&profile, sizeof(profile), discovery && discovery->pooled);
-        if (!seed || !profile.valid() || (local && !jk::localChannel(socket, 15000)))
+        if (!seed || !profile.valid() || (local && !provider.ready(15000)))
             return false;
         if (discovery && std::memcmp(&profile, &discovery->profile, sizeof(profile))) {
             transport->requestLocal(1, nullptr, nullptr);

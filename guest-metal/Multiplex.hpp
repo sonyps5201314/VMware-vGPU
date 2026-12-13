@@ -34,6 +34,7 @@ class Multiplex {
     unsigned inFlight = 0, peakFlight = 0, peakActive = 0;
     unsigned cancellations = 0;
     bool live = false, draining = false, ping = false;
+    uid_t displayUser = 0;
     uint32_t control = 2;
     uint8_t first = 0;
 
@@ -102,7 +103,11 @@ class Multiplex {
         jk::Descriptor client(accept(channel.listener.fd(), nullptr, nullptr));
         char request[7];
         const int fd = client.fd();
-        if (fd < 0 || !jk::localChannel(fd, 400) || !receive(fd, request, sizeof(request)))
+        uid_t uid;
+        gid_t gid;
+        if (fd < 0 || getpeereid(fd, &uid, &gid) ||
+            (uid != geteuid() && (!displayUser || uid != displayUser)) ||
+            !jk::localChannel(fd, 400, uid) || !receive(fd, request, sizeof(request)))
             return true;
         if (!std::memcmp(request, "JKMODE\n", 7)) {
             const uint8_t pooled = 2;
@@ -137,10 +142,12 @@ class Multiplex {
         if (getsockopt(fd, SOL_LOCAL, LOCAL_PEERPID, &pid, &length) || pid <= 0 ||
             !sendAll(fd, &lane.seed, 1) || !receive(fd, &query, sizeof(query)) ||
             query.op != 7 || query.length || !sendAll(fd, &profile, sizeof(profile)) ||
-            !jk::localChannel(fd, 15000))
+            !jk::localChannel(fd, 15000, uid))
             return live;
         lane.client = pid;
         lane.peer.reset(client.release());
+        if (displayUser)
+            std::fprintf(stderr, "SYSTEM_QUEUE client=%d uid=%u slot=%u\n", pid, uid, lane.token);
         ++started;
         peakActive = std::max(peakActive, started - finished);
         std::fprintf(stderr, "MUX_ACTIVE slot=%u client=%d seed=%u live=%u offset=%u\n",
@@ -279,7 +286,7 @@ class Multiplex {
     }
 
 public:
-    bool run(int connection, uint64_t entry, unsigned sessions, bool continuous) {
+    bool run(int connection, uint64_t entry, unsigned sessions, bool continuous, jk::Descriptor &graphics) {
         live = continuous;
         count = sessions;
         host = connection;
@@ -297,10 +304,19 @@ public:
                 return false;
         for (unsigned i = 0; i < limit; ++i)
             std::memset(base(i) + usable, 0xA0 + i, stride - usable);
-        if (!channel.start(entry))
+        if (graphics.fd() >= 0) {
+            const auto *account = getpwnam("_windowserver");
+            if (!live || !account || !account->pw_uid || account->pw_uid == geteuid())
+                return false;
+            displayUser = account->pw_uid;
+            channel.listener.reset(graphics.release());
+        } else if (!channel.start(entry)) {
             return false;
+        }
         std::fprintf(stderr, "MUX_READY pid=%d entry=%llu type=%u abi=%u bytes=%u stride=%u slots=%u\n",
                      getpid(), entry, JK_ACCEL_CONNECTION, JK_ABI, JK_WINDOW_SIZE, stride, count);
+        if (displayUser)
+            std::fprintf(stderr, "SYSTEM_READY pid=%d owner=%u display=%u\n", getpid(), geteuid(), displayUser);
         std::fflush(stderr);
         while (live ? (!draining || finished != started || ping) : finished < count) {
             pollfd events[limit + 3] = {{host, POLLIN, 0}, {channel.listener.fd(), POLLIN, 0},
