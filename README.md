@@ -104,6 +104,13 @@ python -X utf8 scripts\check_install_hash.py
 
 [独立复核](scripts/check_install_hash.py) 使用 Git for Windows 附带的 OpenSSL 和 [Apple PKI](https://www.apple.com/certificateauthority/) 发布的 Apple Inc. 根证书检查 Software Update 证书链、XAR 目录签名和归档条目摘要。它还会对照原始文件，复核镜像里的全部安装包和恢复分块，最后计算整盘 SHA-256。若本地存在苹果更新目录缓存 `artifacts/offline/catalog.gz`，还会比对该产品记录。脚本不做在线吊销查询。换盘前会检查此轮结果并重新计算镜像摘要。
 
+离线盘内包含原始安装包。下面的第一条命令会从 GPT、HFS+ 目录读取位置并独立核对完整包。若本地已不再保留下载缓存，可在空间充足时用第二条命令还原 `artifacts/offline/InstallAssistant.pkg` 并复核分块及 XAR 目录摘要。已有同名包或下载分段时会退出。
+
+```powershell
+python -X utf8 scripts\fetch_full.py --check-image "F:\Virtual Machines\VMware-vGPU-Tahoe26\Tahoe-26.7.3-25G342.img"
+python -X utf8 scripts\fetch_full.py --from-image "F:\Virtual Machines\VMware-vGPU-Tahoe26\Tahoe-26.7.3-25G342.img"
+```
+
 安装介质由同目录下的 `Tahoe-26.7.3-25G342.vmdk` 和 `.img` 组成。前者描述磁盘，后者保存 GPT、HFS+ 安装卷和 FAT32 恢复卷。镜像内的安装包与 BaseSystem.dmg 会逐块回读，另用 Python 解析主备 GPT、HFS+ 目录和 FAT32 簇链，用 VMware 检查磁盘链。可选的 `python -X utf8 scripts\boot_check.py` 创建一台单独的、无网卡和系统盘的试引导机，使用相同的恢复环境和小型 HFS+ 卷，不含完整安装包。启动它只能验证引导与挂载。
 
 使用完整盘时，先运行 `& ".\scripts\build-guest.ps1" -Finder` 生成双击版客户端光盘。在新 Tahoe 测试机正常关机、没有挂起状态和活动锁时，运行 `python -X utf8 scripts\attach_offline.py` 检查，追加 `--apply` 备份配置并切换 SATA 0:1 和 0:2。原来的安装介质仍保留。禁止在其他机器或有数据的磁盘上使用该流程。

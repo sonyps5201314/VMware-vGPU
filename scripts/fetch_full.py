@@ -124,14 +124,48 @@ def download(workers, tail=0, skip_tail=0):
     PART.rename(FINAL)
 
 
+def from_image(image, verify_only):
+    from offline_media import installer_files, partitions
+    chunks=manifest()
+    if not verify_only:
+        check(not FINAL.exists() and not PART.exists(),"已有下载文件，保留原件")
+        check(shutil.disk_usage(BASE).free>SIZE+8*1024**3,"提取完整包的空间不足")
+    with image.open("rb") as src:
+        main,_=partitions(src,image.stat().st_size//512)
+        pos,size=installer_files(src,*main)[FINAL.name]
+        check(size==SIZE,"镜像中安装包长度错误")
+        src.seek(pos)
+        sha=hashlib.sha256()
+        target=None if verify_only else PART.open("xb")
+        try:
+            for i,(_,n,expected) in enumerate(chunks):
+                data=src.read(n)
+                check(len(data)==n and hashlib.sha256(data).digest()==expected,f"镜像内第 {i+1} 块错误")
+                sha.update(data)
+                if target:
+                    check(target.write(data)==n,"写入不完整")
+        finally:
+            if target:
+                target.close()
+    print(f"IMAGE VERIFIED {len(chunks)} chunks, {SIZE} bytes, SHA256 {sha.hexdigest()}",flush=True)
+    if not verify_only:
+        valid(PART,chunks)
+        PART.rename(FINAL)
+
+
 if __name__=='__main__':
     ap=argparse.ArgumentParser()
     ap.add_argument("--workers",type=int,choices=range(1,17),default=8)
     ap.add_argument("--tail",type=int,default=0,help="辅助下载最后 N 块，只有主任务会整包复核和改名")
     ap.add_argument("--skip-tail",type=int,default=0,help="辅助下载跳过其他任务已认领的尾部分块")
-    ap.add_argument("--verify",type=Path)
+    source=ap.add_mutually_exclusive_group()
+    source.add_argument("--verify",type=Path)
+    source.add_argument("--from-image",type=Path,help="从已生成的离线镜像恢复独立的安装包")
+    source.add_argument("--check-image",type=Path,help="只读检查离线镜像内的安装包")
     opt=ap.parse_args()
     if opt.verify:
         valid(opt.verify,manifest())
+    elif opt.from_image or opt.check_image:
+        from_image(opt.from_image or opt.check_image, bool(opt.check_image))
     else:
         download(opt.workers,opt.tail,opt.skip_tail)
