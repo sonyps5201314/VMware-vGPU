@@ -31,7 +31,7 @@ SIZE = PITCH * H
 FRAMES = 5
 
 
-def compile_app(g, s, root, folder):
+def compile_app(g, s, root, folder, gpu_producer):
     app = root + "/SurfaceMix.app"
     helper = app + "/Contents/XPCServices/SurfaceProducer.xpc"
     record = {}
@@ -67,6 +67,8 @@ def compile_app(g, s, root, folder):
         frameworks = ["Foundation", "IOSurface"]
         if name == "SurfaceMix":
             frameworks += ["AppKit", "Metal", "QuartzCore"]
+        elif gpu_producer:
+            frameworks.append("Metal")
         args = [
             "/usr/bin/xcrun",
             "clang++",
@@ -77,6 +79,7 @@ def compile_app(g, s, root, folder):
             "-Wextra",
             "-Werror",
             "-fobjc-arc",
+            f"-DMIX_METAL_PRODUCER={int(gpu_producer)}",
             remote,
             "-o",
             exe,
@@ -89,7 +92,7 @@ def compile_app(g, s, root, folder):
         s.get(exe, str(folder / name))
         imports = g.read("/usr/bin/xcrun", "nm", "-u", exe)
         check(
-            ("_MTLCreateSystemDefaultDevice" in imports) == (name == "SurfaceMix")
+            ("_MTLCreateSystemDefaultDevice" in imports) == (name == "SurfaceMix" or gpu_producer)
             and (
                 "_IOSurfaceLookupFromXPCObject"
                 if name == "SurfaceMix"
@@ -237,12 +240,64 @@ def verify_inputs(text, host_lines, client):
     }
 
 
+def queue_records(path, tag, key, slots):
+    records = [
+        fields(line, tag) for line in path.read_bytes().splitlines() if line.startswith(tag + b" ")
+    ]
+    check(
+        len(records) == len(slots) and {r[key] for r in records} == slots,
+        f"{tag} 队列数量或编号不符",
+    )
+    return {r[key]: r for r in records}
+
+
+def verify_output(rows, text, app, inputs):
+    target = [fields(row, b"SURFACE_TARGET") for row in rows if row.startswith(b"SURFACE_TARGET ")]
+    check(
+        len(target) == 2
+        and [v["surface"] for v in target] == [v["surface"] for v in inputs]
+        and len({v["texture"] for v in target}) == len({v["buffer"] for v in target}) == 2
+        and all((v["width"], v["height"], v["pitch"]) == (W, H, PITCH) for v in target),
+        "生产者与合成程序使用了不同的表面",
+    )
+    (gpu,) = [fields(row, b"RGFX07") for row in rows if row.startswith(b"RGFX07 ")]
+    check(
+        gpu["submits"] == gpu["draws"] == gpu["clears"] == 5
+        and gpu["upload"] == 5 * 16
+        and gpu["readback"] == 5 * SIZE
+        and gpu["textures"] == 2
+        and gpu["buffers"] == 3
+        and gpu["pipelines"] == gpu["libraries"] == 1
+        and gpu["gpu_ns"] > 0,
+        "生产者未独立提交 GPU 图层绘制",
+    )
+    progress = [
+        fields(line, b"MIX_PRODUCER")
+        for line in text.splitlines()
+        if line.startswith(b"MIX_PRODUCER ")
+    ]
+    check(len(progress) == FRAMES, "缺少生产者回执")
+    last = 0
+    for index, row in enumerate(progress):
+        check(
+            row["index"] == index
+            and row["entry"] == app["entry"]
+            and (row["gpu_ns"] == last if index == 2 else row["gpu_ns"] > last),
+            "生产者的系统设备或 GPU 工作时序不一致",
+        )
+        last = row["gpu_ns"]
+    check(abs(last - gpu["gpu_ns"]) <= 5, "生产者回报的 GPU 用时与宿主不同")
+    return {"targets": target, "host": gpu, "producer_samples": progress}
+
+
 def verify(folder):
     run = json.loads((folder / "observed.json").read_bytes())
     host = folder / "host.txt"
     provider = folder / "provider.txt"
     log = folder / "client.txt"
     text = log.read_bytes()
+    gpu_producer = run.get("gpu_producer", False)
+    slots = {1, 2} if gpu_producer else {1}
     check(
         run["clean_checkout"]
         and run["rc"] == 0
@@ -256,12 +311,15 @@ def verify(folder):
         and digest(host) == run["host_sha256"]
         and digest(provider) == run["provider_sha256"]
         and digest(log) == run["client_sha256"]
-        and run["stop"]["sessions"] == 1,
+        and run["stop"]["sessions"] == len(slots),
         "构建、退出或日志不符",
     )
     app = counters(log, "MIX_CLIENT")
-    done = counters(provider, "MUX_DONE")
-    peer = counters(provider, "SYSTEM_QUEUE")
+    done_by_slot = queue_records(provider, b"MUX_DONE", "slot", slots)
+    peers = queue_records(provider, b"SYSTEM_QUEUE", "slot", slots)
+    releases = queue_records(host, b"LIVE_RELEASE", "token", slots)
+    done = done_by_slot[1]
+    peer = peers[1]
     job = run["launchd"]
     check(
         peer["slot"] == done["slot"] == 1
@@ -282,11 +340,31 @@ def verify(folder):
         if x.startswith(b"MUX_TRACE slot=1 ")
     ]
     result = verify_inputs(text, rows, app["pid"])
+    if gpu_producer:
+        output_rows = [
+            x.split(b" ", 2)[2]
+            for x in host.read_bytes().splitlines()
+            if x.startswith(b"MUX_TRACE slot=2 ")
+        ]
+        check(
+            peers[2]["client"] == done_by_slot[2]["client"] == result["producer"]
+            and peers[2]["uid"] == job["owner"]
+            and done_by_slot[2]["overlapping"] > 0
+            and counters(provider, "MUX_CLOSED")["active"] == 2,
+            "生产者没有独立占用第二条 GPU 队列",
+        )
+        result["writer"] = verify_output(output_rows, text, app, result["inputs"])
+    for slot in slots:
+        check(
+            releases[slot]["cancelled"] == 0
+            and releases[slot]["frames"] == done_by_slot[slot]["frames"]
+            and releases[slot]["down"] == done_by_slot[slot]["down"],
+            "宿主与提供程序回收记录不一致",
+        )
     result["pixels"] = inspect_pixels(folder, run["frames"], text)
     result["total_pixels"] = W * H * FRAMES
     (stats,) = [fields(row, b"RGFX07") for row in rows if row.startswith(b"RGFX07 ")]
     svc = counters(log, "METAL_SERVICE")
-    release = counters(host, "LIVE_RELEASE")
     check(
         stats["draws"] == stats["clears"] == stats["submits"] == svc["commands"] == FRAMES
         and stats["pipelines"] == stats["libraries"] == 1
@@ -295,9 +373,6 @@ def verify(folder):
         and stats["readback"] == svc["readback"] == SIZE * FRAMES
         and stats["gpu_ns"] == svc["gpu_ns"] > 0
         and svc["created"] == svc["released"] == 18
-        and release["cancelled"] == 0
-        and release["frames"] == done["frames"]
-        and release["down"] == done["down"]
         and counters(log, "LAYER_READS")
         == {"blocks": 2 * FRAMES, "bytes": SIZE * FRAMES, "chunk": 524288},
         "GPU 提交、回读或资源回收不符",
@@ -326,7 +401,9 @@ def playback(g, s, app, folder, info, capture, renew, monitor):
             with s.open(log, "rb") as f:
                 data = f.read(65536)
             frames = re.findall(
-                rb"^MIX_FRAME index=(\d+) x=(\d+) y=(\d+) width=(\d+) height=(\d+)\n", data, re.MULTILINE
+                rb"^MIX_FRAME index=(\d+) x=(\d+) y=(\d+) width=(\d+) height=(\d+)\n",
+                data,
+                re.MULTILINE,
             )
             check(
                 len(frames) <= FRAMES and len(frames) <= len(info["frames"]) + 1, "错过屏幕采样窗口"
@@ -362,7 +439,7 @@ def playback(g, s, app, folder, info, capture, renew, monitor):
     check(info.get("rc") == 0 and len(info["frames"]) == FRAMES, "合成应用未完成")
 
 
-def run(g, s, cfg, folder, source):
+def run(g, s, cfg, folder, source, *, gpu_producer=True):
     _, bundle, _, target, _ = driver_config("catalog")
     driver = g.observe(s, "JKVgpuCatalog", bundle, target)
     node = g.registry("JKVgpuMetal")
@@ -380,6 +457,7 @@ def run(g, s, cfg, folder, source):
         "console": console_ready(g.ssh),
         "vmx": cfg["vmx_pids"],
         "driver": driver,
+        "gpu_producer": gpu_producer,
         "backend": node,
         "host_binary_sha256": digest(HOST),
         "revision": subprocess.check_output(
@@ -390,7 +468,7 @@ def run(g, s, cfg, folder, source):
     try:
         with staging(g.ssh, s) as root:
             prepare(g, s, root, source, info, service=True, folder=folder)
-            app, info["applications"] = compile_app(g, s, root, folder)
+            app, info["applications"] = compile_app(g, s, root, folder, gpu_producer)
             with (
                 screen(g.ssh.get_transport().get_username(), g.login) as capture,
                 activation(g, s, root, cfg, node, info, 4) as control,
@@ -428,6 +506,9 @@ if __name__ == "__main__":
     parser.add_argument("--user")
     parser.add_argument("--host-key")
     parser.add_argument("--build", help="复用 artifacts 下已验证的系统服务构建")
+    parser.add_argument(
+        "--cpu-producer", action="store_true", help="改用 CPU 生成两张图层，合成仍由 GPU 完成"
+    )
     args = parser.parse_args()
     if args.verify:
         result = verify(args.verify)
@@ -446,6 +527,8 @@ if __name__ == "__main__":
             session(cfg, args.user, args.host_key, login=login) as ssh,
             ssh.open_sftp() as s,
         ):
-            result = run(Guest(ssh, login), s, cfg, folder, source)
+            result = run(
+                Guest(ssh, login), s, cfg, folder, source, gpu_producer=not args.cpu_producer
+            )
         write(folder / "verified.json", result)
     print(json.dumps(result, ensure_ascii=False, indent=2))

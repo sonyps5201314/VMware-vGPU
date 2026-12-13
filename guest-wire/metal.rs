@@ -30,8 +30,9 @@ struct Texture {
     initialized: bool,
 }
 
-struct SurfaceInput {
+struct SurfaceBinding {
     texture: u64,
+    desc: RgfxTextureDescriptor,
     resource: u64,
     buffer: u64,
     size: u64,
@@ -58,7 +59,7 @@ pub struct Table {
     last: u64,
     pending_commands: u64,
     textures: Vec<Texture>,
-    inputs: Vec<SurfaceInput>,
+    surfaces: Vec<SurfaceBinding>,
     library: Option<u64>,
     runtime_library: bool,
     pipeline: Option<u64>,
@@ -187,14 +188,14 @@ impl Table {
             self.textures.swap_remove(i);
             return Ok(false);
         }
-        if let Some(i) = self.inputs.iter().position(|t| t.texture == id) {
-            self.inputs.swap_remove(i);
+        if let Some(i) = self.surfaces.iter().position(|t| t.texture == id) {
+            self.surfaces.swap_remove(i);
             return Ok(false);
         }
         if let Some(i) = self.buffers.iter().position(|b| b.obj_id == id) {
             require(
-                !self.inputs.iter().any(|t| t.buffer == id),
-                "表面输入仍占用缓冲区",
+                !self.surfaces.iter().any(|t| t.buffer == id),
+                "共享表面仍占用缓冲区",
             )?;
             self.buffers.swap_remove(i);
             return Ok(true);
@@ -212,7 +213,7 @@ impl Table {
         self.fences.is_empty()
             && self.buffers.is_empty()
             && self.textures.is_empty()
-            && self.inputs.is_empty()
+            && self.surfaces.is_empty()
             && self.library.is_none()
             && self.pipeline.is_none()
     }
@@ -313,7 +314,7 @@ impl Table {
             t.header.r#type == RGFX_CMD_TEXTURE_CREATE
                 && t.header.size as usize == data.len()
                 && self.textures.len() < MAX_TEXTURES
-                && !self.inputs.iter().any(|i| i.resource == t.resource_id)
+                && !self.surfaces.iter().any(|i| i.resource == t.resource_id)
                 && self.textures.iter().all(|tex| {
                     let prev = tex.create;
                     let prev_end = prev.gpu_address
@@ -384,21 +385,21 @@ impl Table {
                 && size <= SURFACE_BYTES
                 && m.writers_offset == RGFX_SURFACE_NO_WRITERS
                 && self.fences.len() == 8
-                && self.inputs.len() < MAX_TEXTURES
+                && self.surfaces.len() < MAX_TEXTURES
                 && (1..=RGFX_RESOURCE_ID_CHUNK).contains(&m.resource_id)
                 && !self
                     .textures
                     .iter()
                     .any(|t| t.create.resource_id == m.resource_id)
                 && !self
-                    .inputs
+                    .surfaces
                     .iter()
                     .any(|t| t.resource == m.resource_id || t.buffer == m.buffer_obj_id)
                 && self
                     .buffers
                     .iter()
                     .any(|b| b.obj_id == m.buffer_obj_id && b.length == size && b.options == 0),
-            "只读表面输入的对象、跨度或缓冲区不符",
+            "共享表面的对象、跨度或缓冲区不符",
         )?;
         let expected = RgfxTextureDescriptor {
             pixel_format: m.desc.pixel_format,
@@ -409,13 +410,14 @@ impl Table {
             mipmap_level_count: 1,
             array_length: 1,
             sample_count: 1,
-            usage: 1,
+            usage: m.desc.usage,
             options: 0,
             swizzle: 0x05040302,
             reserved_2c: 0,
         };
         require(
             matches!(m.desc.pixel_format, 80 | 81)
+                && matches!(m.desc.usage, 1 | 4)
                 && m.desc == expected
                 && facts
                     == RgfxSurfaceFacts {
@@ -424,11 +426,12 @@ impl Table {
                         height,
                         ..Default::default()
                     },
-            "只读表面要求单平面 BGRA8 和单个着色器读取视图",
+            "共享表面要求单平面 BGRA8 及独立的读取或渲染用途",
         )?;
         self.note_id(m.obj_id);
-        self.inputs.push(SurfaceInput {
+        self.surfaces.push(SurfaceBinding {
             texture: m.obj_id,
+            desc: m.desc,
             resource: m.resource_id,
             buffer: m.buffer_obj_id,
             size,
@@ -438,15 +441,48 @@ impl Table {
     }
 
     pub fn note_upload(&mut self, buffer: u64, pos: u64, n: u64) -> Result<()> {
-        if let Some(t) = self.inputs.iter_mut().find(|t| t.buffer == buffer) {
+        if let Some(t) = self.surfaces.iter_mut().find(|t| t.buffer == buffer) {
             let next = if t.received == t.size { 0 } else { t.received };
             require(
-                pos == next && n > 0 && n <= t.size - next,
+                t.desc.usage == 1 && pos == next && n > 0 && n <= t.size - next,
                 "表面输入上传不连续或越界",
             )?;
             t.received = next + n;
         }
         Ok(())
+    }
+
+    pub fn note_readback(&mut self, buffer: u64, pos: u64, n: u64) -> Result<()> {
+        if let Some(t) = self.surfaces.iter_mut().find(|t| t.buffer == buffer) {
+            require(
+                t.desc.usage == 4 && pos == 0 && n == t.size && t.received == t.size,
+                "只能完整回读本次渲染的表面",
+            )?;
+            t.received = 0;
+        }
+        Ok(())
+    }
+
+    fn output_span(&mut self, texture: u64) -> Result<Option<Span>> {
+        let Some(view) = self.surfaces.iter_mut().find(|t| t.texture == texture) else {
+            return Ok(None);
+        };
+        require(
+            view.desc.usage == 4 && view.received == 0,
+            "表面不可写或前一帧尚未回读",
+        )?;
+        let buffer = self
+            .buffers
+            .iter()
+            .find(|b| b.obj_id == view.buffer)
+            .ok_or_else(|| Error::other("共享表面的缓冲区已释放"))?;
+        view.received = view.size;
+        Ok(Some(Span {
+            id: view.buffer,
+            base: buffer.region_offset,
+            offset: 0,
+            len: view.size as u32,
+        }))
     }
 
     fn texture(&self, id: u64) -> Result<&Texture> {
@@ -553,8 +589,8 @@ impl Table {
 
     fn span(&self, id: u64, offset: u64, len: u64) -> Result<Span> {
         require(
-            !self.inputs.iter().any(|t| t.buffer == id),
-            "只读表面副本不能用作通用命令缓冲区",
+            !self.surfaces.iter().any(|t| t.buffer == id),
+            "共享表面副本不能用作通用命令缓冲区",
         )?;
         let b = self
             .buffers
@@ -626,9 +662,9 @@ impl Table {
                     slot < MAX_TEXTURES as u64
                         && sampled & (1 << slot) == 0
                         && self
-                            .inputs
+                            .surfaces
                             .iter()
-                            .any(|t| t.texture == id && t.received == t.size),
+                            .any(|t| t.texture == id && t.desc.usage == 1 && t.received == t.size),
                     "片元输入表面尚未上传、已释放或绑定重复",
                 )?;
                 sampled |= 1 << slot;
@@ -672,7 +708,12 @@ impl Table {
         let (color, mut tail) = ops::RgfxRenderPassColorAttachment::read_from_prefix(pass)
             .map_err(|_| Error::other("颜色附件截断"))?;
         let tex = color.texture_obj_id;
-        let texture = self.texture(tex)?;
+        let target = if let Some(s) = self.surfaces.iter().find(|s| s.texture == tex) {
+            require(s.desc.usage == 4, "不能向输入表面渲染")?;
+            s.desc
+        } else {
+            self.texture(tex)?.create.desc
+        };
         // MTKView 可由单张颜色附件推导尺寸。省略的字段必须为零，显式尺寸仍须完全一致。
         let flags = ops::RGFX_PASS_FLAG_RT_SIZE
             | ops::RGFX_PASS_FLAG_RT_ARRAY_LENGTH
@@ -683,8 +724,8 @@ impl Table {
             ..Default::default()
         };
         if expected.flags & ops::RGFX_PASS_FLAG_RT_SIZE != 0 {
-            expected.render_target_width = texture.create.desc.width;
-            expected.render_target_height = texture.create.desc.height;
+            expected.render_target_width = target.width;
+            expected.render_target_height = target.height;
         }
         if expected.flags & ops::RGFX_PASS_FLAG_RT_ARRAY_LENGTH != 0 {
             expected.render_target_array_length = 1;
@@ -721,18 +762,15 @@ impl Table {
                 && tail.starts_with(&RGFX_OP_RENDER_SET_RENDER_PIPELINE_STATE.to_le_bytes())
             {
                 require(
-                    texture.create.desc.pixel_format == self.runtime_format.unwrap_or(80),
+                    target.pixel_format == self.runtime_format.unwrap_or(80),
                     "绘制管线与颜色附件格式不同",
                 )?;
                 if self.runtime_format.is_some() {
                     tail = self.draw_managed(tail)?;
                     draws = 1;
                 } else {
-                    let (rest, span) = self.draw(
-                        tail,
-                        texture.create.desc.width.into(),
-                        texture.create.desc.height.into(),
-                    )?;
+                    let (rest, span) =
+                        self.draw(tail, target.width.into(), target.height.into())?;
                     uniforms = Some(span);
                     tail = rest;
                     draws = 4;
@@ -775,6 +813,7 @@ impl Table {
         if let Some(id) = target
             && ops.is_empty()
         {
+            let dst = self.output_span(id)?;
             self.note_id(head.cb_obj_id);
             self.clears += 1;
             self.draws += draws;
@@ -782,7 +821,7 @@ impl Table {
             return Ok(Submission {
                 id: head.cb_obj_id,
                 src: uniforms,
-                dst: None,
+                dst,
                 texture: Some(id),
             });
         }
@@ -1398,9 +1437,86 @@ pub(crate) mod tests {
         assert!(table.draw_managed(&render).is_err());
         table.note_upload(buffer, 4, n - 4)?;
         assert!(table.draw_managed(&render)?.is_empty());
+        assert!(table.output_span(texture).is_err());
+        assert!(table.note_readback(buffer, 0, n).is_err());
         table.release(texture)?;
         assert!(table.draw_managed(&render).is_err());
         assert!(table.release(buffer)?);
+        Ok(())
+    }
+
+    #[test]
+    fn offscreen_target_needs_one_full_read_before_next_write() -> Result<()> {
+        let mut table = texture_table()?;
+        table.live = true;
+        let buffer = QUEUE + 9;
+        let texture = QUEUE + 12;
+        let mut view = RgfxTextureFromIOSurface {
+            header: header::<RgfxTextureFromIOSurface>(RGFX_CMD_TEXTURE_FROM_IOSURFACE, 0),
+            obj_id: texture,
+            resource_id: 3,
+            buffer_obj_id: buffer,
+            bytes_per_row: 512,
+            iosurface_id: 17,
+            writers_offset: RGFX_SURFACE_NO_WRITERS,
+            desc: RgfxTextureDescriptor {
+                usage: 4,
+                options: 0,
+                ..table.textures[0].create.desc
+            },
+            ..Default::default()
+        };
+        let facts = RgfxSurfaceFacts {
+            surface_pixel_format: 0x42475241,
+            width: 128,
+            height: 128,
+            ..Default::default()
+        };
+        view.header.size += size_of::<RgfxSurfaceFacts>() as u32;
+        table.create_texture(&[view.as_bytes(), facts.as_bytes()].concat())?;
+        assert!(table.note_upload(buffer, 0, LIMIT).is_err());
+        assert!(table.note_readback(buffer, 0, LIMIT).is_err());
+        let desc = ops::RgfxRenderPassDesc {
+            color_count: 1,
+            ..Default::default()
+        };
+        let color = ops::RgfxRenderPassColorAttachment {
+            texture_obj_id: texture,
+            load_action: 2,
+            store_action: 1,
+            ..Default::default()
+        };
+        let mut pass = Vec::new();
+        append(
+            &mut pass,
+            ops::RGFX_OP_ENCODER_BEGIN_RENDER,
+            &[desc.as_bytes(), color.as_bytes()].concat(),
+        );
+        append(
+            &mut pass,
+            RGFX_OP_RENDER_UPDATE_FENCE,
+            [QUEUE + 1, 3].as_bytes(),
+        );
+        append(&mut pass, ops::RGFX_OP_ENCODER_END, &[]);
+        let mut command = ops::RgfxCommandBuffer {
+            header: header::<ops::RgfxCommandBuffer>(RGFX_CMD_COMMAND_BUFFER, 1),
+            queue_obj_id: QUEUE,
+            cb_obj_id: QUEUE + 13,
+            op_bytes: pass.len() as u64,
+        };
+        command.header.size += pass.len() as u32;
+        let packet = table.decode(1, &[command.as_bytes(), &pass].concat())?;
+        let dst = packet.dst.unwrap();
+        assert_eq!(
+            (dst.id, dst.base, dst.offset, dst.len),
+            (buffer, INPUT, 0, LIMIT as u32)
+        );
+        assert!(table.output_span(texture).is_err());
+        assert!(table.note_readback(buffer, 4, LIMIT - 4).is_err());
+        assert!(table.note_readback(buffer, 0, LIMIT - 1).is_err());
+        table.note_readback(buffer, 0, LIMIT)?;
+        assert!(table.note_readback(buffer, 0, LIMIT).is_err());
+        assert!(table.output_span(texture)?.is_some());
         Ok(())
     }
 

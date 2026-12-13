@@ -90,6 +90,8 @@ bool compose(id<MTLDevice> device, CAMetalLayer *layer, NSWindow *window, xpc_co
             }
             std::fprintf(stderr, "MIX_SEED index=%u background=%llu overlay=%llu\n", i,
                          xpc_dictionary_get_uint64(reply,"backgroundSeed"), xpc_dictionary_get_uint64(reply,"overlaySeed"));
+            std::fprintf(stderr, "MIX_PRODUCER index=%u entry=%llu gpu_ns=%llu\n", i,
+                         xpc_dictionary_get_uint64(reply,"producerDevice"), xpc_dictionary_get_uint64(reply,"gpuNs"));
             auto command = [queue commandBuffer];
             auto drawable = [layer nextDrawable];
             if (!command || !drawable)

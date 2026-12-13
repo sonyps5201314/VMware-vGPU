@@ -125,7 +125,7 @@ class Multiplex {
             sendAll(fd, &enabled, 1);
             return true;
         }
-        if (!std::memcmp(request, "JKIOS1\n", 7)) {
+        if (!std::memcmp(request, "JKIOS1\n", 7) || !std::memcmp(request, "JKIOS2\n", 7)) {
             const uint8_t enabled = live ? 1 : 0;
             sendAll(fd, &enabled, 1);
             return true;

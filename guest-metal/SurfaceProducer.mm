@@ -1,7 +1,11 @@
 #import <Foundation/Foundation.h>
 #import <IOSurface/IOSurface.h>
+#if MIX_METAL_PRODUCER
+#import <Metal/Metal.h>
+#endif
 #include <xpc/xpc.h>
 #include <array>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <unistd.h>
@@ -11,6 +15,90 @@ constexpr unsigned width = 511, height = 317, stride = 2112;
 struct Layers {
     std::array<IOSurfaceRef, 2> images{};
     unsigned next = 0;
+#if MIX_METAL_PRODUCER
+    id<MTLDevice> device = nil;
+    id<MTLCommandQueue> queue = nil;
+    id<MTLTexture> targets[2] = {nil, nil};
+    id<MTLBuffer> parameters = nil;
+    id<MTLRenderPipelineState> pipeline = nil;
+    double elapsed = 0;
+
+    bool setup() {
+        device = MTLCreateSystemDefaultDevice();
+        queue = [device newCommandQueue];
+        if (!queue)
+            return false;
+        const char *source = R"(
+            #include <metal_stdlib>
+            using namespace metal;
+            struct Out { float4 p [[position]]; float2 params; };
+            vertex Out screen(uint i [[vertex_id]], device const float4 *args [[buffer(0)]]) {
+                const float2 p[] = {float2(-1,-1),float2(3,-1),float2(-1,3)};
+                return {float4(p[i],0,1),args[0].xy};
+            }
+            fragment float4 paintLayer(Out v [[stage_in]]) {
+                int2 xy=int2(v.p.xy);
+                int frame=int(round(v.params.y));
+                if (v.params.x < 0.5) {
+                    int tile=(xy.x/39+xy.y/31+(frame>=3 ? 1 : 0)) & 1;
+                    return float4(frame>=3 ? 66.0f : 18.0f, tile ? 105.0f : 39.0f,
+                                  tile ? 141.0f : 87.0f,255.0f)/255.0f;
+                }
+                int dx=xy.x-(frame==0 ? 110 : frame<4 ? 254 : 396);
+                int dy=xy.y-158;
+                int r2=dx*dx+dy*dy;
+                return float4(252,177,39,r2<2704 ? 255 : r2<5776 ? 170 : r2<9604 ? 85 : 0)/255.0f;
+            }
+        )";
+        NSError *error = nil;
+        auto lib = [device newLibraryWithSource:[NSString stringWithUTF8String:source]
+                                       options:nil error:&error];
+        if (!lib)
+            return false;
+        auto *desc = [MTLRenderPipelineDescriptor new];
+        desc.vertexFunction = [lib newFunctionWithName:@"screen"];
+        desc.fragmentFunction = [lib newFunctionWithName:@"paintLayer"];
+        desc.colorAttachments[0].pixelFormat = MTLPixelFormatBGRA8Unorm;
+        pipeline = [device newRenderPipelineStateWithDescriptor:desc error:&error];
+        parameters = [device newBufferWithLength:16 options:MTLResourceStorageModeManaged];
+        return pipeline && parameters;
+    }
+
+    bool render(unsigned plane, unsigned frame) {
+        if (!device && !setup())
+            return false;
+        if (!targets[plane]) {
+            auto *desc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
+                                         width:width height:height mipmapped:NO];
+            desc.storageMode = MTLStorageModeManaged;
+            desc.usage = MTLTextureUsageRenderTarget;
+            targets[plane] = [device newTextureWithDescriptor:desc iosurface:images[plane] plane:0];
+            if (!targets[plane])
+                return false;
+        }
+        const float args[4] = {float(plane), float(frame)};
+        std::memcpy(parameters.contents, args, sizeof(args));
+        [parameters didModifyRange:NSMakeRange(0,sizeof(args))];
+        auto command = [queue commandBuffer];
+        auto *pass = [MTLRenderPassDescriptor renderPassDescriptor];
+        pass.colorAttachments[0].texture = targets[plane];
+        pass.colorAttachments[0].loadAction = MTLLoadActionClear;
+        pass.colorAttachments[0].storeAction = MTLStoreActionStore;
+        auto render = [command renderCommandEncoderWithDescriptor:pass];
+        if (!render)
+            return false;
+        [render setRenderPipelineState:pipeline];
+        [render setVertexBuffer:parameters offset:0 atIndex:0];
+        [render drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+        [render endEncoding];
+        [command commit];
+        [command waitUntilCompleted];
+        if (command.status != MTLCommandBufferStatusCompleted || command.error)
+            return false;
+        elapsed += command.GPUEndTime - command.GPUStartTime;
+        return true;
+    }
+#endif
 
     ~Layers() {
         for (auto s : images)
@@ -30,8 +118,12 @@ struct Layers {
             };
             s = IOSurfaceCreate((__bridge CFDictionaryRef)options);
         }
-        if (!s || IOSurfaceGetBytesPerRow(s) != stride ||
-            IOSurfaceGetAllocSize(s) < stride * height || IOSurfaceLock(s, 0, nullptr))
+        if (!s || IOSurfaceGetBytesPerRow(s) != stride || IOSurfaceGetAllocSize(s) < stride * height)
+            return false;
+#if MIX_METAL_PRODUCER
+        return render(plane,frame);
+#else
+        if (IOSurfaceLock(s, 0, nullptr))
             return false;
         auto *base = static_cast<uint8_t *>(IOSurfaceGetBaseAddress(s));
         if (base) {
@@ -59,6 +151,7 @@ struct Layers {
             }
         }
         return !IOSurfaceUnlock(s, 0, nullptr) && base;
+#endif
     }
 
     bool update(uint64_t index, xpc_object_t reply) {
@@ -74,6 +167,10 @@ struct Layers {
         }
         xpc_dictionary_set_uint64(reply, "backgroundSeed", IOSurfaceGetSeed(images[0]));
         xpc_dictionary_set_uint64(reply, "overlaySeed", IOSurfaceGetSeed(images[1]));
+#if MIX_METAL_PRODUCER
+        xpc_dictionary_set_uint64(reply, "producerDevice", device.registryID);
+        xpc_dictionary_set_uint64(reply, "gpuNs", static_cast<uint64_t>(elapsed * 1e9 + .5));
+#endif
         ++next;
         return true;
     }
@@ -93,6 +190,8 @@ int main() {
                 const auto index = xpc_dictionary_get_uint64(message, "frame");
                 xpc_dictionary_set_bool(reply, "ready", layers->update(index, reply));
                 xpc_connection_send_message(peer, reply);
+                if (index == 4)
+                    xpc_connection_send_barrier(peer, ^{ std::exit(0); });
             }
         });
         xpc_connection_resume(peer);

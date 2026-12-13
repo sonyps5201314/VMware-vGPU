@@ -93,7 +93,8 @@ static size_t readbackPitch(NSUInteger width) {
 }
 - (void)dealloc {
     if (_backing) {
-        std::fprintf(stderr, "%s surface=%u\n", _sourceCopy ? "INPUT_RELEASE" : "LAYER_RELEASE",
+        std::fprintf(stderr, "%s surface=%u\n", !_sourceCopy ? "LAYER_RELEASE" :
+                     self.usage == MTLTextureUsageRenderTarget ? "TARGET_RELEASE" : "INPUT_RELEASE",
                      IOSurfaceGetID(_backing));
         CFRelease(_backing);
         _backing = nullptr;
@@ -762,16 +763,21 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
         return nil;
     const bool drawable = [desc respondsToSelector:@selector(isDrawable)] &&
                           [(id<RgfxMetalTextureDescriptor>)desc isDrawable];
-    if (!drawable && (desc.usage != MTLTextureUsageShaderRead ||
-                      (desc.storageMode != MTLStorageModeShared && desc.storageMode != MTLStorageModeManaged) ||
-                      !_rings || !_discovery || !jk::ProviderLink().supportsInput(_discovery->endpoint)))
-        return nil;
+    const bool target = !drawable && desc.usage == MTLTextureUsageRenderTarget;
+    if (!drawable) {
+        if ((!target && desc.usage != MTLTextureUsageShaderRead) || !_rings || !_discovery ||
+            (desc.storageMode != MTLStorageModeShared && desc.storageMode != MTLStorageModeManaged))
+            return nil;
+        jk::ProviderLink link;
+        if (!(target ? link.supportsTarget(_discovery->endpoint) : link.supportsInput(_discovery->endpoint)))
+            return nil;
+    }
     const size_t w = desc.width, h = desc.height;
     const size_t stride = IOSurfaceGetBytesPerRow(surface);
     const bool srgb = desc.pixelFormat == MTLPixelFormatBGRA8Unorm_sRGB;
     std::fprintf(stderr, "%s id=%u width=%zu height=%zu format=%zu stride=%zu plane=%zu "
                  "tex_usage=%zu options=%zu mode=%zu type=%zu fourcc=%u bpe=%zu planes=%zu bytes=%zu\n",
-                 drawable ? "LAYER_SURFACE" : "INPUT_SURFACE", IOSurfaceGetID(surface),
+                 drawable ? "LAYER_SURFACE" : target ? "TARGET_SURFACE" : "INPUT_SURFACE", IOSurfaceGetID(surface),
                  w,h,size_t(desc.pixelFormat),stride,size_t(plane),
                  size_t(desc.usage),size_t(desc.resourceOptions),size_t(desc.storageMode),
                  size_t(desc.textureType),IOSurfaceGetPixelFormat(surface),IOSurfaceGetBytesPerElement(surface),
@@ -795,7 +801,7 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
         auto *host = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:desc.pixelFormat
                                                                        width:w height:h mipmapped:NO];
         host.storageMode = drawable ? MTLStorageModePrivate : MTLStorageModeShared;
-        host.usage = drawable ? (MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget) : MTLTextureUsageShaderRead;
+        host.usage = drawable ? (MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget) : desc.usage;
         const size_t pitch = readbackPitch(w);
         id<MTLBuffer> buffer = [self newLayerReadback:pitch * h];
         if (!buffer)
@@ -824,7 +830,7 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
             texture.readback = buffer;
         else if (texture) {
             texture.sourceCopy = buffer;
-            transport->importSurface(surface, created.obj_id, bufferId, pitch);
+            transport->importSurface(surface, created.obj_id, bufferId, pitch, target);
         }
         return texture;
     }

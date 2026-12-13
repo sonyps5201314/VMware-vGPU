@@ -108,6 +108,7 @@ fn execute(
         "GPU 事件状态或时间错误",
     )?;
     if let Some(dst) = dst {
+        table.note_readback(dst.id, u64::from(dst.offset), u64::from(dst.len))?;
         let mut query = [0; 16];
         query[..8].copy_from_slice(&dst.id.to_le_bytes());
         query[8..12].copy_from_slice(&dst.offset.to_le_bytes());

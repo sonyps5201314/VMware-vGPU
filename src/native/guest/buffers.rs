@@ -387,8 +387,9 @@ impl Native {
                     if kind == RGFX_CMD_TEXTURE_FROM_IOSURFACE {
                         let (m, _) = RgfxTextureFromIOSurface::read_from_prefix(&data)
                             .map_err(|_| "表面属性截断")?;
+                        let role = if m.desc.usage == 4 { "TARGET" } else { "INPUT" };
                         self.trace(format_args!(
-                            "SURFACE_INPUT texture={} buffer={} surface={} width={} height={} pitch={}",
+                            "SURFACE_{role} texture={} buffer={} surface={} width={} height={} pitch={}",
                             m.obj_id,m.buffer_obj_id,m.iosurface_id,m.desc.width,m.desc.height,m.bytes_per_row));
                     }
                     textures += 1;
@@ -448,6 +449,7 @@ impl Native {
                         uploaded += n;
                         out.write_all(&[3])?;
                     } else {
+                        objects.note_readback(id, u64::from(pos), n as u64)?;
                         let mut readback = vec![0u8; n.min(READ_CHUNK)];
                         for (start, bytes) in read_blocks(n) {
                             unsafe {
