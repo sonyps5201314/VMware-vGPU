@@ -9,9 +9,11 @@ from metal_readback import (
     DRAW_START,
     DRAW_UPLOAD,
     FRAME,
+    PROFILE_BYTES,
     TEXTURE_FRAMES,
     clears,
     compare,
+    device_profile,
     paint,
     rect,
     verify_reply,
@@ -32,6 +34,34 @@ def reply(ticks):
 
 
 class ReadbackTests(unittest.TestCase):
+    def test_device_profile_requires_matching_version_and_identity(self):
+        raw = bytearray(PROFILE_BYTES)
+        struct.pack_into("<IIQ", raw, 0, 0x58464752, 3, 4)
+        info = memoryview(raw)[16:]
+        struct.pack_into("<6I5Q", info, 0, 3, 3, 0, 1, 0, 0, 91, 0, 32, 16, 8)
+        struct.pack_into("<Q", info, 368, 1 << 30)
+        struct.pack_into("<q", info, 464, 2002)
+        info[976] = info[1040] = 1
+        info[1112:1115] = b"GPU"
+        data = reply(12)
+        rebuilt = data[:1] + raw + data[1:]
+        profile = verify_reply(rebuilt, 19, 1, with_device=True)["profile"]
+        self.assertEqual(profile["name"], "GPU")
+        self.assertEqual(profile["device"]["id"], 91)
+        self.assertEqual(profile["device"]["mac2"], 1)
+        for pos in (0, 4, 16, 16 + 1112):
+            bad = raw.copy()
+            bad[pos] = 0
+            with self.assertRaises(ValueError):
+                device_profile(bad)
+        for pos in (4, 8, 12, 16, 20):
+            bad = raw.copy()
+            struct.pack_into("<I", bad, 16 + pos, 0xFFFFFFFF)
+            with self.assertRaises(ValueError):
+                device_profile(bad)
+        with self.assertRaises(ValueError):
+            verify_reply(data, 19, 1, with_device=True)
+
     def test_comparison_excludes_only_timestamps(self):
         plain = verify_reply(reply(38), 19, 1)
         other = verify_reply(reply(892), 19, 1)

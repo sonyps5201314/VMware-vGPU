@@ -7,6 +7,7 @@ from prepare_tahoe import check
 
 ROUNDS = 192
 FRAME = 65536
+PROFILE_BYTES = 16 + 1432 + 64 * 160
 DRAW_START = 96
 DRAW_FRAMES = 64
 DRAW_UPLOAD = 4 * 256 + 16
@@ -60,7 +61,57 @@ def paint(image, seed, index):
     return ((w * 4 + 255) // 256) * 256 * h
 
 
-def verify_reply(data, seed, rounds=ROUNDS, textures=0):
+def device_profile(raw):
+    check(len(raw) == PROFILE_BYTES, "设备能力数据长度不同")
+    magic, wire, features = struct.unpack_from("<IIQ", raw)
+    check(magic == 0x58464752 and wire == 3 and features & 4, "设备标识、协议或提交特性不符")
+    info = raw[16:]
+    version, n, arch, families, sets, formats = struct.unpack_from("<6I", info)
+    check(
+        version == 3
+        and 0 < n <= 256
+        and arch <= 64
+        and families <= 32
+        and sets <= 32
+        and formats <= 160,
+        "设备信息版本、名称或能力计数无效",
+    )
+    name = info[1112 : 1112 + n].decode("utf8")
+    check(name.isprintable(), "设备名包含不可显示字符")
+    registry, _, x, y, z = struct.unpack_from("<5Q", info, 24)
+    values = struct.unpack_from(f"<{families}q", info, 464)
+    answers = dict(zip(values, info[976 : 976 + families], strict=True))
+    maximum = struct.unpack_from("<Q", info, 312 + 7 * 8)[0]
+    check(
+        registry and x and y and z and info[1040] == 1 and maximum >= FRAME, "设备缺少绘制所需能力"
+    )
+    return {
+        "name": name,
+        "architecture": info[1368 : 1368 + arch].decode("utf8"),
+        "host_max_buffer": maximum,
+        "caps": {
+            "version": wire,
+            "info": version,
+            "name_bytes": n,
+            "formats": formats,
+            "families": families,
+            "features": features,
+        },
+        "device": {
+            "id": registry,
+            "threads_x": x,
+            "threads_y": y,
+            "threads_z": z,
+            "max_buffer": FRAME,
+            "unified": info[1084],
+            "mac2": answers.get(2002, 0),
+            "sample1": info[1040],
+        },
+        "sha256": hashlib.sha256(raw).hexdigest(),
+    }
+
+
+def verify_reply(data, seed, rounds=ROUNDS, textures=0, *, with_device=False):
     pos = 0
     total = 0
     previous = 0
@@ -87,7 +138,9 @@ def verify_reply(data, seed, rounds=ROUNDS, textures=0):
         total += end - start
         events.update(raw[:24] + raw[40:])
 
-    check(take(1) == bytes([seed]) and take(10) == b"\x01" * 10, "连接握手或对象创建回执不符")
+    check(take(1) == bytes([seed]), "连接握手不符")
+    profile = device_profile(take(PROFILE_BYTES)) if with_device else None
+    check(take(10) == b"\x01" * 10, "对象创建回执不符")
     source = bytearray(((j * 37 + j // 257) ^ seed) & 255 for j in range(FRAME))
     for i in range(rounds):
         value = (seed + i) & 255
@@ -143,6 +196,7 @@ def verify_reply(data, seed, rounds=ROUNDS, textures=0):
         "资源释放、结束回执或总长度错误",
     )
     return {
+        "profile": profile,
         "pipeline": pipeline,
         "draw_sha256": drawing.hexdigest() if textures > DRAW_START else None,
         "texture_sha256": texture_bytes.hexdigest() if textures else None,
@@ -162,6 +216,7 @@ def compare(reference, candidate):
         "texture_sha256",
         "draw_sha256",
         "pipeline",
+        "profile",
         "events_without_times_sha256",
     ):
         check(reference[field] == candidate[field], f"两条传输路径的 {field} 不一致")

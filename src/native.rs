@@ -45,6 +45,7 @@ struct Config {
 pub struct Native {
     device: Handle,
     base: *mut u8,
+    read: Read,
     release: Release,
     write: Write,
     read_display: ReadDisplay,
@@ -111,6 +112,7 @@ impl Native {
         let mut dev = Self {
             device,
             base,
+            read,
             release,
             write,
             read_display,

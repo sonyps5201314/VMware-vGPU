@@ -25,6 +25,7 @@ BASE = CACHE / "tahoe-driver"
 PROBE = "JKLoadProbe"
 PROBE_ID = "local.jk.JKLoadProbe"
 BRIDGE = "JKVgpuBridge"
+ACCELERATOR = "JKVgpuAccelerator"
 PROBE_EVIDENCE = ROOT / "evidence/2026-12-13/kext-probe/variant-builds.json"
 AUX = "/Library/KernelCollections/AuxiliaryKernelExtensions.kc"
 TRANSIENT = {
@@ -73,6 +74,20 @@ def probe_sources():
 
 
 def driver_config(kind):
+    if kind == "accelerator":
+        src = KERNEL / ACCELERATOR
+        files = {
+            key: (src / key).read_bytes().replace(b"\r\n", b"\n")
+            for key in ("Makefile", "Accelerator.cpp", "Accelerator.h", "Info.plist", "Module.c")
+        }
+        files["Window.h"] = (KERNEL / BRIDGE / "Window.h").read_bytes().replace(b"\r\n", b"\n")
+        return (
+            ACCELERATOR,
+            "local.jk.JKVgpuAccelerator",
+            files,
+            json.loads((src / "build.json").read_bytes()),
+            "JKVgpuAccelerator ABI 1 attached",
+        )
     if kind == "probe":
         target = {"version": "1.0.1", **json.loads(PROBE_EVIDENCE.read_bytes())["version-only"]}
         return PROBE, PROBE_ID, probe_sources(), target, "JKLoadProbe revision 2 ready"
@@ -275,6 +290,20 @@ def build(guest, sftp, base, name, bundle, files, folder):
         "编译或检查失败，见 build.log",
     )
     source = base + f"/build/{name}.kext"
+    if name == ACCELERATOR:
+        for symbol in (
+            "__ZTV13IOAccelerator",
+            "__ZN13IOAccelerator10gMetaClassE",
+            "__ZN13IOAcceleratorC2EPK11OSMetaClass",
+            "__ZN13IOAcceleratorD2Ev",
+        ):
+            check(
+                any(
+                    symbol in line and "com.apple.iokit.IOGraphicsFamily " in line
+                    for line in stdout.splitlines()
+                ),
+                f"未解析加速器依赖 {symbol}",
+            )
     spec = guest.package(sftp, source, name, bundle, installed=False)
     check(spec is not None, "构建未生成目标文件")
     for member, h in spec["sha256"].items():
@@ -311,13 +340,18 @@ def install(guest, sftp, source, name, bundle, target, observation):
     check(guest.package(sftp, path, name, bundle, installed=True) == target, "安装后校验未通过")
 
 
-def regression(ssh, cfg, facts, folder, *, iokit, display=None):
+def regression(ssh, cfg, facts, folder, *, iokit, display=None, accelerator=False):
     import ssh_graphics
     import tahoe_metal
 
     results = {}
     for name, fn in [
-        ("metal", lambda: tahoe_metal.exercise(ssh, cfg, iokit=iokit, display=display)),
+        (
+            "metal",
+            lambda: tahoe_metal.exercise(
+                ssh, cfg, iokit=iokit, display=display, accelerator=accelerator
+            ),
+        ),
         ("graphics", lambda: ssh_graphics.exercise(ssh, cfg, facts)),
     ]:
         path = fn() / "passed.json"
@@ -331,7 +365,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--user", required=True)
     parser.add_argument("--host-key", required=True)
-    parser.add_argument("--driver", choices=["probe", "bridge"], default="probe")
+    parser.add_argument("--driver", choices=["probe", "bridge", "accelerator"], default="probe")
     parser.add_argument("--present", action="store_true", help="桥接驱动回归时核对 VMware 屏幕输出")
     parser.add_argument("action", choices=["build", "status", "deploy", "resume"])
     parser.add_argument(
@@ -340,8 +374,8 @@ def main():
     parser.add_argument("--wait", type=int, default=0, help="等待批准及用户重启的最长秒数")
     opts = parser.parse_args()
     check(
-        not opts.present or (opts.driver == "bridge" and opts.regress),
-        "显示验收要求 --driver bridge --regress",
+        not opts.present or (opts.driver in ("bridge", "accelerator") and opts.regress),
+        "显示验收要求桥接或加速器驱动，并启用 --regress",
     )
     check(sys.stdin.isatty(), "请在本机终端执行")
     check(0 <= opts.wait <= 86400, "等待时长超出范围")
@@ -408,6 +442,11 @@ def main():
                     report["connectivity"] = {"state": "reconnected", "failed_checks": failures}
                     write(folder / "progress.json", report)
                 connecting = False
+                if name == ACCELERATOR and opts.action != "build":
+                    _, provider_id, _, provider_target, _ = driver_config("bridge")
+                    bridge = guest.observe(sftp, BRIDGE, provider_id, provider_target)
+                    check(decide(provider_target["uuid"], bridge) == "running", "桥接驱动尚未就绪")
+                    report["provider"] = bridge
                 if compiling:
                     source, built = build(guest, sftp, base, name, bundle, files, folder)
                     report["build"] = built
@@ -488,7 +527,8 @@ def main():
                             cfg,
                             facts,
                             folder,
-                            iokit=name == BRIDGE,
+                            iokit=name in (BRIDGE, ACCELERATOR),
+                            accelerator=name == ACCELERATOR,
                             display=(opts.user, login) if opts.present else None,
                         )
                         state, after = snapshot(last)

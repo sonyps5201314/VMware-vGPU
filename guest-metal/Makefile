@@ -3,16 +3,25 @@ include Makefile
 .PHONY: vgpu-metal-core vgpu-metal
 vgpu-metal-core: $(CORE_OBJ_ARCH) $(WRAP_OBJ_ARCH)
 
-vgpu-metal: build/metal-queue build/bundle-check build/Reims.bundle/Contents/MacOS/reims-graphics
+vgpu-metal: build/metal-queue build/bundle-check build/Reims.bundle/Contents/MacOS/reims-graphics \
+	build/JKWindow.bundle/Contents/MacOS/JKWindow
 
 build/Paint.inc: ../../crates/reims-vgpu-vulkan/metallibs/depth_denormals.metallib
 	@mkdir -p $(@D)
 	/usr/bin/xxd -i < $< > $@
 
-build/metal-queue: $(CORE_OBJ_ARCH) $(WRAP_OBJ_ARCH) Queue.mm WindowTransport.hpp Window.h MappedWindow.h build/Paint.inc
-	$(CXX) -arch $(ARCH) $(CXXFLAGS) $(OBJCXXFLAGS) $(PROTOCOL_QUIET) \
-		$(CORE_OBJ_ARCH) $(WRAP_OBJ_ARCH) Queue.mm $(FRAMEWORKS) -framework CoreVideo \
-		-framework AppKit -framework QuartzCore -o $@
+build/metal-queue: Queue.mm JKMetalSession.h build/Paint.inc
+	$(CXX) -arch $(ARCH) $(CXXFLAGS) $(OBJCXXFLAGS) Queue.mm \
+		-framework Metal -framework Foundation -framework IOSurface -framework AppKit \
+		-framework QuartzCore -o $@
+
+build/JKWindow.bundle/Contents/MacOS/JKWindow: $(CORE_OBJ_ARCH) $(WRAP_OBJ_ARCH) Device.mm \
+		JKMetalSession.h JKWindow.plist WindowTransport.hpp Window.h Accelerator.h MappedWindow.h build/Paint.inc
+	@mkdir -p $(@D)
+	plutil -lint JKWindow.plist
+	cp JKWindow.plist build/JKWindow.bundle/Contents/Info.plist
+	$(CXX) -arch $(ARCH) $(CXXFLAGS) $(OBJCXXFLAGS) $(PROTOCOL_QUIET) -bundle \
+		$(CORE_OBJ_ARCH) $(WRAP_OBJ_ARCH) Device.mm $(FRAMEWORKS) -framework CoreVideo -o $@
 
 build/bundle-check: BundleCheck.m
 	@mkdir -p $(@D)

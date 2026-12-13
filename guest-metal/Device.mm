@@ -1,0 +1,480 @@
+#import <Foundation/Foundation.h>
+#import <Metal/Metal.h>
+#import <IOSurface/IOSurface.h>
+#import "JKMetalSession.h"
+#include "RgfxCaps.hpp"
+#include <CommonCrypto/CommonDigest.h>
+#import "RgfxBuffer.h"
+#import "RgfxTexture.h"
+#import "RgfxLibrary.h"
+#import "RgfxRenderPipelineState.h"
+#import "RgfxCommandObjects.h"
+#include "RgfxObjectModel.hpp"
+#include "RgfxCompletionThread.hpp"
+#include "RgfxReplyReader.hpp"
+#include "RgfxRingWriter.hpp"
+#include "RgfxSerializer.hpp"
+#include "MappedWindow.h"
+#include "Accelerator.h"
+#include "WindowTransport.hpp"
+
+#include <array>
+#include <atomic>
+#include <cerrno>
+#include <cstdio>
+#include <cstring>
+#include <cstdlib>
+#include <cmath>
+#include <mutex>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+namespace {
+constexpr size_t capacity = 65536;
+void require(bool success, const char *where) {
+    if (!success) {
+        std::fprintf(stderr, "Metal 客户端失败 %s\n", where);
+        _exit(2);
+    }
+}
+
+void transfer(void *data, size_t n, bool sending) {
+    auto *p = static_cast<unsigned char *>(data);
+    while (n) {
+        ssize_t done = sending ? write(STDOUT_FILENO, p, n) : read(STDOUT_FILENO, p, n);
+        if (done < 0 && errno == EINTR)
+            continue;
+        require(done > 0, "设备服务已断开");
+        p += done;
+        n -= done;
+    }
+}
+
+struct Connection {
+    std::mutex lock;
+    bool present = false;
+    jk::WindowTransport *local = nullptr;
+    RgfxPipelineReflection reflection{};
+    uint64_t request(uint32_t length, const void *message = nullptr) {
+        std::lock_guard<std::mutex> guard(lock);
+        RgfxMsgHeader header{};
+        if (message && length >= sizeof(header))
+            std::memcpy(&header, message, sizeof(header));
+        auto *reply = header.type == RGFX_CMD_RENDER_PIPELINE_CREATE ? &reflection : nullptr;
+        if (local)
+            return local->requestLocal(length, message, reply);
+        transfer(&length, sizeof(length), true);
+        if (!length)
+            return 0;
+        if (message)
+            transfer(const_cast<void *>(message), length, true);
+        uint64_t answer = 0;
+        transfer(&answer, sizeof(answer), false);
+        require(answer != 0, "设备拒绝请求");
+        if (reply)
+            transfer(reply, sizeof(*reply), false);
+        return answer;
+    }
+};
+
+bool control(void *ctx, const void *message, uint32_t n, uint64_t *seq, uint32_t *status) {
+    const auto value = static_cast<Connection *>(ctx)->request(n, message);
+    if (seq)
+        *seq = value;
+    if (status)
+        *status = RGFX_STATUS_OK;
+    return true;
+}
+
+void ring(void *ctx, uint32_t) { static_cast<Connection *>(ctx)->request(0); }
+
+struct Notifications {
+    int fd;
+    std::atomic<uint64_t> received{0};
+    jk::WindowTransport *local = nullptr;
+
+    static RgfxCompletionThread::WaitResult wait(void *ctx, uint64_t last, uint64_t *now) {
+        auto *self = static_cast<Notifications *>(ctx);
+        if (self->local) {
+            if (!self->local->wait(last, now))
+                return RgfxCompletionThread::kStop;
+            self->received.store(*now);
+            return RgfxCompletionThread::kWoke;
+        }
+        uint8_t signals[128];
+        ssize_t n = read(self->fd, signals, sizeof(signals));
+        if (n < 0 && errno == EINTR)
+            return RgfxCompletionThread::kRetry;
+        if (n <= 0)
+            return RgfxCompletionThread::kStop;
+        self->received += n;
+        *now = last + n;
+        return RgfxCompletionThread::kWoke;
+    }
+};
+
+
+struct Profile {
+    uint32_t magic;
+    uint32_t version;
+    uint64_t features;
+    RgfxDeviceInfo info;
+};
+static_assert(sizeof(Profile) == 16 + sizeof(RgfxDeviceInfo));
+
+struct Context {
+    static constexpr uint64_t base = RGFX_CONTEXT_ALLOCATIONS_OFFSET;
+    Connection &connection;
+    Notifications &notifications;
+    uint8_t *window;
+    RgfxCaps caps;
+    RgfxIdSpace ids;
+    RgfxRingWriter lifecycle;
+    RgfxRingWriter writer;
+    RgfxSerializer serializer;
+    RgfxCompletionThread completions;
+
+    Context(Connection &c, Notifications &n, uint8_t *p, const Profile &profile)
+        : connection(c), notifications(n), window(p),
+          lifecycle(control, &c, RGFX_CONTROL_RING_DATA_SIZE),
+          writer(p + JK_SUBMIT, 32768, static_cast<uint32_t>(base + JK_SUBMIT), ring, &c),
+          serializer(lifecycle, ids), completions(Notifications::wait, &n) {
+        const auto &info = profile.info;
+        require(profile.magic == RGFX_MAGIC && profile.version == RGFX_VERSION &&
+                    (profile.features & RGFX_FEATURE_CB_SUBMITTED) && info.name_len &&
+                    info.name_len <= sizeof(info.name) && info.architecture_name_len <= sizeof(info.architecture_name) &&
+                    info.family_count <= RGFX_DEVICE_INFO_FAMILIES && info.format_count <= RGFX_DEVICE_INFO_FORMATS &&
+                    info.feature_set_count <= RGFX_DEVICE_INFO_FEATURE_SETS && caps.load(info),
+                "宿主设备能力不匹配");
+        ids.setBases(2ULL << RGFX_CONTEXT_OBJ_ID_SHIFT, RGFX_CONTEXT_VA_BASE + 2 * RGFX_CONTEXT_VA_SPAN);
+        std::fprintf(stderr, "METAL_CAPS version=%u info=%u name_bytes=%u formats=%u families=%u features=%llu\n",
+                     profile.version, info.version, info.name_len, info.format_count, info.family_count, profile.features);
+        uint8_t hash[CC_SHA256_DIGEST_LENGTH];
+        CC_SHA256(&profile, sizeof(profile), hash);
+        std::fprintf(stderr, "METAL_PROFILE sha256=");
+        for (auto b : hash)
+            std::fprintf(stderr, "%02x", b);
+        std::fprintf(stderr, "\n");
+    }
+
+    void drain() {
+        const auto raised = connection.request(1);
+        while (completions.running())
+            usleep(100);
+        require(raised == notifications.received.load() && raised > 0, "中断计数不一致");
+        std::fprintf(stderr, "METAL_IRQ received=%llu\n", notifications.received.load());
+        if (notifications.fd >= 0)
+            close(notifications.fd);
+    }
+};
+
+static int runSession(const char *mode, JKMetalWork work);
+}
+
+@interface JKWindowDevice : NSObject <MTLDevice, JKMetalSession>
+- (instancetype)initWithAcceleratorPort:(mach_port_t)port;
+- (instancetype)initWithBridgePort:(mach_port_t)port;
+- (uint8_t *)window;
+- (BOOL)closeWindow;
+- (BOOL)bindContext:(Context *)ctx;
+- (void)finish;
+@end
+
+@implementation JKWindowDevice {
+    jk::WindowMapping _mapping;
+    Context *_ctx;
+    RgfxCommandQueue *_queue;
+    NSUInteger _buffers;
+    NSUInteger _libraryBytes;
+    bool _texture, _pipeline;
+    NSString *_name;
+}
+
++ (int)runMode:(const char *)mode work:(JKMetalWork)work {
+    return runSession(mode, work);
+}
+
+- (instancetype)initWithAcceleratorPort:(mach_port_t)port {
+    if (!port || !IOObjectConformsTo(port, JK_ACCELERATOR) || !IOObjectConformsTo(port, "IOAccelerator"))
+        return nil;
+    io_registry_entry_t parent = IO_OBJECT_NULL;
+    if (IORegistryEntryGetParentEntry(port, kIOServicePlane, &parent) != KERN_SUCCESS)
+        return nil;
+    uint64_t parentID = 0, entryID = 0;
+    const bool valid = IOObjectConformsTo(parent, JK_SERVICE) &&
+                       IORegistryEntryGetRegistryEntryID(parent, &parentID) == KERN_SUCCESS &&
+                       IORegistryEntryGetRegistryEntryID(port, &entryID) == KERN_SUCCESS;
+    IOObjectRelease(parent);
+    if (!valid || !parentID || !entryID || entryID == parentID)
+        return nil;
+    self = [super init];
+    if (!self || !_mapping.open(port, JK_ACCEL_CONNECTION))
+        return nil;
+    std::fprintf(stderr, "METAL_ACCELERATOR entry=%llu parent=%llu type=%u\n", entryID, parentID,
+                 JK_ACCEL_CONNECTION);
+    return self;
+}
+
+- (instancetype)initWithBridgePort:(mach_port_t)port {
+    self = [super init];
+    if (!self || !port || !IOObjectConformsTo(port, JK_SERVICE) || !_mapping.open(port, JK_CONNECTION))
+        return nil;
+    return self;
+}
+
+- (uint8_t *)window { return _mapping.data(); }
+- (BOOL)closeWindow { return _mapping.close(); }
+
+- (BOOL)bindContext:(Context *)ctx {
+    if (_ctx || !ctx || (_mapping.data() && ctx->window != _mapping.data()))
+        return NO;
+    _ctx = ctx;
+    _name = [NSString stringWithUTF8String:ctx->caps.name()];
+    return _name.length != 0;
+}
+
+- (NSString *)name { return _name; }
+- (uint64_t)registryID { return _ctx ? _ctx->caps.registryId() : 0; }
+- (BOOL)isLowPower { return _ctx && _ctx->caps.identityFlag(kRgfxIdentityIsLowPower); }
+- (BOOL)isHeadless { return _ctx && _ctx->caps.identityFlag(kRgfxIdentityIsHeadless); }
+- (BOOL)hasUnifiedMemory { return _ctx && _ctx->caps.identityFlag(kRgfxIdentityHasUnifiedMemory); }
+- (NSUInteger)maxBufferLength { return _ctx ? capacity : 0; }
+- (BOOL)supportsTextureSampleCount:(NSUInteger)n {
+    return _ctx && n == 1 && _ctx->caps.supportsSampleCount(1);
+}
+- (BOOL)supportsFamily:(MTLGPUFamily)family {
+    return _ctx && _ctx->caps.supportsFamily(family);
+}
+- (MTLSize)maxThreadsPerThreadgroup {
+    if (!_ctx)
+        return MTLSizeMake(0, 0, 0);
+    const auto &caps = _ctx->caps;
+    return MTLSizeMake(caps.maxThreadsPerThreadgroup(0), caps.maxThreadsPerThreadgroup(1),
+                       caps.maxThreadsPerThreadgroup(2));
+}
+
+- (id<MTLCommandQueue>)newCommandQueue {
+    return [self newCommandQueueWithMaxCommandBufferCount:8];
+}
+
+- (id<MTLCommandQueue>)newCommandQueueWithMaxCommandBufferCount:(NSUInteger)count {
+    if (!_ctx || _queue || count != 8)
+        return nil;
+    _queue = [RgfxCommandQueue queueWithSubmitRing:&_ctx->writer
+                                     submitOffset:Context::base + JK_SUBMIT
+                                   completeOffset:Context::base + JK_COMPLETE
+                                 completeDataSize:16384
+                                              ids:&_ctx->ids
+                                         maxCount:count
+                                           device:self
+                                       serializer:&_ctx->serializer];
+    if (!_queue)
+        return nil;
+    [_queue adoptReplyReader:new RgfxReplyReader(_ctx->window + JK_COMPLETE, 16384)];
+    _ctx->completions.add([_queue sharedReplyReader]);
+    require(_ctx->completions.start(), "完成线程启动");
+    return _queue;
+}
+
+- (id<MTLBuffer>)newBufferWithLength:(NSUInteger)length options:(MTLResourceOptions)options {
+    if (!_queue || length != capacity || options != MTLResourceStorageModeShared || _buffers >= 2)
+        return nil;
+    const uint64_t offset = _buffers ? JK_DOWNLOAD : JK_UPLOAD;
+    auto *buffer = [RgfxBuffer bufferOverHostMemoryWithContents:_ctx->window + offset
+                                                  regionOffset:Context::base + offset
+                                                        length:length
+                                                       options:options
+                                                   deallocator:nil
+                                                        device:self
+                                                    serializer:&_ctx->serializer];
+    if (buffer)
+        ++_buffers;
+    return buffer;
+}
+
+- (id<MTLTexture>)newTextureWithDescriptor:(MTLTextureDescriptor *)desc {
+    if (!_queue || _texture || _buffers != 2 || desc.width != 128 || desc.height != 128 ||
+        desc.depth != 1 || desc.arrayLength != 1 || desc.mipmapLevelCount != 1 ||
+        desc.textureType != MTLTextureType2D || desc.pixelFormat != MTLPixelFormatBGRA8Unorm ||
+        desc.sampleCount != 1 || desc.resourceOptions != MTLResourceStorageModePrivate ||
+        desc.usage != (MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget))
+        return nil;
+    auto *texture = [RgfxTexture textureWithDescriptor:desc heap:0 heapOffset:0
+                                                 device:self serializer:&_ctx->serializer];
+    _texture = texture != nil;
+    return texture;
+}
+
+- (id<MTLLibrary>)newLibraryWithData:(dispatch_data_t)data error:(NSError **)error {
+    static const uint8_t supported[] = {
+#include "build/Paint.inc"
+    };
+    const void *bytes = nullptr;
+    size_t length = 0;
+    __attribute__((objc_precise_lifetime)) dispatch_data_t mapping =
+        data ? dispatch_data_create_map(data, &bytes, &length) : nil;
+    if (!_queue || _libraryBytes || !mapping || length != sizeof(supported) ||
+        std::memcmp(bytes, supported, length) != 0) {
+        if (error)
+            *error = [NSError errorWithDomain:MTLLibraryErrorDomain code:MTLLibraryErrorUnsupported userInfo:nil];
+        return nil;
+    }
+    uint32_t status = 0;
+    auto *library = [RgfxLibrary libraryWithData:bytes length:length key:nullptr device:self
+                                      serializer:&_ctx->serializer status:&status];
+    if (!library || status != RGFX_STATUS_OK) {
+        if (error)
+            *error = [NSError errorWithDomain:MTLLibraryErrorDomain code:MTLLibraryErrorInternal userInfo:nil];
+        return nil;
+    }
+    _libraryBytes = length;
+    if (error)
+        *error = nil;
+    return library;
+}
+
+- (id<MTLRenderPipelineState>)newRenderPipelineStateWithDescriptor:(MTLRenderPipelineDescriptor *)desc
+                                                            error:(NSError **)error {
+    if (!_queue || !_libraryBytes || _pipeline || desc.vertexFunction.device != self ||
+        desc.fragmentFunction.device != self || ![desc.vertexFunction.name isEqualToString:@"cover"] ||
+        ![desc.fragmentFunction.name isEqualToString:@"paint"] ||
+        desc.colorAttachments[0].pixelFormat != MTLPixelFormatBGRA8Unorm) {
+        if (error)
+            *error = [NSError errorWithDomain:@"local.jk.JKWindow.Pipeline" code:1 userInfo:nil];
+        return nil;
+    }
+    auto *state = [RgfxRenderPipelineState renderPipelineStateWithDescriptor:desc
+                                                                      device:self
+                                                                  serializer:&_ctx->serializer
+                                                                       error:error];
+    if (!state)
+        return nil;
+    auto answer = _ctx->connection.reflection;
+    require(answer.header.type == RGFX_EVT_PIPELINE_REFLECTION && answer.header.size == sizeof(answer) &&
+                answer.header.seqno && answer.obj_id == state.rgfxObjId &&
+                answer.kind == RGFX_PIPELINE_KIND_RENDER && answer.status == RGFX_PIPELINE_OK,
+            "宿主管线反射回复错误");
+    // 设备服务还会发送块授权等控制命令，控制环序号与客体客户端的请求序号独立。
+    answer.header.seqno = state.rgfxSeqno;
+    RgfxReplyReader replies;
+    [state rgfxRegisterWithReplyReader:&replies];
+    replies.deliver(&answer, sizeof(answer));
+    require(!state.rgfxRefused && state.gpuResourceID._impl == answer.gpu_resource_id &&
+                state.maxTotalThreadsPerThreadgroup == answer.max_total_threads_per_threadgroup,
+            "管线反射与 Metal 对象不一致");
+    std::fprintf(stderr, "METAL_PIPELINE library_bytes=%zu object=%llu resource=%llu threads=%llu\n",
+                 static_cast<size_t>(_libraryBytes), answer.obj_id, answer.gpu_resource_id, answer.max_total_threads_per_threadgroup);
+    _pipeline = true;
+    return state;
+}
+
+- (void)finish {
+    _ctx->drain();
+    _queue = nil;
+    _ctx = nullptr;
+}
+@end
+
+namespace {
+static void runQueue(Connection &connection, Notifications &notifications, uint8_t *window,
+                     uint8_t seed, const Profile &profile, JKMetalWork work, JKWindowDevice *device) {
+    Context ctx(connection, notifications, window, profile);
+    uint64_t expected;
+    @autoreleasepool {
+        require([device bindContext:&ctx], "Metal 设备创建");
+        expected = work(device, seed, connection.present);
+        [device finish];
+    }
+    require(ctx.serializer.postWaitingDestroys() && ctx.lifecycle.flushLater(), "资源释放");
+    require(expected > 0 && connection.request(UINT32_MAX) == expected, "命令总数");
+}
+static bool runWindow(uint8_t *p, const char *mode, JKMetalWork work, JKWindowDevice *device, bool present = false) {
+    jk::WindowTransport local(p);
+    Notifications notifications{-1};
+    notifications.local = &local;
+    Connection connection;
+    connection.local = &local;
+    connection.present = present;
+    Profile profile{};
+    const auto seed = local.start(&profile, sizeof(profile));
+    runQueue(connection, notifications, p, seed, profile, work, device);
+    std::fprintf(stderr, "METAL_WINDOW mode=%s bytes=%d\n", mode, JK_WINDOW_SIZE);
+    return true;
+}
+
+static int runMapped(bool accelerator, bool present, JKMetalWork work) {
+    auto service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching(JK_SERVICE));
+    if (!service) {
+        std::fprintf(stderr, "JKVgpuBridge 未注册\n");
+        return 3;
+    }
+    require(![[JKWindowDevice alloc] initWithAcceleratorPort:service], "不能以桥接服务冒充加速器");
+    JKWindowDevice *device = nil;
+    if (accelerator) {
+        io_iterator_t it = IO_OBJECT_NULL;
+        require(IORegistryEntryGetChildIterator(service, kIOServicePlane, &it) == KERN_SUCCESS,
+                "无法枚举桥接服务的子设备");
+        unsigned found = 0;
+        while (auto child = IOIteratorNext(it)) {
+            if (IOObjectConformsTo(child, JK_ACCELERATOR)) {
+                ++found;
+                if (found == 1)
+                    device = [[JKWindowDevice alloc] initWithAcceleratorPort:child];
+            }
+            IOObjectRelease(child);
+        }
+        IOObjectRelease(it);
+        if (!found) {
+            IOObjectRelease(service);
+            std::fprintf(stderr, "JKVgpuAccelerator 未附加\n");
+            return 3;
+        }
+        require(found == 1 && device, "加速器服务重复或连接失败");
+    } else {
+        device = [[JKWindowDevice alloc] initWithBridgePort:service];
+    }
+    IOObjectRelease(service);
+    if (!device || !device.window)
+        return 4;
+    runWindow(device.window, accelerator ? "accelerator" : "iokit", work, device, present);
+    require([device closeWindow], "释放驱动映射");
+    std::fprintf(stderr, "IOKit ABI=%d bytes=%d\nRGFXPASS\n", JK_ABI, JK_WINDOW_SIZE);
+    return 0;
+}
+
+static int runSession(const char *mode, JKMetalWork work) {
+    if (!std::strcmp(mode, "--iokit-present") || !std::strcmp(mode, "--iokit-window"))
+        return runMapped(false, !std::strcmp(mode, "--iokit-present"), work);
+    if (!std::strcmp(mode, "--accelerator-present") || !std::strcmp(mode, "--accelerator-window"))
+        return runMapped(true, !std::strcmp(mode, "--accelerator-present"), work);
+    if (!std::strcmp(mode, "--ram-window")) {
+        alignas(64) std::array<uint8_t, JK_WINDOW_SIZE> window{};
+        runWindow(window.data(), "ram", work, [JKWindowDevice new]);
+        std::fprintf(stderr, "RGFXPASS\n");
+        return 0;
+    }
+    require(std::atoi(mode) > 2, "中断管道");
+    Notifications notifications{std::atoi(mode)};
+    std::array<uint64_t, 8> layout{};
+    transfer(layout.data(), sizeof(layout), false);
+    const auto [length, submit, complete, submitSize, completeSize, input, output, seed] = layout;
+    constexpr uint64_t base = RGFX_CONTEXT_ALLOCATIONS_OFFSET;
+    struct stat st{};
+    require(fstat(STDIN_FILENO, &st) == 0 && length == static_cast<uint64_t>(st.st_size) &&
+                submit == base + JK_SUBMIT && complete == base + JK_COMPLETE && submitSize == 32768 &&
+                completeSize == 16384 && input == base + JK_UPLOAD && output == base + JK_DOWNLOAD &&
+                length == base + JK_WINDOW_SIZE && seed && seed <= 255,
+            "共享区布局");
+    auto *p = static_cast<uint8_t *>(
+        mmap(nullptr, length, PROT_READ | PROT_WRITE, MAP_SHARED, STDIN_FILENO, 0));
+    require(p != MAP_FAILED, "共享区映射");
+    Connection connection;
+    Profile profile{};
+    transfer(&profile, sizeof(profile), false);
+    runQueue(connection, notifications, p + base, static_cast<uint8_t>(seed), profile, work, [JKWindowDevice new]);
+    require(munmap(p, length) == 0, "共享区释放");
+    std::fprintf(stderr, "RGFXPASS\n");
+    return 0;
+}
+}

@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import plistlib
 import re
 import shlex
 import stat
@@ -28,8 +29,17 @@ from tahoe_ssh import command, guest_info, session
 
 REV = "d06718de7bf23fa45668bd84c056a1ec6045c893"
 UPSTREAM = ROOT / "reims-vgpu"
-WRAPPERS = ("Queue.mm", "BundleCheck.m", "Makefile", "WindowTransport.hpp")
+WRAPPERS = (
+    "Queue.mm",
+    "Device.mm",
+    "JKMetalSession.h",
+    "JKWindow.plist",
+    "BundleCheck.m",
+    "Makefile",
+    "WindowTransport.hpp",
+)
 MAPPING = ROOT / "guest-macos/kernel/JKVgpuBridge"
+ACCEL_HEADER = MAPPING.parent / "JKVgpuAccelerator/Accelerator.h"
 MAPPED_HEADERS = ("Window.h", "MappedWindow.h")
 HEADERS = (
     "UserClientABI",
@@ -68,6 +78,7 @@ def archive(path):
             tar.add(ROOT / "guest-metal" / name, "guest/bundle/" + dest, recursive=False)
         for name in MAPPED_HEADERS:
             tar.add(MAPPING / name, "guest/bundle/" + name, recursive=False)
+        tar.add(ACCEL_HEADER, "guest/bundle/Accelerator.h", recursive=False)
         check(all(m.isfile() or m.isdir() for m in tar.getmembers()), "构建包中出现意外文件类型")
 
 
@@ -117,14 +128,33 @@ def validate(run, mode="process"):
     else:
         lines = log.read_text(encoding="utf8").splitlines()
         check(
-            mode in ("ram", "iokit") and lines.count(f"METAL_WINDOW mode={mode} bytes=393216") == 1,
+            mode in ("ram", "iokit", "accelerator")
+            and lines.count(f"METAL_WINDOW mode={mode} bytes=393216") == 1,
             "所用窗口不符",
         )
-        check(("IOKit ABI=1 bytes=393216" in lines) == (mode == "iokit"), "IOKit 映射释放状态不符")
+        check(("IOKit ABI=1 bytes=393216" in lines) == (mode != "ram"), "IOKit 映射释放状态不符")
+    accelerator = None
+    if mode == "accelerator":
+        accelerator = counters(log, "METAL_ACCELERATOR")
+        check(
+            accelerator["type"] == 0x4A4B0001
+            and accelerator["entry"] != accelerator["parent"]
+            and min(accelerator["entry"], accelerator["parent"]) > 0,
+            "加速器端口来源错误",
+        )
     app = counters(log, "METAL_QUEUE")
     irq = counters(log, "METAL_IRQ")
     service = counters(log, "METAL_SERVICE")
     remote = counters(run / "host.log", "RGFX07")
+    caps = counters(log, "METAL_CAPS")
+    check(caps == counters(run / "host.log", "RGFX07_DEVICE"), "客体与宿主设备能力头不符")
+    api = counters(log, "METAL_DEVICE")
+    lines = log.read_text(encoding="utf8").splitlines()
+    names = [s.removeprefix("METAL_NAME ") for s in lines if s.startswith("METAL_NAME ")]
+    hashes = [
+        s.removeprefix("METAL_PROFILE sha256=") for s in lines if s.startswith("METAL_PROFILE ")
+    ]
+    check(len(names) == len(hashes) == 1, "设备名称或摘要缺失")
     rounds = ROUNDS
     textures = counters(log, "METAL_TEXTURE")
     state = counters(log, "METAL_PIPELINE")
@@ -195,6 +225,8 @@ def validate(run, mode="process"):
         "host": remote,
         "texture": textures,
         "pipeline": pipeline,
+        "accelerator": accelerator,
+        "metal_device": {"device": api, "name": names[0], "caps": caps, "sha256": hashes[0]},
     }
 
 
@@ -221,6 +253,8 @@ def build(ssh, sftp, base, folder):
     for name in [
         "metal-queue",
         "bundle-check",
+        "JKWindow.bundle/Contents/Info.plist",
+        "JKWindow.bundle/Contents/MacOS/JKWindow",
         "Reims.bundle/Contents/Info.plist",
         "Reims.bundle/Contents/MacOS/reims-graphics",
     ]:
@@ -235,6 +269,20 @@ def build(ssh, sftp, base, folder):
     sftp.chmod(out + "vgpu-guest", 0o700)
     check(sha(out + "vgpu-guest") == digest(exe), "设备服务摘要不符")
     binaries["vgpu-guest"] = digest(exe)
+    symbols = command(ssh, ["/usr/bin/xcrun", "nm", out + "metal-queue"])
+    check(
+        b"Rgfx" not in symbols and b"_IOServiceOpen" not in symbols,
+        "Metal 测试应用仍直接依赖设备实现",
+    )
+    symbols = command(
+        ssh, ["/usr/bin/xcrun", "nm", out + "JKWindow.bundle/Contents/MacOS/JKWindow"]
+    )
+    for symbol in (
+        b"_OBJC_CLASS_$_JKWindowDevice",
+        b"_OBJC_CLASS_$_RgfxCommandQueue",
+        b"_IOServiceOpen",
+    ):
+        check(symbol in symbols, f"独立设备插件缺少 {symbol.decode()}")
     plugin = json.loads(command(ssh, [out + "bundle-check", out + "Reims.bundle"]))
     check(
         plugin["class"] == "RgfxMetalDevice"
@@ -249,8 +297,8 @@ def build(ssh, sftp, base, folder):
 def run_queue(ssh, folder, exe, mode, seed=None, window_check=None):
     command_mode = "--metal-queue" if mode == "process" else f"--{mode}-window"
     if window_check:
-        check(mode == "iokit", "显示验收要求真实 IOKit 窗口")
-        command_mode = "--iokit-present"
+        check(mode in ("iokit", "accelerator"), "显示验收要求真实 IOKit 窗口")
+        command_mode = f"--{mode}-present"
     reply = bytearray()
     stats = exchange(
         ssh,
@@ -262,8 +310,12 @@ def run_queue(ssh, folder, exe, mode, seed=None, window_check=None):
         reply=reply,
         on_line=window_check.observe if window_check else None,
     )
-    stats.update(verify_reply(reply, stats["seed"], textures=TEXTURE_FRAMES))
+    stats.update(verify_reply(reply, stats["seed"], textures=TEXTURE_FRAMES, with_device=True))
     queue = validate(folder, mode)
+    check(
+        all(stats["profile"][k] == v for k, v in queue["metal_device"].items()),
+        "Metal API 的设备名称、线程规模、能力表或摘要与宿主返回数据不同",
+    )
     check(stats["pipeline"] == queue["pipeline"], "回传管线反射与宿主日志不同")
     hashes = re.findall(
         r"^METAL_IOSURFACE sha256=([0-9a-f]{64})$",
@@ -298,8 +350,44 @@ def check_missing_driver(ssh, native):
     }
 
 
-def exercise(ssh, cfg, *, iokit=False, display=None):
+def check_accelerator(ssh, native):
+    rows = command(ssh, ["/usr/sbin/ioreg", "-r", "-c", "JKVgpuAccelerator", "-d", "1"])
+    if rows.strip():
+        return {"attached": True, "tested_missing": False}
+    inp, out, err = ssh.exec_command(shlex.join([native, "--accelerator-window"]), timeout=15)
+    inp.close()
+    data = out.read()
+    message = err.read().decode(errors="replace").strip()
+    rc = out.channel.recv_exit_status()
+    check(
+        rc == 3 and not data and message == "JKVgpuAccelerator 未附加",
+        "加速器缺失时不应发出命令或退回普通桥接窗口",
+    )
+    return {
+        "attached": False,
+        "tested_missing": True,
+        "return_code": rc,
+        "sent": len(data),
+        "message": message,
+    }
+
+
+def console_ready(ssh):
+    root = plistlib.loads(command(ssh, ["/usr/sbin/ioreg", "-a", "-l", "-d", "1"]))
+    seats = [
+        seat
+        for seat in root.get("IOConsoleUsers", [])
+        if seat.get("kCGSSessionOnConsoleKey") and seat.get("kCGSessionLoginDoneKey")
+    ]
+    check(len(seats) == 1, "没有唯一的已登录桌面，不能检查屏幕输出")
+    check(not seats[0].get("CGSSessionScreenIsLocked"), "Tahoe 桌面已锁屏，屏幕输出测试不能开始")
+    return {"logged_in": True, "locked": False}
+
+
+def exercise(ssh, cfg, *, iokit=False, display=None, accelerator=False):
     check(not display or iokit, "桌面显示验收要求 IOKit 驱动")
+    if display:
+        console_ready(ssh)
     folder = CACHE / datetime.now().strftime("tahoe-metal-%Y%m%d-%H%M%S-%f")
     folder.mkdir()
     print(folder, flush=True)
@@ -318,6 +406,7 @@ def exercise(ssh, cfg, *, iokit=False, display=None):
         "host_sha256": digest(HOST),
         "sources": {name: digest(ROOT / "guest-metal" / name) for name in WRAPPERS},
         "window_headers": {name: digest(MAPPING / name) for name in MAPPED_HEADERS},
+        "accelerator_header": digest(ACCEL_HEADER),
     }
     base = (
         command(ssh, ["/usr/bin/mktemp", "-d", "/private/tmp/vgpu-metal-XXXXXXXX"]).decode().strip()
@@ -336,16 +425,26 @@ def exercise(ssh, cfg, *, iokit=False, display=None):
                 not iokit or report["driver_preflight"]["registered"],
                 "需要已注册的 JKVgpuBridge 服务",
             )
-            for mode in ("ram", "iokit") if iokit else ("ram",):
+            modes = ["ram"]
+            if iokit:
+                modes.append("iokit")
+                report["accelerator_preflight"] = check_accelerator(ssh, native)
+                if report["accelerator_preflight"]["attached"]:
+                    modes.append("accelerator")
+            check(not accelerator or "accelerator" in modes, "要求 JKVgpuAccelerator 已附加")
+            for mode in modes:
                 location = folder / ("window-" + mode)
                 seed = report["transport"]["seed"]
-                if mode == "iokit" and display:
+                if mode == modes[-1] and display:
                     from vm_screen import WindowCheck, screen
 
+                    report["console_before"] = console_ready(ssh)
                     with screen(*display) as capture:
                         trial = WindowCheck(capture, seed)
                         transport, window = run_queue(ssh, location, native, mode, seed, trial)
                         report["presentation"] = trial.result()
+                        report["presentation_mode"] = mode
+                    report["console_after"] = console_ready(ssh)
                 else:
                     transport, window = run_queue(ssh, location, native, mode, seed)
                 compare(report["transport"], transport)
@@ -368,15 +467,22 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--user", required=True)
     parser.add_argument("--host-key", required=True)
+    parser.add_argument("--accelerator", action="store_true", help="要求第四条加速器路径通过")
     parser.add_argument("--present", action="store_true", help="在 IOKit 路径额外核验桌面实际显示")
     parser.add_argument(
         "--iokit", action="store_true", help="额外要求 IOKit 驱动窗口通过原生 Metal 回调验收"
     )
     options = parser.parse_args()
     check(sys.stdin.isatty(), "请在终端中输入测试机本地密码")
-    check(not options.present or options.iokit, "显示验收需要 --iokit")
+    check(not options.present or options.iokit or options.accelerator, "显示验收需要驱动")
     config = preflight(require_media=False)
     login = getpass.getpass("Tahoe local account: ") if options.present else None
     with session(config, options.user, options.host_key, login=login) as client:
         display = (options.user, login) if options.present else None
-        exercise(client, config, iokit=options.iokit, display=display)
+        exercise(
+            client,
+            config,
+            iokit=options.iokit or options.accelerator,
+            display=display,
+            accelerator=options.accelerator,
+        )

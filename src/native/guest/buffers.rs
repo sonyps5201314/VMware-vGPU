@@ -110,6 +110,47 @@ fn validate_blit(pool: &Pool, seq: u64, data: &[u8]) -> Result<()> {
 }
 
 impl Native {
+    fn write_device_info(&self, out: &mut impl Write) -> Result<()> {
+        // 设备创建时写入的只读能力页，位于完成环末端和第一个分配区之间。
+        const _: () = assert!(
+            RGFX_DEVICE_INFO_OFFSET + size_of::<RgfxDeviceInfo>() as u64 <= RGFX_ALLOCATIONS_OFFSET
+        );
+        let reg = |at: u32| unsafe { (self.read)(self.device, at.into()) };
+        let version = reg(RGFX_REG_VERSION);
+        let features =
+            u64::from(reg(RGFX_REG_FEATURES_LO)) | u64::from(reg(RGFX_REG_FEATURES_HI)) << 32;
+        let info = unsafe {
+            self.base
+                .add(RGFX_DEVICE_INFO_OFFSET as usize)
+                .cast::<RgfxDeviceInfo>()
+                .read_unaligned()
+        };
+        if version != RGFX_VERSION
+            || info.version != RGFX_DEVICE_INFO_VERSION
+            || info.name_len == 0
+            || info.name_len as usize > RGFX_DEVICE_NAME_LEN
+            || info.architecture_name_len as usize > RGFX_DEVICE_ARCHITECTURE_NAME_LEN
+            || info.family_count as usize > RGFX_DEVICE_INFO_FAMILIES
+            || info.feature_set_count as usize > RGFX_DEVICE_INFO_FEATURE_SETS
+            || info.format_count as usize > RGFX_DEVICE_INFO_FORMATS
+        {
+            return Err(format!(
+                "设备信息无效 wire={version} info={} name={} formats={}",
+                info.version, info.name_len, info.format_count
+            )
+            .into());
+        }
+        eprintln!(
+            "RGFX07_DEVICE version={version} info={} name_bytes={} formats={} families={} features={features}",
+            info.version, info.name_len, info.format_count, info.family_count
+        );
+        out.write_all(&RGFX_MAGIC.to_le_bytes())?;
+        out.write_all(&version.to_le_bytes())?;
+        out.write_all(&features.to_le_bytes())?;
+        out.write_all(info.as_bytes())?;
+        Ok(())
+    }
+
     fn register_buffer(&mut self, id: u64, offset: u64, fresh: bool) -> Result<()> {
         if fresh {
             let grant = RgfxBlockGrant {
@@ -188,6 +229,7 @@ impl Native {
         let mut textures = 0;
         let mut libraries = 0;
         let mut pipelines = 0;
+        let mut queried = false;
         let mut gpu_ns = 0;
         let mut ring = self.setup_queue(0)?;
         out.write_all(&[seed])?;
@@ -205,6 +247,10 @@ impl Native {
             let mut data = vec![0; len];
             input.read_exact(&mut data)?;
             match (op, len) {
+                (7, 0) if metal && !queried && ring.seq == 0 && objects.empty() => {
+                    self.write_device_info(out)?;
+                    queried = true;
+                }
                 (1, 4) if !metal => {
                     let size = u32::from_le_bytes(data[..4].try_into()?);
                     let (id, offset, fresh) = pool.allocate(u64::from(size))?;

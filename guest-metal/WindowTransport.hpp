@@ -256,11 +256,13 @@ class WindowTransport {
         worker = std::thread(&WindowTransport::service, this);
     }
 
-    uint8_t start() {
+    uint8_t start(void *profile, size_t size) {
         uint8_t seed = 0;
         sendBytes("RGFX07\n", 7);
         receive(&seed, 1);
         ensure(seed != 0, "种子");
+        request(7, nullptr, 0);
+        receive(profile, size);
         return seed;
     }
 

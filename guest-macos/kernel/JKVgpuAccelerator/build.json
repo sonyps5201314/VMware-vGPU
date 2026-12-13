@@ -1,0 +1,8 @@
+{
+  "version": "1.0.0",
+  "uuid": "233243CB-BD7F-361C-8591-D74F189482E5",
+  "sha256": {
+    "Contents/Info.plist": "a2b48d98b7fd129323f49b0871c7d24f11fa4979feb8c304c70f1a915ad7ad99",
+    "Contents/MacOS/JKVgpuAccelerator": "2a2ed89821baa3bd79b63b7fc3c3989848758291b0af328d12d09ad8bccb3a03"
+  }
+}

@@ -128,6 +128,8 @@ pub fn serve(
     host.write_all(b"RGFX07\n")?;
     let mut seed = [0];
     host.read_exact(&mut seed)?;
+    let mut caps = vec![0; 16 + size_of::<RgfxDeviceInfo>()];
+    request(&mut host, 7, &[], &mut caps)?;
     let layout = [
         SIZE as u64,
         SUBMIT.0,
@@ -139,6 +141,7 @@ pub fn serve(
         u64::from(seed[0]),
     ];
     client.write_all(layout.as_bytes())?;
+    client.write_all(&caps)?;
     let Event::Control(msg) = next(&mut client)? else {
         return Err(Error::other("缺少队列创建"));
     };
