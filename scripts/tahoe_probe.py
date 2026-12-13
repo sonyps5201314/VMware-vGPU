@@ -87,13 +87,16 @@ def check_rejected_source():
         try:
             line = p.stdout.readline().decode().strip()
             check(line.startswith("LISTEN 127.0.0.1:"), "本机监听失败")
-            with socket.create_connection(("127.0.0.1",int(line.rsplit(":",1)[1])),timeout=3) as s:
-                try:
-                    s.sendall(b"RGFX03\n")
-                    check(not s.recv(1), "错误来源取得了测试种子")
-                except ConnectionResetError:
-                    pass
-            check(p.poll() is None, "错误来源消耗了监听机会")
+            endpoint = ("127.0.0.1", int(line.rsplit(":", 1)[1]))
+            for _ in range(2):
+                with socket.create_connection(endpoint, timeout=3) as s:
+                    check(s.getsockname()[0] == "127.0.0.1", "意外的回环来源")
+                    try:
+                        s.sendall(b"RGFX03\n")
+                        check(not s.recv(1), "错误来源取得了测试种子")
+                    except (ConnectionResetError, ConnectionAbortedError):
+                        pass
+                check(p.poll() is None, "错误来源消耗了监听机会")
         finally:
             if p.poll() is None:
                 p.terminate()
