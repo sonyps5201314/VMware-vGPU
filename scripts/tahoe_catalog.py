@@ -148,21 +148,30 @@ def wait_node(g, mode):
 
 
 def validate_access(report, entry, mode):
+    def unsigned(obj, keys):
+        return all(type(obj.get(k)) is int and 0 <= obj[k] < 2**32 for k in keys)
+
     check(
-        report.get("version") == 1
+        unsigned(report, ("version", "mode", "events", "dropped", "pending", "pipe_attempts"))
+        and report["version"] == 1
         and report["mode"] == mode
+        and type(report.get("entry")) is int
         and report["entry"] == entry
+        and isinstance(report.get("rows"), list)
         and len(report["rows"]) <= 128,
         "目录请求记录版本或设备归属不符",
     )
     total, pipes, previous = 0, 0, 0
     unique = set()
     for row in report["rows"]:
+        check(unsigned(row, ("pid", "kind", "key", "result", "first", "count")), "目录记录字段错误")
         key = tuple(row[k] for k in ("pid", "kind", "key", "result"))
         check(
             key not in unique
             and row["kind"] in (1, 2)
+            and (row["kind"] == 1 or (1 <= row["key"] <= 6 and row["result"] in (0, 1)))
             and 0 < row["count"] <= report["events"]
+            and row["first"] <= total + 1
             and previous < row["first"] <= report["events"],
             "目录请求的种类、顺序或计数不符",
         )

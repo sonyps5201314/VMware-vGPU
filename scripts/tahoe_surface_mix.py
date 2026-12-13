@@ -16,6 +16,7 @@ from client_test import HOST
 from PIL import Image
 from prepare_tahoe import CACHE, ROOT, check, digest
 from tahoe_catalog import backend, exposed, publication
+from tahoe_display_pipe import DisplayStudy, verify_study
 from tahoe_driver import Guest, driver_config, exclusive, staging, write
 from tahoe_launchd import activation, verify_process
 from tahoe_metal import console_ready, counters
@@ -378,6 +379,8 @@ def verify(folder):
         "GPU 提交、回读或资源回收不符",
     )
     result.update(app=app, host=stats, service=svc)
+    if run.get("probe_display"):
+        result["display_study"] = verify_study(run, folder, result)
     return result
 
 
@@ -439,7 +442,8 @@ def playback(g, s, app, folder, info, capture, renew, monitor):
     check(info.get("rc") == 0 and len(info["frames"]) == FRAMES, "合成应用未完成")
 
 
-def run(g, s, cfg, folder, source, *, gpu_producer=True):
+def run(g, s, cfg, folder, source, *, gpu_producer=True, probe_display=False):
+    check(gpu_producer or not probe_display, "显示管线核验需要两个独立 GPU 客户端")
     _, bundle, _, target, _ = driver_config("catalog")
     driver = g.observe(s, "JKVgpuCatalog", bundle, target)
     node = g.registry("JKVgpuMetal")
@@ -458,6 +462,7 @@ def run(g, s, cfg, folder, source, *, gpu_producer=True):
         "vmx": cfg["vmx_pids"],
         "driver": driver,
         "gpu_producer": gpu_producer,
+        "probe_display": probe_display,
         "backend": node,
         "host_binary_sha256": digest(HOST),
         "revision": subprocess.check_output(
@@ -469,6 +474,7 @@ def run(g, s, cfg, folder, source, *, gpu_producer=True):
         with staging(g.ssh, s) as root:
             prepare(g, s, root, source, info, service=True, folder=folder)
             app, info["applications"] = compile_app(g, s, root, folder, gpu_producer)
+            study = DisplayStudy(g, s, root, folder, info) if probe_display else None
             with (
                 screen(g.ssh.get_transport().get_username(), g.login) as capture,
                 activation(g, s, root, cfg, node, info, 4) as control,
@@ -476,10 +482,16 @@ def run(g, s, cfg, folder, source, *, gpu_producer=True):
                 backend(
                     g, cfg, root, node, folder, info, slots=4, foreground=True, control=control
                 ) as monitor,
-                publication(g, root, "serve-display", info) as (_, renew),
+                publication(g, root, "serve-display", info, observe=True) as (entry, renew, read),
             ):
                 verify_process(g, info)
+                if study:
+                    study.before_render(capture, renew, read)
                 playback(g, s, app, folder, info, capture, renew, monitor)
+                if study:
+                    study.after_render(entry, capture, renew, read)
+            if study:
+                study.finish()
     finally:
         for key in ("host", "provider"):
             original = folder / (key + ".log")
@@ -506,7 +518,11 @@ if __name__ == "__main__":
     parser.add_argument("--user")
     parser.add_argument("--host-key")
     parser.add_argument("--build", help="复用 artifacts 下已验证的系统服务构建")
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--probe-display", action="store_true", help="在专用测试机切换和恢复主屏模式，核验访问记录"
+    )
+    mode.add_argument(
         "--cpu-producer", action="store_true", help="改用 CPU 生成两张图层，合成仍由 GPU 完成"
     )
     args = parser.parse_args()
@@ -528,7 +544,13 @@ if __name__ == "__main__":
             ssh.open_sftp() as s,
         ):
             result = run(
-                Guest(ssh, login), s, cfg, folder, source, gpu_producer=not args.cpu_producer
+                Guest(ssh, login),
+                s,
+                cfg,
+                folder,
+                source,
+                gpu_producer=not args.cpu_producer,
+                probe_display=args.probe_display,
             )
         write(folder / "verified.json", result)
     print(json.dumps(result, ensure_ascii=False, indent=2))
