@@ -1,0 +1,260 @@
+{
+  "boot": "0C6F2BC2-EFB6-4CF5-A0BA-B9C2AFE36B5C",
+  "ws": "203",
+  "guest": {
+    "ProductName": "macOS",
+    "ProductVersion": "26.7.3",
+    "BuildVersion": "25G342",
+    "arch": "x86_64"
+  },
+  "console": {
+    "logged_in": true,
+    "locked": false
+  },
+  "vmx": [
+    33612
+  ],
+  "driver": {
+    "boot": "0C6F2BC2-EFB6-4CF5-A0BA-B9C2AFE36B5C",
+    "disk": "0DC9D540-6B2D-3311-BBE2-AB37D4A40F02",
+    "package": {
+      "version": "1.2.0",
+      "uuid": "0DC9D540-6B2D-3311-BBE2-AB37D4A40F02",
+      "sha256": {
+        "Contents/Info.plist": "178f6908bc9749e3b7cc0e7e38da4a32973ec876a43c3f9c9f8496e3cd53d4a0",
+        "Contents/MacOS/JKVgpuCatalog": "a05951add27b4afa9e68b1b137d503f1783669b68f8e1525c6092a58fcc6692b"
+      }
+    },
+    "aux": "0DC9D540-6B2D-3311-BBE2-AB37D4A40F02",
+    "loaded": "0DC9D540-6B2D-3311-BBE2-AB37D4A40F02"
+  },
+  "backend": {
+    "class": "JKVgpuMetal",
+    "entry": 4294968515,
+    "parent": 4294968502,
+    "abi": 1,
+    "window": 393216
+  },
+  "host_binary_sha256": "ef10756737ca2462d4f23326613366f74599e2548242272e36993a5ef98e2277",
+  "revision": "0b572de8a0d777fcdd4cb75ed0d7b7b169d814c2",
+  "clean_checkout": true,
+  "build": {
+    "reims": "d06718de7bf23fa45668bd84c056a1ec6045c893",
+    "log_sha256": "ab6f7f0587d75e240e59916c0f7a28f2d12d00c69cc51d715cba8d58dd9ec982",
+    "archive_sha256": "fdcf9febe09d48c93c83f47a58d581c12a89cd071a71e3a20f3e8a3731b6b936"
+  },
+  "binaries": {
+    "gpu-provider": "4b39f6e9a4b1ef57bd42aa9994dcb9ef2af0643ffe6195151470ba6e40bf1728",
+    "JKIOGPU.bundle/Contents/Info.plist": "b95577074738cb1393697bcec5634f3fa75256d269bdebf194716ed3837e9ecd",
+    "JKIOGPU.bundle/Contents/MacOS/JKIOGPU": "bbdfc3680fade9ea50025c2ba3cd59c62a072dacb792ca8286c9fe454ef99e18"
+  },
+  "sources": {
+    "CatalogControl.c": "f5c294075010e1c2fde83153bd562763787c42e2a3a236aad5a945e793bccf23",
+    "Catalog.h": "be4b6252759ade943db438728e94d15e3d35ffcf6cff11359bfce2ee00843107"
+  },
+  "signed": {
+    "Contents/Info.plist": "b95577074738cb1393697bcec5634f3fa75256d269bdebf194716ed3837e9ecd",
+    "Contents/MacOS/JKIOGPU": "f69e942935169047686c3a4253587d3650c55f571e8d69691125680674333984",
+    "Contents/_CodeSignature/CodeResources": "6686de10a28a2fe11b36cbb86dcbacc827cfc4ea116b4dabf1845e5aee629e9b"
+  },
+  "applications": {
+    "SurfaceMix": {
+      "src": "8c1a262b984fdfe4fb76ad3d18b73661709295d194fd4462d58b841943c9f7b9",
+      "exe": "c03d471f932f8d20c625dbaa6e1b7e95e948ce04160caa82ff86860d3c9d13f8",
+      "dependencies": [
+        "\t/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation (compatibility version 300.0.0, current version 5026.5.4)",
+        "\t/System/Library/Frameworks/IOSurface.framework/Versions/A/IOSurface (compatibility version 1.0.0, current version 1.0.0)",
+        "\t/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit (compatibility version 45.0.0, current version 2685.60.104)",
+        "\t/System/Library/Frameworks/Metal.framework/Versions/A/Metal (compatibility version 1.0.0, current version 373.2.0)",
+        "\t/System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore (compatibility version 1.2.0, current version 1195.14.4)",
+        "\t/usr/lib/libobjc.A.dylib (compatibility version 1.0.0, current version 228.0.0)",
+        "\t/usr/lib/libc++.1.dylib (compatibility version 1.0.0, current version 2100.43.0)",
+        "\t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)",
+        "\t/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation (compatibility version 150.0.0, current version 5026.5.4)"
+      ]
+    },
+    "SurfaceProducer": {
+      "src": "cdc56c42c76445cc6396c86628c49d90bb54dd6acf23c1d476c1841196807e23",
+      "exe": "c3957199ba09d58e9fcabff1b5f1b475b743c02a099a89ae4c25fb9e05c4abfd",
+      "dependencies": [
+        "\t/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation (compatibility version 300.0.0, current version 5026.5.4)",
+        "\t/System/Library/Frameworks/IOSurface.framework/Versions/A/IOSurface (compatibility version 1.0.0, current version 1.0.0)",
+        "\t/usr/lib/libobjc.A.dylib (compatibility version 1.0.0, current version 228.0.0)",
+        "\t/usr/lib/libc++.1.dylib (compatibility version 1.0.0, current version 2100.43.0)",
+        "\t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)",
+        "\t/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation (compatibility version 150.0.0, current version 5026.5.4)"
+      ]
+    }
+  },
+  "launchd": {
+    "label": "local.jk.JKVgpuService",
+    "owner": 501,
+    "display_uid": 88,
+    "sockets": {
+      "Graphics": {
+        "path": "/Library/Application Support/local.jk.JKVgpuService/gpu-1000004c3.sock",
+        "mode": 384,
+        "acl": [
+          " 0: user:_windowserver allow read,write",
+          " 1: user:jk allow read,write"
+        ]
+      },
+      "Control": {
+        "path": "/Library/Application Support/local.jk.JKVgpuService/control.sock",
+        "mode": 384,
+        "acl": [
+          " 0: user:jk allow read,write"
+        ]
+      }
+    },
+    "spec": {
+      "Label": "local.jk.JKVgpuService",
+      "ProgramArguments": [
+        "/Library/Application Support/local.jk.JKVgpuService/gpu-provider",
+        "192.168.31.139",
+        "192.168.31.1",
+        "4",
+        "--launchd"
+      ],
+      "UserName": "jk",
+      "Umask": 63,
+      "ProcessType": "Interactive",
+      "Sockets": {
+        "Graphics": {
+          "SockPathName": "/Library/Application Support/local.jk.JKVgpuService/gpu-1000004c3.sock",
+          "SockType": "stream",
+          "SockPathMode": 384
+        },
+        "Control": {
+          "SockPathName": "/Library/Application Support/local.jk.JKVgpuService/control.sock",
+          "SockType": "stream",
+          "SockPathMode": 384
+        }
+      }
+    },
+    "process": {
+      "pid": 13519,
+      "owner": 501,
+      "display": 88
+    },
+    "verified": {
+      "pid": 13519,
+      "parent": 1,
+      "uid": 501,
+      "executable": "/Library/Application Support/local.jk.JKVgpuService/gpu-provider"
+    },
+    "removed": true
+  },
+  "ready": {
+    "pid": 13519,
+    "entry": 4294968515,
+    "type": 1246429185,
+    "abi": 1,
+    "bytes": 393216,
+    "stride": 98304,
+    "slots": 4
+  },
+  "windows_pid": 36916,
+  "lease": {
+    "pid": 13523,
+    "mode": 1246433284
+  },
+  "node": {
+    "IOObjectClass": "JKVgpuPublished",
+    "IORegistryEntryID": 4294970888,
+    "IOProviderClass": "JKVgpuMetal",
+    "JKPublicationMode": 1246433284,
+    "IOMatchCategory": "IOAccelerator",
+    "MetalPluginName": "JKIOGPU",
+    "MetalPluginClassName": "JKIOGPUDevice",
+    "JKWindowABI": 1,
+    "JKWindowSize": 393216
+  },
+  "frames": [
+    {
+      "index": 0,
+      "position": [
+        776,
+        479,
+        511,
+        317
+      ],
+      "screen": [
+        2063,
+        1334
+      ],
+      "sha256": "1d6e5d1ffdc189cb0b808cf0b2569e564bc97551e8b9505458670e8b2ae6f816"
+    },
+    {
+      "index": 1,
+      "position": [
+        776,
+        479,
+        511,
+        317
+      ],
+      "screen": [
+        2063,
+        1334
+      ],
+      "sha256": "8a9e8d931518bca83f51438a1e96b9b7642e1434639a4d3a69ad9e9f95bc24fc"
+    },
+    {
+      "index": 2,
+      "position": [
+        776,
+        479,
+        511,
+        317
+      ],
+      "screen": [
+        2063,
+        1334
+      ],
+      "sha256": "8a9e8d931518bca83f51438a1e96b9b7642e1434639a4d3a69ad9e9f95bc24fc"
+    },
+    {
+      "index": 3,
+      "position": [
+        776,
+        479,
+        511,
+        317
+      ],
+      "screen": [
+        2063,
+        1334
+      ],
+      "sha256": "16c4a511ada1bce51e42a3e888c82834d21f0d0f3685f700ddaa2fe7f936bcec"
+    },
+    {
+      "index": 4,
+      "position": [
+        776,
+        479,
+        511,
+        317
+      ],
+      "screen": [
+        2063,
+        1334
+      ],
+      "sha256": "c29e5c527d1b4badc70ce25361b752f35b70dde4574f84c5c270202c5a25a636"
+    }
+  ],
+  "rc": 0,
+  "error": "",
+  "client_sha256": "6527419532011217831d562165240b6619cd6a857b5e8e6706c9ae1dfc78f36f",
+  "withdrawn": true,
+  "host_sha256": "370f855cd6b309713e9abb463afd60fe14ef716fa600826dadc887476c5b1fab",
+  "provider_sha256": "36228a6de75920bf66f11c3bb0582e301b4b842673e38f2924b26d0e1ef7faef",
+  "stop": {
+    "sessions": 1,
+    "pings": 0
+  },
+  "removed": true,
+  "ws_after": "203",
+  "boot_after": "0C6F2BC2-EFB6-4CF5-A0BA-B9C2AFE36B5C",
+  "nodes": [],
+  "clients": []
+}

@@ -22,6 +22,16 @@ $config = Get-Content -LiteralPath '.\artifacts\cua-guest\connection.json' -Raw 
 - [从源码启动后按 Ctrl+C](evidence/2026-12-14/system-service/drain/provider.txt)时仍有一个活跃客户端，等其完成 3,716 次提交后正常回收，但外层 PowerShell 返回 1。[改为按 Q](evidence/2026-12-14/system-service/keyboard/provider.txt)实测在一个活跃客户端完成 11,071 次提交后正常退出，外层返回 0。
 - 第十个[冷快照](evidence/2026-12-14/system-service/cold/cold.json)在停服且客体关机后创建，冷启动后四个驱动均与磁盘及 AuxKC 一致。[复测](evidence/2026-12-14/system-service/cold/sessions.json)同时运行上游的提交、同步等待、异步完成回调和调度计时四项，共 8,917 次提交，再用另一个应用绘制三幅 1080p 图像。观察者收到了设备加入和移除通知。该快照保存驱动和客体环境，插件在启动服务时临时安装。
 
+## 2026-12-14 跨进程 IOSurface 图层输入
+
+[原生生产进程](guest-metal/SurfaceProducer.mm)用 [Apple 的 IOSurface XPC API](https://developer.apple.com/documentation/iosurface/iosurfacelookupfromxpcobject(_:)) 交付两张共享表面。独立的[应用](guest-metal/SurfaceMix.mm)通过系统默认 Metal 设备创建只读片元纹理，使用 MSL 在实体 GPU 上按透明度混合两个图层，最终呈现在客体桌面。客户端没有加载项目插件的代码。IOSurface 输入支持非多平面 BGRA8 和 BGRA8 sRGB，要求完整表面、着色器读取用途、每幅对齐后最多 16 MiB。插件按[读锁返回的修改序号](https://developer.apple.com/documentation/iosurface/iosurfacelock%28_%3A_%3A%29)更新副本，跳过未改变的表面。网络传输和副本依然存在。
+
+[干净提交 0b572de 的实测](evidence/2026-12-14/surface-mix/verified.json)中，生产者 PID 13528，合成应用 PID 13527。五幅 511×317 图像的 GPU 回读和 VIX 屏幕区域共 809,935 像素均匹配 CPU 参考。IOSurface 原始行距 2,112 字节，传输行距 2,048 字节，每行有效像素 2,044 字节。首帧上传两张，随后只改前景、保持不变、只改背景、只改前景，传输量依次为 1,298,432、649,216、0、649,216、649,216 字节。[后端](evidence/2026-12-14/surface-mix/host.txt)完成 5 次绘制，18 个对象全部回收。此处执行合成的是应用进程。WindowServer 仍有[平台库验证失败](evidence/2026-12-14/surface-mix/service/windowserver.json)。
+
+![两张 IOSurface 的透明度混合，取自 VIX 客体桌面](evidence/2026-12-14/surface-mix/1.png)
+
+可执行 `scripts/tahoe_surface_mix.py --verify evidence/2026-12-14/surface-mix` 离线重算，或用前台服务相同的账号和主机指纹参数执行实机测试，后者独占图形窗口。该版本的[四路启动和设备通知](evidence/2026-12-14/surface-mix/service/report.json)、[原版 01-primitive 三角形](evidence/2026-12-14/surface-mix/service/verification.json)、[桌面和同图复测](evidence/2026-12-14/surface-mix/regression/drawable.json)及[退出回归](evidence/2026-12-14/surface-mix/regression/queues.json)均已保留。
+
 ## 2026-12-14 系统服务与显示模式复测
 
 在 `64ce777` 的[系统服务记录](evidence/2026-12-14/launchd/stopped.json)中，提供程序 PID 10793 由 PID 1 启动，运行 UID 为 501。两个套接字的所有者均为 root，模式为 0600，并使用分开的访问控制列表。旧临时目录内没有私人端点。首次检查监听状态时 [SO_ACCEPTCONN 返回错误 42](evidence/2026-12-14/launchd/socket-failure.json)，改为核对类型、地址、对端账号和实际握手。已验证[中途断开和同槽位复用](evidence/2026-12-14/launchd/drain/provider.txt)。
