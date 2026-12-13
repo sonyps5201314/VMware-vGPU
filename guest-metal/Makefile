@@ -5,7 +5,7 @@ vgpu-metal-core: $(CORE_OBJ_ARCH) $(WRAP_OBJ_ARCH)
 
 vgpu-metal: build/metal-queue build/bundle-check build/Reims.bundle/Contents/MacOS/reims-graphics
 
-build/metal-queue: $(CORE_OBJ_ARCH) $(WRAP_OBJ_ARCH) Queue.mm
+build/metal-queue: $(CORE_OBJ_ARCH) $(WRAP_OBJ_ARCH) Queue.mm WindowTransport.hpp Window.h MappedWindow.h
 	$(CXX) -arch $(ARCH) $(CXXFLAGS) $(OBJCXXFLAGS) $(PROTOCOL_QUIET) \
 		$(CORE_OBJ_ARCH) $(WRAP_OBJ_ARCH) Queue.mm $(FRAMEWORKS) -framework CoreVideo -o $@
 

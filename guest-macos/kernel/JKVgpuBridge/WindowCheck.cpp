@@ -1,7 +1,5 @@
-#include "Window.h"
+#include "MappedWindow.h"
 #include "reims_graphics_wire.h"
-#include <CoreFoundation/CoreFoundation.h>
-#include <IOKit/IOKitLib.h>
 #include <array>
 #include <cstdio>
 #include <cstring>
@@ -42,37 +40,6 @@ bool layout(uint8_t *p) {
             return false;
     return true;
 }
-
-bool property(io_service_t service, CFStringRef key, int expected) {
-    CFTypeRef val = IORegistryEntryCreateCFProperty(service, key, kCFAllocatorDefault, 0);
-    if (!val)
-        return false;
-    int n = 0;
-    bool match = CFGetTypeID(val) == CFNumberGetTypeID() &&
-                 CFNumberGetValue(static_cast<CFNumberRef>(val), kCFNumberIntType, &n) && n == expected;
-    CFRelease(val);
-    return match;
-}
-
-bool connect(io_service_t service, bool gpu) {
-    io_connect_t handle = IO_OBJECT_NULL;
-    kern_return_t rc = IOServiceOpen(service, mach_task_self(), JK_CONNECTION, &handle);
-    if (rc != KERN_SUCCESS) {
-        std::fprintf(stderr, "IOServiceOpen 0x%x\n", rc);
-        return false;
-    }
-    mach_vm_address_t addr = 0;
-    mach_vm_size_t len = 0;
-    rc = IOConnectMapMemory64(handle, JK_WINDOW, mach_task_self(), &addr, &len, kIOMapAnywhere);
-    bool ok = rc == KERN_SUCCESS && len == JK_WINDOW_SIZE && layout(reinterpret_cast<uint8_t *>(addr));
-    if (ok && gpu)
-        ok = exerciseGPU(reinterpret_cast<uint8_t *>(addr), "iokit");
-    if (rc == KERN_SUCCESS)
-        ok = IOConnectUnmapMemory64(handle, JK_WINDOW, mach_task_self(), addr) == KERN_SUCCESS && ok;
-    else
-        std::fprintf(stderr, "IOConnectMapMemory64 0x%x\n", rc);
-    return IOServiceClose(handle) == KERN_SUCCESS && ok;
-}
 }
 
 int main(int argc, char **argv) {
@@ -90,16 +57,5 @@ int main(int argc, char **argv) {
     const bool gpu = argc == 2 && !std::strcmp(argv[1], "--gpu");
     if (argc != 1 && !gpu)
         return 2;
-    auto service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching(JK_SERVICE));
-    if (!service) {
-        std::fprintf(stderr, "JKVgpuBridge 未注册\n");
-        return 3;
-    }
-    const bool ok = property(service, CFSTR(JK_ABI_KEY), JK_ABI) &&
-                    property(service, CFSTR(JK_SIZE_KEY), JK_WINDOW_SIZE) && connect(service, gpu);
-    IOObjectRelease(service);
-    if (!ok)
-        return 4;
-    std::fprintf(stderr, "IOKit ABI=%d bytes=%d\n", JK_ABI, JK_WINDOW_SIZE);
-    return 0;
+    return jk::mappedWindow([&](uint8_t *p) { return layout(p) && (!gpu || exerciseGPU(p, "iokit")); });
 }

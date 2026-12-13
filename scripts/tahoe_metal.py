@@ -11,6 +11,7 @@ from datetime import datetime
 
 from client_test import HOST
 from guest_iso import verify_macho
+from metal_readback import compare, verify_reply
 from prepare_tahoe import CACHE, ROOT, check, digest
 from ssh_graphics import BIN, exchange
 from tahoe_probe import preflight
@@ -18,7 +19,9 @@ from tahoe_ssh import command, guest_info, session
 
 REV = "d06718de7bf23fa45668bd84c056a1ec6045c893"
 UPSTREAM = ROOT / "reims-vgpu"
-WRAPPERS = ("Queue.mm", "BundleCheck.m", "Makefile")
+WRAPPERS = ("Queue.mm", "BundleCheck.m", "Makefile", "WindowTransport.hpp")
+MAPPING = ROOT / "guest-macos/kernel/JKVgpuBridge"
+MAPPED_HEADERS = ("Window.h", "MappedWindow.h")
 HEADERS = (
     "UserClientABI",
     "DeviceName",
@@ -53,6 +56,8 @@ def archive(path):
         for name in WRAPPERS:
             dest = "vgpu.mk" if name == "Makefile" else name
             tar.add(ROOT / "guest-metal" / name, "guest/bundle/" + dest, recursive=False)
+        for name in MAPPED_HEADERS:
+            tar.add(MAPPING / name, "guest/bundle/" + name, recursive=False)
         check(all(m.isfile() or m.isdir() for m in tar.getmembers()), "构建包中出现意外文件类型")
 
 
@@ -94,10 +99,18 @@ def ring_bytes(size, lengths):
     return total
 
 
-def validate(run):
+def validate(run, mode="process"):
     log = run / "client.log"
-    pids = counters(log, "REIMS_PROCESSES")
-    check(pids["device"] != pids["client"], "进程未分离")
+    if mode == "process":
+        pids = counters(log, "REIMS_PROCESSES")
+        check(pids["device"] != pids["client"], "进程未分离")
+    else:
+        lines = log.read_text(encoding="utf8").splitlines()
+        check(
+            mode in ("ram", "iokit") and lines.count(f"METAL_WINDOW mode={mode} bytes=393216") == 1,
+            "所用窗口不符",
+        )
+        check(("IOKit ABI=1 bytes=393216" in lines) == (mode == "iokit"), "IOKit 映射释放状态不符")
     app = counters(log, "METAL_QUEUE")
     irq = counters(log, "METAL_IRQ")
     service = counters(log, "METAL_SERVICE")
@@ -190,7 +203,39 @@ def build(ssh, sftp, base, folder):
     return out + "vgpu-guest", binaries, plugin
 
 
-def exercise(ssh, cfg):
+def run_queue(ssh, folder, exe, mode, seed=None):
+    command_mode = "--metal-queue" if mode == "process" else f"--{mode}-window"
+    reply = bytearray()
+    stats = exchange(ssh, folder, exe, [], mode=command_mode, seed=seed, reply=reply)
+    stats.update(verify_reply(reply, stats["seed"]))
+    queue = validate(folder, mode)
+    check(stats["gpu_ns"] == queue["host"]["gpu_ns"], "从逐条完成事件重算的 GPU 时间不同")
+    return stats, queue
+
+
+def check_missing_driver(ssh, native):
+    registered = command(ssh, ["/usr/sbin/ioreg", "-r", "-c", "JKVgpuBridge", "-d", "1"])
+    if registered.strip():
+        return {"registered": True, "tested": False}
+    inp, out, err = ssh.exec_command(shlex.join([native, "--iokit-window"]), timeout=15)
+    inp.close()
+    data = out.read()
+    message = err.read().decode(errors="replace").strip()
+    rc = out.channel.recv_exit_status()
+    check(
+        rc == 3 and not data and message == "JKVgpuBridge 未注册",
+        "驱动缺失时客户端必须在发送命令前退出",
+    )
+    return {
+        "registered": False,
+        "tested": True,
+        "return_code": rc,
+        "message": message,
+        "sent": len(data),
+    }
+
+
+def exercise(ssh, cfg, *, iokit=False):
     folder = CACHE / datetime.now().strftime("tahoe-metal-%Y%m%d-%H%M%S-%f")
     folder.mkdir()
     print(folder, flush=True)
@@ -208,6 +253,7 @@ def exercise(ssh, cfg):
         .strip(),
         "host_sha256": digest(HOST),
         "sources": {name: digest(ROOT / "guest-metal" / name) for name in WRAPPERS},
+        "window_headers": {name: digest(MAPPING / name) for name in MAPPED_HEADERS},
     }
     base = (
         command(ssh, ["/usr/bin/mktemp", "-d", "/private/tmp/vgpu-metal-XXXXXXXX"]).decode().strip()
@@ -217,9 +263,23 @@ def exercise(ssh, cfg):
         try:
             exe, report["binaries"], report["plugin"] = build(ssh, sftp, base, folder)
             report["build_log_sha256"] = digest(folder / "make.log")
-            report["transport"] = exchange(ssh, folder / "queue", exe, [], mode="--metal-queue")
-            report["queue"] = validate(folder / "queue")
+            report["transport"], report["queue"] = run_queue(ssh, folder / "queue", exe, "process")
             print(report["queue"], flush=True)
+            report["windows"] = {}
+            native = exe.rsplit("/", 1)[0] + "/metal-queue"
+            report["driver_preflight"] = check_missing_driver(ssh, native)
+            check(
+                not iokit or report["driver_preflight"]["registered"],
+                "需要已注册的 JKVgpuBridge 服务",
+            )
+            for mode in ("ram", "iokit") if iokit else ("ram",):
+                location = folder / ("window-" + mode)
+                transport, window = run_queue(
+                    ssh, location, native, mode, report["transport"]["seed"]
+                )
+                compare(report["transport"], transport)
+                report["windows"][mode] = {"queue": window, "transport": transport}
+                print(mode, window, flush=True)
         finally:
             cleanup(sftp, base)
     check(preflight(require_media=False) == cfg, "测试期间网络、进程或磁盘链变化")
@@ -234,7 +294,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--user", required=True)
     parser.add_argument("--host-key", required=True)
+    parser.add_argument(
+        "--iokit", action="store_true", help="额外要求 IOKit 驱动窗口通过原生 Metal 回调验收"
+    )
     options = parser.parse_args()
     config = preflight(require_media=False)
     with session(config, options.user, options.host_key) as client:
-        exercise(client, config)
+        exercise(client, config, iokit=options.iokit)

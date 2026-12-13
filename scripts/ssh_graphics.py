@@ -1,5 +1,6 @@
 """用 SSH 的双向标准流连接 macOS 客体原生进程和 Windows Reims 宿主。"""
 
+import hashlib
 import json
 import os
 import plistlib
@@ -105,9 +106,12 @@ def aqua_check(ssh, sftp, base):
             sftp.rmdir(d)
 
 
-def exchange(ssh, folder, exe, args, capture=False, *, mode="--stdio"):
+def exchange(ssh, folder, exe, args, capture=False, *, mode="--stdio", seed=None, reply=None):
     folder.mkdir()
-    seed = secrets.randbelow(127) + 1
+    if seed is None:
+        seed = secrets.randbelow(127) + 1
+    check(1 <= seed <= 127, "无效的测试种子")
+    sent = hashlib.sha256()
     env = os.environ.copy()
     env.pop("VGPU_CAPTURE_DIR", None)
     if capture:
@@ -129,6 +133,7 @@ def exchange(ssh, folder, exe, args, capture=False, *, mode="--stdio"):
             n = 0
             try:
                 while chunk := chan.recv(65536):
+                    sent.update(chunk)
                     host.stdin.write(chunk)
                     host.stdin.flush()
                     n += len(chunk)
@@ -140,6 +145,8 @@ def exchange(ssh, folder, exe, args, capture=False, *, mode="--stdio"):
             n = 0
             while chunk := host.stdout.read1(65536):
                 chan.sendall(chunk)
+                if reply is not None:
+                    reply.extend(chunk)
                 n += len(chunk)
             return n
 
@@ -179,6 +186,7 @@ def exchange(ssh, folder, exe, args, capture=False, *, mode="--stdio"):
     return {
         "seed": seed,
         "guest_to_host": up_bytes,
+        "guest_to_host_sha256": sent.hexdigest(),
         "host_to_guest": down_bytes,
         "elapsed_sec": round(elapsed, 5),
         "client_log_sha256": digest(folder / "client.log"),

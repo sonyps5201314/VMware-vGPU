@@ -86,6 +86,7 @@ def driver_config(kind):
             "Module.c",
             "Info.plist",
             "Window.h",
+            "MappedWindow.h",
             "WindowCheck.cpp",
             "WindowGPU.cpp",
         )
@@ -310,13 +311,13 @@ def install(guest, sftp, source, name, bundle, target, observation):
     check(guest.package(sftp, path, name, bundle, installed=True) == target, "安装后校验未通过")
 
 
-def regression(ssh, cfg, facts, folder):
+def regression(ssh, cfg, facts, folder, *, iokit):
     import ssh_graphics
     import tahoe_metal
 
     results = {}
     for name, fn in [
-        ("metal", lambda: tahoe_metal.exercise(ssh, cfg)),
+        ("metal", lambda: tahoe_metal.exercise(ssh, cfg, iokit=iokit)),
         ("graphics", lambda: ssh_graphics.exercise(ssh, cfg, facts)),
     ]:
         path = fn() / "passed.json"
@@ -461,7 +462,9 @@ def main():
                             )
                             write(folder / "progress.json", report)
                     if opts.regress:
-                        report["regression"] = regression(ssh, cfg, facts, folder)
+                        report["regression"] = regression(
+                            ssh, cfg, facts, folder, iokit=name == BRIDGE
+                        )
                         state, after = snapshot(last)
                         check(state == "running" and after == obs, "验收期间驱动状态变化")
                     check(preflight(require_media=False) == cfg, "验收期间目标或快照链变化")

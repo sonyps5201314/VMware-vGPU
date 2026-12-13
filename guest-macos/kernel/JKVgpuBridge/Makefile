@@ -26,7 +26,7 @@ $(OUT)/Info.plist: Info.plist
 	@mkdir -p $(@D)
 	cp $< $@
 
-build/window-check: WindowCheck.cpp WindowGPU.cpp Window.h reims_graphics_wire.h Makefile
+build/window-check: WindowCheck.cpp WindowGPU.cpp MappedWindow.h Window.h reims_graphics_wire.h Makefile
 	@mkdir -p build
 	xcrun clang++ $(ARCH) -std=c++17 -Wall -Wextra -Werror WindowCheck.cpp WindowGPU.cpp -framework IOKit -framework CoreFoundation -o $@
 

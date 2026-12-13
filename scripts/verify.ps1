@@ -29,6 +29,7 @@ try {
     Invoke-VgpuCheck 'clippy' cargo @('clippy','--locked','--all-targets','--','-D','warnings')
     Invoke-VgpuCheck 'tests' cargo @('test','--locked','--all-targets')
     Invoke-VgpuCheck 'driver-state' python @('-X','utf8','scripts/test_driver_state.py')
+    Invoke-VgpuCheck 'metal-readback' python @('-X','utf8','scripts/test_metal_readback.py')
     Invoke-VgpuCheck 'guest-tests' cargo @('test','--locked','--manifest-path','guest-macos/Cargo.toml','--target-dir','target/guest')
     Invoke-VgpuCheck 'guest-clippy' cargo @('clippy','--locked','--manifest-path','guest-macos/Cargo.toml','--target-dir','target/guest','--all-targets','--','-D','warnings')
     Invoke-VgpuCheck 'release' cargo @('build','--locked','--release')

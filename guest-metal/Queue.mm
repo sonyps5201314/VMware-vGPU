@@ -7,6 +7,8 @@
 #include "RgfxReplyReader.hpp"
 #include "RgfxRingWriter.hpp"
 #include "RgfxSerializer.hpp"
+#include "MappedWindow.h"
+#include "WindowTransport.hpp"
 
 #include <array>
 #include <atomic>
@@ -45,8 +47,11 @@ void transfer(void *data, size_t n, bool sending) {
 
 struct Connection {
     std::mutex lock;
+    jk::WindowTransport *local = nullptr;
     uint64_t request(uint32_t length, const void *message = nullptr) {
         std::lock_guard<std::mutex> guard(lock);
+        if (local)
+            return local->requestLocal(length, message);
         transfer(&length, sizeof(length), true);
         if (!length)
             return 0;
@@ -81,9 +86,16 @@ struct Counters {
 struct Notifications {
     int fd;
     std::atomic<uint64_t> received{0};
+    jk::WindowTransport *local = nullptr;
 
     static RgfxCompletionThread::WaitResult wait(void *ctx, uint64_t last, uint64_t *now) {
         auto *self = static_cast<Notifications *>(ctx);
+        if (self->local) {
+            if (!self->local->wait(last, now))
+                return RgfxCompletionThread::kStop;
+            self->received.store(*now);
+            return RgfxCompletionThread::kWoke;
+        }
         uint8_t signals[128];
         ssize_t n = read(self->fd, signals, sizeof(signals));
         if (n < 0 && errno == EINTR)
@@ -169,28 +181,17 @@ void exercise(id<MTLCommandQueue> queue, id<MTLBuffer> src, id<MTLBuffer> dst, u
 }
 }
 
-int main(int argc, char **argv) {
-    alarm(90);
-    require(argc == 2 && std::atoi(argv[1]) > 2, "中断管道");
-    Notifications notifications{std::atoi(argv[1])};
-    std::array<uint64_t, 8> layout{};
-    transfer(layout.data(), sizeof(layout), false);
-    const auto [length, submit, complete, submitSize, completeSize, input, output, seed] = layout;
-    struct stat st{};
-    require(fstat(STDIN_FILENO, &st) == 0 && length == static_cast<uint64_t>(st.st_size) &&
-                submit == RGFX_CONTEXT_ALLOCATIONS_OFFSET && complete == submit + capacity &&
-                submitSize == 32768 && completeSize == 16384 && input == submit + 2 * capacity &&
-                output == input + 2 * capacity && length == output + 2 * capacity && seed &&
-                seed <= 255,
-            "共享区布局");
-    auto *p = static_cast<uint8_t *>(
-        mmap(nullptr, length, PROT_READ | PROT_WRITE, MAP_SHARED, STDIN_FILENO, 0));
-    require(p != MAP_FAILED, "共享区映射");
-    Connection connection;
+static void runQueue(Connection &connection, Notifications &notifications, uint8_t *window,
+                     uint8_t seed) {
+    constexpr uint64_t base = RGFX_CONTEXT_ALLOCATIONS_OFFSET;
+    constexpr uint64_t submit = base + JK_SUBMIT, complete = base + JK_COMPLETE;
+    constexpr uint64_t input = base + JK_UPLOAD, output = base + JK_DOWNLOAD;
+    constexpr uint32_t submitSize = 32768, completeSize = 16384;
     RgfxIdSpace ids;
     ids.setBases(2ULL << RGFX_CONTEXT_OBJ_ID_SHIFT, RGFX_CONTEXT_VA_BASE + 2 * RGFX_CONTEXT_VA_SPAN);
     RgfxRingWriter lifecycle(control, &connection, RGFX_CONTROL_RING_DATA_SIZE);
-    RgfxRingWriter writer(p + submit, submitSize, static_cast<uint32_t>(submit), ring, &connection);
+    RgfxRingWriter writer(window + JK_SUBMIT, submitSize, static_cast<uint32_t>(submit), ring,
+                          &connection);
     RgfxSerializer serializer(lifecycle, ids);
     @autoreleasepool {
         RgfxCommandQueue *queue = [RgfxCommandQueue queueWithSubmitRing:&writer
@@ -202,12 +203,12 @@ int main(int argc, char **argv) {
                                                                  device:nil
                                                              serializer:&serializer];
         require(queue != nil, "队列创建");
-        [queue adoptReplyReader:new RgfxReplyReader(p + complete, completeSize)];
+        [queue adoptReplyReader:new RgfxReplyReader(window + JK_COMPLETE, completeSize)];
         RgfxCompletionThread completions(Notifications::wait, &notifications);
         completions.add([queue sharedReplyReader]);
         require(completions.start(), "完成线程启动");
         auto buffer = [&](uint64_t offset) {
-            return [RgfxBuffer bufferOverHostMemoryWithContents:p + offset
+            return [RgfxBuffer bufferOverHostMemoryWithContents:window + (offset - base)
                                                    regionOffset:offset
                                                          length:capacity
                                                         options:MTLResourceStorageModeShared
@@ -221,10 +222,56 @@ int main(int argc, char **argv) {
             usleep(100);
         require(raised == notifications.received.load() && raised > 0, "中断计数不一致");
         std::fprintf(stderr, "METAL_IRQ received=%llu\n", notifications.received.load());
-        close(notifications.fd);
+        if (notifications.fd >= 0)
+            close(notifications.fd);
     }
     require(serializer.postWaitingDestroys() && lifecycle.flushLater(), "资源释放");
     require(connection.request(UINT32_MAX) == rounds * 2, "命令总数");
+}
+
+static bool runWindow(uint8_t *p, const char *mode) {
+    jk::WindowTransport local(p);
+    Notifications notifications{-1};
+    notifications.local = &local;
+    Connection connection;
+    connection.local = &local;
+    runQueue(connection, notifications, p, local.start());
+    std::fprintf(stderr, "METAL_WINDOW mode=%s bytes=%d\n", mode, JK_WINDOW_SIZE);
+    return true;
+}
+
+int main(int argc, char **argv) {
+    alarm(90);
+    require(argc == 2, "命令行参数");
+    if (!std::strcmp(argv[1], "--iokit-window")) {
+        int rc = jk::mappedWindow([](uint8_t *p) { return runWindow(p, "iokit"); });
+        if (rc == 0)
+            std::fprintf(stderr, "RGFXPASS\n");
+        return rc;
+    }
+    if (!std::strcmp(argv[1], "--ram-window")) {
+        alignas(64) std::array<uint8_t, JK_WINDOW_SIZE> window{};
+        runWindow(window.data(), "ram");
+        std::fprintf(stderr, "RGFXPASS\n");
+        return 0;
+    }
+    require(std::atoi(argv[1]) > 2, "中断管道");
+    Notifications notifications{std::atoi(argv[1])};
+    std::array<uint64_t, 8> layout{};
+    transfer(layout.data(), sizeof(layout), false);
+    const auto [length, submit, complete, submitSize, completeSize, input, output, seed] = layout;
+    constexpr uint64_t base = RGFX_CONTEXT_ALLOCATIONS_OFFSET;
+    struct stat st{};
+    require(fstat(STDIN_FILENO, &st) == 0 && length == static_cast<uint64_t>(st.st_size) &&
+                submit == base + JK_SUBMIT && complete == base + JK_COMPLETE && submitSize == 32768 &&
+                completeSize == 16384 && input == base + JK_UPLOAD && output == base + JK_DOWNLOAD &&
+                length == base + JK_WINDOW_SIZE && seed && seed <= 255,
+            "共享区布局");
+    auto *p = static_cast<uint8_t *>(
+        mmap(nullptr, length, PROT_READ | PROT_WRITE, MAP_SHARED, STDIN_FILENO, 0));
+    require(p != MAP_FAILED, "共享区映射");
+    Connection connection;
+    runQueue(connection, notifications, p + base, static_cast<uint8_t>(seed));
     require(munmap(p, length) == 0, "共享区释放");
     std::fprintf(stderr, "RGFXPASS\n");
     return 0;
