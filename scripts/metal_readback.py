@@ -184,6 +184,8 @@ def verify_reply(
     previous = 0
     pixels = hashlib.sha256()
     events = hashlib.sha256()
+    first_pipeline_events = hashlib.sha256()
+    wire_identifier = None
 
     def take(n):
         nonlocal pos
@@ -204,6 +206,7 @@ def verify_reply(
         previous = obj
         total += end - start
         events.update(raw[:24] + raw[40:])
+        first_pipeline_events.update(raw[:24] + raw[40:])
 
     check(take(1) == bytes([seed]), "连接握手不符")
     profile = device_profile(take(PROFILE_BYTES)) if with_device else None
@@ -230,7 +233,7 @@ def verify_reply(
         check(take(3) == b"\x01" * 3, "纹理、库或管线创建未确认")
         reflection = take(80)
         info = struct.unpack("<IIQQQQQQIIIIII", reflection)
-        tag, length, order, obj, resource, _, threads = info[:7]
+        tag, length, order, obj, resource, wire_identifier, threads = info[:7]
         check(
             (tag, length, info[11], info[12]) == (0x402, 80, 0, 0)
             and order > 0
@@ -240,6 +243,8 @@ def verify_reply(
         )
         previous = obj
         events.update(reflection)
+        # 同一宿主进程逐次分配管线标识。仅跨会话比较使用首条管线的标识，仍保存完整事件摘要。
+        first_pipeline_events.update(reflection[:32] + struct.pack("<Q", 1) + reflection[40:])
         pipeline = {
             "object": obj,
             "resource": resource,
@@ -295,6 +300,8 @@ def verify_reply(
         "resident_sha256": image_hash,
         "resident_gpu_ns": total - before_images,
         "pipeline": pipeline,
+        "pipeline_wire_identifier": wire_identifier,
+        "first_pipeline_events_sha256": first_pipeline_events.hexdigest(),
         "draw_sha256": drawing.hexdigest() if textures > DRAW_START else None,
         "texture_sha256": texture_bytes.hexdigest() if textures else None,
         "readback_sha256": pixels.hexdigest(),

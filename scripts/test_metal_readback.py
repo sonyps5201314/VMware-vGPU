@@ -25,7 +25,13 @@ from metal_readback import (
     verify_resources,
 )
 from vm_screen import WindowCheck, expected_rgb, expected_tiles
-from vmnet_metal import check_close, select_peer, unpack_capture
+from vmnet_metal import (
+    captures,
+    check_close,
+    compare_session,
+    select_peer,
+    unpack_capture,
+)
 
 
 def reply(ticks):
@@ -41,6 +47,81 @@ def reply(ticks):
 
 
 class ReadbackTests(unittest.TestCase):
+    def test_provider_stream_is_exactly_partitioned(self):
+        def part(value):
+            return struct.pack("<Q", len(value)) + value
+
+        first = part(b"RGFX07\na") + part(b"abc")
+        second = part(b"RGFX07\nb") + part(b"xy")
+        self.assertEqual(
+            list(captures(first + second, 2)), [[b"RGFX07\na", b"abc"], [b"RGFX07\nb", b"xy"]]
+        )
+        for data in (
+            first,
+            first + second[:-1],
+            first + second + b"!",
+            first + second + first,
+            first + struct.pack("<Q", 32 * 1024 * 1024 + 1),
+            first + part(b"RGFX06\n") + part(b"x"),
+        ):
+            with self.assertRaises(ValueError):
+                list(captures(data, 2))
+
+    def test_provider_preserves_all_fields_except_the_checked_pipeline_id(self):
+        def session_data(identifier, flags=0):
+            frame = bytearray(FRAME)
+            self.assertTrue(paint(frame, 19, 0))
+            pipeline = struct.pack(
+                "<IIQQQQQQIIIIII",
+                0x402,
+                80,
+                22,
+                (2 << 40) + 3,
+                0,
+                identifier,
+                0,
+                0,
+                0,
+                4,
+                0,
+                0,
+                0,
+                flags,
+            )
+            completion = struct.pack("<IIQQQQII", 1024, 48, 3, (2 << 40) + 4, 10, 20, 0, 0)
+            raw = reply(1)
+            data = (
+                raw[:-19]
+                + b"\x01" * 3
+                + pipeline
+                + b"\x03"
+                + completion
+                + frame
+                + b"\x02" * 3
+                + raw[-19:]
+            )
+            return verify_reply(data, 19, 1, textures=1) | {
+                "seed": 19,
+                "guest_to_host": 123,
+                "guest_to_host_sha256": "abc",
+                "host_to_guest": len(data),
+            }
+
+        first, second = session_data(1), session_data(2)
+        compare_session(first, first, 1)
+        compare_session(first, second, 2)
+        with self.assertRaises(ValueError):
+            compare(first, second)
+        for bad in (
+            first,
+            session_data(3),
+            session_data(2, 1),
+            second | {"readback_sha256": "wrong"},
+            second | {"events_without_times_sha256": first["events_without_times_sha256"]},
+        ):
+            with self.assertRaises(ValueError):
+                compare_session(first, bad, 2)
+
     def test_iogpu_work_and_shutdown_are_both_required(self):
         done = b"METAL_WORK_DONE"
         close = b"METAL_EXIT_CLOSE commands=1327"

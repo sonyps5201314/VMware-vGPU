@@ -1,0 +1,234 @@
+#include "MetalNode.h"
+#include "Profile.hpp"
+#include "ProviderLink.hpp"
+#include "VMnet.hpp"
+#include "Window.h"
+#include <IOKit/IOKitLib.h>
+#include <chrono>
+#include <cstdlib>
+#include <vector>
+
+namespace {
+bool sendAll(int fd, const void *data, size_t length) {
+    auto p = static_cast<const uint8_t *>(data);
+    while (length) {
+        ssize_t n = write(fd, p, length);
+        if (n < 0 && errno == EINTR)
+            continue;
+        if (n <= 0)
+            return false;
+        length -= n;
+        p += n;
+    }
+    return true;
+}
+
+bool receive(int fd, void *data, size_t length) {
+    auto p = static_cast<uint8_t *>(data);
+    while (length) {
+        ssize_t n = read(fd, p, length);
+        if (n < 0 && errno == EINTR)
+            continue;
+        if (n <= 0)
+            return false;
+        length -= n;
+        p += n;
+    }
+    return true;
+}
+
+uint64_t deviceID() {
+    const auto service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching(JK_SERVICE));
+    if (!service)
+        return 0;
+    io_iterator_t iter = IO_OBJECT_NULL;
+    uint64_t entry = 0;
+    unsigned count = 0;
+    if (IORegistryEntryGetChildIterator(service, kIOServicePlane, &iter) == KERN_SUCCESS) {
+        while (auto child = IOIteratorNext(iter)) {
+            if (IOObjectConformsTo(child, JK_METAL_SERVICE) && IOObjectConformsTo(child, "IOAccelerator")) {
+                ++count;
+                if (IORegistryEntryGetRegistryEntryID(child, &entry) != KERN_SUCCESS)
+                    entry = 0;
+            }
+            IOObjectRelease(child);
+        }
+        IOObjectRelease(iter);
+    }
+    IOObjectRelease(service);
+    return count == 1 ? entry : 0;
+}
+
+struct Listener {
+    jk::Descriptor listener;
+    sockaddr_un address{};
+    struct stat identity{};
+    bool bound = false;
+    unsigned queries = 0;
+    unsigned duringWork = 0;
+
+    ~Listener() {
+        struct stat current{};
+        if (bound && !lstat(address.sun_path, &current) && S_ISSOCK(current.st_mode) &&
+            current.st_dev == identity.st_dev && current.st_ino == identity.st_ino)
+            unlink(address.sun_path);
+    }
+
+    bool start(uint64_t entry) {
+        if (!jk::providerPath(entry, address))
+            return false;
+        listener.reset(socket(AF_UNIX, SOCK_STREAM, 0));
+        const int fd = listener.fd();
+        if (fd < 0 || bind(fd, reinterpret_cast<sockaddr *>(&address), sizeof(address)) ||
+            lstat(address.sun_path, &identity) || !S_ISSOCK(identity.st_mode) ||
+            identity.st_uid != geteuid() || (identity.st_mode & 0077))
+            return false;
+        bound = true;
+        return listen(fd, 8) == 0;
+    }
+
+    // 设备枚举只读预取的能力页，不消费绘图会话，也不延长会话超时。
+    int waitForWork(int host, int active, const jk::Profile &profile) {
+        using namespace std::chrono;
+        const auto deadline = steady_clock::now() + seconds(active < 0 ? 60 : 15);
+        for (;;) {
+            const auto left = duration_cast<milliseconds>(deadline - steady_clock::now()).count();
+            if (left <= 0)
+                return -1;
+            pollfd events[] = {{listener.fd(), POLLIN, 0}, {host, POLLIN, 0}, {active, POLLIN, 0}};
+            const int n = poll(events, 3, static_cast<int>(left));
+            if (n < 0 && errno == EINTR)
+                continue;
+            if (n <= 0 || events[1].revents)
+                return -1;
+            if (events[0].revents & POLLIN) {
+                jk::Descriptor peer(accept(listener.fd(), nullptr, nullptr));
+                char request[7];
+                if (peer.fd() >= 0 && jk::localChannel(peer.fd(), 400) &&
+                    receive(peer.fd(), request, sizeof(request))) {
+                    if (!std::memcmp(request, "JKINFO\n", 7)) {
+                        if (sendAll(peer.fd(), &profile, sizeof(profile))) {
+                            ++queries;
+                            if (active >= 0)
+                                ++duringWork;
+                        }
+                    } else if (active < 0 && !std::memcmp(request, "RGFX07\n", 7)) {
+                        return peer.release();
+                    }
+                }
+            } else if (events[0].revents) {
+                return -1;
+            }
+            if (active >= 0 && events[2].revents)
+                return events[2].revents & POLLIN ? active : -1;
+        }
+    }
+};
+
+struct Header {
+    uint32_t op, length;
+    bool allowed() const {
+        switch (op) {
+        case 1: return length == 24 || length == 56 || length == 104 || length == 512 || length == 7168;
+        case 2: return length == 8;
+        case 3: return length > 12 && length <= 65548;
+        case 4: return length == 16;
+        case 5: return length >= 112 && length <= 968 && !(length % 8);
+        case 6: return length == 0;
+        case 8: return length > 0 && length <= 65536;
+        default: return false;
+        }
+    }
+};
+static_assert(sizeof(Header) == 8);
+
+bool fixedReply(int host, void *out, size_t size) {
+    uint32_t length = 0;
+    return receive(host, &length, 4) && length == size && receive(host, out, size);
+}
+
+bool serve(int host, uint64_t entry, unsigned index) {
+    constexpr char hello[] = "RGFX07\n";
+    constexpr Header query{7, 0};
+    jk::Profile profile{};
+    uint8_t seed = 0;
+    if (!sendAll(host, hello, 7) || !fixedReply(host, &seed, 1) || !seed ||
+        !sendAll(host, &query, sizeof(query)) || !fixedReply(host, &profile, sizeof(profile)) ||
+        !profile.valid())
+        return false;
+    Listener channel;
+    if (deviceID() != entry || !channel.start(entry))
+        return false;
+    std::fprintf(stderr, "PROVIDER_READY index=%u entry=%llu seed=%u\n", index, entry, seed);
+    std::fflush(stderr);
+    jk::Descriptor app(channel.waitForWork(host, -1, profile));
+
+    const int fd = app.fd();
+    pid_t client = 0;
+    socklen_t length = sizeof(client);
+    if (fd < 0 || !jk::localChannel(fd, 15000) ||
+        getsockopt(fd, SOL_LOCAL, LOCAL_PEERPID, &client, &length) != 0 || client <= 0)
+        return false;
+    Header check{};
+    if (!sendAll(fd, &seed, 1) || !receive(fd, &check, sizeof(check)) ||
+        check.op != 7 || check.length || !sendAll(fd, &profile, sizeof(profile)))
+        return false;
+    std::fprintf(stderr, "PROVIDER_ACTIVE index=%u client=%d\n", index, client);
+    std::fflush(stderr);
+    uint64_t up = 7 + sizeof(query), down = 1 + sizeof(profile);
+    std::vector<uint8_t> payload;
+    for (unsigned step = 0; step < 8192; ++step) {
+        Header next{};
+        if (channel.waitForWork(host, fd, profile) != fd ||
+            !receive(fd, &next, sizeof(next)) || !next.allowed())
+            return false;
+        payload.resize(sizeof(next) + next.length);
+        std::memcpy(payload.data(), &next, sizeof(next));
+        if (!receive(fd, payload.data() + sizeof(next), next.length) ||
+            !sendAll(host, payload.data(), payload.size()))
+            return false;
+        up += payload.size();
+        uint32_t n = 0;
+        if (!receive(host, &n, 4) || !n || n > 8 * (65536 + 49))
+            return false;
+        payload.resize(n);
+        if (!receive(host, payload.data(), n))
+            return false;
+        if (next.op == 6 && (n != 9 || std::memcmp(payload.data(), "RGFXPASS\n", 9)))
+            return false;
+        if (!sendAll(fd, payload.data(), n))
+            return false;
+        down += n;
+        if (next.op == 6) {
+            std::fprintf(stderr, "PROVIDER_DONE index=%u client=%d up=%llu down=%llu frames=%u queries=%u active_queries=%u\n",
+                         index, client, up, down, step + 3, channel.queries, channel.duringWork);
+            std::fflush(stderr);
+            return true;
+        }
+    }
+    return false;
+}
+}
+
+int main(int argc, char **argv) {
+    if (argc != 4)
+        return 2;
+    char *end = nullptr;
+    const long sessions = std::strtol(argv[3], &end, 10);
+    const auto entry = deviceID();
+    if (*end || sessions < 1 || sessions > 16 || !entry)
+        return 3;
+    umask(0077);
+    jk::VMnet network;
+    const int host = network.acceptHost(argv[1], argv[2]);
+    if (host < 0)
+        return 4;
+    std::fprintf(stderr, "PROVIDER_START pid=%d sessions=%ld entry=%llu\n", getpid(), sessions, entry);
+    for (unsigned i = 1; i <= static_cast<unsigned>(sessions); ++i) {
+        if (!serve(host, entry, i)) {
+            std::fprintf(stderr, "PROVIDER_STOP index=%u errno=%d\n", i, errno);
+            return 5;
+        }
+    }
+    return 0;
+}

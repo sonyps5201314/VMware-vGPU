@@ -2,12 +2,38 @@
 #import <Metal/Metal.h>
 #import <IOKit/IOKitLib.h>
 #include <stdio.h>
+#include <string.h>
+
+static int published(const char *name) {
+    io_iterator_t iterator = IO_OBJECT_NULL;
+    if (IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching(name), &iterator) != KERN_SUCCESS)
+        return -1;
+    int count = 0;
+    io_service_t service;
+    while ((service = IOIteratorNext(iterator))) {
+        count++;
+        IOObjectRelease(service);
+    }
+    IOObjectRelease(iterator);
+    return count;
+}
 
 int main(int argc, char **argv) {
     @autoreleasepool {
         if (argc != 2)
             return 2;
         NSArray<id<MTLDevice>> *before = MTLCopyAllDevices();
+        if (!strcmp(argv[1], "--inventory")) {
+            NSDictionary *result = @{
+                @"metal_devices" : @(before.count),
+                @"default_registry_id" : @(MTLCreateSystemDefaultDevice().registryID),
+                @"ioaccelerators" : @(published("IOAccelerator")),
+                @"iogpu" : @(published("IOGPU")),
+                @"jk_metal" : @(published("JKVgpuMetal"))
+            };
+            NSData *json = [NSJSONSerialization dataWithJSONObject:result options:0 error:NULL];
+            return json && fwrite(json.bytes, 1, json.length, stdout) == json.length ? 0 : 5;
+        }
         NSBundle *plugin = [NSBundle bundleWithPath:[NSString stringWithUTF8String:argv[1]]];
         NSError *error = nil;
         if (![plugin loadAndReturnError:&error]) {

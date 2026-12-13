@@ -4,6 +4,7 @@
 #include "MetalNode.h"
 #include "Window.h"
 #include <cstdio>
+#include <chrono>
 #include <cstring>
 #include <unistd.h>
 
@@ -42,18 +43,21 @@ int main(int argc, char **argv) {
     alarm(90);
     @autoreleasepool {
         NSBundle *app = NSBundle.mainBundle;
-        const bool decline = argc == 3 && !std::strcmp(argv[1], "--expect-decline");
-        const bool metal = [[app objectForInfoDictionaryKey:@"TestIOGPU"] boolValue];
-        if ((!decline && ![app.bundleIdentifier isEqualToString:@"local.jk.PortTest"]) ||
-            !freopen("/dev/null", "r", stdin) || !freopen("/dev/null", "w", stdout))
+        const bool inspect = argc == 3 && !std::strcmp(argv[1], "--inspect-device");
+        const bool offline = argc == 3 && !std::strcmp(argv[1], "--expect-offline");
+        const bool decline = offline || (argc == 3 && !std::strcmp(argv[1], "--expect-decline"));
+        const bool probe = decline || inspect;
+        const bool metal = inspect || offline || [[app objectForInfoDictionaryKey:@"TestIOGPU"] boolValue];
+        if ((!probe && ![app.bundleIdentifier isEqualToString:@"local.jk.PortTest"]) ||
+            (!inspect && !freopen("/dev/null", "r", stdin)) || !freopen("/dev/null", "w", stdout))
             return 2;
-        std::fprintf(stderr, "METAL_APP pid=%d detached=1\n", getpid());
+        std::fprintf(stderr, "METAL_APP pid=%d detached=%d\n", getpid(), !inspect);
         NSNumber *seed = [app objectForInfoDictionaryKey:@"TestSeed"];
-        NSString *path = decline ? [NSString stringWithUTF8String:argv[2]] :
+        NSString *path = probe ? [NSString stringWithUTF8String:argv[2]] :
             [app.builtInPlugInsPath stringByAppendingPathComponent:metal ? @"JKIOGPU.bundle" : @"JKWindow.bundle"];
         NSBundle *bundle = [NSBundle bundleWithPath:path];
         NSError *error = nil;
-        if ((!decline && (seed.intValue < 1 || seed.intValue > 127)) || ![bundle loadAndReturnError:&error])
+        if ((!probe && (seed.intValue < 1 || seed.intValue > 127)) || ![bundle loadAndReturnError:&error])
             return 3;
         Class cls = bundle.principalClass;
         if (!cls || [NSBundle bundleForClass:cls] != bundle ||
@@ -71,8 +75,13 @@ int main(int argc, char **argv) {
             uint64_t entry = 0;
             if (!port || IORegistryEntryGetRegistryEntryID(port, &entry) != KERN_SUCCESS || !entry)
                 return 5;
+            const auto start = std::chrono::steady_clock::now();
             id<MTLDevice> device = (id<MTLDevice>)[(id<AcceleratorEntry>)[cls alloc]
                                                             initWithAcceleratorPort:port];
+            const auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(
+                std::chrono::steady_clock::now() - start).count();
+            std::fprintf(stderr, "METAL_OPEN entry=%llu elapsed_us=%lld ready=%d\n",
+                         entry, static_cast<long long>(elapsed), device != nil);
             IOObjectRelease(port);
             if (decline) {
                 if (device)
@@ -83,9 +92,27 @@ int main(int argc, char **argv) {
             if (!device || !device.name.length || device.registryID != entry)
                 return 6;
             std::fprintf(stderr, "METAL_PORT entry=%llu api=%llu\n", entry, device.registryID);
+            if (inspect) {
+                auto threads = device.maxThreadsPerThreadgroup;
+                NSString *name = device.name;
+                std::fprintf(stderr, "METAL_NAME %s\n", name.UTF8String);
+                std::fprintf(stderr, "METAL_INSPECT max_buffer=%lu threads_x=%lu threads_y=%lu threads_z=%lu\n",
+                             device.maxBufferLength, threads.width, threads.height, threads.depth);
+                std::fflush(stderr);
+                if (getchar() != 'Q' || ![name isEqualToString:device.name] || device.registryID != entry)
+                    return 10;
+                const auto beginQueue = std::chrono::steady_clock::now();
+                auto queue = [device newCommandQueue];
+                const auto time = std::chrono::duration_cast<std::chrono::microseconds>(
+                    std::chrono::steady_clock::now() - beginQueue).count();
+                std::fprintf(stderr, "METAL_RECHECK elapsed_us=%lld ready=%d\n",
+                             static_cast<long long>(time), queue != nil);
+                return queue ? 11 : 0;
+            }
             released = device;
             @autoreleasepool {
-                commands = drawSession(device, bundle, seed.unsignedCharValue, true);
+                const bool present = ![[app objectForInfoDictionaryKey:@"TestOffscreen"] boolValue];
+                commands = drawSession(device, bundle, seed.unsignedCharValue, present);
             }
         }
         if (!commands || (!appleBase && released)) {

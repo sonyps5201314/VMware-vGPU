@@ -22,6 +22,8 @@
 #endif
 #include "WindowTransport.hpp"
 #include "VMnet.hpp"
+#include "ProviderLink.hpp"
+#include "Profile.hpp"
 #include <memory>
 
 #include <array>
@@ -126,22 +128,7 @@ struct Notifications {
 };
 
 
-struct Profile {
-    uint32_t magic;
-    uint32_t version;
-    uint64_t features;
-    RgfxDeviceInfo info;
-
-    bool valid() const {
-        return magic == RGFX_MAGIC && version == RGFX_VERSION && (features & RGFX_FEATURE_CB_SUBMITTED) &&
-               info.version == RGFX_DEVICE_INFO_VERSION && info.name_len && info.name_len <= sizeof(info.name) &&
-               info.architecture_name_len <= sizeof(info.architecture_name) &&
-               info.family_count <= RGFX_DEVICE_INFO_FAMILIES &&
-               info.format_count <= RGFX_DEVICE_INFO_FORMATS &&
-               info.feature_set_count <= RGFX_DEVICE_INFO_FEATURE_SETS;
-    }
-};
-static_assert(sizeof(Profile) == 16 + sizeof(RgfxDeviceInfo));
+using jk::Profile;
 
 struct Context {
     static constexpr uint64_t base = RGFX_CONTEXT_ALLOCATIONS_OFFSET;
@@ -184,24 +171,54 @@ struct Context {
     }
 };
 
+struct Discovery {
+    io_service_t port = IO_OBJECT_NULL;
+    Profile profile{};
+    RgfxCaps caps;
+
+    ~Discovery() {
+        if (port)
+            IOObjectRelease(port);
+    }
+
+    bool inspect(io_service_t service, uint64_t entry) {
+        jk::ProviderLink local;
+        if (!local.inspect(entry, &profile, sizeof(profile)) || !profile.valid() ||
+            !caps.load(profile.info) || IOObjectRetain(service) != KERN_SUCCESS)
+            return false;
+        port = service;
+        return true;
+    }
+};
+
 struct RemoteSession {
     jk::VMnet network;
+    jk::ProviderLink provider;
     std::unique_ptr<jk::WindowTransport> transport;
     Notifications notifications{-1};
     Connection connection;
     std::unique_ptr<Context> context;
     uint8_t seed = 0;
 
-    bool start(uint8_t *window, const char *address, const char *host) {
-        const int socket = network.acceptHost(address, host);
+    bool start(uint8_t *window, const char *address, const char *host, uint64_t entry,
+               const Discovery *discovery) {
+        const bool local = !address && !host;
+        const int socket = local ? provider.open(entry) : network.acceptHost(address, host);
         if (socket < 0)
             return false;
         transport = std::make_unique<jk::WindowTransport>(window, socket, socket);
         connection.local = notifications.local = transport.get();
         Profile profile{};
         seed = transport->start(&profile, sizeof(profile));
-        if (!seed || !profile.valid())
+        if (!seed || !profile.valid() || (local && !jk::localChannel(socket, 15000)))
             return false;
+        if (discovery && std::memcmp(&profile, &discovery->profile, sizeof(profile))) {
+            transport->requestLocal(1, nullptr, nullptr);
+            transport->requestLocal(UINT32_MAX, nullptr, nullptr);
+            return false;
+        }
+        if (local)
+            std::fprintf(stderr, "METAL_PROVIDER entry=%llu\n", entry);
         context = std::make_unique<Context>(connection, notifications, window, profile);
         return true;
     }
@@ -218,6 +235,7 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
 #endif
 - (instancetype)initWithAcceleratorPort:(mach_port_t)port;
 - (instancetype)initMappedAccelerator:(mach_port_t)port;
+- (instancetype)initAccelerator:(mach_port_t)port deferred:(BOOL)deferred;
 - (BOOL)connectAddress:(const char *)address host:(const char *)host;
 - (instancetype)initWithBridgePort:(mach_port_t)port;
 - (uint8_t *)window;
@@ -229,6 +247,8 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
 @implementation JKWindowDevice {
     jk::WindowMapping _mapping;
     std::unique_ptr<RemoteSession> _remote;
+    std::unique_ptr<Discovery> _discovery;
+    const RgfxCaps *_caps;
     Context *_ctx;
     RgfxCommandQueue *_queue;
     NSUInteger _libraryBytes;
@@ -256,7 +276,8 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
     if (_remote || !_mapping.data())
         return NO;
     auto session = std::make_unique<RemoteSession>();
-    if (!session->start(_mapping.data(), address, host) || ![self bindContext:session->context.get()])
+    if (!session->start(_mapping.data(), address, host, _entryID, _discovery.get()) ||
+        ![self bindContext:session->context.get()])
         return NO;
     _remote = std::move(session);
 #if JK_IOGPU_BASE
@@ -300,6 +321,7 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
     } else {
         ctx.connection.request(1);
         _ctx = nullptr;
+        _caps = _discovery ? &_discovery->caps : nullptr;
     }
     require(ctx.serializer.postWaitingDestroys() && ctx.lifecycle.flushLater(), "远程设备资源释放");
     const auto count = ctx.connection.request(UINT32_MAX);
@@ -310,23 +332,37 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
 }
 
 - (instancetype)initWithAcceleratorPort:(mach_port_t)port {
+    NSBundle *bundle = [NSBundle bundleForClass:JKWindowDevice.class];
+    NSString *path = [bundle pathForResource:@"JKEndpoint" ofType:@"plist"];
+#if JK_IOGPU_BASE
+    if (!path)
+        return [self initAccelerator:port deferred:YES];
+#endif
     self = [self initMappedAccelerator:port];
     if (!self)
         return nil;
-    NSBundle *bundle = [NSBundle bundleForClass:self.class];
-    NSString *path = [bundle pathForResource:@"JKEndpoint" ofType:@"plist"];
-    NSDictionary *config = path ? [NSDictionary dictionaryWithContentsOfFile:path] : nil;
+    if (!path) {
+        _mapping.close();
+        return nil;
+    }
+    NSDictionary *config = [NSDictionary dictionaryWithContentsOfFile:path];
     NSString *address = config[@"GuestAddress"];
     NSString *host = config[@"HostAddress"];
     NSNumber *entry = config[@"RegistryID"];
     if (![entry isKindOfClass:NSNumber.class] || entry.unsignedLongLongValue != _entryID ||
         ![address isKindOfClass:NSString.class] || ![host isKindOfClass:NSString.class] ||
-        ![self connectAddress:address.UTF8String host:host.UTF8String])
+        ![self connectAddress:address.UTF8String host:host.UTF8String]) {
+        _mapping.close();
         return nil;
+    }
     return self;
 }
 
 - (instancetype)initMappedAccelerator:(mach_port_t)port {
+    return [self initAccelerator:port deferred:NO];
+}
+
+- (instancetype)initAccelerator:(mach_port_t)port deferred:(BOOL)deferred {
     if (!port || !IOObjectConformsTo(port, "IOAccelerator"))
         return nil;
 #if JK_IOGPU_BASE
@@ -352,9 +388,24 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
 #else
     self = [super init];
 #endif
-    if (!self || !_mapping.open(port, JK_ACCEL_CONNECTION))
+    if (!self)
         return nil;
     _entryID = entryID;
+    if (deferred) {
+        if (!IOObjectConformsTo(port, JK_METAL_SERVICE))
+            return nil;
+        _discovery = std::make_unique<Discovery>();
+        if (!_discovery->inspect(port, entryID))
+            return nil;
+        _caps = &_discovery->caps;
+        _name = [NSString stringWithUTF8String:_caps->name()];
+        if (!_name.length)
+            return nil;
+        std::fprintf(stderr, "METAL_DISCOVER entry=%llu parent=%llu mapped=0\n", entryID, parentID);
+        return self;
+    }
+    if (!_mapping.open(port, JK_ACCEL_CONNECTION))
+        return nil;
     std::fprintf(stderr, "METAL_ACCELERATOR entry=%llu parent=%llu type=%u\n", entryID, parentID,
                  JK_ACCEL_CONNECTION);
     return self;
@@ -374,30 +425,33 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
     if (_ctx || !ctx || (_mapping.data() && ctx->window != _mapping.data()))
         return NO;
     _ctx = ctx;
-    _name = [NSString stringWithUTF8String:ctx->caps.name()];
+    if (!_discovery) {
+        _caps = &ctx->caps;
+        _name = [NSString stringWithUTF8String:ctx->caps.name()];
+    }
     return _name.length != 0;
 }
 
 - (NSString *)name { return _name; }
 #if JK_IOGPU_BASE
 // 基类在设备能力页可用前也可能查询限制。此时沿用上游为 x86 设备选用的初始化值。
-- (NSUInteger)maxVertexSamplers { return _ctx ? _ctx->caps.limit(kRgfxLimitMaxVertexSamplers) : 16; }
-- (NSUInteger)maxFragmentTextures { return _ctx ? _ctx->caps.limit(kRgfxLimitMaxFragmentTextures) : 128; }
-- (NSUInteger)maxComputeTextures { return _ctx ? _ctx->caps.limit(kRgfxLimitMaxComputeTextures) : 128; }
+- (NSUInteger)maxVertexSamplers { return _caps ? _caps->limit(kRgfxLimitMaxVertexSamplers) : 16; }
+- (NSUInteger)maxFragmentTextures { return _caps ? _caps->limit(kRgfxLimitMaxFragmentTextures) : 128; }
+- (NSUInteger)maxComputeTextures { return _caps ? _caps->limit(kRgfxLimitMaxComputeTextures) : 128; }
 - (NSUInteger)maxComputeThreadgroupMemory {
-    return _ctx ? _ctx->caps.limit(kRgfxLimitMaxComputeThreadgroupMemory) : 32768;
+    return _caps ? _caps->limit(kRgfxLimitMaxComputeThreadgroupMemory) : 32768;
 }
 - (NSUInteger)maxVertexAmplificationCount {
-    return _ctx ? _ctx->caps.maxVertexAmplificationCount() : 1;
+    return _caps ? _caps->maxVertexAmplificationCount() : 1;
 }
 - (BOOL)supportsPrimitiveType:(NSUInteger)type {
-    return type == MTLPrimitiveTypeTriangle && _ctx && _ctx->caps.supportsPrimitiveType(type);
+    return type == MTLPrimitiveTypeTriangle && _caps && _caps->supportsPrimitiveType(type);
 }
 - (NSUInteger)linearTextureAlignmentBytes {
-    return _ctx ? _ctx->caps.limit(kRgfxLimitLinearTextureAlignmentBytes) : 0;
+    return _caps ? _caps->limit(kRgfxLimitLinearTextureAlignmentBytes) : 0;
 }
 - (NSUInteger)deviceLinearTextureAlignmentBytes {
-    return _ctx ? _ctx->caps.limit(kRgfxLimitDeviceLinearTextureAlignmentBytes) : 0;
+    return _caps ? _caps->limit(kRgfxLimitDeviceLinearTextureAlignmentBytes) : 0;
 }
 - (BOOL)isFramebufferReadSupported { return NO; }
 - (BOOL)supportsTileShaders { return NO; }
@@ -420,21 +474,21 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{ handler(nil, error); });
 }
 #endif
-- (uint64_t)registryID { return _entryID ? _entryID : (_ctx ? _ctx->caps.registryId() : 0); }
-- (BOOL)isLowPower { return _ctx && _ctx->caps.identityFlag(kRgfxIdentityIsLowPower); }
-- (BOOL)isHeadless { return _ctx && _ctx->caps.identityFlag(kRgfxIdentityIsHeadless); }
-- (BOOL)hasUnifiedMemory { return _ctx && _ctx->caps.identityFlag(kRgfxIdentityHasUnifiedMemory); }
-- (NSUInteger)maxBufferLength { return _ctx ? capacity : 0; }
+- (uint64_t)registryID { return _entryID ? _entryID : (_caps ? _caps->registryId() : 0); }
+- (BOOL)isLowPower { return _caps && _caps->identityFlag(kRgfxIdentityIsLowPower); }
+- (BOOL)isHeadless { return _caps && _caps->identityFlag(kRgfxIdentityIsHeadless); }
+- (BOOL)hasUnifiedMemory { return _caps && _caps->identityFlag(kRgfxIdentityHasUnifiedMemory); }
+- (NSUInteger)maxBufferLength { return _caps ? capacity : 0; }
 - (BOOL)supportsTextureSampleCount:(NSUInteger)n {
-    return _ctx && n == 1 && _ctx->caps.supportsSampleCount(1);
+    return _caps && n == 1 && _caps->supportsSampleCount(1);
 }
 - (BOOL)supportsFamily:(MTLGPUFamily)family {
-    return _ctx && _ctx->caps.supportsFamily(family);
+    return _caps && _caps->supportsFamily(family);
 }
 - (MTLSize)maxThreadsPerThreadgroup {
-    if (!_ctx)
+    if (!_caps)
         return MTLSizeMake(0, 0, 0);
-    const auto &caps = _ctx->caps;
+    const auto &caps = *_caps;
     return MTLSizeMake(caps.maxThreadsPerThreadgroup(0), caps.maxThreadsPerThreadgroup(1),
                        caps.maxThreadsPerThreadgroup(2));
 }
@@ -444,7 +498,32 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
 }
 
 - (id<MTLCommandQueue>)newCommandQueueWithMaxCommandBufferCount:(NSUInteger)count {
-    if (!_ctx || _queue || count != 8)
+    @synchronized(self) {
+        if (_queue || count != 8)
+            return nil;
+        if (_discovery && !_ctx) {
+            io_registry_entry_t parent = IO_OBJECT_NULL;
+            if (IORegistryEntryGetParentEntry(_discovery->port, kIOServicePlane, &parent) != KERN_SUCCESS)
+                return nil;
+            uint64_t parentID = 0;
+            const bool valid = IOObjectConformsTo(parent, JK_SERVICE) &&
+                IORegistryEntryGetRegistryEntryID(parent, &parentID) == KERN_SUCCESS;
+            IOObjectRelease(parent);
+            if (!valid || !_mapping.open(_discovery->port, JK_ACCEL_CONNECTION))
+                return nil;
+            if (![self connectAddress:nullptr host:nullptr]) {
+                _mapping.close();
+                return nil;
+            }
+            std::fprintf(stderr, "METAL_ACCELERATOR entry=%llu parent=%llu type=%u\n",
+                         _entryID, parentID, JK_ACCEL_CONNECTION);
+        }
+        return [self buildQueue:count];
+    }
+}
+
+- (id<MTLCommandQueue>)buildQueue:(NSUInteger)count {
+    if (!_ctx)
         return nil;
     _queue = [RgfxCommandQueue queueWithSubmitRing:&_ctx->writer
                                      submitOffset:Context::base + JK_SUBMIT
@@ -564,6 +643,7 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
             "管线反射与 Metal 对象不一致");
     std::fprintf(stderr, "METAL_PIPELINE library_bytes=%zu object=%llu resource=%llu threads=%llu\n",
                  static_cast<size_t>(_libraryBytes), answer.obj_id, answer.gpu_resource_id, answer.max_total_threads_per_threadgroup);
+    std::fprintf(stderr, "METAL_REFLECTION identifier=%llu\n", answer.unique_identifier);
     _pipeline = true;
     return state;
 }
@@ -572,6 +652,7 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
     _ctx->drain();
     _queue = nil;
     _ctx = nullptr;
+    _caps = _discovery ? &_discovery->caps : nullptr;
 }
 @end
 

@@ -3,7 +3,7 @@ include Makefile
 .PHONY: vgpu-metal-core vgpu-metal
 vgpu-metal-core: $(CORE_OBJ_ARCH) $(WRAP_OBJ_ARCH)
 
-vgpu-metal: build/metal-queue build/port-app build/bundle-check build/Reims.bundle/Contents/MacOS/reims-graphics \
+vgpu-metal: build/metal-queue build/port-app build/gpu-provider build/bundle-check build/Reims.bundle/Contents/MacOS/reims-graphics \
 	build/JKWindow.bundle/Contents/MacOS/JKWindow build/JKIOGPU.bundle/Contents/MacOS/JKIOGPU
 
 build/Paint.inc: ../../crates/reims-vgpu-vulkan/metallibs/depth_denormals.metallib
@@ -23,7 +23,12 @@ build/port-app: build/workload.o PortApp.mm Workload.h Accelerator.h MetalNode.h
 		-framework Metal -framework Foundation -framework IOSurface -framework AppKit \
 		-framework QuartzCore -framework IOKit -o $@
 
-DEVICE_INPUTS = $(CORE_OBJ_ARCH) $(WRAP_OBJ_ARCH) Device.mm JKMetalSession.h VMnet.hpp \
+build/gpu-provider: Provider.cpp ProviderLink.hpp Profile.hpp MetalNode.h VMnet.hpp Window.h
+	@mkdir -p $(@D)
+	$(CXX) -arch $(ARCH) $(filter-out -mmacosx-version-min=%,$(CXXFLAGS)) \
+		-mmacosx-version-min=13.0 Provider.cpp -framework IOKit -framework CoreFoundation -o $@
+
+DEVICE_INPUTS = $(CORE_OBJ_ARCH) $(WRAP_OBJ_ARCH) Device.mm JKMetalSession.h VMnet.hpp Profile.hpp ProviderLink.hpp \
 		WindowTransport.hpp WindowResources.hpp Window.h Accelerator.h MetalNode.h MappedWindow.h build/Paint.inc
 
 build/JKWindow.bundle/Contents/MacOS/JKWindow: $(DEVICE_INPUTS) JKWindow.plist

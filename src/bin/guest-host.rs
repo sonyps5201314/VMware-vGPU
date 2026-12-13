@@ -11,8 +11,12 @@ mod vmnet;
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
     let seed = args.next().ok_or("需要种子")?.parse::<u8>()?;
+    let mode = args.next();
+    if mode.as_deref() == Some("--vmnet-provider") {
+        return vmnet::provider(seed, args);
+    }
     let mut device = Native::open(128, 96)?;
-    match args.next().as_deref() {
+    match mode.as_deref() {
         Some("--vmnet-queue") => vmnet::run(&mut device, seed, args),
         Some("--listen") => {
             let addr = args

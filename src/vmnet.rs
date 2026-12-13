@@ -59,45 +59,157 @@ fn permitted(local: Ipv4Addr, guest: SocketAddrV4) -> bool {
             || (local.is_loopback() && peer.is_loopback()))
 }
 
-pub fn run(
-    device: &mut Native,
-    seed: u8,
-    mut args: impl Iterator<Item = String>,
-) -> Result<(), Box<dyn Error>> {
+fn connect(mut args: impl Iterator<Item = String>) -> Result<TcpStream, Box<dyn Error>> {
     let local: Ipv4Addr = args.next().ok_or("缺少 VMnet 本机地址")?.parse()?;
     let guest: SocketAddrV4 = args.next().ok_or("缺少客体应用地址")?.parse()?;
     if args.next().is_some() || !permitted(local, guest) {
         return Err("VMnet 队列要求指定私有本机和另一台客体的应用端口".into());
     }
-    let mut conn = TcpStream::connect_timeout(&guest.into(), Duration::from_secs(6))?;
+    let conn = TcpStream::connect_timeout(&guest.into(), Duration::from_secs(6))?;
     if conn.local_addr()?.ip() != IpAddr::V4(local) || conn.peer_addr()? != guest.into() {
         return Err("连接端点与测试机的 VMnet 地址不符".into());
     }
     conn.set_nodelay(true)?;
     conn.set_read_timeout(Some(Duration::from_secs(15)))?;
     conn.set_write_timeout(Some(Duration::from_secs(15)))?;
+    eprintln!("VMNET_QUEUE local={local} peer={guest}");
+    Ok(conn)
+}
+
+fn begin(conn: &mut TcpStream) -> io::Result<[u8; 7]> {
     let mut hello = [0u8; 7];
     conn.read_exact(&mut hello)?;
     if &hello != b"RGFX07\n" {
-        return Err("客体未发出原生 Metal 队列握手".into());
+        return Err(io::Error::other("客体未发出原生 Metal 队列握手"));
     }
-    eprintln!("VMNET_QUEUE local={local} peer={guest}");
+    Ok(hello)
+}
+
+fn record_session(input: &[u8], output: &[u8]) -> io::Result<()> {
+    let mut out = io::stdout().lock();
+    for record in [input, output] {
+        out.write_all(&(record.len() as u64).to_le_bytes())?;
+        out.write_all(record)?;
+    }
+    out.flush()
+}
+
+pub fn run(
+    device: &mut Native,
+    seed: u8,
+    args: impl Iterator<Item = String>,
+) -> Result<(), Box<dyn Error>> {
+    let mut conn = connect(args)?;
+    let hello = begin(&mut conn)?;
     let mut input = Record::new(hello.as_slice().chain(conn.try_clone()?));
     let mut output = Record::new(conn);
     device.serve_probe(&mut input, &mut output, seed)?;
     output.flush()?;
     output.stream.shutdown(std::net::Shutdown::Write)?;
-    let mut out = io::stdout().lock();
-    for record in [&input.bytes, &output.bytes] {
-        out.write_all(&(record.len() as u64).to_le_bytes())?;
-        out.write_all(record)?;
+    record_session(&input.bytes, &output.bytes)?;
+    Ok(())
+}
+
+// RGFX07 在一次请求的完整应答写完时 flush。服务层增加长度，应用端仍接收原始字节。
+struct Frames<T> {
+    link: T,
+    pending: Vec<u8>,
+    count: u64,
+}
+
+impl<T: Write> Write for Frames<T> {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        if data.len() > 8 * (65536 + 49) - self.pending.len() {
+            return Err(io::Error::other("图形服务应答超限"));
+        }
+        self.pending.extend_from_slice(data);
+        Ok(data.len())
     }
+
+    fn flush(&mut self) -> io::Result<()> {
+        if !self.pending.is_empty() {
+            self.link
+                .write_all(&(self.pending.len() as u32).to_le_bytes())?;
+            self.link.write_all(&self.pending)?;
+            self.pending.clear();
+            self.count += 1;
+        }
+        self.link.flush()
+    }
+}
+
+pub fn provider(seed: u8, mut args: impl Iterator<Item = String>) -> Result<(), Box<dyn Error>> {
+    let count = args
+        .next()
+        .ok_or("缺少设备服务的验收次数")?
+        .parse::<u32>()?;
+    if !(1..=16).contains(&count) || !(1..=127).contains(&seed) {
+        return Err("设备服务参数无效".into());
+    }
+    let mut conn = connect(args)?;
+    conn.set_read_timeout(Some(Duration::from_secs(90)))?;
+    for i in 1..=count {
+        let hello = begin(&mut conn)?;
+        eprintln!("PROVIDER_BEGIN index={i}");
+        let mut device = Native::open(128, 96)?;
+        let mut input = Record::new(hello.as_slice().chain(conn.try_clone()?));
+        let mut output = Record::new(Frames {
+            link: &mut conn,
+            pending: Vec::new(),
+            count: 0,
+        });
+        device.serve_probe(&mut input, &mut output, seed)?;
+        output.flush()?;
+        if !output.bytes.ends_with(b"RGFXPASS\n") {
+            return Err("设备会话没有正常结束".into());
+        }
+        record_session(&input.bytes, &output.bytes)?;
+        eprintln!(
+            "PROVIDER_END index={i} frames={} up={} down={}",
+            output.stream.count,
+            input.bytes.len(),
+            output.bytes.len()
+        );
+    }
+    conn.shutdown(std::net::Shutdown::Write)?;
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn frame_at_flush_and_keep_plain_capture() {
+        let mut out = Record::new(Frames {
+            link: Vec::<u8>::new(),
+            pending: Vec::new(),
+            count: 0,
+        });
+        out.write_all(b"ab").unwrap();
+        out.write_all(b"c").unwrap();
+        assert!(out.stream.link.is_empty());
+        out.flush().unwrap();
+        out.flush().unwrap();
+        out.write_all(b"xy").unwrap();
+        out.flush().unwrap();
+        assert_eq!(out.stream.link, b"\x03\0\0\0abc\x02\0\0\0xy");
+        assert_eq!(out.bytes, b"abcxy");
+        assert_eq!(out.stream.count, 2);
+    }
+
+    #[test]
+    fn reject_oversized_frame_before_transmission() {
+        let mut out = Frames {
+            link: Vec::<u8>::new(),
+            pending: Vec::new(),
+            count: 0,
+        };
+        out.write_all(&vec![0; 8 * (65536 + 49)]).unwrap();
+        assert!(out.write_all(&[1]).is_err());
+        assert!(out.link.is_empty());
+        assert_eq!(out.count, 0);
+    }
 
     #[test]
     fn restrict_endpoints_and_record_only_transferred_bytes() {

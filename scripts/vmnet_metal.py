@@ -13,21 +13,50 @@ import time
 
 from client_test import HOST
 from metal_batch import inspect_requests
-from metal_readback import PROFILE_BYTES
+from metal_readback import PROFILE_BYTES, compare
 from prepare_tahoe import check, digest
 
 
-def unpack_capture(data):
-    parts = []
+def compare_session(reference, candidate, index):
+    check(
+        reference["pipeline_wire_identifier"] == 1
+        and candidate["pipeline_wire_identifier"] == index,
+        "后端管线标识与会话顺序不一致",
+    )
+    check(
+        reference["first_pipeline_events_sha256"] == reference["events_without_times_sha256"],
+        "首个会话的管线标识校验失败",
+    )
+    check(
+        (reference["events_without_times_sha256"] == candidate["events_without_times_sha256"])
+        == (index == 1),
+        "后端管线标识没有按会话更新",
+    )
+    compare(
+        reference,
+        candidate | {"events_without_times_sha256": candidate["first_pipeline_events_sha256"]},
+    )
+
+
+def captures(data, count):
+    check(1 <= count <= 16, "图形服务的会话数无效")
     offset = 0
-    for _ in range(2):
-        check(len(data) - offset >= 8, "VMnet 核对数据缺少长度")
-        n = struct.unpack_from("<Q", data, offset)[0]
-        offset += 8
-        check(0 < n <= 32 * 1024 * 1024 and offset + n <= len(data), "VMnet 核对数据长度异常")
-        parts.append(data[offset : offset + n])
-        offset += n
-    check(offset == len(data) and parts[0].startswith(b"RGFX07\n"), "VMnet 核对数据边界或协议不符")
+    for _ in range(count):
+        parts = []
+        for _ in range(2):
+            check(len(data) - offset >= 8, "VMnet 核对数据缺少长度")
+            n = struct.unpack_from("<Q", data, offset)[0]
+            offset += 8
+            check(0 < n <= 32 * 1024 * 1024 and offset + n <= len(data), "VMnet 核对数据长度异常")
+            parts.append(data[offset : offset + n])
+            offset += n
+        check(parts[0].startswith(b"RGFX07\n"), "VMnet 核对数据协议不符")
+        yield parts
+    check(offset == len(data), "出现额外的图形服务会话")
+
+
+def unpack_capture(data):
+    (parts,) = captures(data, 1)
     return parts
 
 
@@ -48,21 +77,39 @@ def select_peer(line, cfg):
     return f"{guest}:{port}"
 
 
-def package(ssh, sftp, root, binaries, *, endpoint=None, seed=None, native_base=False):
+def package(
+    ssh,
+    sftp,
+    root,
+    binaries,
+    *,
+    endpoint=None,
+    seed=None,
+    native_base=False,
+    provider=False,
+    offscreen=False,
+):
     from tahoe_ssh import command
 
     app = root + f"/Metal-{secrets.token_hex(4)}.app"
     contents = app + "/Contents"
-    check(not native_base or endpoint, "IOGPU 分支只通过加速器端口创建设备")
+    check(
+        not provider or (native_base and endpoint is None and seed),
+        "本机服务必须使用无端点配置的 Apple 基类插件",
+    )
+    check(not native_base or endpoint or provider, "IOGPU 分支只通过加速器端口创建设备")
     plugin = "JKIOGPU" if native_base else "JKWindow"
-    executable = "port-app" if endpoint else "metal-queue"
+    executable = "port-app" if endpoint or provider else "metal-queue"
     info = {
         "CFBundleExecutable": executable,
-        "CFBundleIdentifier": "local.jk.PortTest" if endpoint else "local.jk.WindowTest",
+        "CFBundleIdentifier": "local.jk.PortTest"
+        if endpoint or provider
+        else "local.jk.WindowTest",
         "CFBundleName": "JK Window Test",
         "CFBundleVersion": "1.0.0",
         "CFBundlePackageType": "APPL",
         "TestIOGPU": native_base,
+        "TestOffscreen": offscreen,
         "LSUIElement": True,
         "LSMultipleInstancesProhibited": False,
     }
@@ -76,6 +123,8 @@ def package(ssh, sftp, root, binaries, *, endpoint=None, seed=None, native_base=
         f"/Contents/PlugIns/{plugin}.bundle/Contents/MacOS",
     ):
         sftp.mkdir(app + part, 0o700)
+    if provider:
+        info["TestSeed"] = seed
     if endpoint:
         info["TestSeed"] = seed
         resources = contents + f"/PlugIns/{plugin}.bundle/Contents/Resources"

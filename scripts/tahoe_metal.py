@@ -49,6 +49,9 @@ WRAPPERS = (
     "WindowTransport.hpp",
     "WindowResources.hpp",
     "VMnet.hpp",
+    "Provider.cpp",
+    "ProviderLink.hpp",
+    "Profile.hpp",
 )
 MAPPING = ROOT / "guest-macos/kernel/JKVgpuBridge"
 ACCEL_HEADER = MAPPING.parent / "JKVgpuAccelerator/Accelerator.h"
@@ -331,6 +334,7 @@ def build(ssh, sftp, base, folder):
     for name in [
         "metal-queue",
         "port-app",
+        "gpu-provider",
         "bundle-check",
         "JKWindow.bundle/Contents/Info.plist",
         "JKWindow.bundle/Contents/MacOS/JKWindow",
