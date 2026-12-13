@@ -18,6 +18,8 @@ Windows 上对照了 256 组填充、256 组几何绘制和 2,048 组纹理命�
 
 [Windows 回环测试](scripts/buffer_test.py)将一个 64 KiB 源对象保留 64 轮。每轮上传 53 字节不对齐更新，向另一个对象复制四字节对齐的可变区间，再局部覆盖并回读整块，核对更新区和其余字节。下一轮要先确认新对象的所有字节都是零。最后回读源对象验证它仍等于预期。使用 `scripts/verify.ps1` 会运行这条路径。独立的 Intel macOS 命令行客户端为 `buffer-guest 宿主地址:端口`，它与首张 Finder 光盘上的程序分开构建。
 
+在提交 2c176fd 上 [Windows 实测](evidence/2026-12-13/buffers/buffers.json)共创建 65 个对象，使用两个槽，提交 192 条 GPU 操作，上传 68,928 字节，回读 8,454,144 字节。另有[构建摘要](evidence/2026-12-13/buffers/passed.json)、[双队列复测](evidence/2026-12-13/buffers/queues.json)、[300 帧回环](evidence/2026-12-13/buffers/stream.json)和[UEFI 客体回归](evidence/2026-12-13/buffers/draw.json)。UEFI 路径仍使用 RGFX03，Intel macOS 的 buffer-guest 仅完成交叉编译及 Mach-O 头检查。
+
 ## RGFX04 双队列提交
 
 [独立客户端](guest-macos/src/bin/queue-guest.rs)通过 C++ RgfxEncoder 给两个队列分别编码 64 KiB 填充。每轮将两个命令缓冲一起发出。[宿主](src/native/guest/queues.rs)先检查两条命令的目标、编号、长度和操作，再投递到两个提交环。完成环轮询可以交错推进，客户端按队列号、轮号和命令对象识别消息。每个队列只有一条在途命令。宿主收到对应完成事件后逐字节核对该队列的独立缓冲，客体校验两个事件、时间戳和末尾八字节样本。下一轮需等本轮两个队列都确认完成。

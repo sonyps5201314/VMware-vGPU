@@ -1,0 +1,74 @@
+{
+  "revision": "2c176fde7221fff7dc9dc3bf6c69bb4ccd4147fb",
+  "worktree": [],
+  "gpu": [
+    "NVIDIA",
+    "Intel"
+  ],
+  "loops": 100,
+  "wire": true,
+  "tahoeInitial": false,
+  "tahoeRunning": true,
+  "hashes": [
+    {
+      "Path": "target/release/guest-host.exe",
+      "Hash": "078950E31DC4F91485BDB8F39AE9B42367DE628EED1995583D13A24A7A1614BE"
+    },
+    {
+      "Path": "target/release/bridge.exe",
+      "Hash": "91C4E7045B0FCD5E2DF52423119AB07420A23EA01703AAFC91652A8EC3688CA8"
+    },
+    {
+      "Path": "target/release/offscreen.exe",
+      "Hash": "954B019C8181F4E86516A2FD740DDCA25E680B2590AD01EDCF7BC187D3EF3396"
+    },
+    {
+      "Path": "target/release/ring.exe",
+      "Hash": "0C7BC2DF39C343ACF037025567C72ACBD7FB1E18EF85AE2CF4AEE0AFAE248803"
+    },
+    {
+      "Path": "target/reims/release/reims_vgpu_c.dll",
+      "Hash": "FF2A0A9F509DEC10ABF3CE74558375376797720153203FBEC6A46B8E56618552"
+    },
+    {
+      "Path": "target/guest/release/vgpu-guest.exe",
+      "Hash": "0BADAE7E108E095646DEAEEB9D7CB1E12D4710F2E6069C1AAFC25939E719A956"
+    },
+    {
+      "Path": "target/encoder/windows/vgpu_encoder.lib",
+      "Hash": "5B695C469390D7B1632C68A0A3F6ED3A2A6BC848D297B0899BF3926E92E64760"
+    },
+    {
+      "Path": "reims-vgpu/guest/bundle/src/RgfxEncoder.cpp",
+      "Hash": "F01A76C64968A1FAEE2A9E3ACFD139B71A19D11B6DADB7F885767D1689D512E0"
+    },
+    {
+      "Path": "target/guest/release/queue-guest.exe",
+      "Hash": "F4326C10E2A0FF06C6F0A771584509A2086B47C4D3FFB98B5522636A7185311E"
+    },
+    {
+      "Path": "target/guest/release/buffer-guest.exe",
+      "Hash": "A1EE96F443DC896504D02859119F1F30AB97D5D004CF3811957C58D42F1583EA"
+    },
+    {
+      "Path": "target/encoder/darwin/libvgpu_encoder.a",
+      "Hash": "EAB68DD4F43E142E7BA9A683AD38939E6A3DE8C4104EF03AF14A66D3E7940AA9"
+    },
+    {
+      "Path": "artifacts/Tahoe-Probe.iso",
+      "Hash": "4A9C83404A28682506EB0AC3606FF78C5CB62DCAD125BBFB6D0631348D6446A3"
+    },
+    {
+      "Path": "target/guest/x86_64-apple-darwin/release/vgpu-guest",
+      "Hash": "5BE1203570937EBF94579D84271999D5E621EF6F2436B537EC19D992E40F37AC"
+    },
+    {
+      "Path": "target/efi/x86_64-unknown-uefi/release/vgpu-efi-probe.efi",
+      "Hash": "706A0E63E492589ED0D4942C5A3BBBE645A1664CA29E414B8A18BFF0C46C4A97"
+    },
+    {
+      "Path": "target/guest/x86_64-apple-darwin/release/buffer-guest",
+      "Hash": "CAFDE47B31A6A12A7A8BDA4CD0898D51450E2D19EC97F7F045C37A6D0801F937"
+    }
+  ]
+}

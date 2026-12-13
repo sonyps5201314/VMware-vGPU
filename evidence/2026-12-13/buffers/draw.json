@@ -1,0 +1,68 @@
+{
+  "run": "wire-1797125738194940400",
+  "seed": 19,
+  "frames": [
+    {
+      "sequence": 2,
+      "split": [
+        101,
+        49
+      ],
+      "fnv64": "4040e1f234ba68f0",
+      "bgra_sha256": "ef3b2358235112ce2033eaf29fa7df560fac96fb3be428408958ea06e9303873",
+      "gpu_ns": 26528
+    },
+    {
+      "sequence": 3,
+      "split": [
+        49,
+        26
+      ],
+      "fnv64": "b4d1554164414ea5",
+      "bgra_sha256": "5b950cfd093e873ed37b776f76a9b3f25e210086abc3474e86cbee270597028c",
+      "gpu_ns": 23584
+    },
+    {
+      "sequence": 4,
+      "split": [
+        78,
+        84
+      ],
+      "fnv64": "8de3410f8d3d4ab5",
+      "bgra_sha256": "713a4858b061149c3844271a071e9407970e400bf87039804c9a31ea0c38d064",
+      "gpu_ns": 24736
+    },
+    {
+      "sequence": 5,
+      "upload_bytes": 65536,
+      "commands": 696,
+      "fnv64": "bc625ae0b4272565",
+      "bgra_sha256": "6b0d33786422f4c691a20525f20d00020713ccbcbc15a5aff43faef58229de63",
+      "gpu_ns": 41568
+    },
+    {
+      "sequence": 6,
+      "upload_bytes": 3404,
+      "commands": 696,
+      "fnv64": "2a14f82d5c16272e",
+      "bgra_sha256": "1d25438d1db5f871197c33881ecf5ec011f934692e5aca25a861a8049afdc193",
+      "gpu_ns": 35712
+    },
+    {
+      "sequence": 7,
+      "upload_bytes": 0,
+      "commands": 568,
+      "fnv64": "2a14f82d5c16272e",
+      "bgra_sha256": "1d25438d1db5f871197c33881ecf5ec011f934692e5aca25a861a8049afdc193",
+      "gpu_ns": 22912
+    }
+  ],
+  "boot": [
+    "2026-12-13T01:35:38.960Z -INFO vmware-vmx.exe 39132 [ws@4413 threadName=\"vmx\"] Log for VMware Workstation pid=39132 version=26.0.1 build=25688693 option=Release",
+    "2026-12-13T01:35:40.838Z -INFO vmware-vmx.exe 39132 [ws@4413 threadName=\"vmx\"] Monitor Mode: CPL0",
+    "2026-12-13T01:35:41.970Z -INFO vmware-vmx.exe 39132 [ws@4413 threadName=\"vcpu-0\"] Guest: About to do EFI boot: EFI VMware Virtual SATA Hard Drive (0.0)",
+    "2026-12-13T01:35:44.093Z -INFO vmware-vmx.exe 39132 [ws@4413 threadName=\"vmx\"] VMX exit (0)."
+  ],
+  "host_sha256": "c7ce6de4beee8b59ec9a85294ccac69929e41509e0fc525e00a805a80f196500",
+  "vmware_sha256": "6bd3f52e0a4ce7a40eb1239e000f9f150e417ad74cd63438087cb6d5b8761249"
+}

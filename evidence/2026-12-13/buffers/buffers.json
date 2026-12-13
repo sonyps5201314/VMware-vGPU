@@ -1,0 +1,15 @@
+{
+  "mode": "Windows loopback",
+  "seed": 212,
+  "host_sha256": "078950e31dc4f91485bdb8f39ae9b42367de628eed1995583d13a24a7a1614be",
+  "guest_sha256": "a1ee96f443dc896504d02859119f1f30ab97d5d004cf3811957c58d42f1583ea",
+  "counts": {
+    "created": 65,
+    "slots": 2,
+    "gpu_submissions": 192,
+    "upload_bytes": 68928,
+    "readback_bytes": 8454144
+  },
+  "host_log_sha256": "31c27d0550512634a1b368f99788d8fda514a2929b77700e305e08fc60a01aa7",
+  "client_log_sha256": "0aa0d5a90f9c0fc7c0ddf29e817ea8534cfaf6fe46d903f25f8afa8b1c29aa04"
+}

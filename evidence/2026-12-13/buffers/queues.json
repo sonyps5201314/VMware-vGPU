@@ -1,0 +1,137 @@
+{
+  "mode": "Windows loopback",
+  "guest_sha256": "f4326c10e2a0ff06c6f0a771584509a2086b47c4d3ffb98b5522636a7185311e",
+  "host_sha256": "078950e31dc4f91485bdb8f39ae9b42367de628eed1995583d13a24a7a1614be",
+  "seed": 72,
+  "warmup_commands_per_sample": 32,
+  "records": [
+    {
+      "width": 1,
+      "rounds_including_warmup": 4096,
+      "checked_bytes": 268435456,
+      "first_observed_including_warmup": [
+        4096,
+        0
+      ],
+      "gpu_ns_including_warmup": [
+        50258080,
+        0
+      ],
+      "ring_counters": [
+        {
+          "lane": 0,
+          "capacity": 32768,
+          "posted": 426088,
+          "consumed": 393552,
+          "submit_wraps": 13,
+          "complete_wraps": 12
+        }
+      ],
+      "measured_rounds": 4064,
+      "measured_commands": 4064,
+      "round_p50_us": 202.2,
+      "round_p99_us": 434.1,
+      "commands_per_second": 4374.76
+    },
+    {
+      "width": 2,
+      "rounds_including_warmup": 2048,
+      "checked_bytes": 268435456,
+      "first_observed_including_warmup": [
+        2043,
+        5
+      ],
+      "gpu_ns_including_warmup": [
+        26286016,
+        26073696
+      ],
+      "ring_counters": [
+        {
+          "lane": 0,
+          "capacity": 32768,
+          "posted": 213040,
+          "consumed": 196752,
+          "submit_wraps": 6,
+          "complete_wraps": 6
+        },
+        {
+          "lane": 1,
+          "capacity": 32768,
+          "posted": 213040,
+          "consumed": 196752,
+          "submit_wraps": 6,
+          "complete_wraps": 6
+        }
+      ],
+      "measured_rounds": 2032,
+      "measured_commands": 4064,
+      "round_p50_us": 290.5,
+      "round_p99_us": 1922.6,
+      "commands_per_second": 6128.75
+    },
+    {
+      "width": 2,
+      "rounds_including_warmup": 2048,
+      "checked_bytes": 268435456,
+      "first_observed_including_warmup": [
+        2044,
+        4
+      ],
+      "gpu_ns_including_warmup": [
+        24280288,
+        26059360
+      ],
+      "ring_counters": [
+        {
+          "lane": 0,
+          "capacity": 32768,
+          "posted": 213040,
+          "consumed": 196752,
+          "submit_wraps": 6,
+          "complete_wraps": 6
+        },
+        {
+          "lane": 1,
+          "capacity": 32768,
+          "posted": 213040,
+          "consumed": 196752,
+          "submit_wraps": 6,
+          "complete_wraps": 6
+        }
+      ],
+      "measured_rounds": 2032,
+      "measured_commands": 4064,
+      "round_p50_us": 272.45,
+      "round_p99_us": 1928.0,
+      "commands_per_second": 6621.12
+    },
+    {
+      "width": 1,
+      "rounds_including_warmup": 4096,
+      "checked_bytes": 268435456,
+      "first_observed_including_warmup": [
+        4096,
+        0
+      ],
+      "gpu_ns_including_warmup": [
+        50332256,
+        0
+      ],
+      "ring_counters": [
+        {
+          "lane": 0,
+          "capacity": 32768,
+          "posted": 426088,
+          "consumed": 393552,
+          "submit_wraps": 13,
+          "complete_wraps": 12
+        }
+      ],
+      "measured_rounds": 4064,
+      "measured_commands": 4064,
+      "round_p50_us": 209.7,
+      "round_p99_us": 453.0,
+      "commands_per_second": 4273.99
+    }
+  ]
+}

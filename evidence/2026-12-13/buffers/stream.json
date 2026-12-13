@@ -1,0 +1,12 @@
+{
+  "mode": "Windows loopback",
+  "frames": 300,
+  "full_bytes": 19660800,
+  "updated_bytes": 1625888,
+  "command_bytes": 201248,
+  "rect_headers": 2400,
+  "unchanged": 59,
+  "full": 9,
+  "input_sha256": "513cdc06bfd89bffa5db7b9247b73616bcca7d4b12815c83d73fe4f323ab3051",
+  "output_sha256": "513cdc06bfd89bffa5db7b9247b73616bcca7d4b12815c83d73fe4f323ab3051"
+}
