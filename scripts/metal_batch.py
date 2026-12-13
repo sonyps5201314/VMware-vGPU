@@ -57,6 +57,7 @@ def inspect_requests(data):
     serial = bytearray(data[:7])
     sizes = []
     copies = uploaded = downloaded = 0
+    textures = renders = writes_only = 0
     for tag, body, raw in records(memoryview(data)[7:]):
         if tag != 8:
             check(1 <= tag <= 7, "未知请求类型")
@@ -67,6 +68,7 @@ def inspect_requests(data):
         serial.extend(body)
         state = "start"
         count = 0
+        texture_ids = set()
         for op, msg, _ in records(body):
             if state == "start" and op == 3:
                 check(len(msg) > 12, "批次上传记录截断")
@@ -74,13 +76,32 @@ def inspect_requests(data):
                 uploaded += len(msg) - 12
                 state = "upload"
             elif state in ("start", "upload") and op == 5:
-                check(
-                    len(msg) in ((120, 136) if state == "upload" else (112, 128)),
-                    "批次操作长度异常",
-                )
+                n = len(msg)
+                uploaded_before = state == "upload"
+                check(n in (112, 120, 128, 136, 200, 312, 344, 504, 808, 968), "批次操作长度异常")
                 check(struct.unpack_from("<II", msg) == (0x300, len(msg)), "批次命令头异常")
+                has_upload = n in (120, 136, 312, 808, 968)
+                read = n not in (344, 808)
+                texture = None
+                if n in (200, 312):
+                    op_tag = struct.unpack_from("<H", msg, 64)[0]
+                    check(op_tag in (0x3001, 0x3003), "纹理批次操作错误")
+                    has_upload = op_tag == 0x3001
+                    check(n == 200 or has_upload, "纹理组合命令缺少上传")
+                    read = n == 312 or not has_upload
+                    texture = struct.unpack_from("<Q", msg, 80 if has_upload else 72)[0]
+                if n in (344, 504, 808, 968):
+                    check(struct.unpack_from("<H", msg, 40)[0] == 1, "渲染通道标记错误")
+                    texture = struct.unpack_from("<Q", msg, 200)[0]
+                    renders += 1
+                if texture is not None:
+                    check(texture and texture not in texture_ids, "同一批次内重复访问纹理")
+                    texture_ids.add(texture)
+                    textures += 1
+                check(has_upload == uploaded_before, "上传与命令类型不匹配")
+                writes_only += int(not read)
                 count += 1
-                state = "submit"
+                state = "submit" if read else "start"
             elif state == "submit" and op == 4:
                 check(len(msg) == 16, "批次回读记录截断")
                 downloaded += struct.unpack_from("<I", msg, 12)[0]
@@ -99,5 +120,6 @@ def inspect_requests(data):
         "widths": {str(size): sizes.count(size) for size in sorted(set(sizes))},
         "upload": uploaded,
         "readback": downloaded,
-        "requests_saved": 2 * sum(sizes) + copies - len(sizes),
+        "requests_saved": 2 * sum(sizes) + copies - writes_only - len(sizes),
+        "images": {"textures": textures, "renders": renders, "writes_only": writes_only},
     }

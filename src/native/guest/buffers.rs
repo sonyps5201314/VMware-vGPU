@@ -238,7 +238,7 @@ impl Native {
         out.flush()?;
         let mut uploaded = 0usize;
         let mut downloaded = 0usize;
-        for _ in 0..4096 {
+        for _ in 0..8192 {
             let mut head = [0; 8];
             input.read_exact(&mut head)?;
             let op = u32::from_le_bytes(head[..4].try_into()?);
@@ -362,9 +362,12 @@ impl Native {
                     validate_blit(&pool, ring.seq + 1, &data)?;
                     self.submit_blit(&mut ring, &data, out, None)?;
                 }
-                (5, 112 | 120 | 128 | 136 | 184 | 200 | 296 | 312 | 504 | 968) if metal => {
-                    let (id, src, dst) = objects.blit(ring.seq + 1, &data)?;
-                    for span in src.iter().chain([&dst]) {
+                (5, 112 | 120 | 128 | 136 | 184 | 200 | 296 | 312 | 344 | 504 | 808 | 968)
+                    if metal =>
+                {
+                    let packet = objects.decode(ring.seq + 1, &data)?;
+                    let id = packet.id;
+                    for span in packet.src.iter().chain(packet.dst.iter()) {
                         if !metal_wire::window_range(
                             span.base,
                             u64::from(span.offset) + u64::from(span.len),
@@ -385,6 +388,10 @@ impl Native {
                         uploaded += grouped.upload;
                         downloaded += grouped.readback;
                         gpu_ns += grouped.gpu_ns;
+                        eprintln!(
+                            "RGFX07_IMAGE_BATCH textures={} renders={} writes_only={}",
+                            grouped.texture_jobs, grouped.render_jobs, grouped.writes_only
+                        );
                         eprintln!(
                             "RGFX07_BATCH groups={} commands={} peak={} bells={} upload={} readback={}",
                             grouped.groups,

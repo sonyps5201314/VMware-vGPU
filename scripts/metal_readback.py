@@ -3,7 +3,8 @@
 import hashlib
 import struct
 
-from metal_batch import verify_bursts
+import metal_resident
+from metal_batch import COUNT, verify_bursts
 from prepare_tahoe import check
 
 ROUNDS = 192
@@ -168,7 +169,15 @@ def verify_resources(take, completion, previous, seed, pixels):
 
 
 def verify_reply(
-    data, seed, rounds=ROUNDS, textures=0, *, with_device=False, resources=False, bursts=False
+    data,
+    seed,
+    rounds=ROUNDS,
+    textures=0,
+    *,
+    with_device=False,
+    resources=False,
+    bursts=False,
+    resident=False,
 ):
     pos = 0
     total = 0
@@ -248,7 +257,8 @@ def verify_reply(
             texture_bytes.update(frame)
             if i >= DRAW_START:
                 drawing.update(frame)
-        check(take(3) == b"\x02" * 3, "纹理、库或管线未释放")
+        released = 1 if resident else 3
+        check(take(released) == b"\x02" * released, "纹理、库或管线释放时机错误")
     extra = (
         verify_resources(take, completion, rounds * 2 + textures, seed, pixels)
         if resources
@@ -266,6 +276,13 @@ def verify_reply(
         if bursts
         else None
     )
+    before_images = total
+    image_hash = None
+    if resident:
+        check(resources and bursts and textures > 0, "驻留图像验证缺少前序命令")
+        image_hash = metal_resident.verify(
+            take, completion, rounds * 2 + textures + len(RESOURCE_COMMANDS) + COUNT, seed, pixels
+        )
     check(
         take(10) == b"\x02" * 10 and take(9) == b"RGFXPASS\n" and pos == len(data),
         "资源释放、结束回执或总长度错误",
@@ -274,7 +291,9 @@ def verify_reply(
         "profile": profile,
         "resource_sha256": extra,
         "async_sha256": async_hash,
-        "async_gpu_ns": total - before_bursts,
+        "async_gpu_ns": before_images - before_bursts,
+        "resident_sha256": image_hash,
+        "resident_gpu_ns": total - before_images,
         "pipeline": pipeline,
         "draw_sha256": drawing.hexdigest() if textures > DRAW_START else None,
         "texture_sha256": texture_bytes.hexdigest() if textures else None,
@@ -302,6 +321,7 @@ def compare(reference, candidate):
     for field in (
         "seed",
         "async_sha256",
+        "resident_sha256",
         "host_to_guest",
         "readback_sha256",
         "texture_sha256",

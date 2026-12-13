@@ -1,4 +1,4 @@
-//! 将同一队列上互不重叠的拷贝与填充放入一次提交。载荷为原有的上传、提交、回读记录。
+//! 将同一队列上互不依赖的命令放入一次提交。只有显式读回时才传输目标缓冲区。
 use super::*;
 use std::ops::Range;
 
@@ -13,13 +13,17 @@ pub(super) struct Totals {
     pub upload: usize,
     pub readback: usize,
     pub gpu_ns: u64,
+    pub texture_jobs: usize,
+    pub render_jobs: usize,
+    pub writes_only: usize,
 }
 
 pub(super) struct Job<'a> {
     id: u64,
     cmd: &'a [u8],
     source: Option<(Range<usize>, &'a [u8])>,
-    target: Range<usize>,
+    target: Option<Range<usize>>,
+    texture: Option<u64>,
 }
 
 fn record<'a>(bytes: &mut &'a [u8]) -> Result<(u32, &'a [u8])> {
@@ -45,14 +49,17 @@ fn range(pool: &Pool, span: &metal_wire::Span, data: &[u8]) -> Result<Range<usiz
 fn independent(jobs: &[Job<'_>], upcoming: &Job<'_>) -> bool {
     let conflict = |a: &Range<usize>, b: &Range<usize>| a.start < b.end && b.start < a.end;
     let touched = |r: &Range<usize>| {
-        conflict(r, &upcoming.target)
+        upcoming.target.as_ref().is_some_and(|t| conflict(r, t))
             || upcoming
                 .source
                 .as_ref()
                 .is_some_and(|(s, _)| conflict(r, s))
     };
-    jobs.iter()
-        .all(|job| !touched(&job.target) && job.source.as_ref().is_none_or(|(s, _)| !touched(s)))
+    jobs.iter().all(|job| {
+        (upcoming.texture.is_none() || job.texture != upcoming.texture)
+            && job.target.as_ref().is_none_or(|t| !touched(t))
+            && job.source.as_ref().is_none_or(|(s, _)| !touched(s))
+    })
 }
 
 pub(super) fn plan<'a>(
@@ -61,7 +68,7 @@ pub(super) fn plan<'a>(
     objects: &mut metal_wire::Table,
     previous: u64,
 ) -> Result<Vec<Job<'a>>> {
-    if bytes.len() > SIZE || previous >= 1024 {
+    if bytes.len() > SIZE || previous >= metal_wire::MAX_COMMANDS {
         return Err("批次长度或序号超过队列上限".into());
     }
     let mut jobs = Vec::with_capacity(MAX_JOBS);
@@ -75,27 +82,38 @@ pub(super) fn plan<'a>(
         } else {
             (None, (tag, payload))
         };
-        if op != 5 || !matches!(cmd.len(), 112 | 120 | 128 | 136) {
-            return Err("批次只接受缓冲区填充和拷贝".into());
+        if op != 5
+            || !matches!(
+                cmd.len(),
+                112 | 120 | 128 | 136 | 200 | 312 | 344 | 504 | 808 | 968
+            )
+        {
+            return Err("不支持的批次命令".into());
         }
         let seq = previous + 1 + jobs.len() as u64;
-        let (id, src, dst) = objects.blit(seq, cmd)?;
-        let source = match (src, upload) {
+        let packet = objects.decode(seq, cmd)?;
+        let source = match (packet.src, upload) {
             (Some(src), Some(data)) if data.len() == 12 + src.len as usize => {
                 Some((range(pool, &src, data)?, &data[12..]))
             }
             (None, None) => None,
             _ => return Err("批次上传长度或类型不符".into()),
         };
-        let (op, query) = record(&mut bytes)?;
-        if op != 4 || query.len() != 16 || query[12..] != dst.len.to_le_bytes() {
-            return Err("批次回读范围不符".into());
-        }
+        let target = if let Some(dst) = packet.dst {
+            let (op, query) = record(&mut bytes)?;
+            if op != 4 || query.len() != 16 || query[12..] != dst.len.to_le_bytes() {
+                return Err("批次回读范围不符".into());
+            }
+            Some(range(pool, &dst, query)?)
+        } else {
+            None
+        };
         let job = Job {
-            id,
+            id: packet.id,
             cmd,
             source,
-            target: range(pool, &dst, query)?,
+            target,
+            texture: packet.texture,
         };
         if !independent(&jobs, &job) {
             return Err("批次存在缓冲区依赖".into());
@@ -176,10 +194,16 @@ impl Native {
                     .as_bytes(),
             );
             // 没有在途写入，按原始提交顺序提供每条命令对应的回读。
-            let dst = &job.target;
-            let bytes = unsafe { std::slice::from_raw_parts(self.base.add(dst.start), dst.len()) };
-            result.extend_from_slice(bytes);
-            totals.readback += dst.len();
+            if let Some(dst) = &job.target {
+                let bytes =
+                    unsafe { std::slice::from_raw_parts(self.base.add(dst.start), dst.len()) };
+                result.extend_from_slice(bytes);
+                totals.readback += dst.len();
+            } else {
+                totals.writes_only += 1;
+            }
+            totals.texture_jobs += usize::from(job.texture.is_some());
+            totals.render_jobs += usize::from(matches!(job.cmd.len(), 344 | 504 | 808 | 968));
         }
         totals.groups += 1;
         totals.commands += jobs.len();
@@ -260,12 +284,34 @@ mod tests {
     }
 
     #[test]
+    fn texture_identity_delimits_batches_even_without_buffer_access() {
+        let render = |texture| Job {
+            id: 1,
+            cmd: &[],
+            source: None,
+            target: None,
+            texture: Some(texture),
+        };
+        let group = [render(7), render(8)];
+        assert!(independent(&group, &render(9)));
+        assert!(!independent(&group, &render(7)));
+        let mut read = render(8);
+        read.target = Some(512..1024);
+        assert!(!independent(&group, &read));
+        let mut upload = render(7);
+        upload.source = Some((32..64, &[]));
+        assert!(!independent(&group, &upload));
+        assert!(independent(&[upload], &read));
+    }
+
+    #[test]
     fn test_overlap_in_both_copy_directions() {
         let copy = |src: usize, dst: usize| Job {
             id: 1,
             cmd: &[],
             source: Some((src..src + 16, &[])),
-            target: dst..dst + 16,
+            target: Some(dst..dst + 16),
+            texture: None,
         };
         let group = [copy(0, 64)];
         assert!(independent(&group, &copy(16, 80)));

@@ -39,7 +39,7 @@ struct Counters {
 };
 
 void track(id<MTLCommandBuffer> command, Counters *counts, unsigned index, const void *actual = nullptr,
-           const void *expected = nullptr, size_t length = capacity) {
+           const void *expected = nullptr, size_t length = capacity, bool notify = false) {
     [command addScheduledHandler:^(id<MTLCommandBuffer> cb) {
       if (counts->scheduled.fetch_add(1) != index || cb.error)
           counts->errors++;
@@ -53,11 +53,10 @@ void track(id<MTLCommandBuffer> command, Counters *counts, unsigned index, const
           counts->errors++;
       else
           counts->gpuNs += std::llround(delta * 1e9);
-      if (expected) {
-          if (std::memcmp(expected, actual, length) != 0)
-              counts->errors++;
+      if (expected && std::memcmp(expected, actual, length) != 0)
+          counts->errors++;
+      if (expected || notify)
           dispatch_semaphore_signal(counts->pairReady);
-      }
     }];
 }
 
@@ -117,18 +116,22 @@ id<MTLRenderPipelineState> makePaint(id<MTLLibrary> library) {
 }
 
 void drawPaint(id<MTLRenderCommandEncoder> render, id<MTLRenderPipelineState> pipeline,
-               id<MTLBuffer> src, uint8_t value, uint8_t *expected) {
-    const unsigned x = 24 + value % 81, y = 24 + static_cast<uint8_t>((value << 3) | (value >> 5)) % 81;
-    const Rect areas[] = {{0, 0, x, y}, {x, 0, 128 - x, y}, {0, y, x, 128 - y}, {x, y, 128 - x, 128 - y}};
+               id<MTLBuffer> src, uint8_t value, uint8_t *expected, unsigned width = 128,
+               unsigned height = 128, size_t base = 0) {
+    const auto rotated = static_cast<uint8_t>((value << 3) | (value >> 5));
+    const unsigned x = width == 128 ? 24 + value % 81 : 8 + value % (width - 16);
+    const unsigned y = height == 128 ? 24 + rotated % 81 : 8 + rotated % (height - 16);
+    const Rect areas[] = {{0, 0, x, y}, {x, 0, width - x, y}, {0, y, x, height - y},
+                          {x, y, width - x, height - y}};
     const uint8_t rgba[][4] = {{value, 47, 229, 255}, {196, value, 33, 255}, {55, 199, value, 255},
                                {static_cast<uint8_t>(255 - value), 32, 111, 255}};
     auto *data = static_cast<uint8_t *>(src.contents);
     const float depth = 0.5f;
-    std::memcpy(data, &depth, sizeof(depth));
+    std::memcpy(data + base, &depth, sizeof(depth));
     [render setRenderPipelineState:pipeline];
-    [render setVertexBuffer:src offset:0 atIndex:0];
+    [render setVertexBuffer:src offset:base atIndex:0];
     for (unsigned k = 0; k < 4; ++k) {
-        const unsigned offset = 256 * (k + 1);
+        const size_t offset = base + 256 * (k + 1);
         const auto &c = rgba[k];
         const float color[] = {c[0] / 255.f, c[1] / 255.f, c[2] / 255.f, 1.f};
         std::memcpy(data + offset, color, sizeof(color));
@@ -140,7 +143,7 @@ void drawPaint(id<MTLRenderCommandEncoder> render, id<MTLRenderPipelineState> pi
         const uint8_t bgra[] = {c[2], c[1], c[0], c[3]};
         for (unsigned row = r.y; row < r.y + r.height; ++row)
             for (unsigned col = r.x; col < r.x + r.width; ++col)
-                std::memcpy(expected + 512 * row + 4 * col, bgra, sizeof(bgra));
+                std::memcpy(expected + 4 * width * row + 4 * col, bgra, sizeof(bgra));
     }
 }
 
@@ -155,16 +158,19 @@ void pumpWindow(double seconds) {
     } while (limit.timeIntervalSinceNow > 0);
 }
 
-NSWindow *paintWindow() {
-    [NSApplication sharedApplication];
-    [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
-    [NSApp finishLaunching];
+NSWindow *paintWindow(bool tiles = false) {
+    if (!NSApp) {
+        [NSApplication sharedApplication];
+        [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+        [NSApp finishLaunching];
+    }
     NSScreen *screen = NSScreen.mainScreen;
     require(screen && screen.frame.size.width >= 256 && screen.frame.size.height >= 256, "图形会话屏幕");
     const NSRect area = screen.visibleFrame;
     require(NSWidth(area) >= 256 && NSHeight(area) >= 256, "可见桌面不足");
+    const CGFloat height = tiles ? 192 : 256;
     NSRect frame = NSMakeRect(std::floor(NSMinX(area) + (NSWidth(area) - 256) / 10),
-                              std::floor(NSMidY(area) - 128), 256, 256);
+                              std::floor(NSMidY(area) - height / 2), 256, height);
     auto *window = [[NSWindow alloc] initWithContentRect:frame styleMask:NSWindowStyleMaskBorderless
                                                  backing:NSBackingStoreBuffered defer:NO];
     window.releasedWhenClosed = NO;
@@ -173,11 +179,14 @@ NSWindow *paintWindow() {
     window.ignoresMouseEvents = YES;
     window.level = NSFloatingWindowLevel;
     window.contentView.wantsLayer = YES;
-    CALayer *layer = [CALayer layer];
-    layer.frame = window.contentView.bounds;
-    layer.magnificationFilter = kCAFilterNearest;
-    layer.minificationFilter = kCAFilterNearest;
-    [window.contentView.layer addSublayer:layer];
+    for (unsigned i = 0; i < (tiles ? 4u : 1u); ++i) {
+        CALayer *layer = [CALayer layer];
+        const unsigned row = window.contentView.layer.geometryFlipped ? i / 2 : 1 - i / 2;
+        layer.frame = tiles ? NSMakeRect((i % 2) * 128, row * 96, 128, 96) : window.contentView.bounds;
+        layer.magnificationFilter = kCAFilterNearest;
+        layer.minificationFilter = kCAFilterNearest;
+        [window.contentView.layer addSublayer:layer];
+    }
     [window orderFrontRegardless];
     return window;
 }
@@ -204,8 +213,13 @@ void presentFrame(NSWindow *window, IOSurfaceRef surface, unsigned i) {
     pumpWindow(0.05);
 }
 
+struct PaintObjects {
+    id<MTLLibrary> library;
+    id<MTLRenderPipelineState> pipeline;
+};
+
 void exerciseTexture(id<MTLCommandQueue> queue, id<MTLBuffer> src, id<MTLBuffer> dst,
-                     uint8_t seed, Counters &counts, bool present) {
+                     uint8_t seed, Counters &counts, bool present, PaintObjects &paint) {
     MTLTextureDescriptor *desc =
         [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
                                                            width:128
@@ -225,6 +239,7 @@ void exerciseTexture(id<MTLCommandQueue> queue, id<MTLBuffer> src, id<MTLBuffer>
     __attribute__((objc_precise_lifetime)) id<MTLLibrary> library = [device newLibraryWithData:data error:&error];
     require(library && library.device == device && !error, "加载 Metal 着色器库");
     auto pipeline = makePaint(library);
+    paint = {library, pipeline};
     NSWindow *window = nil;
     NSDictionary *attrs = @{
         (__bridge NSString *)kIOSurfaceWidth : @128,
@@ -560,6 +575,171 @@ size_t exerciseAsync(id<MTLCommandQueue> queue, id<MTLBuffer> src, id<MTLBuffer>
     return checked;
 }
 
+constexpr unsigned imageStart = asyncStart + bursts * lanes;
+constexpr unsigned imageRounds = 32, imageCount = 4;
+constexpr unsigned imageCommands = imageRounds * imageCount * 3;
+
+void presentTextures(const uint8_t *output, size_t step) {
+    auto *window = paintWindow(true);
+    NSArray<CALayer *> *layers = window.contentView.layer.sublayers;
+    require(window.visible && layers.count == imageCount, "四图层窗口创建失败");
+    IOSurfaceRef surfaces[imageCount] = {};
+    NSDictionary *attributes = @{
+        (__bridge NSString *)kIOSurfaceWidth : @64,
+        (__bridge NSString *)kIOSurfaceHeight : @48,
+        (__bridge NSString *)kIOSurfaceBytesPerElement : @4,
+        (__bridge NSString *)kIOSurfaceBytesPerRow : @256,
+        (__bridge NSString *)kIOSurfacePixelFormat : @(0x42475241)
+    };
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    for (unsigned i = 0; i < imageCount; ++i) {
+        IOSurfaceRef surface = surfaces[i] = IOSurfaceCreate((__bridge CFDictionaryRef)attributes);
+        require(surface && IOSurfaceLock(surface, 0, nullptr) == 0, "图层表面写锁失败");
+        const auto stride = IOSurfaceGetBytesPerRow(surface);
+        auto *ptr = static_cast<uint8_t *>(IOSurfaceGetBaseAddress(surface));
+        require(ptr && stride >= 256 && stride <= IOSurfaceGetAllocSize(surface) / 48, "图层表面行距");
+        for (size_t y = 0; y < 48; ++y)
+            std::memcpy(ptr + y * stride, output + i * step + y * 256, 256);
+        require(IOSurfaceUnlock(surface, 0, nullptr) == 0, "图层表面解锁失败");
+        layers[i].contents = (__bridge id)surface;
+    }
+    [CATransaction commit];
+    [CATransaction flush];
+    pumpWindow(0.25);
+    NSRect rect = window.frame;
+    CGFloat scale = window.backingScaleFactor;
+    std::fprintf(stderr, "METAL_TILES frame=%u x=%.0f y=%.0f width=%.0f height=%.0f surfaces=%u,%u,%u,%u\n",
+                 imageRounds - 1, (NSMinX(rect) - NSMinX(window.screen.frame)) * scale,
+                 (NSMaxY(window.screen.frame) - NSMaxY(rect)) * scale,
+                 NSWidth(rect) * scale, NSHeight(rect) * scale,
+                 IOSurfaceGetID(surfaces[0]), IOSurfaceGetID(surfaces[1]),
+                 IOSurfaceGetID(surfaces[2]), IOSurfaceGetID(surfaces[3]));
+    std::fflush(stderr);
+    pumpWindow(1.25);
+    [window close];
+    for (auto surface : surfaces)
+        CFRelease(surface);
+}
+
+size_t exerciseResident(id<MTLCommandQueue> queue, id<MTLBuffer> src, id<MTLBuffer> dst,
+                        id<MTLRenderPipelineState> pipeline, uint8_t seed, Counters &counts, bool present) {
+    constexpr unsigned width = 64, height = 48, pitch = 4 * width, bytes = pitch * height;
+    constexpr unsigned patchWidth = 11, patchHeight = 8;
+    constexpr unsigned rowStride = 16384;
+    static_assert(4 * (bytes + pitch * patchHeight) <= capacity && 4 * rowStride <= capacity);
+    auto *desc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
+                                                                    width:width height:height mipmapped:NO];
+    desc.storageMode = MTLStorageModePrivate;
+    desc.usage = MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget;
+    id<MTLTexture> images[imageCount] = {};
+    for (auto &texture : images) {
+        texture = [queue.device newTextureWithDescriptor:desc];
+        require(texture && texture.device == queue.device, "驻留纹理创建失败");
+    }
+    auto *input = static_cast<uint8_t *>(src.contents);
+    auto *output = static_cast<uint8_t *>(dst.contents);
+    std::array<uint8_t, capacity> expected{};
+    unsigned index = imageStart;
+    const auto begin = std::chrono::steady_clock::now();
+    for (unsigned frame = 0; frame < imageRounds; ++frame)
+        @autoreleasepool {
+            expected.fill(0xda);
+            std::memset(output, 0xda, capacity);
+            std::memset(input, 0xa5, capacity);
+            for (unsigned pass = 0; pass < 2; ++pass) {
+                const unsigned n = pass ? imageCount : 2 * imageCount;
+                id<MTLCommandBuffer> group[8] = {};
+                for (unsigned lane = 0; lane < n; ++lane) {
+                    const unsigned slot = lane % imageCount, kind = (slot + frame) % 4;
+                    const size_t base = slot * bytes, dest = slot * rowStride + 256;
+                    const uint8_t v = seed + frame * 19 + slot * 43;
+                    auto *pixels = expected.data() + dest;
+                    auto texture = images[slot];
+                    auto cb = [queue commandBuffer];
+                    group[lane] = cb;
+                    [cb enqueue];
+                    if (pass) {
+                        auto blit = [cb blitCommandEncoder];
+                        [blit copyFromTexture:texture sourceSlice:0 sourceLevel:0
+                                sourceOrigin:MTLOriginMake(0, 0, 0) sourceSize:MTLSizeMake(width, height, 1)
+                                     toBuffer:dst destinationOffset:dest destinationBytesPerRow:pitch
+                           destinationBytesPerImage:bytes];
+                        [blit endEncoding];
+                    } else if (lane >= imageCount || kind == 0) {
+                        const bool patch = lane >= imageCount;
+                        const unsigned x = patch ? (frame * 7 + slot * 11) % (width - patchWidth + 1) : 0;
+                        const unsigned y = patch ? (frame * 13 + slot * 3) % (height - patchHeight + 1) : 0;
+                        const unsigned w = patch ? patchWidth : width, h = patch ? patchHeight : height;
+                        const size_t offset = patch ? bytes * imageCount + slot * pitch * patchHeight : base;
+                        for (unsigned row = 0; row < h; ++row)
+                            for (unsigned col = 0; col < w; ++col) {
+                                auto *p = input + offset + row * pitch + col * 4;
+                                p[0] = v + col * 3;
+                                p[1] = v ^ row;
+                                p[2] = patch ? 201 : 79;
+                                p[3] = 255;
+                                std::memcpy(pixels + (y + row) * pitch + 4 * (x + col), p, 4);
+                            }
+                        auto blit = [cb blitCommandEncoder];
+                        [blit copyFromBuffer:src sourceOffset:offset sourceBytesPerRow:pitch
+                          sourceBytesPerImage:pitch * h sourceSize:MTLSizeMake(w,h,1)
+                                   toTexture:texture destinationSlice:0 destinationLevel:0
+                           destinationOrigin:MTLOriginMake(x,y,0)];
+                        [blit endEncoding];
+                    } else {
+                        auto *renderPass = [MTLRenderPassDescriptor renderPassDescriptor];
+                        renderPass.renderTargetWidth = width;
+                        renderPass.renderTargetHeight = height;
+                        renderPass.renderTargetArrayLength = 1;
+                        renderPass.defaultRasterSampleCount = 1;
+                        auto *color = renderPass.colorAttachments[0];
+                        color.texture = texture;
+                        color.loadAction = MTLLoadActionClear;
+                        color.storeAction = MTLStoreActionStore;
+                        color.clearColor = MTLClearColorMake(v / 255.0, 31 / 255.0, (255 - v) / 255.0, 1);
+                        auto encoder = [cb renderCommandEncoderWithDescriptor:renderPass];
+                        if (kind == 1) {
+                            const uint8_t bgra[] = {static_cast<uint8_t>(255 - v), 31, v, 255};
+                            for (size_t i = 0; i < bytes; i += 4)
+                                std::memcpy(pixels + i, bgra, 4);
+                        } else {
+                            drawPaint(encoder, pipeline, src, v, pixels, width, height, base);
+                        }
+                        [encoder endEncoding];
+                    }
+                    track(cb, &counts, index + lane, pass ? output + dest : nullptr,
+                          pass ? pixels : nullptr, bytes, true);
+                }
+                for (unsigned lane = n; lane; --lane)
+                    [group[lane-1] commit];
+                const auto until = dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC);
+                for (unsigned i = 0; i < n; ++i)
+                    require(dispatch_semaphore_wait(counts.pairReady, until) == 0, "纹理批次完成超时");
+                [group[n-1] waitUntilCompleted];
+                index += n;
+                require(!counts.errors && counts.scheduled == index && counts.completed == index,
+                        "纹理批次回调或图像不符");
+                if (!pass) {
+                    for (unsigned i = 0; i < capacity; ++i)
+                        require(output[i] == 0xda, "未请求读回却修改了客体目标区");
+                    std::memset(input, 0x53, capacity);
+                } else {
+                    require(!std::memcmp(output, expected.data(), capacity), "驻留图像或边界哨兵错误");
+                }
+            }
+        }
+    const auto us = std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now() - begin).count();
+    std::fprintf(stderr,
+                 "METAL_RESIDENT rounds=%u writes=%u reads=%u checked=%u elapsed_us=%lld\n",
+                 imageRounds, imageCommands * 2 / 3, imageCommands / 3,
+                 bytes * imageCount * imageRounds, static_cast<long long>(us));
+    if (present)
+        presentTextures(output + 256, rowStride);
+    return bytes * imageCount * imageRounds;
+}
+
 void exercise(id<MTLCommandQueue> queue, id<MTLBuffer> src, id<MTLBuffer> dst,
               uint8_t seed, bool present) {
     require(queue && src && dst && src.contents && dst.contents, "Metal 对象创建");
@@ -605,8 +785,9 @@ void exercise(id<MTLCommandQueue> queue, id<MTLBuffer> src, id<MTLBuffer> dst,
                     "回调顺序或状态");
             require(std::memcmp(expected.data(), dst.contents, capacity) == 0, "共享缓冲区数据不一致");
         }
+    PaintObjects paint{};
     @autoreleasepool {
-        exerciseTexture(queue, src, dst, seed, counts, present);
+        exerciseTexture(queue, src, dst, seed, counts, present, paint);
     }
     ResourceCheck test{counts};
     @autoreleasepool {
@@ -618,9 +799,13 @@ void exercise(id<MTLCommandQueue> queue, id<MTLBuffer> src, id<MTLBuffer> dst,
     require(test.submitted == extraCommands, "多资源命令总数");
     std::fprintf(stderr, "METAL_RESOURCES commands=%u checked=%zu\n", test.submitted, test.checked);
     const size_t asyncChecked = exerciseAsync(queue, src, dst, seed, counts);
+    size_t imageChecked = 0;
+    @autoreleasepool {
+        imageChecked = exerciseResident(queue, src, dst, paint.pipeline, seed, counts, present);
+    }
     std::fprintf(stderr, "METAL_QUEUE rounds=%u scheduled=%u completed=%u checked=%zu gpu_ns=%llu\n",
                  rounds, counts.scheduled.load(), counts.completed.load(),
-                 (rounds + textureFrames) * capacity + test.checked + asyncChecked, counts.gpuNs.load());
+                 (rounds + textureFrames) * capacity + test.checked + asyncChecked + imageChecked, counts.gpuNs.load());
 }
 
 uint64_t drawSession(id<MTLDevice> device, NSBundle *bundle, uint8_t seed, bool present) {
@@ -643,7 +828,7 @@ uint64_t drawSession(id<MTLDevice> device, NSBundle *bundle, uint8_t seed, bool 
     __attribute__((objc_precise_lifetime)) id<MTLBuffer> output = [device newBufferWithLength:capacity options:MTLResourceStorageModeShared];
     require(input.device == device && output.device == device && input != output, "缓冲设备错误");
     exercise(queue, input, output, seed, present);
-    return asyncStart + bursts * lanes;
+    return imageStart + imageCommands;
 }
 }
 

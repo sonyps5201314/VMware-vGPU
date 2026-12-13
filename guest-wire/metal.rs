@@ -39,8 +39,18 @@ pub struct Table {
     textures: Vec<Texture>,
     library: Option<u64>,
     pipeline: Option<u64>,
+    extra_encoders: u64,
     pub clears: u64,
     pub draws: u64,
+}
+
+pub const MAX_COMMANDS: u64 = 2048;
+
+pub struct Submission {
+    pub id: u64,
+    pub src: Option<Span>,
+    pub dst: Option<Span>,
+    pub texture: Option<u64>,
 }
 
 pub struct Span {
@@ -236,6 +246,41 @@ impl Table {
             .ok_or_else(|| Error::other("纹理尚未创建或已释放"))
     }
 
+    fn upload<'a>(&self, body: &'a [u8]) -> Result<(Span, u64, &'a [u8])> {
+        let tail = op(body, RGFX_OP_BLIT_COPY_BUFFER_TO_TEXTURE, 112)?;
+        let (copy, rest) = RgfxBlitOpCopyBufferToTexture::read_from_prefix(tail)
+            .map_err(|_| Error::other("纹理上传不完整"))?;
+        let texture = copy.destination_texture_obj_id;
+        let current = self.texture(texture)?;
+        let width = u64::from(current.create.desc.width);
+        let height = u64::from(current.create.desc.height);
+        let (w, h) = (copy.source_size_width, copy.source_size_height);
+        require(
+            (1..=width).contains(&w)
+                && (1..=height).contains(&h)
+                && copy.destination_origin_x <= width - w
+                && copy.destination_origin_y <= height - h
+                && (current.initialized || (w, h) == (width, height)),
+            "纹理更新越界或首帧不完整",
+        )?;
+        let pitch = (w * 4).next_multiple_of(256);
+        require(
+            copy.destination_slice == 0
+                && copy.destination_level == 0
+                && copy.destination_origin_z == 0
+                && copy.source_size_depth == 1
+                && copy.source_offset.is_multiple_of(256)
+                && copy.source_bytes_per_row == pitch
+                && copy.source_bytes_per_image == pitch * h,
+            "纹理上传层、步长或对象错误",
+        )?;
+        Ok((
+            self.span(copy.source_buffer_obj_id, copy.source_offset, pitch * h)?,
+            texture,
+            rest,
+        ))
+    }
+
     fn texture_pass<'a>(
         &self,
         body: &'a [u8],
@@ -256,31 +301,9 @@ impl Table {
         let height = u64::from(current.create.desc.height);
         let pitch = (width * 4).next_multiple_of(256);
         let src = if body.len() == 248 {
-            let tail = op(body, RGFX_OP_BLIT_COPY_BUFFER_TO_TEXTURE, 112)?;
-            let (copy, _) = RgfxBlitOpCopyBufferToTexture::read_from_prefix(tail)
-                .map_err(|_| Error::other("纹理上传不完整"))?;
-            let (w, h) = (copy.source_size_width, copy.source_size_height);
-            require(
-                (1..=width).contains(&w)
-                    && (1..=height).contains(&h)
-                    && copy.destination_origin_x <= width - w
-                    && copy.destination_origin_y <= height - h
-                    && (current.initialized || (w, h) == (width, height)),
-                "纹理更新越界或首帧不完整",
-            )?;
-            let pitch = (w * 4).next_multiple_of(256);
-            require(
-                copy.destination_texture_obj_id == texture
-                    && copy.destination_slice == 0
-                    && copy.destination_level == 0
-                    && copy.destination_origin_z == 0
-                    && copy.source_size_depth == 1
-                    && copy.source_offset.is_multiple_of(256)
-                    && copy.source_bytes_per_row == pitch
-                    && copy.source_bytes_per_image == pitch * h,
-                "纹理上传层、步长或对象错误",
-            )?;
-            Some(self.span(copy.source_buffer_obj_id, copy.source_offset, pitch * h)?)
+            let (span, destination, _) = self.upload(body)?;
+            require(destination == texture, "上传和读回纹理不一致")?;
+            Some(span)
         } else {
             require(
                 current.initialized || target.is_some(),
@@ -338,33 +361,36 @@ impl Table {
         })
     }
 
-    fn draw<'a>(&self, body: &'a [u8]) -> Result<(&'a [u8], Span)> {
+    fn draw<'a>(&self, body: &'a [u8], width: u64, height: u64) -> Result<(&'a [u8], Span)> {
         let ([state], body) = args(body, RGFX_OP_RENDER_SET_RENDER_PIPELINE_STATE)?;
         require(Some(state) == self.pipeline, "绘制管线未创建或已释放")?;
         let ([input, offset, slot], mut body) = args(body, RGFX_OP_RENDER_SET_VERTEX_BUFFER)?;
-        let span = self.span(input, 0, 1024 + 16)?;
-        require(offset == 0 && slot == 0, "顶点缓冲绑定错误")?;
+        let span = self.span(input, offset, 1024 + 16)?;
+        require(offset.is_multiple_of(256) && slot == 0, "顶点缓冲绑定错误")?;
         let mut split = (0, 0);
         for i in 0..4 {
             let (binding, tail) = args(body, RGFX_OP_RENDER_SET_FRAGMENT_BUFFER)?;
-            require(binding == [input, 256 * (i + 1), 0], "片元缓冲绑定错误")?;
+            require(
+                binding == [input, offset + 256 * (i + 1), 0],
+                "片元缓冲绑定错误",
+            )?;
             let (rect, tail) = args(tail, RGFX_OP_RENDER_SET_SCISSOR_RECT)?;
             if i == 0 {
                 split = (rect[2], rect[3]);
                 require(
-                    (1..128).contains(&split.0) && (1..128).contains(&split.1),
+                    (1..width).contains(&split.0) && (1..height).contains(&split.1),
                     "裁剪分界越界",
                 )?;
             }
             let (x, w) = if i & 1 == 0 {
                 (0, split.0)
             } else {
-                (split.0, 128 - split.0)
+                (split.0, width - split.0)
             };
             let (y, h) = if i < 2 {
                 (0, split.1)
             } else {
-                (split.1, 128 - split.1)
+                (split.1, height - split.1)
             };
             require(rect == [x, y, w, h], "四个裁剪区没有完整覆盖目标")?;
             let (tri, tail) = args(tail, RGFX_OP_RENDER_DRAW_PRIMITIVES)?;
@@ -419,11 +445,11 @@ impl Table {
             if tag == RGFX_OP_RENDER_UPDATE_FENCE
                 && tail.starts_with(&RGFX_OP_RENDER_SET_RENDER_PIPELINE_STATE.to_le_bytes())
             {
-                require(
-                    (texture.create.desc.width, texture.create.desc.height) == (128, 128),
-                    "绘制需要 128×128 目标",
+                let (rest, span) = self.draw(
+                    tail,
+                    texture.create.desc.width.into(),
+                    texture.create.desc.height.into(),
                 )?;
-                let (rest, span) = self.draw(tail)?;
                 uniforms = Some(span);
                 tail = rest;
             }
@@ -438,11 +464,11 @@ impl Table {
         Ok((op(tail, ops::RGFX_OP_ENCODER_END, 8)?, uniforms, tex))
     }
 
-    pub fn blit(&mut self, seq: u64, cmd: &[u8]) -> Result<(u64, Option<Span>, Span)> {
+    pub fn decode(&mut self, seq: u64, cmd: &[u8]) -> Result<Submission> {
         let (head, ops) = ops::RgfxCommandBuffer::read_from_prefix(cmd)
             .map_err(|_| Error::other("命令缓冲截断"))?;
         require(
-            (1..=1024).contains(&seq)
+            (1..=MAX_COMMANDS).contains(&seq)
                 && head.header.r#type == RGFX_CMD_COMMAND_BUFFER
                 && head.header.seqno == seq
                 && head.header.size as usize == cmd.len()
@@ -453,7 +479,7 @@ impl Table {
         self.unique(head.cb_obj_id)?;
         require(self.fences.len() == 8, "队列栅栏未就绪")?;
         // 队列按编码器而非命令缓冲轮转八个栅栏。清屏和后续读回分别消耗一槽。
-        let index = seq - 1 + self.clears;
+        let index = seq - 1 + self.extra_encoders;
         let render = ops.starts_with(&ops::RGFX_OP_ENCODER_BEGIN_RENDER.to_le_bytes());
         let (ops, uniforms, target) = if render {
             require(index >= 8, "当前仅接受带有前序栅栏的渲染通道")?;
@@ -462,6 +488,20 @@ impl Table {
         } else {
             (ops, None, None)
         };
+        if let Some(id) = target
+            && ops.is_empty()
+        {
+            self.last = head.cb_obj_id;
+            self.clears += 1;
+            self.draws += 4 * u64::from(uniforms.is_some());
+            self.initialized(id);
+            return Ok(Submission {
+                id: head.cb_obj_id,
+                src: uniforms,
+                dst: None,
+                texture: Some(id),
+            });
+        }
         let index = index + u64::from(render);
         let fence = self.fences[(index % 8) as usize];
         let mut body = op(ops, ops::RGFX_OP_ENCODER_BEGIN_BLIT, 8)?;
@@ -471,10 +511,16 @@ impl Table {
         require(!render || body.len() == 136, "清屏后必须完整读回纹理")?;
         let mut initialized = None;
         let (src, dst, end) = match body.len() {
+            136 if body.starts_with(&RGFX_OP_BLIT_COPY_BUFFER_TO_TEXTURE.to_le_bytes()) => {
+                require(!render, "渲染通道尾部不允许额外纹理上传")?;
+                let (span, id, end) = self.upload(body)?;
+                initialized = Some(id);
+                (Some(span), None, end)
+            }
             136 | 248 => {
                 let (src, dst, end, id) = self.texture_pass(body, target)?;
                 initialized = Some(id);
-                (src, dst, end)
+                (src, Some(dst), end)
             }
             64 => {
                 let tail = op(body, RGFX_OP_BLIT_FILL_BUFFER, 40)?;
@@ -483,7 +529,7 @@ impl Table {
                 require(fill.reserved_19 == [0; 7], "填充保留字段不符")?;
                 (
                     None,
-                    self.span(fill.buffer_obj_id, fill.range_location, fill.range_length)?,
+                    Some(self.span(fill.buffer_obj_id, fill.range_location, fill.range_length)?),
                     end,
                 )
             }
@@ -501,7 +547,7 @@ impl Table {
                     copy.destination_offset,
                     copy.size,
                 )?;
-                (Some(src), dst, end)
+                (Some(src), Some(dst), end)
             }
             _ => {
                 return Err(Error::other(format!(
@@ -517,14 +563,24 @@ impl Table {
             "操作尾部多余",
         )?;
         self.last = head.cb_obj_id;
+        self.extra_encoders += u64::from(render);
         self.clears += u64::from(render);
         self.draws += 4 * u64::from(uniforms.is_some());
-        if let Some(id) = initialized
-            && let Some(tex) = self.textures.iter_mut().find(|t| t.create.obj_id == id)
-        {
-            tex.initialized = true;
+        if let Some(id) = initialized {
+            self.initialized(id);
         }
-        Ok((head.cb_obj_id, uniforms.or(src), dst))
+        Ok(Submission {
+            id: head.cb_obj_id,
+            src: uniforms.or(src),
+            dst,
+            texture: initialized,
+        })
+    }
+
+    fn initialized(&mut self, id: u64) {
+        if let Some(texture) = self.textures.iter_mut().find(|t| t.create.obj_id == id) {
+            texture.initialized = true;
+        }
     }
 }
 
@@ -786,6 +842,37 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn upload_without_readback_can_initialize_only_after_a_valid_end() -> Result<()> {
+        let mut t = texture_table()?;
+        let target = QUEUE + 11;
+        let full = transfers([0, 0, 128, 128]);
+        let small = transfers([0, 0, 64, 32]);
+        let mut command = fill(9);
+        command.truncate(64);
+        command.extend(&full[..112]);
+        command.extend(&full[224..]);
+        command[4..8].copy_from_slice(&200u32.to_le_bytes());
+        command[24..32].copy_from_slice(&(QUEUE + 12).to_le_bytes());
+        command[32..40].copy_from_slice(&160u64.to_le_bytes());
+        assert_eq!(command.len(), 200);
+        let mut broken = command.clone();
+        broken[192] ^= 1;
+        assert!(t.decode(9, &broken).is_err());
+        assert!(!t.texture(target)?.initialized);
+        let mut partial = command.clone();
+        partial[64..176].copy_from_slice(&small[..112]);
+        assert!(t.decode(9, &partial).is_err());
+        assert!(!t.texture(target)?.initialized);
+        let work = t.decode(9, &command)?;
+        assert!(work.dst.is_none());
+        assert_eq!(work.src.unwrap().len, 65536);
+        assert_eq!(work.texture, Some(target));
+        assert!(t.texture(target)?.initialized);
+        assert!(t.texture_pass(&transfers([0; 4]), None).is_ok());
+        Ok(())
+    }
+
+    #[test]
     fn texture_requires_full_init_and_valid_ranges() -> Result<()> {
         let mut t = texture_table()?;
         let corner = transfers([127, 127, 1, 1]);
@@ -901,19 +988,19 @@ pub(crate) mod tests {
                 [3u64, 0, 3].as_bytes(),
             );
         }
-        assert!(t.draw(&commands).is_err());
+        assert!(t.draw(&commands, 128, 128).is_err());
         t.pipeline = Some(id);
-        let (rest, uniform) = t.draw(&commands)?;
+        let (rest, uniform) = t.draw(&commands, 128, 128)?;
         assert!(rest.is_empty());
         assert_eq!((uniform.id, uniform.offset, uniform.len), (input, 0, 1040));
         for n in 0..commands.len() {
-            assert!(t.draw(&commands[..n]).is_err());
+            assert!(t.draw(&commands[..n], 128, 128).is_err());
             let mut bad = commands.clone();
             bad[n] ^= 1;
-            assert!(t.draw(&bad).is_err(), "字段 {n}");
+            assert!(t.draw(&bad, 128, 128).is_err(), "字段 {n}");
         }
         t.release(input)?;
-        assert!(t.draw(&commands).is_err());
+        assert!(t.draw(&commands, 128, 128).is_err());
         Ok(())
     }
 
@@ -1027,21 +1114,23 @@ pub(crate) mod tests {
             for at in [4, 8, 16, 32, 40, cmd.len() - 16, cmd.len() - 8] {
                 let mut bad = cmd.clone();
                 bad[at] ^= 1;
-                assert!(table.blit(i, &bad).is_err());
+                assert!(table.decode(i, &bad).is_err());
             }
             if i > 8 {
                 let mut bad = cmd.clone();
                 bad[56] ^= 1;
-                assert!(table.blit(i, &bad).is_err());
+                assert!(table.decode(i, &bad).is_err());
             }
-            let (_, src, dst) = table.blit(i, &cmd)?;
+            let packet = table.decode(i, &cmd)?;
+            let src = packet.src;
+            let dst = packet.dst.unwrap();
             assert!(src.is_none());
             assert_eq!((dst.base, dst.len), (OUTPUT, LIMIT as u32));
-            assert!(table.blit(i, &cmd).is_err());
+            assert!(table.decode(i, &cmd).is_err());
         }
         assert!(table.release(QUEUE + 9)?);
         assert!(table.release(QUEUE + 9).is_err());
-        assert!(table.blit(18, &fill(18)).is_err());
+        assert!(table.decode(18, &fill(18)).is_err());
         for i in 1..=8 {
             assert!(!table.release(QUEUE + i)?);
         }

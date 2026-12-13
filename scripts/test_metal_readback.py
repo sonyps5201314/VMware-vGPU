@@ -5,6 +5,7 @@ import struct
 import unittest
 
 import metal_batch
+import metal_resident
 from metal_readback import (
     DRAW_FRAMES,
     DRAW_START,
@@ -23,7 +24,7 @@ from metal_readback import (
     verify_reply,
     verify_resources,
 )
-from vm_screen import WindowCheck, expected_rgb
+from vm_screen import WindowCheck, expected_rgb, expected_tiles
 from vmnet_metal import select_peer, unpack_capture
 
 
@@ -40,6 +41,66 @@ def reply(ticks):
 
 
 class ReadbackTests(unittest.TestCase):
+    def test_resident_images_and_partial_updates(self):
+        self.assertEqual((metal_resident.READBACK, metal_resident.UPLOAD), (1572864, 721920))
+        result = hashlib.sha256()
+        for frame in range(32):
+            for slot in range(4):
+                data = metal_resident.image(103, frame, slot)
+                self.assertEqual(len(data), 64 * 48 * 4)
+                result.update(data)
+        self.assertEqual(
+            result.hexdigest(), "ab916958e8ba4595cb54b67f87b6b841c2ec078758d2702680f6de6ce16dbf79"
+        )
+        tiles = expected_tiles(103, 0, 256, 192)
+
+        def sample(x, y):
+            pos = 3 * (256 * y + x)
+            return tuple(tiles[pos : pos + 3])
+
+        self.assertEqual(sample(0, 0), (201, 103, 103))
+        self.assertEqual(sample(21, 15), (201, 96, 133))
+        self.assertEqual(sample(22, 15), (79, 96, 136))
+        self.assertEqual(sample(128, 0), (146, 31, 109))
+        self.assertEqual(sample(0, 96), (189, 47, 229))
+        self.assertEqual(sample(128, 96), (232, 47, 229))
+        with self.assertRaises(ValueError):
+            expected_tiles(103, 0, 128, 128)
+
+    def test_texture_batches_split_on_reused_image(self):
+        def pack(op, body):
+            return struct.pack("<II", op, len(body)) + body
+
+        def clear(texture):
+            body = bytearray(344)
+            struct.pack_into("<II", body, 0, 0x300, 344)
+            struct.pack_into("<H", body, 40, 1)
+            struct.pack_into("<Q", body, 200, texture)
+            return pack(5, body)
+
+        def read(texture):
+            body = bytearray(200)
+            struct.pack_into("<II", body, 0, 0x300, 200)
+            struct.pack_into("<H", body, 64, 0x3003)
+            struct.pack_into("<Q", body, 72, texture)
+            return pack(5, body) + pack(4, struct.pack("<QII", 1, 0, 12288))
+
+        def inspect(body):
+            return metal_batch.inspect_requests(b"RGFX07\n" + pack(8, body))
+
+        info = inspect(clear(11) + read(12))
+        self.assertEqual(info["images"], {"textures": 2, "renders": 1, "writes_only": 1})
+        self.assertEqual(info["readback"], 12288)
+        self.assertEqual(info["requests_saved"], 2)
+        for bad in (
+            clear(11) + read(11),
+            clear(11) + clear(11),
+            clear(11) + read(12)[:-24],
+            clear(11) + clear(12) + pack(4, bytes(16)),
+        ):
+            with self.assertRaises(ValueError):
+                inspect(bad)
+
     def test_batch_removes_only_outer_header(self):
         def record(op, data):
             return struct.pack("<II", op, len(data)) + data

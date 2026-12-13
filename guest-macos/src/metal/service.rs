@@ -72,7 +72,12 @@ fn execute(
 ) -> Result<()> {
     let seq = stats.commands + 1;
     let (poster, cmd, id) = device.receive(seq)?;
-    let (_, src, dst) = table.blit(seq, &cmd)?;
+    let packet = table.decode(seq, &cmd)?;
+    require(
+        packet.id == id && (packet.dst.is_some() || packet.texture.is_some()),
+        "完成对象或目标不符",
+    )?;
+    let (src, dst) = (packet.src, packet.dst);
     if let Some(src) = src {
         let mut upload = Vec::with_capacity(12 + src.len as usize);
         upload.extend(src.id.to_le_bytes());
@@ -101,20 +106,22 @@ fn execute(
             && done.gpu_end_ns >= done.gpu_start_ns,
         "GPU 事件状态或时间错误",
     )?;
-    let mut query = [0; 16];
-    query[..8].copy_from_slice(&dst.id.to_le_bytes());
-    query[8..12].copy_from_slice(&dst.offset.to_le_bytes());
-    query[12..].copy_from_slice(&dst.len.to_le_bytes());
-    let mut data = vec![0; dst.len as usize];
-    request(host, 4, &query, &mut data)?;
-    require(
-        region.write(dst.base + u64::from(dst.offset), &data),
-        "写入目标缓冲区失败",
-    )?;
+    if let Some(dst) = dst {
+        let mut query = [0; 16];
+        query[..8].copy_from_slice(&dst.id.to_le_bytes());
+        query[8..12].copy_from_slice(&dst.offset.to_le_bytes());
+        query[12..].copy_from_slice(&dst.len.to_le_bytes());
+        let mut data = vec![0; dst.len as usize];
+        request(host, 4, &query, &mut data)?;
+        require(
+            region.write(dst.base + u64::from(dst.offset), &data),
+            "写入目标缓冲区失败",
+        )?;
+        stats.downloaded += u64::from(dst.len);
+    }
     // 目标字节已写回，发布完成记录后才允许原生 MTLCommandBuffer 的回调读取。
     poster.post(done.as_bytes());
     stats.commands = seq;
-    stats.downloaded += u64::from(dst.len);
     stats.gpu_ns += done.gpu_end_ns - done.gpu_start_ns;
     Ok(())
 }
@@ -201,7 +208,9 @@ pub fn serve(
             }
             Event::Command => {
                 require(
-                    !closed && interrupts.is_some() && stats.commands < 1024,
+                    !closed
+                        && interrupts.is_some()
+                        && stats.commands < crate::metal_wire::MAX_COMMANDS,
                     "队列已关闭或超限",
                 )?;
                 execute(&device, &region, &mut host, &mut table, &mut stats)?;

@@ -12,6 +12,7 @@ import tarfile
 from datetime import datetime
 
 import metal_batch
+import metal_resident
 from client_test import HOST
 from guest_iso import verify_macho
 from metal_readback import (
@@ -154,6 +155,16 @@ def validate(run, mode="process"):
     service = counters(log, "METAL_SERVICE")
     remote = counters(run / "host.log", "RGFX07")
     batch = counters(run / "host.log", "RGFX07_BATCH")
+    image_batch = counters(run / "host.log", "RGFX07_IMAGE_BATCH")
+    resident = counters(log, "METAL_RESIDENT")
+    check(
+        resident["rounds"] == metal_resident.ROUNDS
+        and resident["writes"] == metal_resident.WRITE_COUNT
+        and resident["reads"] == metal_resident.READ_COUNT
+        and resident["checked"] == metal_resident.READBACK
+        and resident["elapsed_us"] > 0,
+        "驻留纹理计数或耗时错误",
+    )
     if mode != "process":
         local = counters(log, "METAL_BATCH")
         check(
@@ -161,7 +172,9 @@ def validate(run, mode="process"):
             "客体与宿主批次统计不符",
         )
     check(
-        batch["bells"] == batch["groups"] and batch["commands"] <= metal_batch.COUNT,
+        batch["bells"] == batch["groups"]
+        and batch["commands"]
+        <= metal_batch.COUNT + metal_resident.WRITE_COUNT + metal_resident.READ_COUNT,
         "批次通知次数或命令数不符",
     )
     asynchronous = counters(log, "METAL_ASYNC")
@@ -190,7 +203,7 @@ def validate(run, mode="process"):
         state["library_bytes"] == 7094
         and all(state[k] == pipeline[k] for k in ("object", "threads", "resource"))
         and remote["libraries"] == remote["pipelines"] == 1
-        and remote["draws"] == DRAW_FRAMES * 4,
+        and remote["draws"] == DRAW_FRAMES * 4 + metal_resident.DRAWS,
         "着色器库、管线反射或绘制次数不同",
     )
     regions = [rect(i) for i in range(TEXTURE_FRAMES)]
@@ -205,13 +218,16 @@ def validate(run, mode="process"):
         "多资源对象或回读计数不符",
     )
     submitted = rounds * 2 + TEXTURE_FRAMES + len(RESOURCE_COMMANDS) + metal_batch.COUNT
+    submitted += metal_resident.WRITE_COUNT + metal_resident.READ_COUNT
     copied = sum(1024 + i * 4 for i in range(rounds))
     readback = copied + 65536 * (rounds + TEXTURE_FRAMES) + RESOURCE_CHECKED + metal_batch.READBACK
+    readback += metal_resident.READBACK
     clear_count = sum(clears(i) for i in range(TEXTURE_FRAMES))
     check(
         textures["frames"] == textures["surface_reads"] == TEXTURE_FRAMES
         and textures["unchanged"] == uploads.count(0) - clear_count
-        and textures["clears"] == remote["clears"] == clear_count
+        and textures["clears"] == clear_count
+        and remote["clears"] == clear_count + metal_resident.RENDERS
         and textures["upload"] == sum(uploads)
         and textures["checked"] == 65536 * TEXTURE_FRAMES,
         "纹理或 IOSurface 计数不符",
@@ -219,26 +235,35 @@ def validate(run, mode="process"):
     check(
         app["rounds"] == rounds
         and app["checked"]
-        == (rounds + TEXTURE_FRAMES) * 65536 + RESOURCE_CHECKED + metal_batch.READBACK
+        == (rounds + TEXTURE_FRAMES) * 65536
+        + RESOURCE_CHECKED
+        + metal_batch.READBACK
+        + metal_resident.READBACK
         and app["scheduled"] == app["completed"] == submitted,
         "Metal 回调或读回计数不符",
     )
     check(
         remote["buffers"] == 11
         and remote["fences"] == 8
-        and remote["textures"] == 6
+        and remote["textures"] == 6 + metal_resident.SLOTS
         and remote["submits"] == service["commands"] == submitted,
         "宿主对象或提交计数不符",
     )
     check(
-        service["created"] == service["released"] == 27 and service["bells"] > 0,
+        service["created"] == service["released"] == 27 + metal_resident.SLOTS
+        and service["bells"] > 0,
         "对象未清空或未收到门铃",
     )
     check(0 < service["interrupts"] == irq["received"], "完成线程接收的中断计数不符")
     check(
         remote["upload"]
         == service["upload"]
-        == copied + sum(uploads) + DRAW_FRAMES * DRAW_UPLOAD + RESOURCE_UPLOAD + metal_batch.UPLOAD
+        == copied
+        + sum(uploads)
+        + DRAW_FRAMES * DRAW_UPLOAD
+        + RESOURCE_UPLOAD
+        + metal_batch.UPLOAD
+        + metal_resident.UPLOAD
         and remote["readback"] == service["readback"] == readback,
         "跨机数据量不符",
     )
@@ -254,6 +279,7 @@ def validate(run, mode="process"):
     commands.extend([968] * DRAW_FRAMES)
     commands.extend(RESOURCE_COMMANDS)
     commands.extend(metal_batch.COMMANDS)
+    commands.extend(metal_resident.commands())
     check(
         service["submit_bytes"] == ring_bytes(32768, commands)
         and service["complete_bytes"] == ring_bytes(16384, [48] * submitted),
@@ -262,6 +288,8 @@ def validate(run, mode="process"):
     return {
         "application": app,
         "async": asynchronous,
+        "resident": resident,
+        "image_batch": image_batch,
         "batch": batch,
         "interrupts": irq,
         "device": service,
@@ -372,10 +400,18 @@ def validate_exchange(folder, mode, stats, reply, *, serial=False):
             with_device=True,
             resources=True,
             bursts=True,
+            resident=True,
         )
     )
     queue = validate(folder, mode)
     batch = stats["batch"]
+    check(batch["images"] == queue["image_batch"], "纹理批次与宿主实测不符")
+    if not serial:
+        images = batch["images"]
+        check(
+            images["textures"] > images["writes_only"] > images["renders"] > 0,
+            "未同时合并纹理上传、渲染与回读",
+        )
     check(
         all(
             batch[key] == queue["batch"][key]
@@ -500,6 +536,8 @@ def standalone_app(ssh, sftp, cfg, folder, exe, report, display):
     )
     check(not failures, f"独立应用回读核对成功，屏幕核对失败 {failures}")
     result["presentation"] = trial.result()
+    result["tiles"] = trial.tiles
+    check(trial.tiles["rgb_sha256"] == report["tiles"]["rgb_sha256"], "两种传输的图层组合结果不同")
     check(
         [(f["frame"], f["rgb_sha256"]) for f in result["presentation"]]
         == [(f["frame"], f["rgb_sha256"]) for f in report["presentation"]],
@@ -519,6 +557,7 @@ def paired_submissions(ssh, folder, native, mode, reference, pairs):
     check(mode in ("iokit", "accelerator"), "同路径对照要求真实设备窗口")
     runs = []
     times = {"serial": [], "batch": []}
+    image_times = {"serial": [], "batch": []}
     for i in range(pairs):
         for kind in ("serial", "batch") if i % 2 == 0 else ("batch", "serial"):
             name = f"pair-{i + 1}-{kind}"
@@ -528,14 +567,33 @@ def paired_submissions(ssh, folder, native, mode, reference, pairs):
             compare(reference, stats)
             elapsed = queue["async"]["elapsed_us"]
             times[kind].append(elapsed)
+            image_times[kind].append(queue["resident"]["elapsed_us"])
             runs.append({"case": name, "kind": kind, "queue": queue, "transport": stats})
-            print(name, elapsed, "us", queue["batch"], flush=True)
-    summary = {
-        k: {"median_us": statistics.median(v), "min_us": min(v), "max_us": max(v)}
-        for k, v in times.items()
+            print(
+                name,
+                "缓冲区",
+                elapsed,
+                "us，纹理",
+                image_times[kind][-1],
+                "us",
+                queue["image_batch"],
+                flush=True,
+            )
+
+    def summarize(samples):
+        result = {
+            k: {"median_us": statistics.median(v), "min_us": min(v), "max_us": max(v)}
+            for k, v in samples.items()
+        }
+        result["ratio"] = result["serial"]["median_us"] / result["batch"]["median_us"]
+        return result
+
+    return {
+        "mode": mode,
+        "runs": runs,
+        "summary": summarize(times),
+        "image_summary": summarize(image_times),
     }
-    summary["ratio"] = summary["serial"]["median_us"] / summary["batch"]["median_us"]
-    return {"mode": mode, "runs": runs, "summary": summary}
 
 
 def exercise(
@@ -603,6 +661,7 @@ def exercise(
                         trial = WindowCheck(capture, seed)
                         transport, window = run_queue(ssh, location, native, mode, seed, trial)
                         report["presentation"] = trial.result()
+                        report["tiles"] = trial.tiles
                         report["presentation_mode"] = mode
                     report["console_after"] = console_ready(ssh)
                 else:

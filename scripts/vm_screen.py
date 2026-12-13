@@ -7,6 +7,7 @@ import re
 import time
 from contextlib import contextmanager
 
+import metal_resident
 from metal_readback import DRAW_START, FRAME, paint
 from prepare_tahoe import check
 from tahoe_runtime import VM, VMRUN
@@ -112,13 +113,45 @@ def expected_rgb(seed, index, size):
     return bytes(rgb)
 
 
+def expected_tiles(seed, frame, width, height):
+    check((width, height) in ((256, 192), (512, 384)), "图层组合窗口尺寸错误")
+    scale = width // 128
+    tiles = [metal_resident.image(seed, frame, i) for i in range(4)]
+    data = bytearray()
+    for y in range(96):
+        line = bytearray()
+        start = y % 48 * 256
+        for x in range(2):
+            tile = tiles[(y // 48) * 2 + x]
+            for p in range(start, start + 256, 4):
+                line.extend(tile[p : p + 3][::-1] * scale)
+        data.extend(line * scale)
+    return bytes(data)
+
+
 class WindowCheck:
     def __init__(self, capture, seed):
         self.capture = capture
         self.seed = seed
         self.frames = []
+        self.tiles = None
 
     def observe(self, line):
+        if line.startswith(b"METAL_TILES "):
+            match = re.fullmatch(
+                rb"METAL_TILES frame=(\d+) x=(\d+) y=(\d+) width=(\d+) height=(\d+) surfaces=(\d+),(\d+),(\d+),(\d+)",
+                line,
+            )
+            check(match and self.tiles is None and len(self.frames) == 4, "图层显示标记错误")
+            i, x, y, width, height, *surfaces = map(int, match.groups())
+            check(
+                i == metal_resident.ROUNDS - 1 and min(surfaces) > 0 and len(set(surfaces)) == 4,
+                "图层编号或表面身份不符",
+            )
+            expected = expected_tiles(self.seed, i, width, height)
+            self.tiles = self.sample(i, x, y, width, height, expected)
+            self.tiles["surfaces"] = surfaces
+            return
         if not line.startswith(b"METAL_PRESENT "):
             return
         match = re.fullmatch(
@@ -132,37 +165,40 @@ class WindowCheck:
             "显示表面已更换",
         )
         expected = expected_rgb(self.seed, i, size)
+        entry = self.sample(i, x, y, size, size, expected)
+        entry["surface"] = sid
+        self.frames.append(entry)
+
+    def sample(self, i, x, y, width, height, expected):
         deadline = time.monotonic() + 0.8
         attempts = 0
         while True:
             attempts += 1
             with self.capture() as image:
                 check(
-                    x + size <= image.width and y + size <= image.height and image.mode == "RGB",
+                    x + width <= image.width and y + height <= image.height and image.mode == "RGB",
                     "屏幕边界或格式有误",
                 )
                 dimensions = list(image.size)
-                pixels = image.crop((x, y, x + size, y + size)).tobytes()
+                pixels = image.crop((x, y, x + width, y + height)).tobytes()
             if pixels == expected:
                 break
             if time.monotonic() >= deadline:
                 diff = sum(a != b for a, b in zip(pixels, expected))
                 raise ValueError(f"桌面显示第 {i} 帧存在 {diff} 个不同的通道值")
             time.sleep(0.04)
-        self.frames.append(
-            {
-                "frame": i,
-                "surface": sid,
-                "screen": dimensions,
-                "rect": [x, y, size, size],
-                "attempts": attempts,
-                "pixels": size * size,
-                "rgb_sha256": hashlib.sha256(pixels).hexdigest(),
-            }
-        )
-        print(f"桌面显示第 {i} 帧 {size}×{size} 全部像素相符", flush=True)
+        print(f"桌面显示第 {i} 帧 {width}×{height} 全部像素相符", flush=True)
+        return {
+            "frame": i,
+            "screen": dimensions,
+            "rect": [x, y, width, height],
+            "attempts": attempts,
+            "pixels": width * height,
+            "rgb_sha256": hashlib.sha256(pixels).hexdigest(),
+        }
 
     def result(self):
+        check(self.tiles is not None, "缺少四张独立表面的屏幕核对")
         check(
             len({item["rgb_sha256"] for item in self.frames}) == len(self.frames) == 4,
             "四帧显示未完成或出现旧帧",
