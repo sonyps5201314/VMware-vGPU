@@ -1,0 +1,42 @@
+{
+  "guest": {
+    "ProductName": "macOS",
+    "ProductVersion": "26.7.3",
+    "BuildVersion": "25G342",
+    "arch": "x86_64"
+  },
+  "revision": "5a4592ec1e238e6ad0a9b72fb851b2a1b6493489",
+  "release": "3.0.1",
+  "original": "dd6d0abc60087505681abe6bcedd6efd0dfa553d8e381032d5e3b264602e5b05",
+  "config_sha256": "25f4512a4ed989c401e9d978ff2bc327ac794d08881e2a43a6da9ba7ddb57ff6",
+  "reference_file_count": 694,
+  "efi_file_count": 683,
+  "boot_enabled": false,
+  "variants": {
+    "code-only": {
+      "version": "1.0.0",
+      "image_sha256": "16a99de855e4d6d5564e08eb346b70e18fcffbfb3c95cfcfd4ec38825a893d56",
+      "descriptor_sha256": "79fd7bc544bcd523a9bac1002063689835bde8f71fcad12afbd57311ab374cf8",
+      "payload_sha256": {
+        "OC4VM/DriverTests/JKLoadProbe.kext/Contents/Info.plist": "d77e41b4bca6ca4a37424c742bcdf7bc42ddbff3f8e7c0dfb364dcb0c8f0300f",
+        "OC4VM/DriverTests/JKLoadProbe.kext/Contents/MacOS/JKLoadProbe": "734e455d9d849b79b356b396149f057b93d219df68989efa8818f66405cb621d",
+        "OC4VM/DriverTests/manifest.json": "afd978b5fcaf05eb834b9e680ee5c1e2379ab9f0a7849a2985ecbfbfce6563ad"
+      },
+      "repack_sec": 10.71,
+      "with_transfer_and_verify_sec": 14.98
+    },
+    "version-only": {
+      "version": "1.0.1",
+      "image_sha256": "513b87b9ba8583e01d5e1aa455028935e151fe674ce9311af034bafc7d8c6e70",
+      "descriptor_sha256": "79fd7bc544bcd523a9bac1002063689835bde8f71fcad12afbd57311ab374cf8",
+      "payload_sha256": {
+        "OC4VM/DriverTests/JKLoadProbe.kext/Contents/Info.plist": "a5ca3a2cf3ab8d82a8b15e3584fb53f004fd16430a24cc877c74d8c04a45a5c6",
+        "OC4VM/DriverTests/JKLoadProbe.kext/Contents/MacOS/JKLoadProbe": "ac0a28549b71eee43696e0b2a5dd86f1fdc1d2a60605b1ae608281c2ab269008",
+        "OC4VM/DriverTests/manifest.json": "bf97edf40da3941e5fcf9adeaa4fc0e414694a7a1fc9e47c5de97cf2c06ffd4c"
+      },
+      "repack_sec": 0.277,
+      "with_transfer_and_verify_sec": 4.526
+    }
+  },
+  "elapsed_sec": 25.115
+}
