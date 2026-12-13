@@ -18,6 +18,18 @@ DISKS = {"sata0:0.filename":"macos.vmdk", "sata0:1.filename":"Tahoe-Recovery.vmd
          "sata0:2.filename":"Tahoe-Client.iso", "usb_xhci:0.filename":"opencore.vmdk"}
 OFFLINE = {**DISKS, "sata0:1.filename":"Tahoe-26.7.3-25G342.vmdk", "sata0:2.filename":"Tahoe-Probe.iso"}
 INSTALLED = {k:v for k,v in OFFLINE.items() if k != "sata0:1.filename"}
+DISPLAY_ISO = "Tahoe-Display.iso"
+TOOLS_ISO = VMRUN.with_name("darwin.iso")
+TOOLS_SHA256 = "e0c96286f376b30e2c2362bd991709f0f6bc6ebd911be4056a58da8698c49236"
+
+
+def optical_media(name):
+    if Path(name)==TOOLS_ISO:
+        return "tools"
+    for filename,kind in [(DISPLAY_ISO,"display"),(INSTALLED["sata0:2.filename"],"probe")]:
+        if name==filename or Path(name) in (VM/filename,CACHE/filename):
+            return kind
+    return None
 
 
 def drives_for(config):
@@ -27,7 +39,7 @@ def drives_for(config):
 
 def installed(drives):
     return (set(drives) == set(INSTALLED)
-            and drives["sata0:2.filename"] == INSTALLED["sata0:2.filename"]
+            and optical_media(drives["sata0:2.filename"]) is not None
             and re.fullmatch(r"macos(?:-[0-9]{6})?\.vmdk",drives["sata0:0.filename"]) is not None
             and re.fullmatch(r"opencore(?:-[0-9]{6})?\.vmdk",drives["usb_xhci:0.filename"]) is not None)
 
@@ -108,10 +120,17 @@ def status():
         report = json.loads(descriptor.with_suffix(".json").read_bytes())
         check(digest(descriptor) == report["descriptor_sha256"], "离线盘描述已变化")
         check(image.stat().st_size == report["image_bytes"], "离线镜像长度不符")
-    if installed(profile) or profile == OFFLINE:
-        check(digest(VM/profile["sata0:2.filename"]) == digest(CACHE/"Tahoe-Probe.iso"),
-              "离线测试光盘与本次构建不同")
-    for name in (*TEMPLATE, *MEDIA, *profile.values()):
+    cd = profile["sata0:2.filename"]
+    kind = optical_media(cd)
+    if kind == "tools":
+        check(TOOLS_ISO.resolve()==TOOLS_ISO and digest(TOOLS_ISO)==TOOLS_SHA256,
+              "VMware Tools 光盘版本或路径发生变化")
+    elif kind in ("display","probe"):
+        media = VM / cd
+        check(media.resolve().parent in (VM.resolve(), CACHE.resolve()) and
+              digest(media) == digest(CACHE/media.name), "测试光盘与本次构建不同")
+    local_disks = [v for k,v in profile.items() if k!="sata0:2.filename"]
+    for name in (*TEMPLATE, *MEDIA, *local_disks):
         file = VM / name
         check(file.is_file() and file.resolve().parent == VM.resolve(),f"不是本机独立文件 {name}")
     for name, backing in (("opencore.vmdk","opencore.iso"),
@@ -135,7 +154,7 @@ def status():
     efi = [x.split("Guest: ",1)[1] for x in log.splitlines() if "Guest: About to do EFI boot:" in x]
     check(efi, "未找到固件引导记录")
     return dict(vm=NAME, running=running, total_running=len(set(paths)|({vmx} if running else set())),
-                vmrun_listed=vmx in paths, vmx_pids=pids, disks=profile,
+                vmrun_listed=vmx in paths, vmx_pids=pids, disks=profile, optical_media=kind,
                 boot=efi, chains=chains, disk_bytes=(VM/profile["sata0:0.filename"]).stat().st_size,
                 host_free_bytes=shutil.disk_usage(VM).free,
                 vmx_hash=hashlib.sha256(vmx.read_bytes()).hexdigest(),

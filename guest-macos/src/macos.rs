@@ -144,22 +144,32 @@ fn metal() -> Result<String> {
     }
 }
 
-fn endpoint() -> Result<SocketAddrV4> {
+fn endpoint() -> Result<(SocketAddrV4, bool)> {
     let path = std::env::current_exe()?
         .parent()
         .ok_or("缺少 MacOS 路径")?
         .parent()
         .ok_or("缺少 Contents 路径")?
         .join("Resources/endpoint.txt");
-    Ok(fs::read_to_string(path)?.trim().parse()?)
+    let preview = path.with_file_name("return.txt").is_file();
+    Ok((fs::read_to_string(path)?.trim().parse()?, preview))
 }
 
 pub fn launch() -> Result<()> {
     let system = std::process::Command::new("/usr/bin/sw_vers").output()?;
     let version = String::from_utf8_lossy(&system.stdout);
     let local = metal().unwrap_or_else(|e| format!("检查失败，{e}"));
-    let remote = endpoint().and_then(|addr| {
-        run(addr, texture::Stream::open(None)?)?;
+    let mut gallery = Vec::new();
+    let remote = endpoint().and_then(|(addr, preview)| {
+        let mut capture = |_: u64, pixels: &[u8]| {
+            gallery.push(pixels.to_vec());
+            Ok(())
+        };
+        run(
+            addr,
+            texture::Stream::open(None)?,
+            if preview { Some(&mut capture) } else { None },
+        )?;
         Ok(addr)
     });
     let result = match &remote {
@@ -174,6 +184,83 @@ pub fn launch() -> Result<()> {
         let file = PathBuf::from(home).join("Library/Logs/VMware-vGPU-Probe.log");
         let _ = fs::write(file, &report);
     }
-    notify(&report)?;
+    if remote.is_ok() && !gallery.is_empty() {
+        let bmp = super::surface::sheet(&gallery)?;
+        if let Err(e) = show_frames(&report, &bmp) {
+            notify(&format!("{report}\n预览失败，{e}"))?;
+        }
+    } else {
+        notify(&report)?;
+    }
     remote.map(|_| ())
+}
+
+fn show_frames(report: &str, bmp: &[u8]) -> Result<()> {
+    let body = CString::new(report)?;
+    // 仅在 Finder 启动的主线程显示。AppKit 复制 BMP 字节，弹窗关闭后再释放图像和视图。
+    unsafe {
+        let _appkit = Library::new("/System/Library/Frameworks/AppKit.framework/AppKit")?;
+        let objc = Library::new("/usr/lib/libobjc.A.dylib")?;
+        let class = objc.get::<unsafe extern "C" fn(*const c_char) -> Id>(b"objc_getClass")?;
+        let register =
+            objc.get::<unsafe extern "C" fn(*const c_char) -> Id>(b"sel_registerName")?;
+        let sel = |s: &CStr| register(s.as_ptr());
+        let msg = objc.get::<Msg>(b"objc_msgSend")?;
+        let object = objc.get::<unsafe extern "C" fn(Id, Id, Id) -> Id>(b"objc_msgSend")?;
+        let set = objc.get::<unsafe extern "C" fn(Id, Id, Id)>(b"objc_msgSend")?;
+        let release = objc.get::<unsafe extern "C" fn(Id, Id)>(b"objc_msgSend")?;
+        let string =
+            objc.get::<unsafe extern "C" fn(Id, Id, *const c_char) -> Id>(b"objc_msgSend")?;
+        let bytes =
+            objc.get::<unsafe extern "C" fn(Id, Id, *const u8, usize) -> Id>(b"objc_msgSend")?;
+        let run = objc.get::<unsafe extern "C" fn(Id, Id) -> isize>(b"objc_msgSend")?;
+        let push = objc.get::<unsafe extern "C" fn() -> Id>(b"objc_autoreleasePoolPush")?;
+        let pop = objc.get::<unsafe extern "C" fn(Id)>(b"objc_autoreleasePoolPop")?;
+        let pool = push();
+        let ns = |s: &CStr| {
+            string(
+                class(c"NSString".as_ptr()),
+                sel(c"stringWithUTF8String:"),
+                s.as_ptr(),
+            )
+        };
+        let app = msg(class(c"NSApplication".as_ptr()), sel(c"sharedApplication"));
+        let data = bytes(
+            class(c"NSData".as_ptr()),
+            sel(c"dataWithBytes:length:"),
+            bmp.as_ptr(),
+            bmp.len(),
+        );
+        let img = object(
+            msg(class(c"NSImage".as_ptr()), sel(c"alloc")),
+            sel(c"initWithData:"),
+            data,
+        );
+        let view = object(
+            class(c"NSImageView".as_ptr()),
+            sel(c"imageViewWithImage:"),
+            img,
+        );
+        let alert = msg(class(c"NSAlert".as_ptr()), sel(c"new"));
+        let ok = ![app, data, img, view, alert].iter().any(|o| o.is_null());
+        if ok {
+            release(view, sel(c"sizeToFit"));
+            set(
+                alert,
+                sel(c"setMessageText:"),
+                ns(c"宿主 GPU 回传的六帧画面"),
+            );
+            set(alert, sel(c"setInformativeText:"), ns(&body));
+            set(alert, sel(c"setAccessoryView:"), view);
+            object(alert, sel(c"addButtonWithTitle:"), ns(c"关闭"));
+            run(alert, sel(c"runModal"));
+        }
+        release(alert, sel(c"release"));
+        release(img, sel(c"release"));
+        pop(pool);
+        if !ok {
+            return Err("无法建立 AppKit 图像视图".into());
+        }
+    }
+    Ok(())
 }

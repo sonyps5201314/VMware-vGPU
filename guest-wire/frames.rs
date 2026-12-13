@@ -32,6 +32,7 @@ pub fn bounds(frame: u32) -> [u16; 4] {
     }
 }
 
+#[cfg(target_os = "uefi")]
 pub fn header(rect: [u16; 4]) -> [u8; 8] {
     let mut bytes = [0; 8];
     for (chunk, n) in bytes.as_chunks_mut::<2>().0.iter_mut().zip(rect) {

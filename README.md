@@ -12,6 +12,21 @@ Windows 上对照了 256 组填充、256 组几何绘制和 2,048 组纹理命�
 
 真实图形服务还有两个必须在目标系统上验证的条件。上游 `guest/kext/src/ReimsGraphics.cpp` 的 `start` 要求 IOPCIDevice，匹配表指定 1234:5247。上游 `guest/bundle/src/RgfxMetalDevice.mm` 的 `initWithAcceleratorPort:` 依赖 IOGPU 初始化及 IOKit 用户客户端。因此，仅让用户程序提交命令并不能使应用通过 `MTLCreateSystemDefaultDevice` 发现加速器。修改和验证这些组件需要具备 Xcode 和 macOS SDK 的 Mac 构建环境，以及可启动的目标客体。上游的导入与对象布局检查另需匹配版本的 KDK。
 
+## RGFX06 返回渲染画面
+
+Windows 宿主对相邻两次 GPU 读回计算[变化区域](guest-wire/region.rs)，返回矩形和 BGRA8 像素。第一次发送完整画面，没有变化时只发矩形头。每轮绘制完成后，[客体](guest-macos/src/surface.rs)把数据写入待显示帧，通过摘要检查后才交换画面并向宿主确认。短读、越界和摘要不符都不会覆盖上一帧。Finder 版使用 AppKit 在应用窗口显示由六帧实际读回像素组成的预览。此路径仍依赖每帧从 GPU 读回，尚未接入 WindowServer。
+
+在 Windows 上生成单独的 `artifacts/Tahoe-Display.iso` 并检查应用内文件和执行权限。原版 `Tahoe-Probe.iso` 不会被这一构建替换。
+
+```powershell
+& ".\scripts\build-guest.ps1" -Display
+& ".\scripts\verify.ps1" -CheckDisplay
+```
+
+新光盘卷标是 VGPUDISPLAY。若目标虚拟机已把 SATA 0:2 连接到该镜像，可用下文的 `tahoe_probe.py --listen` 核对六个重建摘要。若当前挂载 VMware Tools，脚本只识别介质并拒绝启动图形监听。光盘检查和客体实际执行分别记录。
+
+命令行客户端 `vgpu-guest 宿主地址:端口 --capture 新目录 [输入帧文件]` 逐帧保存返回的 BGRA 字节。至少收到六帧时会在同一目录中生成 `display.bmp`。不传 `--capture` 的命令行客户端和原版 Finder 光盘仍使用 RGFX03。
+
 ## RGFX05 缓冲区分配与回读
 
 [客体缓冲区接口](guest-macos/src/buffers.rs)支持申请和归还对象、分段上传、GPU 填充、GPU 缓冲区复制、按范围读回实际字节。填充与复制由 C++ RgfxEncoder 编码。每条连接最多持有八个独立的 64 KiB 槽，逻辑长度可以更短。网络中只传对象编号和相对范围。[宿主](src/native/guest/buffers.rs)检查当前连接的对象表、长度、对齐和命令序号后再投递。收到 GPU 完成事件后才允许后续的读写和释放。归还会提交对象销毁，底层槽保留在当前设备，复用前整槽清零并分配新编号。此版本每条连接的缓冲操作按序执行。

@@ -3,6 +3,8 @@ use super::*;
 use std::io::{Read, Write};
 mod buffers;
 mod queues;
+#[path = "../../guest-wire/region.rs"]
+mod region;
 
 const QUEUE: u64 = (2u64 << RGFX_CONTEXT_OBJ_ID_SHIFT) + 1;
 const SIZE: usize = 65536;
@@ -75,14 +77,17 @@ impl Native {
             return self.serve_buffers(input, output, seed);
         }
         let mut ring = self.setup_queue(0)?;
-        let textures = &hello == b"RGFX03\n";
+        let return_pixels = &hello == b"RGFX06\n";
+        let textures = return_pixels || &hello == b"RGFX03\n";
         let graphics = textures || &hello == b"RGFX02\n";
         if !graphics && &hello != b"RGFX01\n" {
             return Err(format!("未识别的客体消息 {hello:?}").into());
         }
         eprintln!(
             "{} 连接成功，种子 {seed}",
-            if textures {
+            if return_pixels {
+                "RGFX06"
+            } else if textures {
                 "RGFX03"
             } else if graphics {
                 "RGFX02"
@@ -104,6 +109,7 @@ impl Native {
             0
         };
         let mut shadow = vec![0; draw::IMAGE_BYTES];
+        let mut displayed = Vec::new();
         for seq in 1..=4 + count {
             let value = seed.wrapping_add((seq as u8).wrapping_mul(29));
             let drawing = graphics && seq > 1;
@@ -244,11 +250,29 @@ impl Native {
                         };
                         output.write_all(&reply)?;
                         output.write_all(&sample)?;
+                        if return_pixels && drawing {
+                            // 差分依据是两次 GPU 回读。几何绘制也可以改变整张图。
+                            let rect = region::dirty(&displayed, &data);
+                            let bytes = draw::payload_len(rect).ok_or("回传矩形越界")?;
+                            let mut delta = Vec::with_capacity(8 + bytes);
+                            region::append(&data, rect, &mut delta);
+                            output.write_all(&delta)?;
+                            eprintln!("RETURN {seq} 矩形 {rect:?} 像素 {bytes}");
+                            displayed = data;
+                        }
                         output.flush()?;
                         let mut confirm = [0; 3];
                         input.read_exact(&mut confirm)?;
                         if confirm != [0xac, seq as u8, value] {
                             return Err(format!("客体确认不匹配 {confirm:?}").into());
+                        }
+                        if return_pixels && drawing {
+                            let mut seen = [0; 8];
+                            input.read_exact(&mut seen)?;
+                            if seen != sample {
+                                return Err("客体重建画面与 GPU 回读不一致".into());
+                            }
+                            eprintln!("PRESENT {seq} {:016x}", u64::from_le_bytes(seen));
                         }
                         eprintln!(
                             "序列 {seq} 对象 {id} 值 {value} GPU {}..{} 已校验 {SIZE} 字节，客体确认",

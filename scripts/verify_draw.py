@@ -42,7 +42,10 @@ def verify(folder):
 
 
 def verify_pixels(folder, log, textured):
-    seed = int(re.search(r"RGFX0[23] 连接成功，种子 (\d+)", log)[1])
+    match = re.search(r"^RGFX0[236] 连接成功，种子 (\d+)$", log, re.M)
+    if not match:
+        raise ValueError("缺少绘制协议和种子")
+    seed = int(match[1])
     records, frames = [], []
     for seq in (2, 3, 4):
         data = (folder / f"frame-{seq}.bgra").read_bytes()

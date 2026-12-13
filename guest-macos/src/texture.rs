@@ -1,43 +1,10 @@
-use crate::{draw, frames};
+use crate::{draw, frames, region::dirty};
 use std::{ffi::OsString, fs::File, io::Read};
 
 pub struct Stream {
     source: Option<File>,
     previous: Vec<u8>,
     pub count: u32,
-}
-
-fn dirty(old: &[u8], new: &[u8]) -> [u16; 4] {
-    if old.is_empty() {
-        return draw::FULL;
-    }
-    let side = draw::SIDE as usize;
-    let (mut left, mut top, mut right, mut bottom) = (side, side, 0, 0);
-    for (i, (a, b)) in old
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .zip(new.as_chunks::<4>().0)
-        .enumerate()
-    {
-        if a != b {
-            let (x, y) = (i % side, i / side);
-            left = left.min(x);
-            top = top.min(y);
-            right = right.max(x + 1);
-            bottom = bottom.max(y + 1);
-        }
-    }
-    if right == 0 {
-        [0; 4]
-    } else {
-        [
-            left as u16,
-            top as u16,
-            (right - left) as u16,
-            (bottom - top) as u16,
-        ]
-    }
 }
 
 impl Stream {
@@ -77,7 +44,6 @@ impl Stream {
             }
         }
         let rect = dirty(&self.previous, &image);
-        let [x, y, w, h] = rect.map(usize::from);
         let hash = draw::digest(image.iter().copied());
         if self.source.is_none() {
             assert_eq!(rect, frames::bounds(index));
@@ -87,11 +53,7 @@ impl Stream {
         let packet = crate::encoder::texture(seq, rect)?;
         let len = packet.len();
         let mut batch = Vec::with_capacity(8 + len + n);
-        batch.extend(frames::header(rect));
-        for row in y..y + h {
-            let base = (row * draw::SIDE as usize + x) * 4;
-            batch.extend_from_slice(&image[base..base + w * 4]);
-        }
+        crate::region::append(&image, rect, &mut batch);
         batch.extend_from_slice(&packet[..len]);
         self.previous = image;
         println!(

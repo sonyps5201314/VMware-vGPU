@@ -43,17 +43,19 @@ def active_lease(records, mac, net, now):
 
 def preflight():
     import pycdlib
-    from finder_iso import APP, ISO
+    from finder_iso import APP, DISPLAY_ISO, ISO
 
     info = status()
     check(info["running"] and (info["disks"] == OFFLINE or installed(info["disks"])),
           "目标机或 Finder 测试光盘未就绪")
+    check(info["optical_media"] in ("display","probe"),"当前不是图形测试光盘，未开启监听")
     cfg = settings((VM/"macos.vmx").read_text(encoding="utf-8-sig"))
     check(cfg.get("ethernet0.connectiontype") == "nat" and
           cfg.get("ethernet0.present","").upper() == "TRUE", "测试机的 NAT 网卡未启用")
     mac = cfg["ethernet0.generatedaddress"]
+    media = DISPLAY_ISO if info["optical_media"] == "display" else ISO
     iso = pycdlib.PyCdlib()
-    iso.open(str(ISO))
+    iso.open(str(media))
     try:
         buf = io.BytesIO()
         iso.get_file_from_iso_fp(buf, rr_path=f"/{APP}/Contents/Resources/endpoint.txt")
@@ -71,7 +73,8 @@ def preflight():
     peer = active_lease(LEASES.read_text(encoding="ascii", errors="replace"),
                         mac, host.network, datetime.now(timezone.utc))
     check(peer != str(host.ip), "不能将宿主地址当作客体")
-    return dict(endpoint=endpoint, peer=peer, iso_sha256=digest(ISO),
+    return dict(endpoint=endpoint, peer=peer, iso_sha256=digest(media),
+                protocol="RGFX06" if media == DISPLAY_ISO else "RGFX03",
                 vmx_hash=info["vmx_hash"], boot=info["boot"])
 
 
@@ -116,7 +119,8 @@ def run(loopback=False):
                 check(b"RGFXPASS" in client.stdout, "本机对照程序未完成")
             else:
                 check(address == cfg["endpoint"], "宿主监听地址不符")
-                print("90 秒内从新测试机的 VGPUPROBE 光盘打开 VMware vGPU.app",flush=True)
+                label="VGPUDISPLAY" if cfg["protocol"]=="RGFX06" else "VGPUPROBE"
+                print(f"90 秒内从新测试机的 {label} 光盘打开 VMware vGPU.app",flush=True)
             check(p.wait(timeout=130) == 0, "宿主没有完成本次测试")
         finally:
             if p.poll() is None:
@@ -125,7 +129,8 @@ def run(loopback=False):
         check(preflight() == cfg, "测试期间虚拟机引导、租约或介质变化")
     text = (folder/"host.log").read_text(encoding="utf8", errors="replace")
     check(re.findall(r"^接入 ([0-9.]+):\d+$",text,re.M) == [cfg["peer"]], "实际连接来源不符")
-    check("RGFXPASS" in text.splitlines() and f"RGFX03 连接成功，种子 {seed}" in text,
+    protocol=cfg.get("protocol","RGFX03")
+    check("RGFXPASS" in text.splitlines() and f"{protocol} 连接成功，种子 {seed}" in text,
           "缺少本轮协议确认")
     records = re.findall(r"^序列 (\d+) 对象 (\d+) 值 (\d+) GPU (\d+)\.\.(\d+) 已校验 65536 字节，客体确认$",
                          text,re.M)
@@ -136,6 +141,10 @@ def run(loopback=False):
               "提交顺序、数据或时间戳不符")
     reported, frames = verify_pixels(folder, text, True)
     check(reported == seed and len(frames) == 6, "帧数或测试种子不同")
+    if protocol=="RGFX06":
+        confirms=re.findall(r"^PRESENT (\d+) ([0-9a-f]{16})$",text,re.M)
+        check(confirms==[(str(r["sequence"]),r["fnv64"]) for r in frames],
+              "未收到客体全部画面重建确认")
     result = dict(mode=mode, connection=cfg, host_sha256=digest(HOST), seed=seed,
                   host_log_sha256=digest(folder/"host.log"), confirmations=7, frames=frames)
     (folder/"probe.json").write_text(json.dumps(result,indent=2)+"\n",encoding="utf8",newline="\n")

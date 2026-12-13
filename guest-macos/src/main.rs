@@ -12,6 +12,9 @@ mod frames;
 mod macos;
 #[path = "../../guest-wire/packet.rs"]
 mod packet;
+#[path = "../../guest-wire/region.rs"]
+mod region;
+mod surface;
 mod texture;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -26,13 +29,40 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .nth(1)
         .ok_or("请指定宿主的 VMnet IPv4 地址及端口")?
         .parse::<SocketAddrV4>()?;
-    let textures = texture::Stream::open(std::env::args_os().nth(2))?;
-    run(addr, textures)
+    let mut args = std::env::args_os().skip(2);
+    let source = args.next();
+    if source.as_deref() == Some(std::ffi::OsStr::new("--capture")) {
+        let dir = std::path::PathBuf::from(args.next().ok_or("缺少回传目录")?);
+        let textures = texture::Stream::open(args.next())?;
+        std::fs::create_dir(&dir)?;
+        let mut gallery = Vec::new();
+        run(
+            addr,
+            textures,
+            Some(&mut |seq, pixels| {
+                std::fs::File::create_new(dir.join(format!("frame-{seq}.bgra")))?
+                    .write_all(pixels)?;
+                if seq <= 7 {
+                    gallery.push(pixels.to_vec());
+                }
+                Ok(())
+            }),
+        )?;
+        if gallery.len() == 6 {
+            std::fs::File::create_new(dir.join("display.bmp"))?
+                .write_all(&surface::sheet(&gallery)?)?;
+        }
+        Ok(())
+    } else {
+        run(addr, texture::Stream::open(source)?, None)
+    }
 }
 
+type Present<'a> = dyn FnMut(u64, &[u8]) -> std::io::Result<()> + 'a;
 fn run(
     addr: SocketAddrV4,
     mut textures: texture::Stream,
+    mut present: Option<&mut Present<'_>>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     if !addr.ip().is_private() && !addr.ip().is_loopback() {
         return Err("测试只允许回环或私有地址".into());
@@ -42,7 +72,12 @@ fn run(
     stream.set_nodelay(true)?;
     stream.set_read_timeout(Some(deadline))?;
     stream.set_write_timeout(Some(deadline))?;
-    stream.write_all(b"RGFX03\n")?;
+    let mut screen = surface::Surface::default();
+    stream.write_all(if present.is_some() {
+        b"RGFX06\n"
+    } else {
+        b"RGFX03\n"
+    })?;
     let mut seed = [0];
     stream.read_exact(&mut seed)?;
     if seed[0] == 0 {
@@ -72,11 +107,21 @@ fn run(
         if !packet::verify(seq, sample, &reply) {
             return Err("Reims 返回内容错误".into());
         }
+        if let Some(accept) = present.as_mut()
+            && seq > 1
+        {
+            let (pixels, n) = screen.read(&mut stream, u64::from_le_bytes(sample))?;
+            accept(seq, pixels)?;
+            println!("DISPLAY {seq} 收到 {n} 字节像素");
+        }
         println!(
             "命令 {seq} 值 {value} 提交耗时 {accepted:?} 完成往返 {:?}",
             start.elapsed()
         );
         stream.write_all(&[0xac, seq as u8, value])?;
+        if present.is_some() && seq > 1 {
+            stream.write_all(&screen.checksum().to_le_bytes())?;
+        }
     }
     stream.write_all(b"RGFXPASS\n")?;
     println!("RGFXPASS");
