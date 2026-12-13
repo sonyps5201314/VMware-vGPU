@@ -105,7 +105,7 @@ def aqua_check(ssh, sftp, base):
             sftp.rmdir(d)
 
 
-def exchange(ssh, folder, exe, args, capture=False):
+def exchange(ssh, folder, exe, args, capture=False, *, mapped=False):
     folder.mkdir()
     seed = secrets.randbelow(127) + 1
     env = os.environ.copy()
@@ -151,7 +151,7 @@ def exchange(ssh, folder, exe, args, capture=False):
         start = time.monotonic()
         with ThreadPoolExecutor(max_workers=3) as pool:
             try:
-                chan.exec_command(shlex.join([exe, "--stdio", *args]))
+                chan.exec_command(shlex.join([exe, "--mapped" if mapped else "--stdio", *args]))
                 up = pool.submit(guest_to_host)
                 down = pool.submit(host_to_guest)
                 err = pool.submit(diagnostics)
@@ -240,6 +240,38 @@ def display_facts(ssh):
     }
 
 
+def check_mapped(log, ranges):
+    text = log.read_text(encoding="utf8")
+    processes = re.findall(r"^REIMS_PROCESSES device=(\d+) client=(\d+)$", text, re.MULTILINE)
+    check(len(processes) == 1 and processes[0][0] != processes[0][1], "缺少独立应用和设备进程")
+
+    def count_bytes(capacity, lengths):
+        total = 0
+        for length in lengths:
+            left = capacity - total % capacity
+            total += length + (left if left < length else 0)
+        return total
+
+    commands = [104, 896, 896, 896] + [696 if r[2] else 568 for r in ranges]
+    total = len(commands)
+    submitted = count_bytes(32768, commands)
+    completed = count_bytes(16384, [24, 48] * total)
+    marker = (
+        f"REIMS_DEVICE commands={total} submit_bytes={submitted} "
+        f"complete_bytes={completed} queues_left=0"
+    )
+    check(text.splitlines().count(marker) == 1, "环计数或队列清理不符")
+    return {
+        "processes": 2,
+        "commands": total,
+        "submit_bytes": submitted,
+        "complete_bytes": completed,
+        "submit_wraps": submitted // 32768,
+        "complete_wraps": completed // 16384,
+        "queues_left": 0,
+    }
+
+
 def graphics(ssh, sftp, folder, base, generated):
     sub = folder / ("stream" if generated else "display")
     remote = base + ("/stream" if generated else "/frames")
@@ -255,7 +287,8 @@ def graphics(ssh, sftp, folder, base, generated):
             "客体长序列输入不同",
         )
         args.append(base + "/input.bgra")
-    stats = exchange(ssh, sub, base + "/vgpu-guest", args, True)
+    stats = exchange(ssh, sub, base + "/vgpu-guest", args, True, mapped=True)
+    stats["device"] = check_mapped(sub / "client.log", ranges)
     if generated:
         path.rename(sub / "source.bgra")
     received = sub / "received"
@@ -277,7 +310,7 @@ def exercise(ssh, cfg, facts):
     print(folder, flush=True)
     check(cfg["peer"] == ssh.get_transport().getpeername()[0], "测试机地址不符")
     report = {
-        "mode": "macOS SSH stdio to Windows Reims",
+        "mode": "macOS Reims Device shared queue (display and stream), SSH stdio to Windows Reims",
         "guest": facts,
         "host_sha256": digest(HOST),
         "started": datetime.now().astimezone().isoformat(),

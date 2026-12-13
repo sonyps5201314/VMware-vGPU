@@ -1,0 +1,28 @@
+{
+  "guest": {
+    "ProductName": "macOS",
+    "ProductVersion": "26.7.3",
+    "BuildVersion": "25G342",
+    "arch": "x86_64"
+  },
+  "path": "/Library/Developer/CommandLineTools",
+  "sdk": "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk",
+  "sdk_version": "26.5",
+  "compiler": "Apple clang version 21.0.0 (clang-2100.1.1.101)\nTarget: x86_64-apple-darwin25.6.0\nThread model: posix\nInstalledDir: /Library/Developer/CommandLineTools/usr/bin",
+  "receipts": {
+    "Executables": "26.6.0.0.1781586589",
+    "SDK_macOS_NMOS": "26.6.0.0.1781586415",
+    "SDK_macOS_LMOS": "26.6.0.0.1781586411",
+    "macOS_SDK": "26.6.0.0.1781586369",
+    "SwiftBackDeploy": "26.6.0.0.1781586382"
+  },
+  "kernel_headers": {
+    "IOKit/IOService.h": 147110,
+    "IOKit/IOUserClient.h": 14436,
+    "IOKit/graphics/IOFramebuffer.h": 56770,
+    "IOKit/pci/IOPCIDevice.h": 58873,
+    "libkern/c++/OSObject.h": 14377
+  },
+  "probe_format": "Mach-O 64-bit executable x86_64",
+  "probe": "x86_64 Metal default = nil"
+}

@@ -28,7 +28,7 @@ impl Stream {
         })
     }
 
-    pub fn batch(&mut self, seq: u64, seed: u8) -> std::io::Result<(Vec<u8>, [u8; 8])> {
+    pub fn batch(&mut self, seq: u64, seed: u8) -> std::io::Result<crate::Submission> {
         let index = (seq - 5) as u32;
         let mut image = vec![0; draw::IMAGE_BYTES];
         if let Some(f) = &mut self.source {
@@ -54,13 +54,16 @@ impl Stream {
         let len = packet.len();
         let mut batch = Vec::with_capacity(8 + len + n);
         crate::region::append(&image, rect, &mut batch);
-        batch.extend_from_slice(&packet[..len]);
         self.previous = image;
         eprintln!(
             "纹理帧 {} 区域 {rect:?} 上传 {n} 字节 命令 {len} 字节 摘要 {hash:016x}",
             index + 1
         );
-        Ok((batch, hash.to_le_bytes()))
+        Ok(crate::Submission {
+            upload: batch,
+            command: packet,
+            sample: hash.to_le_bytes(),
+        })
     }
 }
 

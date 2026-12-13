@@ -4,8 +4,13 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
+[dependencies]
+reims-vgpu-graphics = { path = "../reims-vgpu/crates/reims-vgpu-graphics" }
+zerocopy = { version = "0.8", features = ["derive"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 libloading = "=0.8.9"
+memmap2 = "0.9"
 
 [profile.release]
 strip = true
