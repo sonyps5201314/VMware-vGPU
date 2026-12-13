@@ -89,7 +89,10 @@ python -X utf8 scripts\fetch_full.py --workers 16
 cargo build --locked --release --manifest-path offline-media/Cargo.toml --target-dir target/media
 python -X utf8 scripts\offline_media.py
 python -X utf8 scripts\offline_media.py --verify
+python -X utf8 scripts\check_install_hash.py
 ```
+
+[独立复核](scripts/check_install_hash.py) 使用 Git for Windows 附带的 OpenSSL 和 [Apple PKI](https://www.apple.com/certificateauthority/) 发布的 Apple Inc. 根证书检查 Software Update 证书链、XAR 目录签名和归档条目摘要。它还会对照原始文件，复核镜像里的全部安装包和恢复分块，最后计算整盘 SHA-256。若本地存在苹果更新目录缓存 `artifacts/offline/catalog.gz`，还会比对该产品记录。脚本不做在线吊销查询。换盘前会检查此轮结果并重新计算镜像摘要。
 
 安装介质由同目录下的 `Tahoe-26.7.3-25G342.vmdk` 和 `.img` 组成。前者描述磁盘，后者保存 GPT、HFS+ 安装卷和 FAT32 恢复卷。镜像内的安装包与 BaseSystem.dmg 会逐块回读，另用 Python 解析主备 GPT、HFS+ 目录和 FAT32 簇链，用 VMware 检查磁盘链。可选的 `python -X utf8 scripts\boot_check.py` 创建一台单独的、无网卡和系统盘的试引导机，使用相同的恢复环境和小型 HFS+ 卷，不含完整安装包。启动它只能验证引导与挂载。
 

@@ -1,0 +1,29 @@
+{
+  "version": "26.7.3",
+  "build": "25G342",
+  "package": {
+    "blocks": 1754,
+    "sha256": "3d9551b7a18c1fa2f86e7002a132ec3db34d7915fa842cb1e890480b51be4ef3",
+    "bytes": 18388869343
+  },
+  "recovery": {
+    "blocks": 92,
+    "sha256": "edddd0d5869caaa12e29e6996a04f11590280580976a119dbd42c24fa62fe18e",
+    "bytes": 960530321
+  },
+  "product_id": "142-54128",
+  "catalog_compared": true,
+  "xar_toc_sha1": "37f6e6b8bc3f4d718acc22631404e24b4fe8f8c2",
+  "xar_rsa_verified": true,
+  "apple_root_sha256": "b0b1730ecbc7ff4505142c49f1295e6eda6bcaed7e2c68c5be91b5a11001f024",
+  "signer_sha256": "e074d204ac2498e9dc904a7bc7ced8464119b79d05668028920583b1e896ebb4",
+  "archived_sha1": {
+    "SharedSupport.dmg": "52015b67dcd598de295cec2bd0a64635d6b2c599",
+    "PackageInfo": "6f0363102838b90386f40a65fe08c281b2ca739a",
+    "Scripts": "a3236e430bb7f73aa47b8ad5f58069a6bea7ed17",
+    "Payload": "d1c3d2907c6ea5a5db1a68ad6aa18fdd84e2cfb0",
+    "Bom": "d5722ae51d56d500888f8720a7709cb75ba9338a"
+  },
+  "image_sha256": "a8cd7ed82ec31adcf70b55a201c8bff60934299e83335cc091c1f2e8166a2885",
+  "image_bytes": 19689111552
+}

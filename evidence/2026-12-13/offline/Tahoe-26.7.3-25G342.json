@@ -1,0 +1,28 @@
+{
+  "version": "26.7.3",
+  "build": "25G342",
+  "recovery": "26.6.2 (25G83)",
+  "package_sha256": "3d9551b7a18c1fa2f86e7002a132ec3db34d7915fa842cb1e890480b51be4ef3",
+  "recovery_sha256": "edddd0d5869caaa12e29e6996a04f11590280580976a119dbd42c24fa62fe18e",
+  "image_bytes": 19689111552,
+  "image_sha256": "a8cd7ed82ec31adcf70b55a201c8bff60934299e83335cc091c1f2e8166a2885",
+  "descriptor_sha256": "e09b34980f47a345f81d8a1758dba891302961fa008550b38bf69ff9dbb4c365",
+  "paths": {
+    "install-macos.sh": {
+      "offset": 18392072192,
+      "bytes": 1926
+    },
+    "InstallAssistant.pkg": {
+      "offset": 3198976,
+      "bytes": 18388869343
+    },
+    "BaseSystem.dmg": {
+      "offset": 18697024512,
+      "bytes": 960530321
+    },
+    "BaseSystem.chunklist": {
+      "offset": 19657556992,
+      "bytes": 3604
+    }
+  }
+}

@@ -1,10 +1,12 @@
 """只在新 Tahoe 测试机完全关机后替换安装介质。保留初始盘和更改前的 VMX。"""
 import argparse
+import json
 import re
 import shutil
 import subprocess
 
-from offline_media import DESCRIPTOR, main as verify_media
+from check_install_hash import PKG_HASH, ROOT_HASH
+from offline_media import DESCRIPTOR, REPORT, main as verify_media
 from prepare_tahoe import CACHE, VDISK, check, digest
 from tahoe_runtime import VM, OFFLINE, DISKS, vm_list, settings
 
@@ -39,6 +41,12 @@ def main(apply):
           "离线文件名变化")
     for file in ("macos.vmdk", "opencore.vmdk", "Tahoe-Recovery.vmdk"):
         subprocess.run([VDISK, "-e", VM/file], check=True)
+    results = json.loads((CACHE / "offline/hash-check.json").read_bytes())
+    media = json.loads(REPORT.read_bytes())
+    check(results["image_sha256"] == media["image_sha256"] and
+          results["package"]["sha256"] == media["package_sha256"] == PKG_HASH and
+          results["xar_rsa_verified"] and results["apple_root_sha256"] == ROOT_HASH,
+          "离线镜像没有通过 Apple 签名和分块复核")
     verify_media(True)
     probe = VM / PROBE.name
     check(PROBE.is_file() and not probe.exists(), "源光盘缺失或目标光盘已经存在")
