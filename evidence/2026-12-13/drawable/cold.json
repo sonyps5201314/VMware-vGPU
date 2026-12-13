@@ -1,0 +1,69 @@
+{
+  "before": {
+    "boot": "9A21365E-00D1-4A29-937A-63CFD430DC7C",
+    "guest": {
+      "ProductName": "macOS",
+      "ProductVersion": "26.7.3",
+      "BuildVersion": "25G342",
+      "arch": "x86_64"
+    },
+    "vmx": [
+      47148
+    ],
+    "checks": {
+      "bridge": "30935E6C-1B61-324B-ACD0-93D9FE4E4BD1",
+      "accelerator": "233243CB-BD7F-361C-8591-D74F189482E5",
+      "metal": "6757E0E7-D9B7-3C6C-AD97-D169B3B30F9E",
+      "catalog": "51178509-258F-3F7C-B759-84B6D8A436FC"
+    },
+    "chains": {
+      "sata0:0.filename": [
+        "macos-000007.vmdk",
+        "macos-000006.vmdk",
+        "macos-000005.vmdk",
+        "macos-000004.vmdk",
+        "macos-000003.vmdk",
+        "macos-000002.vmdk",
+        "macos-000001.vmdk",
+        "macos.vmdk"
+      ],
+      "usb_xhci:0.filename": [
+        "opencore-000007.vmdk",
+        "opencore-000006.vmdk",
+        "opencore-000005.vmdk",
+        "opencore-000004.vmdk",
+        "opencore-000003.vmdk",
+        "opencore-000002.vmdk",
+        "opencore-000001.vmdk",
+        "opencore.vmdk"
+      ]
+    },
+    "time": "2026-12-13T22:55:45.726570+08:00"
+  },
+  "snapshot": {
+    "snapshot": "Tahoe-26.7.3-Catalog-Verified-Cold-20261213-2256",
+    "vmsd": [
+      "snapshot.current = \"8\"",
+      "snapshot.numSnapshots = \"8\"",
+      "snapshot7.uid = \"8\"",
+      "snapshot7.filename = \"macos-Snapshot8.vmsn\"",
+      "snapshot7.parent = \"7\"",
+      "snapshot7.displayName = \"Tahoe-26.7.3-Catalog-Verified-Cold-20261213-2256\"",
+      "snapshot7.description = \"\"",
+      "snapshot7.createTimeHigh = \"418437\"",
+      "snapshot7.createTimeLow = \"558321648\"",
+      "snapshot7.numDisks = \"2\"",
+      "snapshot7.disk0.fileName = \"macos-000007.vmdk\"",
+      "snapshot7.disk0.node = \"sata0:0\"",
+      "snapshot7.disk1.fileName = \"opencore-000007.vmdk\"",
+      "snapshot7.disk1.node = \"usb_xhci:0\""
+    ],
+    "vmx": [
+      "usb_xhci:0.fileName = \"opencore-000008.vmdk\"",
+      "sata0:0.fileName = \"macos-000008.vmdk\"",
+      "cleanShutdown = \"TRUE\""
+    ],
+    "exit": "2026-12-13T14:55:54.419Z -INFO vmware-vmx.exe 47148 [ws@4413 threadName=\"vmx\"] VMX exit (0).",
+    "time": "2026-12-13T22:56:38.5988994+08:00"
+  }
+}
