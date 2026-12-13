@@ -2,6 +2,12 @@
 
 原交接的 15 个文件已核对并继承，大图层与 op9 已完成。不再恢复旧补丁。用户最终目标仍然有效。下一轮先核对 Git、测试机启动会话和实际安装状态，再从系统显示端口及 WindowServer 的加载条件继续。
 
+## 04:10 的多应用错误恢复
+
+- `9421c41` 通过了[干净构建](evidence/2026-12-14/shader-recovery/build.json)。宿主和 Mac 插件已同步更新，旧构建不可混用。在这台机器复用 `--build system-service-20261214-040734-402700`，或省略从源码构建。此前编译错误见[生产者副本类型](evidence/2026-12-14/shader-recovery/initial-build-error.txt)。
+- [系统服务](evidence/2026-12-14/shader-recovery/service/stopped.json)的四个[原版上游客户端](evidence/2026-12-14/shader-recovery/service/sessions.json)共提交 9,219 次。Apple 的 [01-primitive](evidence/2026-12-14/shader-recovery/service/verification.json)绘制 100 帧。5 个进程均在类型 5 记录中。WindowServer 仍被拒载。主屏无 GPU。
+- [同版双进程测试](evidence/2026-12-14/shader-recovery/verified.json)使用 `--retry-shaders`。应用拿到真实的两次 Metal 错误后，在原队列重试成功，另一队列仍正常合成。宿主记录的实际原因为库容器版本不支持和顶点函数阶段不符。库失败不占资源，管线失败只保留待销毁编号。设备回复异常、传输损坏及其他未覆盖的失败仍可能停服。
+
 ## 03:48 至 04:02 的显示管线进展
 
 - `80f5e0d` 更新 JKVgpuCatalog 至 1.3.0。在管理员持有的临时连接上统计项目设备的打开请求和六类属性读取。记录调用进程、种类、结果、次数、首次序号、丢失和在途总数。只记录本项目发布的节点。沿用原有发布与撤销权限，不提供类型 4 的虚构功能。

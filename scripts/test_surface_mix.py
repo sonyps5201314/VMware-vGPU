@@ -4,7 +4,14 @@ import json
 import unittest
 from pathlib import Path
 
-from tahoe_surface_mix import inspect_pixels, verify, verify_inputs, verify_output
+from tahoe_display_pipe import verify_study
+from tahoe_surface_mix import (
+    inspect_pixels,
+    verify,
+    verify_inputs,
+    verify_output,
+    verify_recovery,
+)
 
 ROOT = Path(__file__).resolve().parents[1] / "evidence/2026-12-14/gpu-surfaces"
 
@@ -72,6 +79,48 @@ class SharedSurfaceTests(unittest.TestCase):
                 self.observed["frames"],
                 self.log.replace(self.summary["pixels"][0]["bgra"].encode(), b"0" * 64, 1),
             )
+
+    def test_display_capture_and_calibration(self):
+        path = ROOT.parent / "display-pipe"
+        sample = json.loads((path / "observed.json").read_bytes())
+        summary = verify(path)
+        self.assertEqual(summary, json.loads((path / "verified.json").read_bytes()))
+        study = summary["display_study"]
+        self.assertEqual(study["observed_type4"], 0)
+        self.assertTrue(study["loader_rejection"])
+        self.assertFalse(study["window_server_queues"] or study["window_server_opens"])
+        for change in ("pending", "driver", "pid", "route", "vix"):
+            data = json.loads(json.dumps(sample))
+            if change == "pending":
+                data["access"]["restored"]["pending"] = 1
+            elif change == "driver":
+                data["access"]["rendered"]["entry"] += 1
+            elif change == "pid":
+                data["explicit"]["pid"] = summary["producer"]
+            elif change == "route":
+                data["samples"]["active"]["route"]["default"]["port"] = 0
+            else:
+                data["samples"]["resized"]["vix"] = sample["samples"]["active"]["vix"]
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                verify_study(data, path, summary)
+
+    def test_failed_creates_do_not_change_rendering(self):
+        path = ROOT.parent / "shader-recovery"
+        summary = verify(path)
+        self.assertEqual(summary, json.loads((path / "verified.json").read_bytes()))
+        for actual, reference in zip(summary["pixels"], self.summary["pixels"], strict=True):
+            for key in ("index", "rgb", "bgra"):
+                self.assertEqual(actual[key], reference[key])
+        rows = [
+            x.split(b" ", 2)[2]
+            for x in (path / "host.txt").read_bytes().splitlines()
+            if x.startswith(b"MUX_TRACE slot=2 ")
+        ]
+        self.assertEqual(verify_recovery(rows), summary["recovery"])
+        with self.assertRaises(ValueError):
+            verify_recovery([r for r in rows if not r.startswith(b"PIPELINE_REFUSED ")])
+        with self.assertRaises(ValueError):
+            verify_recovery([r.replace(b"seq=19", b"seq=17") for r in rows])
 
 
 if __name__ == "__main__":

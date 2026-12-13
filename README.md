@@ -6,6 +6,8 @@
 
 ## 运行系统 Metal 前台服务
 
+当前系统服务允许 Metal 应用在 Reims 拒绝着色器库或绘制管线后继续使用原队列。使用 `scripts/tahoe_surface_mix.py --retry-shaders` 并传入下方的测试机参数，在两条活动队列上复测。见[拒绝与重试顺序](evidence/2026-12-14/shader-recovery/verified.json)、[宿主翻译器原因](evidence/2026-12-14/shader-recovery/host.txt)和[原版程序 VIX 复测](evidence/2026-12-14/shader-recovery/service/verification.json)。仅处理设备明确报告的这两类拒绝，传输错误和其他后端异常仍可能导致服务中断。
+
 新构建默认由 macOS 系统域的 [launchd](https://developer.apple.com/documentation/xpc/launch_activate_socket) 管理两个本地套接字，GPU 进程以当前桌面用户身份执行。Windows 端仍控制启动和撤销，不写入开机目录。控制端点仅向测试用户授权，绘图端点另向图形服务账号授权，并在服务器核对对端身份。停服时依次撤销图形节点、排空队列、移除插件、卸载临时任务并核对目录。可用 `--transport private` 运行原来的用户私有端点。指定旧构建时默认保留其原接入方式。
 
 适用于已配置好本仓库四个内核扩展的 Tahoe 测试机，目录驱动版本为 1.3.0。该实验会改变整个客体的设备枚举，可能使图形会话退出。先保存工作并确认测试机快照可用。普通进程可以在服务启动后自行调用系统 API，程序无需携带 JKIOGPU。当前已实测共享缓冲复制和填充、sRGB 图层清屏、运行时 MSL 编译、简单的托管顶点绘制和跨进程 IOSurface 图层合成，仍不宜用作日常桌面驱动。

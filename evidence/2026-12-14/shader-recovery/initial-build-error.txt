@@ -1,0 +1,7 @@
+/private/tmp/vgpu-build-53buYW0O/SurfaceProducer.mm:77:13: error: 'auto' deduced as 'id' in declaration of 'bad' [-Werror,-Wauto-var-id]
+   77 |             auto *bad = [desc copy];
+      |             ^~~~~~~~~
+/private/tmp/vgpu-build-53buYW0O/SurfaceProducer.mm:78:17: error: property 'vertexFunction' not found on object of type '__strong id'
+   78 |             bad.vertexFunction = desc.fragmentFunction;
+      |                 ^
+2 errors generated.
