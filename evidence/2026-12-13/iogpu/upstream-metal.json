@@ -1,0 +1,56 @@
+{
+  "boot": "F96C03C7-C904-4E4E-B81C-5551F2180940",
+  "guest": {
+    "ProductName": "macOS",
+    "ProductVersion": "26.7.3",
+    "BuildVersion": "25G342",
+    "arch": "x86_64"
+  },
+  "reims": "d06718de7bf23fa45668bd84c056a1ec6045c893",
+  "hashes": {
+    "Accelerator.h": "00d4d48421ba13abdc990847b5e1be48f727f18682023e000e7d0ba37efc8ecb",
+    "MetalNode.h": "806425c1b7fe419fff7942895591b6de6d0a2e51a6ac56142f71b8f810507fac",
+    "Window.h": "7864f29161a63e1d0d6e77b265db22c5624e808695acc6e639735a7f7f630d45",
+    "RgfxUserClientABI.hpp": "c52c103d99958508346da678615f250a0e2a2ee3bb74f0cd9e2817c3651ae568",
+    "PortCheck.m": "796ebe3da3a7624f1ed523197cb998768fb0bb062313dc0e78eb4a1df2685b7e",
+    "Reims.bundle/Contents/Info.plist": "573c1f2fca18f70c3311818493247c3a6843cee92554a6ceffce042e476c1a97",
+    "Reims.bundle/Contents/MacOS/reims-graphics": "8d6df167df4a35b780352979b075a53380b844841cf6e7a700529e72d58eecd3"
+  },
+  "binary": "3f47d9820c4423cc347f30af4b7e63d96220e2879cfceaa3d44513e5790d440e",
+  "rc": 0,
+  "stderr": "PortCheck pid=2885 native=0x0 upstream=0xe00002c7\n",
+  "result": {
+    "class": "RgfxMetalDevice",
+    "base_type": 5,
+    "exception": "",
+    "compat": true,
+    "upstream_unsupported": 1,
+    "base": "IOGPUMetalDevice",
+    "bridge_type": 1246429185,
+    "initialized": false,
+    "base_unsupported": 0,
+    "system_devices": 0,
+    "parent": 4294968476,
+    "entry": 4294968514,
+    "upstream_type": 1380402776,
+    "upstream_status": 3758097095,
+    "queries": {
+      "config_bytes": 64,
+      "open": 0,
+      "config_status": 0,
+      "device_match": 1,
+      "device_status": 0,
+      "device_bytes": 536,
+      "close": 0,
+      "config_match": 1
+    },
+    "base_status": 0,
+    "default_device": 0,
+    "pid": 2885,
+    "bridge_status": 0,
+    "reopen_status": 0
+  },
+  "messages": [
+    "2026-12-13 04:56:19.457 E  port-check[2885:3f54] [ai.aneesiqbal.reims-graphics:bundle] RGFX: IOServiceOpen(type=1380402776) failed kr=0xe00002c7; no Metal device in this process"
+  ]
+}

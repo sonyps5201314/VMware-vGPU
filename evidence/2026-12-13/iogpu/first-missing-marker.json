@@ -1,0 +1,12 @@
+{
+  "boot": "F96C03C7-C904-4E4E-B81C-5551F2180940",
+  "regular": [
+    "Timestamp               Ty Process[PID:TID]"
+  ],
+  "records": [
+    "2026-12-13 04:41:01.707 Df kernel[0:67b] (JKVgpuBridge) JKVgpuBridge ABI 1 ready",
+    "2026-12-13 04:41:01.710 Df kernel[0:6a6] (JKVgpuAccelerator) JKVgpuAccelerator ABI 1 attached"
+  ],
+  "code": 0,
+  "err": ""
+}

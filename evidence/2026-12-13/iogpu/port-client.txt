@@ -1,0 +1,31 @@
+METAL_APP pid=2866 detached=1
+METAL_CLASS name=JKWindowDevice base=NSObject
+METAL_ACCELERATOR entry=4294968513 parent=4294968476 type=1246429185
+VMNET_READY address=192.168.31.139 port=49164 host=192.168.31.1
+METAL_CAPS version=3 info=3 name_bytes=34 formats=151 families=21 features=3864250907893397508
+METAL_PROFILE sha256=c3c356d4fce44889a8f6fda8a566f111f47df99fd5c9e6005ec9628f91f1a329
+METAL_WINDOW mode=accelerator bytes=393216
+METAL_PORT entry=4294968513 api=4294968513
+METAL_DEVICE id=4294968513 threads_x=1024 threads_y=1024 threads_z=64 max_buffer=65536 unified=0 mac2=1 sample1=1
+METAL_NAME NVIDIA GeForce RTX 4060 Laptop GPU
+METAL_PIPELINE library_bytes=7094 object=2199023255950 resource=0 threads=0
+METAL_PRESENT frame=96 x=180 y=510 size=256 surface=16
+METAL_PRESENT frame=117 x=180 y=510 size=256 surface=16
+METAL_PRESENT frame=138 x=180 y=510 size=256 surface=16
+METAL_PRESENT frame=159 x=180 y=510 size=256 surface=16
+METAL_IOSURFACE sha256=98de384ab5aa4a905c5dc143665431fa69a3ec45e200da1a3299599f9a1f8fb8
+METAL_TEXTURE frames=160 unchanged=15 upload=528896 checked=10485760 surface_reads=160 clears=72
+METAL_BUFFERS peak=8 reused=6144 copied=8192
+METAL_IMAGES peak=4 replaced=1 writes=5 reads=12
+METAL_RESOURCES commands=15 checked=225280
+METAL_ASYNC bursts=48 lanes=8 upload=482168 checked=961260 elapsed_us=106387
+METAL_RESIDENT rounds=32 writes=256 reads=128 checked=1572864 elapsed_us=149026
+METAL_TILES frame=31 x=180 y=542 width=256 height=192 surfaces=33,34,35,36
+METAL_QUEUE rounds=192 scheduled=1327 completed=1327 checked=25828076 gpu_ns=23331648
+METAL_IRQ received=742
+METAL_SERVICE commands=1327 created=31 released=31 upload=2155512 readback=26098028 bells=1327 interrupts=742 submit_bytes=318672 complete_bytes=63744 gpu_ns=23331648
+METAL_BATCH groups=147 commands=758 peak=8
+IOKit ABI=1 bytes=393216
+METAL_AUTOCLOSE commands=1327
+METAL_RELEASE commands=1327 released=1
+RGFXPASS

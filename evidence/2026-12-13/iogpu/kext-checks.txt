@@ -1,0 +1,5 @@
+JK_QUERY type=5 accepted=2 declined=222 info=536 config=64 shared=393216
+__ZTV13IOAccelerator in /System/Library/KernelCollections/SystemKernelExtensions.kc: com.apple.iokit.IOGraphicsFamily (600)
+__ZN13IOAccelerator10gMetaClassE in /System/Library/KernelCollections/SystemKernelExtensions.kc: com.apple.iokit.IOGraphicsFamily (600)
+__ZN13IOAcceleratorD2Ev in /System/Library/KernelCollections/SystemKernelExtensions.kc: com.apple.iokit.IOGraphicsFamily (600)
+__ZN13IOAcceleratorC2EPK11OSMetaClass in /System/Library/KernelCollections/SystemKernelExtensions.kc: com.apple.iokit.IOGraphicsFamily (600)

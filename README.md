@@ -4,6 +4,44 @@
 
 **Intel macOS Tahoe 26.7.3（25G342）上的测试应用已经能把原生 Metal 绘制命令发送到 Windows Reims 后端，并在客体桌面显示结果。** 从 VMware 实际屏幕输出核对的四幅 256×256 画面逐像素相符。系统仍未枚举出默认 Metal 设备，WindowServer 自身的 GPU 合成加速仍待实现。
 
+## Apple 设备基类初始化与新节点实机验收
+
+在 `21ccfa4` 的干净检出上，独立应用通过已批准的 JKVgpuMetal 节点创建了继承自 Apple `IOGPUMetalDevice` 的 `JKIOGPUDevice`。插件通过 `[super initWithAcceleratorPort:port]` 获取父类初始化结果。新旧两个加速器均处于活动状态，未调用 `registerService` 或向系统发布图形插件。开发应用仍需显式加载自己的 bundle 和临时端点配置。Aqua 中的 `MTLCopyAllDevices()` 仍返回 0，显示由 VMwareFramebuffer 驱动，系统默认设备和 WindowServer 加速仍待实现。
+
+### 设备接口与对照
+
+本次冷启动的桥接服务编号为 `0x10000049c`，旧加速器是 `0x1000004c1`，新节点是 `0x1000004c2`。这些编号只属于本次启动。三个驱动的已加载 UUID、磁盘包和辅助内核集合均已核对，JKVgpuMetal 1.0.0 的 UUID 为 `6757E0E7-D9B7-3C6C-AD97-D169B3B30F9E`。批准前后保留了两个冷快照，分别为 `Tahoe-26.7.3-Accelerator-Verified-Cold-20261213-2035` 和 `Tahoe-26.7.3-Metal-Approved-Cold-20261213-2040`。
+
+[新内核扩展](guest-macos/kernel/JKVgpuMetal/Metal.cpp)使用单独的匹配类别附加到 JKVgpuBridge。类型 5 客户端只按锁定版上游 `RgfxIOGPUReplies.hpp` 的规则回复初始化查询。配置中专用显存为 0，当前共享窗口为 393,216 字节。实际物理 GPU 信息随后从 Windows 后端读取。构建测试用独立的字节数组检查应答，224 个组合中接受 2 个，拒绝其余 222 个。实机通过 IOConnectCallStructMethod 验证设备信息 536 字节、配置 64 字节，长度与内容均相符。
+
+| 同一台 Tahoe 上的调用 | 旧 JKVgpuAccelerator 节点 | 新 JKVgpuMetal 节点 |
+|---|---|---|
+| JKIOGPUDevice 调用 Apple 父类初始化 | 返回 nil | 成功，设备 API 编号等于注册表编号 |
+| 原版 Reims 的 `RgfxMetalDevice` | 日志显示父类初始化拒绝 | 进入下一步，打开 RGFX 客户端 `0x52474658` 时返回 `0xe00002c7` |
+| 本项目的窗口连接 `0x4a4b0001` | 成功 | 成功 |
+
+新插件通过 [Device.mm](guest-metal/Device.mm) 构建，使用上游声明的 MTLDeviceSPI。初版因缺少该协议在 Apple 初始化方法中触发断言。现已实现声明中的能力查询，不支持的计算管线显式报错，尚未实现通过旧式 IOAccel 表面创建纹理。原版 Reims 使用的整套 RGFX 内核接口仍不受支持。
+
+### 回归和退出检查
+
+本次种子为 36。双进程、内存窗口、桥接端口、旧加速器端口、普通独立应用、旧端口应用和 IOGPU 端口应用七种路径各完成 1,327 条命令、512 次三角形绘制。展开请求均为 2,533,855 字节，SHA-256 为 `7642efbbcac4d3350f664cc7fb510a614db105bba30039aa553aefc85ade4662`。每条路径回传 26,174,316 字节。GPU 读回、设备能力、管线反射和去时间戳完成事件均已比较。四条显示路径分别核对了四张 256×256 单图层画面及一张 256×192 四图层画面。独立的 309 帧图像回归也已通过。
+
+- 原来的启动日志校验未找到 JKVgpuMetal 标记。缺失原因未确定，报告保留 `startup_marker=false`。加速器改为核对父子关系、类名、扩展包标识、窗口属性、端口编号及验收前后状态。用户态实际打开的节点编号必须和该检查一致。
+- 首次绘制虽然通过了所有像素检查，但设备在自动释放池排空后仍存活，退出时宿主提前读到 EOF。增加等待也未触发析构。新插件在正常进程退出时通过弱引用收尾，已析构的设备不重复关闭。本次实测 `released=0` 和 `closed_by=exit` 表示设备对象在应用检查时仍然存活，31 个资源均在进程退出阶段归还，回执和映射关闭均已验证。结束后 IORegistry 中没有残留 JKVgpuClient 或 JKMetalInfoClient。此项没有证明长驻进程内的设备对象可随时析构。
+- 四组逐条和批量计时使用旧加速器的标准流路径。新 IOGPU 子类使用独立应用直连，单次结果不参与这四组对照，不能据此推算桌面帧率。
+
+### 复测
+
+已安装驱动时使用 `resume`，该模式会追加新旧节点的对照和 IOGPU 独立应用测试。需要已登录且未锁屏的图形会话。单独检查原版插件时使用已验证的 Reims.bundle 所在目录。
+
+```powershell
+$python = ".\artifacts\ssh-env\Scripts\python.exe"
+& $python -X utf8 -u scripts/tahoe_driver.py --user "$GuestUser" --host-key "$ExpectedHostKey" resume --driver metal --regress --batch-pairs 4
+& $python -X utf8 -u scripts/tahoe_port.py --user "$GuestUser" --host-key "$ExpectedHostKey" --metal-build ".\artifacts\tahoe-metal-20261213-205500-541620" --metal
+```
+
+[新插件日志](evidence/2026-12-13/iogpu/iogpu.txt) · [旧节点对照](evidence/2026-12-13/iogpu/old-base.txt) · [上游接口实测](evidence/2026-12-13/iogpu/upstream-metal.json) · [全量报告](evidence/2026-12-13/iogpu/metal.json) · [驱动验收](evidence/2026-12-13/iogpu/driver.json) · [初次退出问题](evidence/2026-12-13/iogpu/first-close-failure.txt) · [启动标记缺失](evidence/2026-12-13/iogpu/first-missing-marker.json) · [内核连接关闭](evidence/2026-12-13/iogpu/closed.json) · [系统枚举](evidence/2026-12-13/iogpu/graphics.json)
+
 ## 从加速器端口创建设备
 
 在 `ba89bc5` 的干净构建中，[独立端口应用](guest-metal/PortApp.mm)查找已加载的 JKVgpuAccelerator 子节点，显式加载私有的 JKWindow.bundle，并且只向 `initWithAcceleratorPort:` 传入该端口。应用在初始化返回后即释放端口引用，后续使用 `id<MTLDevice>`。端口应用和原有测试程序链接同一个 [Metal 绘制工作负载](guest-metal/Queue.mm)。构建脚本核对端口应用的 Mach-O，检查其中有初始化入口且没有专用会话工厂、会话种子和手工结束方法，也没有直接连接后端或映射内存的入口。

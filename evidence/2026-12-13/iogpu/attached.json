@@ -1,0 +1,70 @@
+{
+  "guest": {
+    "ProductName": "macOS",
+    "ProductVersion": "26.7.3",
+    "BuildVersion": "25G342",
+    "arch": "x86_64"
+  },
+  "boot": "F96C03C7-C904-4E4E-B81C-5551F2180940",
+  "observed_at": "2026-12-13T20:42:20.824186+08:00",
+  "classes": {
+    "JKVgpuBridge": [
+      "+-o JKVgpuBridge  <class JKVgpuBridge, id 0x10000049c, registered, matched, active, busy 0 (2 ms), retain 9>",
+      "\"JKWindowABI\" = 1",
+      "\"JKWindowSize\" = 393216"
+    ],
+    "JKVgpuAccelerator": [
+      "+-o JKVgpuAccelerator  <class JKVgpuAccelerator, id 0x1000004c1, !registered, !matched, active, busy 0, retain 4>",
+      "\"JKWindowABI\" = 1",
+      "\"JKWindowSize\" = 393216"
+    ],
+    "JKVgpuMetal": [
+      "+-o JKVgpuMetal  <class JKVgpuMetal, id 0x1000004c2, !registered, !matched, active, busy 0, retain 4>",
+      "\"JKWindowABI\" = 1",
+      "\"JKWindowSize\" = 393216"
+    ],
+    "IOAccelerator": [
+      "+-o JKVgpuAccelerator  <class JKVgpuAccelerator, id 0x1000004c1, !registered, !matched, active, busy 0, retain 4>",
+      "\"JKWindowABI\" = 1",
+      "\"JKWindowSize\" = 393216",
+      "+-o JKVgpuMetal  <class JKVgpuMetal, id 0x1000004c2, !registered, !matched, active, busy 0, retain 4>",
+      "\"JKWindowABI\" = 1",
+      "\"JKWindowSize\" = 393216"
+    ],
+    "IOGPU": [],
+    "IOFramebuffer": [
+      "+-o VMwareFramebuffer  <class VMwareFramebuffer, id 0x1000004a5, registered, matched, active, busy 0 (127 ms), retain 21>"
+    ]
+  },
+  "children": [
+    "+-o JKVgpuBridge  <class JKVgpuBridge, id 0x10000049c, registered, matched, active, busy 0 (2 ms), retain 9>",
+    "+-o JKVgpuAccelerator  <class JKVgpuAccelerator, id 0x1000004c1, !registered, !matched, active, busy 0, retain 4>",
+    "+-o JKVgpuMetal  <class JKVgpuMetal, id 0x1000004c2, !registered, !matched, active, busy 0, retain 4>"
+  ],
+  "vmx_pids": [
+    47148
+  ],
+  "disk_chains": {
+    "sata0:0.filename": [
+      "macos-000007.vmdk",
+      "macos-000006.vmdk",
+      "macos-000005.vmdk",
+      "macos-000004.vmdk",
+      "macos-000003.vmdk",
+      "macos-000002.vmdk",
+      "macos-000001.vmdk",
+      "macos.vmdk"
+    ],
+    "usb_xhci:0.filename": [
+      "opencore-000007.vmdk",
+      "opencore-000006.vmdk",
+      "opencore-000005.vmdk",
+      "opencore-000004.vmdk",
+      "opencore-000003.vmdk",
+      "opencore-000002.vmdk",
+      "opencore-000001.vmdk",
+      "opencore.vmdk"
+    ]
+  },
+  "snapshots": "Tahoe-26.7.3-Metal-Approved-Cold-20261213-2040"
+}
