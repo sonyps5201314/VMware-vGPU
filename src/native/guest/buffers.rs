@@ -1,0 +1,319 @@
+use super::*;
+
+const SLOTS: usize = 8;
+const START: u64 = RGFX_CONTEXT_ALLOCATIONS_OFFSET + 0x100000;
+
+#[derive(Default)]
+struct Pool {
+    slots: [Option<(u64, u64)>; SLOTS],
+    granted: usize,
+    serial: u64,
+}
+
+impl Pool {
+    fn allocate(&mut self, len: u64) -> Result<(u64, u64, bool)> {
+        if len == 0 || len > SIZE as u64 {
+            return Err("缓冲区长度无效".into());
+        }
+        let lane = self
+            .slots
+            .iter()
+            .position(Option::is_none)
+            .ok_or("本连接的缓冲区已用完")?;
+        self.serial += 1;
+        let id = QUEUE + 0x10000 + self.serial;
+        self.slots[lane] = Some((id, len));
+        let fresh = lane >= self.granted;
+        self.granted = self.granted.max(lane + 1);
+        Ok((id, START + lane as u64 * SIZE as u64, fresh))
+    }
+    fn position(&self, id: u64) -> Result<usize> {
+        self.slots
+            .iter()
+            .position(|s| s.is_some_and(|(handle, _)| handle == id))
+            .ok_or_else(|| "未分配或已归还的缓冲区".into())
+    }
+    fn release(&mut self, id: u64) -> Result<()> {
+        let lane = self.position(id)?;
+        self.slots[lane] = None;
+        Ok(())
+    }
+    fn range(&self, id: u64, pos: u64, n: u64) -> Result<usize> {
+        let i = self.position(id)?;
+        let (_, len) = self.slots[i].ok_or("未分配的缓冲区")?;
+        if n == 0 || pos.checked_add(n).is_none_or(|end| end > len) {
+            return Err("请求超过缓冲区范围".into());
+        }
+        Ok(START as usize + i * SIZE + pos as usize)
+    }
+}
+
+fn header(data: &[u8], tag: u16, n: u32) -> Result<&[u8]> {
+    let (op, tail) = ops::RgfxOpHeader::read_from_prefix(data).map_err(|_| "操作头不完整")?;
+    if op.flags != 0 || op.tag != tag || op.len != n {
+        return Err("操作头不符".into());
+    }
+    Ok(tail)
+}
+
+fn validate_blit(pool: &Pool, seq: u64, data: &[u8]) -> Result<()> {
+    let (cmd, ops) =
+        ops::RgfxCommandBuffer::read_from_prefix(data).map_err(|_| "缺少命令缓冲头")?;
+    if cmd.header.r#type != RGFX_CMD_COMMAND_BUFFER
+        || cmd.header.size as usize != data.len()
+        || cmd.header.seqno != seq
+        || cmd.queue_obj_id != QUEUE
+        || cmd.cb_obj_id != 200 + seq
+        || cmd.op_bytes != ops.len() as u64
+    {
+        return Err("命令序号、类型或对象不符".into());
+    }
+    let ops = header(ops, ops::RGFX_OP_ENCODER_BEGIN_BLIT, 8)?;
+    let tail = match data.len() {
+        104 => {
+            let body = header(ops, RGFX_OP_BLIT_FILL_BUFFER, 40)?;
+            let (fill, tail) =
+                RgfxBlitOpFillBuffer::read_from_prefix(body).map_err(|_| "填充参数不完整")?;
+            if fill.reserved_19 != [0; 7] || (fill.range_location | fill.range_length) & 3 != 0 {
+                return Err("填充对齐或保留字段错误".into());
+            }
+            pool.range(fill.buffer_obj_id, fill.range_location, fill.range_length)?;
+            tail
+        }
+        112 => {
+            let body = header(ops, RGFX_OP_BLIT_COPY_BUFFER_TO_BUFFER, 48)?;
+            let (copy, tail) = RgfxBlitOpCopyBufferToBuffer::read_from_prefix(body)
+                .map_err(|_| "复制参数不完整")?;
+            if copy.source_buffer_obj_id == copy.destination_buffer_obj_id
+                || (copy.source_offset | copy.destination_offset | copy.size) & 3 != 0
+            {
+                return Err("复制要求两个独立对象和四字节对齐区间".into());
+            }
+            pool.range(copy.source_buffer_obj_id, copy.source_offset, copy.size)?;
+            pool.range(
+                copy.destination_buffer_obj_id,
+                copy.destination_offset,
+                copy.size,
+            )?;
+            tail
+        }
+        _ => return Err("不支持的缓冲区操作".into()),
+    };
+    let tail = header(tail, ops::RGFX_OP_ENCODER_END, 8)?;
+    if !header(tail, ops::RGFX_OP_SUBMITTED, 8)?.is_empty() {
+        return Err("操作流尾部多余".into());
+    }
+    Ok(())
+}
+
+impl Native {
+    fn register_buffer(&mut self, id: u64, offset: u64, fresh: bool) -> Result<()> {
+        if fresh {
+            let grant = RgfxBlockGrant {
+                context: 2,
+                offset,
+                size: SIZE as u64,
+                ..Default::default()
+            };
+            self.control_post(RGFX_CMD_BLOCK_GRANT, &grant.as_bytes()[16..])?;
+        }
+        // 所有槽都位于 Native::open 检查过的区域。归还必须在完成后，重新分配前清空整槽。
+        unsafe {
+            ptr::write_bytes(self.base.add(offset as usize), 0, SIZE);
+        }
+        let b = RgfxBufferOverHostMemory {
+            obj_id: id,
+            region_offset: offset,
+            length: SIZE as u64,
+            ..Default::default()
+        };
+        self.control_post(RGFX_CMD_BUFFER_OVER_HOST_MEMORY, &b.as_bytes()[16..])
+    }
+
+    fn submit_blit(&self, ring: &mut Ring, data: &[u8], out: &mut impl Write) -> Result<()> {
+        self.post(ring, RGFX_CMD_COMMAND_BUFFER, &data[16..])?;
+        let mut submitted = false;
+        loop {
+            let message = self.receive(ring)?;
+            let (h, _) = RgfxMsgHeader::read_from_prefix(&message).map_err(|_| "缺少事件头")?;
+            match h.r#type {
+                RGFX_EVT_CB_SUBMITTED if !submitted => {
+                    let ack =
+                        RgfxCbSubmitted::read_from_bytes(&message).map_err(|_| "提交事件错误")?;
+                    if ack.cb_obj_id != 200 + ring.seq {
+                        return Err("提交对象不符".into());
+                    }
+                    submitted = true;
+                }
+                RGFX_EVT_CB_SCHEDULED => continue,
+                RGFX_EVT_CB_COMPLETE if submitted => {
+                    let done =
+                        RgfxCbComplete::read_from_bytes(&message).map_err(|_| "完成事件错误")?;
+                    if done.cb_obj_id != 200 + ring.seq
+                        || done.status != RGFX_CB_OK
+                        || done.error_code != 0
+                        || done.gpu_end_ns < done.gpu_start_ns
+                    {
+                        return Err("缓冲操作执行失败".into());
+                    }
+                    out.write_all(&message)?;
+                    return Ok(());
+                }
+                _ => return Err("事件顺序错误".into()),
+            }
+            out.write_all(&message)?;
+            out.flush()?;
+        }
+    }
+
+    pub(super) fn serve_buffers(
+        &mut self,
+        input: &mut impl Read,
+        out: &mut impl Write,
+        seed: u8,
+    ) -> Result<()> {
+        let mut pool = Pool::default();
+        let mut ring = self.setup_queue(0)?;
+        out.write_all(&[seed])?;
+        out.flush()?;
+        let mut uploaded = 0usize;
+        let mut downloaded = 0usize;
+        for _ in 0..4096 {
+            let mut head = [0; 8];
+            input.read_exact(&mut head)?;
+            let op = u32::from_le_bytes(head[..4].try_into()?);
+            let len = u32::from_le_bytes(head[4..].try_into()?) as usize;
+            if len > SIZE + 12 {
+                return Err("请求长度超限".into());
+            }
+            let mut data = vec![0; len];
+            input.read_exact(&mut data)?;
+            match (op, len) {
+                (1, 4) => {
+                    let size = u32::from_le_bytes(data[..4].try_into()?);
+                    let (id, offset, fresh) = pool.allocate(u64::from(size))?;
+                    self.register_buffer(id, offset, fresh)?;
+                    out.write_all(&id.to_le_bytes())?;
+                }
+                (2, 8) => {
+                    let id = u64::from_le_bytes(data[..8].try_into()?);
+                    pool.release(id)?;
+                    let drop = RgfxObjectDestroy {
+                        obj_id: id,
+                        ..Default::default()
+                    };
+                    self.control_post(RGFX_CMD_OBJECT_DESTROY, &drop.as_bytes()[16..])?;
+                    out.write_all(&[2])?;
+                }
+                (3, 13..) | (4, 16) => {
+                    let id = u64::from_le_bytes(data[..8].try_into()?);
+                    let pos = u32::from_le_bytes(data[8..12].try_into()?);
+                    let n = if op == 3 {
+                        len - 12
+                    } else {
+                        u32::from_le_bytes(data[12..].try_into()?) as usize
+                    };
+                    let at = pool.range(id, u64::from(pos), n as u64)?;
+                    // 当前连接只在没有在途命令时读写设备共享区，地址由本地槽表解析。
+                    if op == 3 {
+                        unsafe {
+                            ptr::copy_nonoverlapping(data[12..].as_ptr(), self.base.add(at), n)
+                        }
+                        uploaded += n;
+                        out.write_all(&[3])?;
+                    } else {
+                        let mut readback = vec![0u8; n];
+                        unsafe {
+                            ptr::copy_nonoverlapping(self.base.add(at), readback.as_mut_ptr(), n)
+                        }
+                        downloaded += n;
+                        out.write_all(&readback)?;
+                    }
+                }
+                (5, 104 | 112) => {
+                    validate_blit(&pool, ring.seq + 1, &data)?;
+                    self.submit_blit(&mut ring, &data, out)?;
+                }
+                (6, 0) if pool.slots.iter().all(Option::is_none) => {
+                    eprintln!(
+                        "RGFX05 created={} slots={} submits={} upload={uploaded} readback={downloaded}",
+                        pool.serial, pool.granted, ring.seq
+                    );
+                    out.write_all(b"RGFXPASS\n")?;
+                    out.flush()?;
+                    return Ok(());
+                }
+                _ => return Err("请求格式错误或存在未释放对象".into()),
+            }
+            out.flush()?;
+        }
+        Err("连接请求数超出限制".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validate_copy_and_fill_against_live_ranges() -> Result<()> {
+        let mut pool = Pool::default();
+        let (src, _, _) = pool.allocate(4096)?;
+        let (dst, _, _) = pool.allocate(512)?;
+        let mut fill = super::super::packet::fill(1, 3);
+        fill[56..64].copy_from_slice(&dst.to_le_bytes());
+        fill[64..72].copy_from_slice(&12u64.to_le_bytes());
+        fill[72..80].copy_from_slice(&500u64.to_le_bytes());
+        validate_blit(&pool, 1, &fill)?;
+        let mut copy = fill[..48].to_vec();
+        copy[4..8].copy_from_slice(&112u32.to_le_bytes());
+        copy[32..40].copy_from_slice(&72u64.to_le_bytes());
+        copy.extend(RGFX_OP_BLIT_COPY_BUFFER_TO_BUFFER.to_le_bytes());
+        copy.extend(0u16.to_le_bytes());
+        copy.extend(48u32.to_le_bytes());
+        for part in [src, dst, 3584, 0, 512] {
+            copy.extend(part.to_le_bytes());
+        }
+        copy.extend_from_slice(&fill[88..]);
+        validate_blit(&pool, 1, &copy)?;
+        for (offset, value) in [
+            (56, dst),
+            (72, 3588),
+            (80, 4),
+            (88, 516),
+            (88, 0),
+            (88, 511),
+        ] {
+            let mut bad = copy.clone();
+            bad[offset..offset + 8].copy_from_slice(&value.to_le_bytes());
+            assert!(validate_blit(&pool, 1, &bad).is_err());
+        }
+        pool.release(dst)?;
+        pool.allocate(512)?;
+        assert!(validate_blit(&pool, 1, &fill).is_err());
+        assert!(validate_blit(&pool, 1, &copy).is_err());
+        Ok(())
+    }
+    #[test]
+    fn logical_lifetime_and_bounds() -> Result<()> {
+        let mut p = Pool::default();
+        let (id, a, first) = p.allocate(96)?;
+        assert!(first);
+        assert_eq!(p.range(id, 95, 1)?, a as usize + 95);
+        assert!(p.range(id, 96, 1).is_err());
+        assert!(p.range(id, u64::MAX, 4).is_err());
+        assert!(p.range(id, 1, 0).is_err());
+        p.release(id)?;
+        let (next, b, fresh) = p.allocate(32)?;
+        assert!(!fresh);
+        assert_ne!(next, id);
+        assert_eq!(a, b);
+        assert!(p.release(id).is_err() && p.range(id, 0, 4).is_err());
+        assert!(p.range(next, 32, 4).is_err());
+        for _ in 1..SLOTS {
+            p.allocate(64)?;
+        }
+        assert!(p.allocate(64).is_err());
+        Ok(())
+    }
+}

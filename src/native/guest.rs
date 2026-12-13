@@ -1,6 +1,7 @@
 use super::render::draw;
 use super::*;
 use std::io::{Read, Write};
+mod buffers;
 mod queues;
 
 const QUEUE: u64 = (2u64 << RGFX_CONTEXT_OBJ_ID_SHIFT) + 1;
@@ -69,6 +70,9 @@ impl Native {
         input.read_exact(&mut hello)?;
         if &hello == b"RGFX04\n" {
             return self.serve_queues(input, output, seed);
+        }
+        if &hello == b"RGFX05\n" {
+            return self.serve_buffers(input, output, seed);
         }
         let mut ring = self.setup_queue(0)?;
         let textures = &hello == b"RGFX03\n";

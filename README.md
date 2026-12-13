@@ -12,6 +12,12 @@ Windows 上对照了 256 组填充、256 组几何绘制和 2,048 组纹理命�
 
 真实图形服务还有两个必须在目标系统上验证的条件。上游 `guest/kext/src/ReimsGraphics.cpp` 的 `start` 要求 IOPCIDevice，匹配表指定 1234:5247。上游 `guest/bundle/src/RgfxMetalDevice.mm` 的 `initWithAcceleratorPort:` 依赖 IOGPU 初始化及 IOKit 用户客户端。因此，仅让用户程序提交命令并不能使应用通过 `MTLCreateSystemDefaultDevice` 发现加速器。修改和验证这些组件需要具备 Xcode 和 macOS SDK 的 Mac 构建环境，以及可启动的目标客体。上游的导入与对象布局检查另需匹配版本的 KDK。
 
+## RGFX05 缓冲区分配与回读
+
+[客体缓冲区接口](guest-macos/src/buffers.rs)支持申请和归还对象、分段上传、GPU 填充、GPU 缓冲区复制、按范围读回实际字节。填充与复制由 C++ RgfxEncoder 编码。每条连接最多持有八个独立的 64 KiB 槽，逻辑长度可以更短。网络中只传对象编号和相对范围。[宿主](src/native/guest/buffers.rs)检查当前连接的对象表、长度、对齐和命令序号后再投递。收到 GPU 完成事件后才允许后续的读写和释放。归还会提交对象销毁，底层槽保留在当前设备，复用前整槽清零并分配新编号。此版本每条连接的缓冲操作按序执行。
+
+[Windows 回环测试](scripts/buffer_test.py)将一个 64 KiB 源对象保留 64 轮。每轮上传 53 字节不对齐更新，向另一个对象复制四字节对齐的可变区间，再局部覆盖并回读整块，核对更新区和其余字节。下一轮要先确认新对象的所有字节都是零。最后回读源对象验证它仍等于预期。使用 `scripts/verify.ps1` 会运行这条路径。独立的 Intel macOS 命令行客户端为 `buffer-guest 宿主地址:端口`，它与首张 Finder 光盘上的程序分开构建。
+
 ## RGFX04 双队列提交
 
 [独立客户端](guest-macos/src/bin/queue-guest.rs)通过 C++ RgfxEncoder 给两个队列分别编码 64 KiB 填充。每轮将两个命令缓冲一起发出。[宿主](src/native/guest/queues.rs)先检查两条命令的目标、编号、长度和操作，再投递到两个提交环。完成环轮询可以交错推进，客户端按队列号、轮号和命令对象识别消息。每个队列只有一条在途命令。宿主收到对应完成事件后逐字节核对该队列的独立缓冲，客体校验两个事件、时间戳和末尾八字节样本。下一轮需等本轮两个队列都确认完成。

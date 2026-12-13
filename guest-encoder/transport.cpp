@@ -116,6 +116,32 @@ extern "C" uint32_t vgpu_queue_fill(uint64_t round, uint32_t lane, uint8_t value
     }
 }
 
+extern "C" uint32_t vgpu_buffer_blit(uint64_t seq, uint64_t src, uint64_t dst,
+                                    uint32_t srcOffset, uint32_t dstOffset, uint32_t length,
+                                    uint8_t byte, uint8_t *out, uint32_t capacity) noexcept
+{
+    if (!out || !seq || !dst || src == dst || capacity < 896 || !length || length > 65536 ||
+        srcOffset > 65536 - length || dstOffset > 65536 - length ||
+        ((srcOffset | dstOffset | length) & 3) || (!src && srcOffset))
+        return 0;
+    try {
+        Packet p{out, seq, 0};
+        RgfxRingWriter writer(forward, &p, capacity);
+        RgfxEncoder encoder(writer, queue, 200 + seq, 896);
+        encoder.beginBlitPass();
+        if (src)
+            encoder.blitCopyBufferToBuffer(src, dst, srcOffset, dstOffset, length);
+        else
+            encoder.blitFillBuffer(dst, dstOffset, length, byte);
+        encoder.endEncoder();
+        encoder.appendSubmitted();
+        uint64_t posted = 0;
+        return encoder.finish(&posted) && posted == seq ? p.size : 0;
+    } catch (...) {
+        return 0;
+    }
+}
+
 extern "C" uint32_t vgpu_encode(uint64_t seq, uint8_t value, uint16_t x, uint16_t y,
                                  uint16_t w, uint16_t h, uint8_t *out, uint32_t capacity) noexcept
 {
