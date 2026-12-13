@@ -78,6 +78,7 @@ try {
     }
     $files = @('target\release\guest-host.exe','target\release\bridge.exe','target\release\offscreen.exe','target\release\ring.exe','target\reims\release\reims_vgpu_c.dll','target\guest\release\vgpu-guest.exe')
     $files += 'target\encoder\windows\vgpu_encoder.lib','reims-vgpu\guest\bundle\src\RgfxEncoder.cpp'
+    $files += 'reims-vgpu\crates\reims-vgpu-vulkan\metallibs\depth_denormals.metallib'
     $files += 'target\guest\release\queue-guest.exe','target\guest\release\buffer-guest.exe'
     if ($CheckTahoe -or $CheckRunningTahoe) { $files += 'target\encoder\darwin\libvgpu_encoder.a' }
     if ($CheckRunningTahoe) { $files += 'artifacts\Tahoe-Probe.iso','target\guest\x86_64-apple-darwin\release\vgpu-guest' }

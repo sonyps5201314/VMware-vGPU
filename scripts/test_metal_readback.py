@@ -5,6 +5,9 @@ import struct
 import unittest
 
 from metal_readback import (
+    DRAW_FRAMES,
+    DRAW_START,
+    DRAW_UPLOAD,
     FRAME,
     TEXTURE_FRAMES,
     clears,
@@ -13,6 +16,7 @@ from metal_readback import (
     rect,
     verify_reply,
 )
+from vm_screen import WindowCheck, expected_rgb
 
 
 def reply(ticks):
@@ -63,7 +67,7 @@ class ReadbackTests(unittest.TestCase):
         self.assertEqual(rect(1), (127, 127, 1, 1))
         self.assertEqual(rect(2), (0, 17, 128, 1))
         self.assertEqual(rect(3), (22, 0, 1, 128))
-        for i in range(TEXTURE_FRAMES):
+        for i in range(DRAW_START):
             old = image.copy()
             sz = paint(image, 103, i)
             sizes.append(sz)
@@ -84,7 +88,25 @@ class ReadbackTests(unittest.TestCase):
         self.assertEqual(sizes.count(0), 23)
 
     def test_texture_reply_rejects_transposed_or_lost_bytes(self):
-        raw = reply(15)[:-19] + b"\x01"
+        raw = reply(15)[:-19] + b"\x01" * 3
+        offset = len(raw)
+        raw += struct.pack(
+            "<IIQQQQQQIIIIII",
+            0x402,
+            80,
+            22,
+            (2 << 40) + 3,
+            0,
+            1,
+            0,
+            0,
+            0,
+            4,
+            0,
+            0,
+            0,
+            0,
+        )
         texture = hashlib.sha256()
         image = bytearray(FRAME)
         for i in range(6):
@@ -93,17 +115,66 @@ class ReadbackTests(unittest.TestCase):
             raw += struct.pack("<IIQQQQII", 1024, 48, i + 3, (2 << 40) + i + 4, 100, 115, 0, 0)
             raw += image
             texture.update(image)
-        raw += b"\x02" * 11 + b"RGFXPASS\n"
+        raw += b"\x02" * 13 + b"RGFXPASS\n"
         got = verify_reply(raw, 19, 1, 6)
         self.assertEqual(got["texture_sha256"], texture.hexdigest())
         self.assertEqual(got["gpu_ns"], 120)
-        for pos in (-21, -20, -20 - FRAME, -20 - FRAME - 1):
+        for pos in (
+            offset,
+            offset + 4,
+            offset + 16,
+            offset + 68,
+            offset + 72,
+            -22,
+            -23,
+            -23 - FRAME,
+            -23 - FRAME - 1,
+        ):
             bad = raw.copy()
             bad[pos] ^= 1
             with self.assertRaises(ValueError):
                 verify_reply(bad, 19, 1, 6)
         with self.assertRaises(ValueError):
             verify_reply(raw, 19, 1, 5)
+
+    def test_draw_corners_and_scissor_edges(self):
+        image = bytearray(FRAME)
+        hashes = set()
+        for i in range(DRAW_START, TEXTURE_FRAMES):
+            self.assertTrue(clears(i))
+            self.assertEqual(rect(i), (0, 0, 0, 0))
+            self.assertEqual(paint(image, 103, i), DRAW_UPLOAD)
+            hashes.add(hashlib.sha256(image).digest())
+        self.assertEqual(len(hashes), DRAW_FRAMES)
+        paint(image, 103, DRAW_START)
+
+        # 103 循环左移三位是 59。分界线在第 46 列与第 83 行。
+        def pixel(x, y):
+            p = (128 * y + x) * 4
+            return tuple(image[p : p + 4])
+
+        self.assertEqual(pixel(45, 82), (229, 47, 103, 255))
+        self.assertEqual(pixel(46, 82), (33, 103, 196, 255))
+        self.assertEqual(pixel(45, 83), (103, 199, 55, 255))
+        self.assertEqual(pixel(46, 83), (111, 32, 152, 255))
+
+    def test_scanout_content_and_sequence(self):
+        rgb = expected_rgb(103, DRAW_START, 256)
+        self.assertEqual(len(rgb), 256 * 256 * 3)
+        self.assertEqual(
+            hashlib.sha256(rgb).hexdigest(),
+            "a93aa01c70c6d33bc25d3bde78dcd283b421d879aab4bf9721dbaadc2a904ae1",
+        )
+        trial = WindowCheck(lambda: self.fail("错误帧不应触发采样"), 103)
+        for line in [
+            b"METAL_PRESENT frame=117 x=0 y=0 size=256 surface=1",
+            b"METAL_PRESENT frame=96 x=0 y=0 size=255 surface=1",
+            b"METAL_PRESENT frame=96 x=0 y=0 size=256 surface=0",
+        ]:
+            with self.subTest(line=line), self.assertRaises(ValueError):
+                trial.observe(line)
+        with self.assertRaises(ValueError):
+            trial.result()
 
 
 if __name__ == "__main__":

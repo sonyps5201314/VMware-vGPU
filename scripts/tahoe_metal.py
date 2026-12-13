@@ -11,7 +11,16 @@ from datetime import datetime
 
 from client_test import HOST
 from guest_iso import verify_macho
-from metal_readback import ROUNDS, TEXTURE_FRAMES, clears, compare, rect, verify_reply
+from metal_readback import (
+    DRAW_FRAMES,
+    DRAW_UPLOAD,
+    ROUNDS,
+    TEXTURE_FRAMES,
+    clears,
+    compare,
+    rect,
+    verify_reply,
+)
 from prepare_tahoe import CACHE, ROOT, check, digest
 from ssh_graphics import BIN, exchange
 from tahoe_probe import preflight
@@ -42,6 +51,7 @@ def archive(path):
         "guest/bundle/Info.plist",
         "guest/bundle/src",
         "crates/reims-vgpu-graphics/include",
+        "crates/reims-vgpu-vulkan/metallibs/depth_denormals.metallib",
         *(f"guest/kext/src/Rgfx{name}.hpp" for name in HEADERS),
     ]
     check(
@@ -117,6 +127,15 @@ def validate(run, mode="process"):
     remote = counters(run / "host.log", "RGFX07")
     rounds = ROUNDS
     textures = counters(log, "METAL_TEXTURE")
+    state = counters(log, "METAL_PIPELINE")
+    pipeline = counters(run / "host.log", "RGFX07_PIPELINE")
+    check(
+        state["library_bytes"] == 7094
+        and all(state[k] == pipeline[k] for k in ("object", "threads", "resource"))
+        and remote["libraries"] == remote["pipelines"] == 1
+        and remote["draws"] == DRAW_FRAMES * 4,
+        "着色器库、管线反射或绘制次数不同",
+    )
     regions = [rect(i) for i in range(TEXTURE_FRAMES)]
     uploads = [((w * 4 + 255) // 256) * 256 * h for _, _, w, h in regions]
     submitted = rounds * 2 + TEXTURE_FRAMES
@@ -145,12 +164,12 @@ def validate(run, mode="process"):
         "宿主对象或提交计数不符",
     )
     check(
-        service["created"] == service["released"] == 11 and service["bells"] > 0,
+        service["created"] == service["released"] == 13 and service["bells"] > 0,
         "对象未清空或未收到门铃",
     )
     check(0 < service["interrupts"] == irq["received"], "完成线程接收的中断计数不符")
     check(
-        remote["upload"] == service["upload"] == copied + sum(uploads)
+        remote["upload"] == service["upload"] == copied + sum(uploads) + DRAW_FRAMES * DRAW_UPLOAD
         and remote["readback"] == service["readback"] == readback,
         "跨机数据量不符",
     )
@@ -160,7 +179,10 @@ def validate(run, mode="process"):
         "Metal 完成时间与宿主 GPU 不符",
     )
     commands = [(112 if i % 2 == 0 else 120) + (16 if i >= 8 else 0) for i in range(2 * rounds)]
-    commands.extend(504 if clears(i) else 312 if n else 200 for i, n in enumerate(uploads))
+    commands.extend(
+        504 if clears(i) else 312 if n else 200 for i, n in enumerate(uploads[:-DRAW_FRAMES])
+    )
+    commands.extend([968] * DRAW_FRAMES)
     check(
         service["submit_bytes"] == ring_bytes(32768, commands)
         and service["complete_bytes"] == ring_bytes(16384, [48] * submitted),
@@ -172,6 +194,7 @@ def validate(run, mode="process"):
         "device": service,
         "host": remote,
         "texture": textures,
+        "pipeline": pipeline,
     }
 
 
@@ -223,12 +246,25 @@ def build(ssh, sftp, base, folder):
     return out + "vgpu-guest", binaries, plugin
 
 
-def run_queue(ssh, folder, exe, mode, seed=None):
+def run_queue(ssh, folder, exe, mode, seed=None, window_check=None):
     command_mode = "--metal-queue" if mode == "process" else f"--{mode}-window"
+    if window_check:
+        check(mode == "iokit", "显示验收要求真实 IOKit 窗口")
+        command_mode = "--iokit-present"
     reply = bytearray()
-    stats = exchange(ssh, folder, exe, [], mode=command_mode, seed=seed, reply=reply)
+    stats = exchange(
+        ssh,
+        folder,
+        exe,
+        [],
+        mode=command_mode,
+        seed=seed,
+        reply=reply,
+        on_line=window_check.observe if window_check else None,
+    )
     stats.update(verify_reply(reply, stats["seed"], textures=TEXTURE_FRAMES))
     queue = validate(folder, mode)
+    check(stats["pipeline"] == queue["pipeline"], "回传管线反射与宿主日志不同")
     hashes = re.findall(
         r"^METAL_IOSURFACE sha256=([0-9a-f]{64})$",
         (folder / "client.log").read_text(encoding="utf8"),
@@ -262,7 +298,8 @@ def check_missing_driver(ssh, native):
     }
 
 
-def exercise(ssh, cfg, *, iokit=False):
+def exercise(ssh, cfg, *, iokit=False, display=None):
+    check(not display or iokit, "桌面显示验收要求 IOKit 驱动")
     folder = CACHE / datetime.now().strftime("tahoe-metal-%Y%m%d-%H%M%S-%f")
     folder.mkdir()
     print(folder, flush=True)
@@ -301,9 +338,16 @@ def exercise(ssh, cfg, *, iokit=False):
             )
             for mode in ("ram", "iokit") if iokit else ("ram",):
                 location = folder / ("window-" + mode)
-                transport, window = run_queue(
-                    ssh, location, native, mode, report["transport"]["seed"]
-                )
+                seed = report["transport"]["seed"]
+                if mode == "iokit" and display:
+                    from vm_screen import WindowCheck, screen
+
+                    with screen(*display) as capture:
+                        trial = WindowCheck(capture, seed)
+                        transport, window = run_queue(ssh, location, native, mode, seed, trial)
+                        report["presentation"] = trial.result()
+                else:
+                    transport, window = run_queue(ssh, location, native, mode, seed)
                 compare(report["transport"], transport)
                 report["windows"][mode] = {"queue": window, "transport": transport}
                 print(mode, window, flush=True)
@@ -318,13 +362,21 @@ def exercise(ssh, cfg, *, iokit=False):
 
 
 if __name__ == "__main__":
+    import getpass
+    import sys
+
     parser = argparse.ArgumentParser()
     parser.add_argument("--user", required=True)
     parser.add_argument("--host-key", required=True)
+    parser.add_argument("--present", action="store_true", help="在 IOKit 路径额外核验桌面实际显示")
     parser.add_argument(
         "--iokit", action="store_true", help="额外要求 IOKit 驱动窗口通过原生 Metal 回调验收"
     )
     options = parser.parse_args()
+    check(sys.stdin.isatty(), "请在终端中输入测试机本地密码")
+    check(not options.present or options.iokit, "显示验收需要 --iokit")
     config = preflight(require_media=False)
-    with session(config, options.user, options.host_key) as client:
-        exercise(client, config, iokit=options.iokit)
+    login = getpass.getpass("Tahoe local account: ") if options.present else None
+    with session(config, options.user, options.host_key, login=login) as client:
+        display = (options.user, login) if options.present else None
+        exercise(client, config, iokit=options.iokit, display=display)

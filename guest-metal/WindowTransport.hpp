@@ -136,9 +136,10 @@ class WindowTransport {
         ensure(length >= sizeof(cmd) + sizeof(first), "编码器标记截断");
         std::memcpy(&first, data + sizeof(cmd), sizeof(first));
         const bool render = first == RGFX_OP_ENCODER_BEGIN_RENDER;
-        ensure(!render || (texture && length == 504), "渲染通道长度");
+        const bool draw = render && length == 968;
+        ensure(!render || (texture && (length == 504 || draw)), "渲染通道长度");
         const size_t opAt =
-            sizeof(cmd) + (render ? 304 : 0) + sizeof(RgfxOpHeader) + (seq > 8 ? 16 : 0);
+            sizeof(cmd) + (render ? length - 200 : 0) + sizeof(RgfxOpHeader) + (seq > 8 ? 16 : 0);
         RgfxOpHeader op{};
         ensure(length >= opAt + sizeof(op), "操作截断");
         std::memcpy(&op, data + opAt, sizeof(op));
@@ -191,6 +192,10 @@ class WindowTransport {
             offset = fill.range_location;
             n = fill.range_length;
             checkRange(offset, n);
+        }
+        if (draw) {
+            ensure(op.tag == RGFX_OP_BLIT_COPY_TEXTURE_TO_BUFFER, "绘制后必须回读");
+            upload(0, 1040);
         }
         request(5, data, length);
         RgfxCbComplete done{};
@@ -266,7 +271,7 @@ class WindowTransport {
         return signals != last;
     }
 
-    uint64_t requestLocal(uint32_t n, const void *data) {
+    uint64_t requestLocal(uint32_t n, const void *data, RgfxPipelineReflection *reflection) {
         if (!n) {
             std::lock_guard<std::mutex> guard(state);
             pending = true;
@@ -333,7 +338,9 @@ class WindowTransport {
         } else {
             ensure(opened &&
                        (header.type == RGFX_CMD_BUFFER_OVER_HOST_MEMORY ||
-                        header.type == RGFX_CMD_FENCE_CREATE || header.type == RGFX_CMD_TEXTURE_CREATE),
+                        header.type == RGFX_CMD_FENCE_CREATE || header.type == RGFX_CMD_TEXTURE_CREATE ||
+                        (header.type == RGFX_CMD_LIBRARY_CREATE && n <= 8192) ||
+                        (header.type == RGFX_CMD_RENDER_PIPELINE_CREATE && reflection && n == 512)),
                    "非预期对象");
             if (header.type == RGFX_CMD_BUFFER_OVER_HOST_MEMORY) {
                 RgfxBufferOverHostMemory b{};
@@ -356,6 +363,8 @@ class WindowTransport {
             }
             request(1, data, n);
             ack(1);
+            if (reflection)
+                receive(reflection, sizeof(*reflection));
             ++created;
         }
         return ++serial;

@@ -106,7 +106,18 @@ def aqua_check(ssh, sftp, base):
             sftp.rmdir(d)
 
 
-def exchange(ssh, folder, exe, args, capture=False, *, mode="--stdio", seed=None, reply=None):
+def exchange(
+    ssh,
+    folder,
+    exe,
+    args,
+    capture=False,
+    *,
+    mode="--stdio",
+    seed=None,
+    reply=None,
+    on_line=None,
+):
     folder.mkdir()
     if seed is None:
         seed = secrets.randbelow(127) + 1
@@ -148,12 +159,20 @@ def exchange(ssh, folder, exe, args, capture=False, *, mode="--stdio", seed=None
                 if reply is not None:
                     reply.extend(chunk)
                 n += len(chunk)
+            # 宿主拒绝一条命令后也要让客体读到 EOF，避免双方一直等待下一条响应。
+            if not chan.closed:
+                chan.shutdown_write()
             return n
 
         def diagnostics():
             with (folder / "client.log").open("xb") as err:
+                pending = b""
                 while chunk := chan.recv_stderr(32768):
                     err.write(chunk)
+                    if on_line:
+                        *lines, pending = (pending + chunk).split(b"\n")
+                        for line in lines:
+                            on_line(line)
 
         start = time.monotonic()
         with ThreadPoolExecutor(max_workers=3) as pool:

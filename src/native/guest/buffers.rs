@@ -186,6 +186,8 @@ impl Native {
         let mut objects = metal_wire::Table::default();
         let mut fences = 0;
         let mut textures = 0;
+        let mut libraries = 0;
+        let mut pipelines = 0;
         let mut gpu_ns = 0;
         let mut ring = self.setup_queue(0)?;
         out.write_all(&[seed])?;
@@ -208,6 +210,39 @@ impl Native {
                     let (id, offset, fresh) = pool.allocate(u64::from(size))?;
                     self.register_buffer(id, offset, fresh)?;
                     out.write_all(&id.to_le_bytes())?;
+                }
+                (1, metal_wire::LIBRARY_BYTES) if metal => {
+                    objects.create_library(&data)?;
+                    let reply = self.call(RGFX_CMD_LIBRARY_CREATE, &data[16..])?;
+                    let done =
+                        RgfxComplete::read_from_bytes(&reply).map_err(|_| "Metal 库回复无效")?;
+                    if done.header.r#type != RGFX_EVT_COMPLETE || done.status != RGFX_STATUS_OK {
+                        return Err(format!("加载客体 Metal 库失败 {done:?}").into());
+                    }
+                    libraries += 1;
+                    out.write_all(&[1])?;
+                }
+                (1, metal_wire::PIPELINE_BYTES) if metal => {
+                    let id = objects.create_pipeline(&data)?;
+                    let reply = self.call(RGFX_CMD_RENDER_PIPELINE_CREATE, &data[16..])?;
+                    let info = RgfxPipelineReflection::read_from_bytes(&reply)
+                        .map_err(|_| "管线反射长度不符")?;
+                    if info.header.r#type != RGFX_EVT_PIPELINE_REFLECTION
+                        || info.obj_id != id
+                        || info.kind != RGFX_PIPELINE_KIND_RENDER
+                        || info.status != RGFX_PIPELINE_OK
+                    {
+                        return Err(format!("客体绘制管线创建失败 {info:?}").into());
+                    }
+                    pipelines += 1;
+                    eprintln!(
+                        "RGFX07_PIPELINE object={id} resource={} threads={} seq={}",
+                        info.gpu_resource_id,
+                        info.max_total_threads_per_threadgroup,
+                        info.header.seqno
+                    );
+                    out.write_all(&[1])?;
+                    out.write_all(&reply)?;
                 }
                 (1, 104) if metal => {
                     objects.create_texture(&data)?;
@@ -274,7 +309,7 @@ impl Native {
                     validate_blit(&pool, ring.seq + 1, &data)?;
                     self.submit_blit(&mut ring, &data, out, None)?;
                 }
-                (5, 112 | 120 | 128 | 136 | 184 | 200 | 296 | 312 | 504) if metal => {
+                (5, 112 | 120 | 128 | 136 | 184 | 200 | 296 | 312 | 504 | 968) if metal => {
                     let (id, src, dst) = objects.blit(ring.seq + 1, &data)?;
                     for span in src.iter().chain([&dst]) {
                         if !matches!(span.base, metal_wire::INPUT | metal_wire::OUTPUT) {
@@ -292,8 +327,8 @@ impl Native {
                 (6, 0) if pool.slots.iter().all(Option::is_none) && objects.empty() => {
                     if metal {
                         eprintln!(
-                            "RGFX07 buffers={} fences={fences} submits={} upload={uploaded} readback={downloaded} gpu_ns={gpu_ns} textures={textures} clears={}",
-                            pool.serial, ring.seq, objects.clears
+                            "RGFX07 buffers={} fences={fences} submits={} upload={uploaded} readback={downloaded} gpu_ns={gpu_ns} textures={textures} clears={} libraries={libraries} pipelines={pipelines} draws={}",
+                            pool.serial, ring.seq, objects.clears, objects.draws
                         );
                     } else {
                         eprintln!(

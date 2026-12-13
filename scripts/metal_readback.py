@@ -7,11 +7,14 @@ from prepare_tahoe import check
 
 ROUNDS = 192
 FRAME = 65536
-TEXTURE_FRAMES = 96
+DRAW_START = 96
+DRAW_FRAMES = 64
+DRAW_UPLOAD = 4 * 256 + 16
+TEXTURE_FRAMES = DRAW_START + DRAW_FRAMES
 
 
 def clears(index):
-    return index >= 80 and index % 2 == 0
+    return index >= DRAW_START or (index >= 80 and index % 2 == 0)
 
 
 def rect(index):
@@ -29,6 +32,14 @@ def rect(index):
 
 
 def paint(image, seed, index):
+    if index >= DRAW_START:
+        v = (seed + (index - DRAW_START) * 37) % 256
+        x = 24 + v % 81
+        y = 24 + ((v * 8) % 256 + v // 32) % 81
+        top = bytes((229, 47, v, 255)) * x + bytes((33, v, 196, 255)) * (128 - x)
+        bottom = bytes((v, 199, 55, 255)) * x + bytes((111, 32, 255 - v, 255)) * (128 - x)
+        image[:] = top * y + bottom * (128 - y)
+        return DRAW_UPLOAD
     if clears(index):
         image[:] = bytes(
             (seed ^ index, (3 * seed + 5 * index) % 256, (seed + 17 * index) % 256, 255)
@@ -93,23 +104,47 @@ def verify_reply(data, seed, rounds=ROUNDS, textures=0):
         pixels.update(fill)
         pixels.update(copy)
     texture_bytes = hashlib.sha256()
+    drawing = hashlib.sha256()
+    pipeline = None
     if textures:
-        check(take(1) == b"\x01", "纹理创建未确认")
+        check(take(3) == b"\x01" * 3, "纹理、库或管线创建未确认")
+        reflection = take(80)
+        info = struct.unpack("<IIQQQQQQIIIIII", reflection)
+        tag, length, order, obj, resource, _, threads = info[:7]
+        check(
+            (tag, length, info[11], info[12]) == (0x402, 80, 0, 0)
+            and order > 0
+            and obj >> 40 == 2
+            and obj > previous,
+            "渲染管线反射的类型、状态、序号或对象错误",
+        )
+        previous = obj
+        events.update(reflection)
+        pipeline = {
+            "object": obj,
+            "resource": resource,
+            "threads": threads,
+            "seq": order,
+        }
         image = bytearray(FRAME)
         for i in range(textures):
             if paint(image, seed, i):
-                check(take(1) == b"\x03", "纹理上传未确认")
+                check(take(1) == b"\x03", "纹理或着色器常量上传未确认")
             completion(2 * rounds + i + 1)
             frame = take(FRAME)
             check(frame == image, f"纹理第 {i + 1} 帧的 BGRA 或保留区域不匹配")
             pixels.update(frame)
             texture_bytes.update(frame)
-        check(take(1) == b"\x02", "纹理未释放")
+            if i >= DRAW_START:
+                drawing.update(frame)
+        check(take(3) == b"\x02" * 3, "纹理、库或管线未释放")
     check(
         take(10) == b"\x02" * 10 and take(9) == b"RGFXPASS\n" and pos == len(data),
         "资源释放、结束回执或总长度错误",
     )
     return {
+        "pipeline": pipeline,
+        "draw_sha256": drawing.hexdigest() if textures > DRAW_START else None,
         "texture_sha256": texture_bytes.hexdigest() if textures else None,
         "readback_sha256": pixels.hexdigest(),
         "events_without_times_sha256": events.hexdigest(),
@@ -125,6 +160,8 @@ def compare(reference, candidate):
         "host_to_guest",
         "readback_sha256",
         "texture_sha256",
+        "draw_sha256",
+        "pipeline",
         "events_without_times_sha256",
     ):
         check(reference[field] == candidate[field], f"两条传输路径的 {field} 不一致")

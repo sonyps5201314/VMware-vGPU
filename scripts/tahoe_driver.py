@@ -311,13 +311,13 @@ def install(guest, sftp, source, name, bundle, target, observation):
     check(guest.package(sftp, path, name, bundle, installed=True) == target, "安装后校验未通过")
 
 
-def regression(ssh, cfg, facts, folder, *, iokit):
+def regression(ssh, cfg, facts, folder, *, iokit, display=None):
     import ssh_graphics
     import tahoe_metal
 
     results = {}
     for name, fn in [
-        ("metal", lambda: tahoe_metal.exercise(ssh, cfg, iokit=iokit)),
+        ("metal", lambda: tahoe_metal.exercise(ssh, cfg, iokit=iokit, display=display)),
         ("graphics", lambda: ssh_graphics.exercise(ssh, cfg, facts)),
     ]:
         path = fn() / "passed.json"
@@ -332,12 +332,17 @@ def main():
     parser.add_argument("--user", required=True)
     parser.add_argument("--host-key", required=True)
     parser.add_argument("--driver", choices=["probe", "bridge"], default="probe")
+    parser.add_argument("--present", action="store_true", help="桥接驱动回归时核对 VMware 屏幕输出")
     parser.add_argument("action", choices=["build", "status", "deploy", "resume"])
     parser.add_argument(
         "--regress", action="store_true", help="运行后自动验收 Metal 队列、图像回传和 Aqua 状态"
     )
     parser.add_argument("--wait", type=int, default=0, help="等待批准及用户重启的最长秒数")
     opts = parser.parse_args()
+    check(
+        not opts.present or (opts.driver == "bridge" and opts.regress),
+        "显示验收要求 --driver bridge --regress",
+    )
     check(sys.stdin.isatty(), "请在本机终端执行")
     check(0 <= opts.wait <= 86400, "等待时长超出范围")
     check(
@@ -479,7 +484,12 @@ def main():
                             write(folder / "progress.json", report)
                     if opts.regress:
                         report["regression"] = regression(
-                            ssh, cfg, facts, folder, iokit=name == BRIDGE
+                            ssh,
+                            cfg,
+                            facts,
+                            folder,
+                            iokit=name == BRIDGE,
+                            display=(opts.user, login) if opts.present else None,
                         )
                         state, after = snapshot(last)
                         check(state == "running" and after == obs, "验收期间驱动状态变化")

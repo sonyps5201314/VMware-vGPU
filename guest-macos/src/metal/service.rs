@@ -31,7 +31,7 @@ fn next(client: &mut UnixStream) -> Result<Event> {
         0 => Ok(Event::Kick),
         1 => Ok(Event::Drain),
         u32::MAX => Ok(Event::End),
-        n @ 16..=256 if n.is_multiple_of(8) => {
+        n @ 16..=8192 if n.is_multiple_of(8) => {
             let mut msg = vec![0; n as usize];
             client.read_exact(&mut msg)?;
             let (h, _) = RgfxMsgHeader::read_from_prefix(&msg)
@@ -205,14 +205,35 @@ pub fn serve(
             }
             Event::Control(data) => {
                 let tag = u32::from_le_bytes(data[..4].try_into().unwrap());
+                let mut reflection = None;
                 match tag {
+                    RGFX_CMD_RENDER_PIPELINE_CREATE if !closed => {
+                        let id = table.create_pipeline(&data)?;
+                        let mut reply = [0; 1 + size_of::<RgfxPipelineReflection>()];
+                        request(&mut host, 1, &data, &mut reply)?;
+                        let info = RgfxPipelineReflection::read_from_bytes(&reply[1..])
+                            .map_err(|_| Error::other("管线回复长度错误"))?;
+                        require(
+                            reply[0] == 1
+                                && info.obj_id == id
+                                && info.header.r#type == RGFX_EVT_PIPELINE_REFLECTION
+                                && info.kind == RGFX_PIPELINE_KIND_RENDER
+                                && info.status == RGFX_PIPELINE_OK,
+                            "绘制管线未获确认",
+                        )?;
+                        reflection = Some(info);
+                        stats.created += 1;
+                    }
                     RGFX_CMD_BUFFER_OVER_HOST_MEMORY
                     | RGFX_CMD_FENCE_CREATE
+                    | RGFX_CMD_LIBRARY_CREATE
                     | RGFX_CMD_TEXTURE_CREATE
                         if !closed =>
                     {
                         if tag == RGFX_CMD_TEXTURE_CREATE {
                             table.create_texture(&data)?;
+                        } else if tag == RGFX_CMD_LIBRARY_CREATE {
+                            table.create_library(&data)?;
                         } else {
                             table.create(&data)?;
                         }
@@ -239,6 +260,9 @@ pub fn serve(
                 }
                 serial += 1;
                 client.write_all(&serial.to_le_bytes())?;
+                if let Some(info) = reflection {
+                    client.write_all(info.as_bytes())?;
+                }
             }
             Event::Closed => return Err(Error::other("Metal 应用提前断开")),
             Event::End => break,
