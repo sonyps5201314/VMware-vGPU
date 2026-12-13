@@ -25,7 +25,14 @@ from tahoe_catalog import (
 )
 from tahoe_drawable import playback, verify_pixels
 from tahoe_driver import Guest, driver_config, exclusive, staging, write
-from tahoe_metal import CATALOG_HEADER, REV, UPSTREAM, console_ready, counters, make_guest
+from tahoe_metal import (
+    CATALOG_HEADER,
+    REV,
+    UPSTREAM,
+    console_ready,
+    counters,
+    make_guest,
+)
 from tahoe_multiplex import fields, owners
 from tahoe_probe import preflight
 from tahoe_ssh import guest_info, session

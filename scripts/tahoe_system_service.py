@@ -2,8 +2,10 @@
 
 import argparse
 import getpass
+import msvcrt
 import signal
 import subprocess
+import sys
 import threading
 import time
 from datetime import datetime
@@ -81,14 +83,19 @@ def serve(g, s, cfg, folder, source, seconds=0, slots=4):
                     "系统默认设备未切换为本次发布的设备",
                 )
                 print(
-                    f"系统 Metal 设备已就绪，编号 {entry}，可用队列 {slots}。按 Ctrl+C 停止。",
+                    f"系统 Metal 设备已就绪，编号 {entry}，可用队列 {slots}。按 Q 停止。",
                     flush=True,
                 )
                 count = 0
                 next_check = start
+                reason = "interrupt"
                 while not stop.is_set():
                     now = time.monotonic()
+                    if sys.stdin.isatty() and msvcrt.kbhit() and msvcrt.getwch() in ("q", "Q"):
+                        reason = "keyboard"
+                        break
                     if seconds and now - start >= seconds:
+                        reason = "limit"
                         break
                     monitor()
                     if now >= next_check:
@@ -100,7 +107,7 @@ def serve(g, s, cfg, folder, source, seconds=0, slots=4):
                         next_check = now + 3
                     stop.wait(0.12)
                 info.update(
-                    reason="interrupt" if stop.is_set() else "limit",
+                    reason=reason,
                     active_seconds=round(time.monotonic() - start, 3),
                 )
                 print("撤销发布，等待已连接应用退出", flush=True)
@@ -142,7 +149,7 @@ if __name__ == "__main__":
     parser.add_argument("--host-key", required=True)
     parser.add_argument("--build", help="复用 artifacts 下已验证的主屏构建，默认从源码构建")
     parser.add_argument("--slots", type=int, choices=range(1, 5), default=4)
-    parser.add_argument("--seconds", type=int, default=0, help="运行秒数，默认等待 Ctrl+C")
+    parser.add_argument("--seconds", type=int, default=0, help="运行秒数，默认等待 Q 或 Ctrl+C")
     args = parser.parse_args()
     check(args.seconds >= 0, "时长不能为负数")
     source = (CACHE / args.build).resolve() if args.build else None
