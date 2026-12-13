@@ -2,7 +2,22 @@
 
 在 Windows Workstation 上验证 macOS 26 客体向独立 Reims 后端提交 Metal 工作的可行性。
 
-**Intel macOS Tahoe 26.7.3（25G342）在限时发布期间已能用系统 Metal API 发现 RTX 4060 Laptop GPU，独立桌面应用通过默认设备绘制并呈现了 1080p 图层。** 此次使用临时安装的插件。主显示器 Metal 关联、持续可用性、普通第三方应用兼容性和 WindowServer 合成仍待验证或实现。
+**Intel macOS Tahoe 26.7.3（25G342）在前台服务运行期间已能用系统 Metal API 发现 RTX 4060 Laptop GPU，独立桌面应用通过默认设备绘制并呈现了 1080p 图层。** 插件临时安装，退出后撤销。主屏 Metal 关联仍失败，WindowServer 拒载插件，尚无桌面 GPU 合成。通用应用兼容性仍有限。
+
+## 运行系统 Metal 前台服务
+
+适用于已配置好本仓库四个内核扩展的 Tahoe 测试机，目录驱动版本为 1.2.0。该实验会改变整个客体的设备枚举，可能使图形会话退出。先保存工作并确认测试机快照可用。普通进程可以在服务启动后自行调用系统 API，程序无需携带 JKIOGPU。当前设备仍只支持部分 Metal 操作，例如共享缓冲复制和填充、特定 BGRA8 渲染路径。着色器库和管线仍限已验证的绘制样例，不宜用作日常桌面驱动。
+
+```powershell
+$python = '.\artifacts\ssh-env\Scripts\python.exe'
+$config = Get-Content -LiteralPath '.\artifacts\cua-guest\connection.json' -Raw | ConvertFrom-Json
+& $python -X utf8 -u scripts/tahoe_system_service.py --user $config.user --host-key $config.host_key
+```
+
+在终端提示时认证。默认从当前源码和固定版本的 Reims 编译插件与客体服务。看到系统设备已就绪后，在客体启动应用。默认最多四个并行客户端。可用 `--slots` 指定一到四个位置，`--seconds` 设置运行时长。按 **Q** 正常停服，等待已有客户端退出，核对恢复情况和 `artifacts/system-service-*/stopped.json`。控制器定期续期，失联后自动撤销节点。强制终止宿主进程可能使临时插件留在磁盘，重新启动时脚本拒绝覆盖已经存在的插件目录。
+
+- [42 秒实机运行](evidence/2026-12-14/system-service/stopped.json)中，[提前启动的观察进程](evidence/2026-12-14/system-service/report.json)先后接收 `MTLDeviceWasAdded` 和 `MTLDeviceWasRemoved`。发布 12 秒后启动四个原版 Reims `submit_probe -t 1.5 rate.wait.tiny` 进程，[共 8,709 次提交](evidence/2026-12-14/system-service/sessions.json)，四路均有重叠。随后独立图层应用使用第五个队列编号，VIX 核对三幅 1080p 图像。服务退出时没有遗留驱动客户端。
+- [从源码启动后按 Ctrl+C](evidence/2026-12-14/system-service/drain/provider.txt)时仍有一个活跃客户端，等其完成 3,716 次提交后正常回收，但外层 PowerShell 返回 1。[改为按 Q](evidence/2026-12-14/system-service/keyboard/provider.txt)实测在一个活跃客户端完成 11,071 次提交后正常退出，外层返回 0。
 
 ## 2026-12-14 同一节点同时发布系统 Metal 设备和主屏 IOKit 路径
 

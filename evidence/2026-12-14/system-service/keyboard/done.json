@@ -1,0 +1,23 @@
+{
+  "upstream": {
+    "path": "guest/bundle/tools/submit_probe.m",
+    "revision": "d06718de7bf23fa45668bd84c056a1ec6045c893",
+    "source_sha256": "4c6e91d132a52f009626c7122a6f391cadfd5465d80ab6cdbb8a6a47f833d2a7",
+    "binary_sha256": "6c3a2a6df7f78c9cec9096080360b65f9773fb94e2ab24da79a8b33f7ddc489d"
+  },
+  "start": [
+    {
+      "IOObjectClass": "JKVgpuPublished",
+      "IORegistryEntryID": 4294969570,
+      "IOProviderClass": "JKVgpuMetal",
+      "JKPublicationMode": 1246433284,
+      "IOMatchCategory": "IOAccelerator",
+      "MetalPluginName": "JKIOGPU",
+      "MetalPluginClassName": "JKIOGPUDevice",
+      "JKWindowABI": 1,
+      "JKWindowSize": 393216
+    }
+  ],
+  "exit": 0,
+  "after": []
+}
