@@ -30,6 +30,25 @@
 
 [关闭 SIP 后、批准前的命令记录](../../../evidence/2026-12-13/kext-probe/sip-off-before-approval.json)
 
+## 用户批准并重启后
+
+测试系统仍是 Tahoe 26.7.3 (25G342) x86-64，SIP 关闭。这组结果仅描述此测试机上的未签名扩展。
+
+1. 用户批准原版后重启。启动日志中 kernelmanagerd 对该扩展的判断是 approved，同时还有一条 restricted lookup table 错误。首次读取已加载列表没有看到目标，不能仅凭批准状态推断启动成功。
+2. 对原文件执行正常加载，命令返回 0。运行中的 UUID 与磁盘原件一致，内核日志出现 `JKLoadProbe 1.0.0 start`，确认入口已执行。
+3. 正常卸载原版，返回 0，内核记录 `JKLoadProbe 1.0.0 stop`，已加载列表中不再有该模块。日志另有一条 UnloadNotification 错误，未影响上述两项核对。
+4. 仅替换可执行文件。Bundle ID、版本 1.0.0 和 Info.plist 的每个字节均未变。加载返回 27，桌面再次要求批准 JKLoadProbe，已加载列表为空。内核日志里的 marked as loadable 不表示该版本正在运行。
+
+| 样本 | 版本 | Mach-O UUID | 改动 |
+|---|---|---|---|
+| 原版 | 1.0.0 | A0A977A9-E58F-3F97-8E1C-E7F32C19617A | 一条启动日志 |
+| code-only | 1.0.0 | D4C9F83F-0053-306D-A081-2FF5D5D4F53E | 改变启动和停止标记，增加一条 ready 日志 |
+| version-only | 1.0.1 | E012970E-BAAC-3EF5-8B97-D003FB49E0A6 | 在 code-only 基础上更新模块版本和 plist 版本，__text 指令段相同 |
+
+[源码变体生成器](variants.py)只生成源码。后两份在客体分别执行 `make check` 并取回二进制核验。[构建摘要](../../../evidence/2026-12-13/kext-probe/variant-builds.json)包含三个指令段的哈希。版本号也会写入模块数据区，所以只改版本会改变文件整体摘要。
+
+[原版批准后的加载证据](../../../evidence/2026-12-13/kext-probe/approved-original.json) · [同版本代码更新的请求记录](../../../evidence/2026-12-13/kext-probe/code-only.json)。记录中的时间按客体时区，内核地址已隐去，日志只摘录与目标相关的行。用于判定的是已加载列表的 UUID 及启动标记。
+
 ## 只读核验
 
 ```sh

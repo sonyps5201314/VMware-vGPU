@@ -1,0 +1,27 @@
+{
+  "guest": {
+    "ProductName": "macOS",
+    "ProductVersion": "26.7.3",
+    "BuildVersion": "25G342",
+    "arch": "x86_64"
+  },
+  "code-only": {
+    "uuid": "D4C9F83F-0053-306D-A081-2FF5D5D4F53E",
+    "sha256": {
+      "Contents/Info.plist": "d77e41b4bca6ca4a37424c742bcdf7bc42ddbff3f8e7c0dfb364dcb0c8f0300f",
+      "Contents/MacOS/JKLoadProbe": "734e455d9d849b79b356b396149f057b93d219df68989efa8818f66405cb621d"
+    }
+  },
+  "version-only": {
+    "uuid": "E012970E-BAAC-3EF5-8B97-D003FB49E0A6",
+    "sha256": {
+      "Contents/Info.plist": "a5ca3a2cf3ab8d82a8b15e3584fb53f004fd16430a24cc877c74d8c04a45a5c6",
+      "Contents/MacOS/JKLoadProbe": "ac0a28549b71eee43696e0b2a5dd86f1fdc1d2a60605b1ae608281c2ab269008"
+    }
+  },
+  "text_sha256": {
+    "baseline": "80015b31ce64396dcc33200a454e8f14731fdc37a84ed61cbdb2e61a824953c2",
+    "code-only": "30aa169d19af19ebd4db143e7bb33af5828a3927e7e39b6f1fcaf2abc379929c",
+    "version-only": "30aa169d19af19ebd4db143e7bb33af5828a3927e7e39b6f1fcaf2abc379929c"
+  }
+}

@@ -1,0 +1,107 @@
+{
+  "guest": {
+    "ProductName": "macOS",
+    "ProductVersion": "26.7.3",
+    "BuildVersion": "25G342",
+    "arch": "x86_64"
+  },
+  "sip": {
+    "code": 0,
+    "stdout": "System Integrity Protection status: disabled.\n",
+    "stderr": ""
+  },
+  "boot": {
+    "code": 0,
+    "stdout": "{ sec = 1797145267, usec = 813250 } Sat Dec 12 23:01:07 2026\n",
+    "stderr": ""
+  },
+  "root": {
+    "code": 0,
+    "stdout": "0\n",
+    "stderr": ""
+  },
+  "signature": {
+    "code": 1,
+    "stdout": "",
+    "stderr": "/Library/Extensions/JKLoadProbe.kext: code object is not signed at all\n"
+  },
+  "uuid_file": {
+    "code": 0,
+    "stdout": "UUID: D4C9F83F-0053-306D-A081-2FF5D5D4F53E (x86_64) /Library/Extensions/JKLoadProbe.kext/Contents/MacOS/JKLoadProbe\n",
+    "stderr": ""
+  },
+  "loaded_before": {
+    "code": 0,
+    "stdout": "  159    0 [address] 0x35b      0x35b      local.jk.JKLoadProbe (1.0.0) A0A977A9-E58F-3F97-8E1C-E7F32C19617A <6>",
+    "stderr": "No variant specified, falling back to release\n"
+  },
+  "load": {
+    "code": 27,
+    "stdout": "",
+    "stderr": "Extension with identifiers local.jk.JKLoadProbe not approved to load. Please approve using System Settings.\n"
+  },
+  "loaded_after": {
+    "code": 0,
+    "stdout": "",
+    "stderr": "No variant specified, falling back to release\n"
+  },
+  "kernel_excerpt": [
+    "2026-12-12 23:06:44.768 Df kernel[0:1eb1] (JKLoadProbe) JKLoadProbe 1.0.0 stop",
+    "2026-12-12 23:06:47.257 Df kernel[0:1eb1] KextLog: AuxKC bundle local.jk.JKLoadProbe marked as loadable"
+  ],
+  "kernelmanagerd_excerpt": [
+    "2026-12-12 23:06:44.770 E  kernelmanagerd[123:1eb1] Error occurred while handling request UnloadNotification(arguments: Optional([\"CFBundleIdentifier\": local.jk.JKLoadProbe])): Invalid argument: Invalid request",
+    "2026-12-12 23:06:47.255 E  kernelmanagerd[123:1eb1] failed to load/rebuild extensions: Extension with identifiers local.jk.JKLoadProbe not approved to load. Please approve using System Settings.",
+    "2026-12-12 23:06:48.555 E  kernelmanagerd[123:1eb1] library rebuild request failed: Extension with identifiers local.jk.JKLoadProbe not approved to load. Please approve using System Settings."
+  ],
+  "time": {
+    "code": 0,
+    "stdout": "2026-12-12 23:06:38 -0800\n",
+    "stderr": ""
+  },
+  "request_time": {
+    "code": 0,
+    "stdout": "2026-12-12 23:06:45 -0800\n",
+    "stderr": ""
+  },
+  "time_unload": {
+    "code": 0,
+    "stdout": "2026-12-12 23:06:44 -0800\n",
+    "stderr": ""
+  },
+  "loaded_unload": {
+    "code": 0,
+    "stdout": "",
+    "stderr": "No variant specified, falling back to release\n"
+  },
+  "unload": {
+    "code": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  "install_755": {
+    "code": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  "disk_version": {
+    "code": 0,
+    "stdout": "1.0.0\n",
+    "stderr": ""
+  },
+  "previous": {
+    "uuid": "A0A977A9-E58F-3F97-8E1C-E7F32C19617A",
+    "sha256": {
+      "Contents/MacOS/JKLoadProbe": "ac0df2d31443d22dbf08d5a35e1923e5dd502723c1077f9ad03c087dff775dad",
+      "Contents/Info.plist": "d77e41b4bca6ca4a37424c742bcdf7bc42ddbff3f8e7c0dfb364dcb0c8f0300f"
+    }
+  },
+  "candidate": {
+    "uuid": "D4C9F83F-0053-306D-A081-2FF5D5D4F53E",
+    "sha256": {
+      "Contents/Info.plist": "d77e41b4bca6ca4a37424c742bcdf7bc42ddbff3f8e7c0dfb364dcb0c8f0300f",
+      "Contents/MacOS/JKLoadProbe": "734e455d9d849b79b356b396149f057b93d219df68989efa8818f66405cb621d"
+    }
+  },
+  "trial": "code-only"
+}

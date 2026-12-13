@@ -1,0 +1,60 @@
+{
+  "guest": {
+    "ProductName": "macOS",
+    "ProductVersion": "26.7.3",
+    "BuildVersion": "25G342",
+    "arch": "x86_64"
+  },
+  "sip": {
+    "code": 0,
+    "stdout": "System Integrity Protection status: disabled.\n",
+    "stderr": ""
+  },
+  "boot": {
+    "code": 0,
+    "stdout": "{ sec = 1797145267, usec = 813250 } Sat Dec 12 23:01:07 2026\n",
+    "stderr": ""
+  },
+  "root": {
+    "code": 0,
+    "stdout": "0\n",
+    "stderr": ""
+  },
+  "signature": {
+    "code": 1,
+    "stdout": "",
+    "stderr": "/Library/Extensions/JKLoadProbe.kext: code object is not signed at all\n"
+  },
+  "uuid_file": {
+    "code": 0,
+    "stdout": "UUID: A0A977A9-E58F-3F97-8E1C-E7F32C19617A (x86_64) /Library/Extensions/JKLoadProbe.kext/Contents/MacOS/JKLoadProbe\n",
+    "stderr": ""
+  },
+  "loaded_before": {
+    "code": 0,
+    "stdout": "",
+    "stderr": "No variant specified, falling back to release\n"
+  },
+  "load": {
+    "code": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  "loaded_after": {
+    "code": 0,
+    "stdout": "  159    0 [address] 0x35b      0x35b      local.jk.JKLoadProbe (1.0.0) A0A977A9-E58F-3F97-8E1C-E7F32C19617A <6>",
+    "stderr": "No variant specified, falling back to release\n"
+  },
+  "policy_log_excerpt": [
+    "2026-12-12 23:01:11.354 Df kernelmanagerd[123:2ba] Validate approval for /Library/Extensions/JKLoadProbe.kext in auxKC: approved",
+    "2026-12-12 23:01:12.279 E  kernelmanagerd[123:2ba] error: tried to insert an invalid codeful kernel extension in the restricted lookup table: Kext local.jk.JKLoadProbe v1.0.0 in executable kext bundle local.jk.JKLoadProbe at /Library/Extensions/JKLoadProbe.kext"
+  ],
+  "start_log_excerpt": [
+    "2026-12-12 23:04:11.022 Df kernel[0:8b8] KextLog: AuxKC bundle local.jk.JKLoadProbe marked as loadable",
+    "2026-12-12 23:04:11.022 Df kernel[0:8b8] (JKLoadProbe) JKLoadProbe 1.0.0 start"
+  ],
+  "sha256": {
+    "Contents/MacOS/JKLoadProbe": "ac0df2d31443d22dbf08d5a35e1923e5dd502723c1077f9ad03c087dff775dad",
+    "Contents/Info.plist": "d77e41b4bca6ca4a37424c742bcdf7bc42ddbff3f8e7c0dfb364dcb0c8f0300f"
+  }
+}
