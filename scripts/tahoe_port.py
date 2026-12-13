@@ -3,6 +3,7 @@
 import argparse
 import json
 import re
+import subprocess
 import time
 from datetime import datetime
 from pathlib import Path
@@ -15,6 +16,17 @@ from tahoe_ssh import guest_info, session
 
 REFERENCE = ROOT / "evidence/2026-12-13/accelerator/metal.json"
 PLUGIN = "Reims.bundle/Contents/MacOS/reims-graphics"
+
+
+def iogpu_type():
+    source = subprocess.check_output(
+        ["git", "show", REV + ":guest/kext/src/RgfxAccelerator.hpp"], cwd=UPSTREAM
+    )
+    values = re.findall(
+        rb"^static const UInt32 kRgfxIOGPUDeviceUserClientType = (\d+);", source, re.MULTILINE
+    )
+    check(len(values) == 1 and int(values[0]) == 5, "上游 IOGPU 客户端类型发生变化")
+    return int(values[0])
 
 
 def sources(directory):
@@ -58,6 +70,7 @@ def inspect(ssh, files, out):
             "-Wextra",
             "-Werror",
             "-fobjc-arc",
+            f"-DJK_IOGPU_DEVICE_TYPE={iogpu_type()}",
             base + "/PortCheck.m",
             "-framework",
             "Foundation",

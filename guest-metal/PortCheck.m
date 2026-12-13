@@ -68,6 +68,7 @@ int main(int argc, char **argv) {
             ![cls instancesRespondToSelector:@selector(initWithAcceleratorPort:)])
             return 5;
         const uint32_t native = openAndClose(port, JK_ACCEL_CONNECTION);
+        const uint32_t baseStatus = openAndClose(port, JK_IOGPU_DEVICE_TYPE);
         const uint32_t upstream = openAndClose(port, kRgfxAccelUserClientType);
         fprintf(stderr, "PortCheck pid=%d native=0x%x upstream=0x%x\n", getpid(), native, upstream);
         BOOL initialized = NO;
@@ -86,6 +87,8 @@ int main(int argc, char **argv) {
             @"pid": @(getpid()), @"class": NSStringFromClass(cls),
             @"base": NSStringFromClass([cls superclass]), @"parent": @(parent), @"entry": @(entry),
             @"bridge_type": @(JK_ACCEL_CONNECTION), @"bridge_status": @(native),
+            @"base_type": @(JK_IOGPU_DEVICE_TYPE), @"base_status": @(baseStatus),
+            @"base_unsupported": @(baseStatus == (uint32_t)kIOReturnUnsupported),
             @"upstream_type": @(kRgfxAccelUserClientType), @"upstream_status": @(upstream),
             @"upstream_unsupported": @(upstream == (uint32_t)kIOReturnUnsupported),
             @"initialized": @(initialized), @"exception": exceptionName,

@@ -6,12 +6,14 @@ import plistlib
 import re
 import secrets
 import shlex
+import socket
 import struct
 import subprocess
 import time
 
 from client_test import HOST
 from metal_batch import inspect_requests
+from metal_readback import PROFILE_BYTES
 from prepare_tahoe import check, digest
 
 
@@ -46,14 +48,15 @@ def select_peer(line, cfg):
     return f"{guest}:{port}"
 
 
-def package(ssh, sftp, root, binaries):
+def package(ssh, sftp, root, binaries, *, endpoint=None, seed=None):
     from tahoe_ssh import command
 
     app = root + f"/Metal-{secrets.token_hex(4)}.app"
     contents = app + "/Contents"
+    executable = "port-app" if endpoint else "metal-queue"
     info = {
-        "CFBundleExecutable": "metal-queue",
-        "CFBundleIdentifier": "local.jk.WindowTest",
+        "CFBundleExecutable": executable,
+        "CFBundleIdentifier": "local.jk.PortTest" if endpoint else "local.jk.WindowTest",
         "CFBundleName": "JK Window Test",
         "CFBundleVersion": "1.0.0",
         "CFBundlePackageType": "APPL",
@@ -70,14 +73,22 @@ def package(ssh, sftp, root, binaries):
         "/Contents/PlugIns/JKWindow.bundle/Contents/MacOS",
     ):
         sftp.mkdir(app + part, 0o700)
+    if endpoint:
+        info["TestSeed"] = seed
+        resources = contents + "/PlugIns/JKWindow.bundle/Contents/Resources"
+        sftp.mkdir(resources, 0o700)
+        with sftp.open(resources + "/JKEndpoint.plist", "wx") as f:
+            f.write(plistlib.dumps(endpoint))
+        with sftp.open(resources + "/JKEndpoint.plist", "rb") as f:
+            check(plistlib.loads(f.read(4096)) == endpoint, "插件端点写入后不一致")
     with sftp.open(contents + "/Info.plist", "wx") as f:
         f.write(plistlib.dumps(info))
     for name in (
-        "metal-queue",
+        executable,
         "JKWindow.bundle/Contents/Info.plist",
         "JKWindow.bundle/Contents/MacOS/JKWindow",
     ):
-        dest = contents + ("/MacOS/" if name == "metal-queue" else "/PlugIns/") + name
+        dest = contents + ("/MacOS/" if name == executable else "/PlugIns/") + name
         command(ssh, ["/bin/ln", root + "/" + name, dest])
         check(
             command(ssh, ["/usr/bin/shasum", "-a", "256", dest]).decode().split()[0]
@@ -87,10 +98,18 @@ def package(ssh, sftp, root, binaries):
     return app
 
 
-def execute(ssh, sftp, cfg, exe, binaries, folder, mode, seed, on_line):
+def execute(ssh, sftp, cfg, exe, binaries, folder, mode, seed, on_line, *, port_entry=None):
     check(mode in ("iokit", "accelerator"), "直接连接要求驱动映射")
     folder.mkdir()
-    app = package(ssh, sftp, exe.rsplit("/", 1)[0], binaries)
+    setup = None
+    if port_entry is not None:
+        check(port_entry > 0 and mode == "accelerator", "端口应用要求真实加速器")
+        setup = {
+            "GuestAddress": cfg["peer"],
+            "HostAddress": cfg["host_ip"],
+            "RegistryID": port_entry,
+        }
+    app = package(ssh, sftp, exe.rsplit("/", 1)[0], binaries, endpoint=setup, seed=seed)
     log = app + ".log"
     with sftp.open(log, "wx"):
         pass
@@ -102,11 +121,9 @@ def execute(ssh, sftp, cfg, exe, binaries, folder, mode, seed, on_line):
         "--stderr",
         log,
         app,
-        "--args",
-        "--direct-" + mode,
-        cfg["peer"],
-        cfg["host_ip"],
     ]
+    if not setup:
+        args.extend(["--args", "--direct-" + mode, cfg["peer"], cfg["host_ip"]])
     start = time.monotonic()
     source, output, error = ssh.exec_command(shlex.join(args), timeout=110)
     source.close()
@@ -174,7 +191,67 @@ def execute(ssh, sftp, cfg, exe, binaries, folder, mode, seed, on_line):
         "client_log_sha256": digest(folder / "client.log"),
         "host_log_sha256": digest(folder / "host.log"),
         "app_pid": app_pid,
+        "port_entry": port_entry,
         "mode": mode,
         "standalone": True,
         "transport": "VMnet8 TCP",
     }, reply
+
+
+def check_declines(ssh, sftp, cfg, exe, binaries, entry):
+    root = exe.rsplit("/", 1)[0]
+    results = {}
+    for kind in ("missing", "stale", "disconnect", "short", "invalid"):
+        endpoint = {
+            "GuestAddress": cfg["peer"],
+            "HostAddress": cfg["host_ip"],
+            "RegistryID": entry + int(kind == "stale"),
+        }
+        if kind == "missing":
+            bundle = root + "/JKWindow.bundle"
+        else:
+            app = package(ssh, sftp, root, binaries, endpoint=endpoint, seed=17)
+            bundle = app + "/Contents/PlugIns/JKWindow.bundle"
+        source, out, err = ssh.exec_command(
+            shlex.join([root + "/port-app", "--expect-decline", bundle]), timeout=40
+        )
+        source.close()
+        connected = False
+        opened = False
+        declined = False
+        try:
+            for line in err:
+                line = line.strip()
+                if line.startswith("METAL_ACCELERATOR "):
+                    opened = f"entry={entry} " in line
+                if line.startswith("VMNET_READY "):
+                    check(
+                        kind not in ("missing", "stale") and not connected,
+                        "缺失或过期端点不应开启连接",
+                    )
+                    target = select_peer(line.encode(), cfg)
+                    with socket.create_connection(
+                        (cfg["peer"], int(target.rsplit(":", 1)[1])),
+                        timeout=5,
+                        source_address=(cfg["host_ip"], 0),
+                    ) as conn:
+                        connected = True
+                        with conn.makefile("rb") as stream:
+                            check(stream.read(7) == b"RGFX07\n", "握手类型异常")
+                            if kind != "disconnect":
+                                conn.sendall(b"\x11")
+                                check(
+                                    stream.read(8) == struct.pack("<II", 7, 0), "预期请求设备能力"
+                                )
+                                conn.sendall(bytes(19 if kind == "short" else PROFILE_BYTES))
+                if line == f"METAL_DECLINE entry={entry}":
+                    declined = True
+            rc = out.channel.recv_exit_status()
+            check(
+                rc == 0 and opened and declined and connected == (kind not in ("missing", "stale")),
+                f"端口初始化未按预期返回 nil，场景 {kind} 退出码 {rc}",
+            )
+            results[kind] = {"entry": entry, "connected": connected, "nil": declined, "exit": rc}
+        finally:
+            out.channel.close()
+    return results

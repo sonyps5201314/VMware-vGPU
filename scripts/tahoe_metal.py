@@ -37,6 +37,9 @@ REV = "d06718de7bf23fa45668bd84c056a1ec6045c893"
 UPSTREAM = ROOT / "reims-vgpu"
 WRAPPERS = (
     "Queue.mm",
+    "Workload.h",
+    "QueueMain.mm",
+    "PortApp.mm",
     "Device.mm",
     "JKMetalSession.h",
     "JKWindow.plist",
@@ -324,6 +327,7 @@ def build(ssh, sftp, base, folder):
     out = dest + "/build/"
     for name in [
         "metal-queue",
+        "port-app",
         "bundle-check",
         "JKWindow.bundle/Contents/Info.plist",
         "JKWindow.bundle/Contents/MacOS/JKWindow",
@@ -345,6 +349,25 @@ def build(ssh, sftp, base, folder):
     check(
         b"Rgfx" not in symbols and b"_IOServiceOpen" not in symbols,
         "Metal 测试应用仍直接依赖设备实现",
+    )
+    port_client = (folder / "port-app").read_bytes()
+    check(
+        b"initWithAcceleratorPort:\0" in port_client
+        and not any(
+            symbol + b"\0" in port_client
+            for symbol in (
+                b"newDeviceAtAddress:host:accelerator:",
+                b"sessionSeed",
+                b"endSession",
+                b"runMode:work:",
+                b"_IOServiceOpen",
+                b"_IOConnectMapMemory64",
+                b"_socket",
+                b"_accept",
+                b"_bind",
+            )
+        ),
+        "端口应用依赖测试会话工厂、传输或映射入口",
     )
     symbols = command(
         ssh, ["/usr/bin/xcrun", "nm", out + "JKWindow.bundle/Contents/MacOS/JKWindow"]
@@ -423,8 +446,15 @@ def validate_exchange(folder, mode, stats, reply, *, serial=False):
         batch["groups"] == 0 if serial else batch["groups"] > 0 and batch["peak"] >= 2,
         "实际提交方式与测试模式不符",
     )
+    expected_id = stats["profile"]["device"]["id"]
+    if queue["accelerator"]:
+        expected_id = queue["accelerator"]["entry"]
+    expected_device = {**stats["profile"]["device"], "id": expected_id}
     check(
-        all(stats["profile"][k] == v for k, v in queue["metal_device"].items()),
+        queue["metal_device"]["device"] == expected_device
+        and all(
+            stats["profile"][k] == v for k, v in queue["metal_device"].items() if k != "device"
+        ),
         "Metal API 的设备名称、线程规模、能力表或摘要与宿主返回数据不同",
     )
     check(stats["pipeline"] == queue["pipeline"], "回传管线反射与宿主日志不同")
@@ -495,14 +525,15 @@ def console_ready(ssh):
     return {"logged_in": True, "locked": False}
 
 
-def standalone_app(ssh, sftp, cfg, folder, exe, report, display):
+def standalone_app(ssh, sftp, cfg, folder, exe, report, display, *, port_only=False):
     import vmnet_metal
     from vm_screen import WindowCheck, screen
 
     mode = report["presentation_mode"]
     seed = report["transport"]["seed"]
     before = console_ready(ssh)
-    location = folder / "desktop"
+    location = folder / ("port" if port_only else "desktop")
+    entry = report["windows"][mode]["queue"]["accelerator"]["entry"] if port_only else None
     failures = []
     with screen(*display) as capture:
         trial = WindowCheck(capture, seed)
@@ -516,9 +547,24 @@ def standalone_app(ssh, sftp, cfg, folder, exe, report, display):
                 failures.append(str(error))
 
         stats, reply = vmnet_metal.execute(
-            ssh, sftp, cfg, exe, report["binaries"], location, mode, seed, observe
+            ssh, sftp, cfg, exe, report["binaries"], location, mode, seed, observe, port_entry=entry
         )
     transport, queue = validate_exchange(location, mode, stats, reply)
+    if port_only:
+        log = location / "client.log"
+        port = counters(log, "METAL_PORT")
+        closed = counters(log, "METAL_AUTOCLOSE")
+        released = counters(log, "METAL_RELEASE")
+        check(
+            port["entry"] == port["api"] == entry == queue["metal_device"]["device"]["id"],
+            "端口和 API 返回的设备编号不一致",
+        )
+        check(
+            closed["commands"] == released["commands"] == queue["application"]["completed"]
+            and released["released"] == 1,
+            "设备未释放或队列未收尾",
+        )
+        queue["port"] = {**port, **released}
     compare(report["transport"], transport)
     check(
         queue["accelerator"] == report["windows"][mode]["queue"]["accelerator"],
@@ -671,6 +717,16 @@ def exercise(
                 print(mode, window, flush=True)
             if standalone:
                 report["standalone"] = standalone_app(ssh, sftp, cfg, folder, exe, report, display)
+                if report["presentation_mode"] == "accelerator":
+                    import vmnet_metal
+
+                    entry = report["windows"]["accelerator"]["queue"]["accelerator"]["entry"]
+                    report["declines"] = vmnet_metal.check_declines(
+                        ssh, sftp, cfg, exe, report["binaries"], entry
+                    )
+                    report["port_app"] = standalone_app(
+                        ssh, sftp, cfg, folder, exe, report, display, port_only=True
+                    )
             if batch_pairs:
                 report["pairs"] = paired_submissions(
                     ssh, folder, native, modes[-1], report["transport"], batch_pairs

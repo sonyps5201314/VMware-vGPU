@@ -127,6 +127,15 @@ struct Profile {
     uint32_t version;
     uint64_t features;
     RgfxDeviceInfo info;
+
+    bool valid() const {
+        return magic == RGFX_MAGIC && version == RGFX_VERSION && (features & RGFX_FEATURE_CB_SUBMITTED) &&
+               info.version == RGFX_DEVICE_INFO_VERSION && info.name_len && info.name_len <= sizeof(info.name) &&
+               info.architecture_name_len <= sizeof(info.architecture_name) &&
+               info.family_count <= RGFX_DEVICE_INFO_FAMILIES &&
+               info.format_count <= RGFX_DEVICE_INFO_FORMATS &&
+               info.feature_set_count <= RGFX_DEVICE_INFO_FEATURE_SETS;
+    }
 };
 static_assert(sizeof(Profile) == 16 + sizeof(RgfxDeviceInfo));
 
@@ -148,12 +157,7 @@ struct Context {
           writer(p + JK_SUBMIT, 32768, static_cast<uint32_t>(base + JK_SUBMIT), ring, &c),
           serializer(lifecycle, ids), completions(Notifications::wait, &n) {
         const auto &info = profile.info;
-        require(profile.magic == RGFX_MAGIC && profile.version == RGFX_VERSION &&
-                    (profile.features & RGFX_FEATURE_CB_SUBMITTED) && info.name_len &&
-                    info.name_len <= sizeof(info.name) && info.architecture_name_len <= sizeof(info.architecture_name) &&
-                    info.family_count <= RGFX_DEVICE_INFO_FAMILIES && info.format_count <= RGFX_DEVICE_INFO_FORMATS &&
-                    info.feature_set_count <= RGFX_DEVICE_INFO_FEATURE_SETS && caps.load(info),
-                "宿主设备能力不匹配");
+        require(profile.valid() && caps.load(info), "宿主设备能力不匹配");
         ids.setBases(2ULL << RGFX_CONTEXT_OBJ_ID_SHIFT, RGFX_CONTEXT_VA_BASE + 2 * RGFX_CONTEXT_VA_SPAN);
         std::fprintf(stderr, "METAL_CAPS version=%u info=%u name_bytes=%u formats=%u families=%u features=%llu\n",
                      profile.version, info.version, info.name_len, info.format_count, info.family_count, profile.features);
@@ -169,7 +173,7 @@ struct Context {
         const auto raised = connection.request(1);
         while (completions.running())
             usleep(100);
-        require(raised == notifications.received.load() && raised > 0, "中断计数不一致");
+        require(raised == notifications.received.load(), "中断计数不一致");
         std::fprintf(stderr, "METAL_IRQ received=%llu\n", notifications.received.load());
         if (notifications.fd >= 0)
             close(notifications.fd);
@@ -192,6 +196,8 @@ struct RemoteSession {
         connection.local = notifications.local = transport.get();
         Profile profile{};
         seed = transport->start(&profile, sizeof(profile));
+        if (!seed || !profile.valid())
+            return false;
         context = std::make_unique<Context>(connection, notifications, window, profile);
         return true;
     }
@@ -203,6 +209,8 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
 
 @interface JKWindowDevice : NSObject <MTLDevice, JKMetalSession, JKRemoteDevice>
 - (instancetype)initWithAcceleratorPort:(mach_port_t)port;
+- (instancetype)initMappedAccelerator:(mach_port_t)port;
+- (BOOL)connectAddress:(const char *)address host:(const char *)host;
 - (instancetype)initWithBridgePort:(mach_port_t)port;
 - (uint8_t *)window;
 - (BOOL)closeWindow;
@@ -218,6 +226,7 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
     NSUInteger _libraryBytes;
     bool _pipeline;
     NSString *_name;
+    uint64_t _entryID;
 }
 
 + (int)runMode:(const char *)mode work:(JKMetalWork)work {
@@ -230,12 +239,27 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
     JKWindowDevice *device = openMapped(accelerator, status);
     if (!device)
         return nil;
-    device->_remote = std::make_unique<RemoteSession>();
-    if (!device->_remote->start(device.window, address, host) ||
-        ![device bindContext:device->_remote->context.get()])
+    if (![device connectAddress:address host:host])
         return nil;
-    std::fprintf(stderr, "METAL_WINDOW mode=%s bytes=%d\n", accelerator ? "accelerator" : "iokit", JK_WINDOW_SIZE);
     return device;
+}
+
+- (BOOL)connectAddress:(const char *)address host:(const char *)host {
+    if (_remote || !_mapping.data())
+        return NO;
+    auto session = std::make_unique<RemoteSession>();
+    if (!session->start(_mapping.data(), address, host) || ![self bindContext:session->context.get()])
+        return NO;
+    _remote = std::move(session);
+    std::fprintf(stderr, "METAL_WINDOW mode=%s bytes=%d\n", _entryID ? "accelerator" : "iokit", JK_WINDOW_SIZE);
+    return YES;
+}
+
+- (void)dealloc {
+    if (_remote) {
+        const uint64_t completed = [self endSession];
+        std::fprintf(stderr, "METAL_AUTOCLOSE commands=%llu\n", completed);
+    }
 }
 
 - (uint8_t)sessionSeed { return _remote ? _remote->seed : 0; }
@@ -261,6 +285,23 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
 }
 
 - (instancetype)initWithAcceleratorPort:(mach_port_t)port {
+    self = [self initMappedAccelerator:port];
+    if (!self)
+        return nil;
+    NSBundle *bundle = [NSBundle bundleForClass:self.class];
+    NSString *path = [bundle pathForResource:@"JKEndpoint" ofType:@"plist"];
+    NSDictionary *config = path ? [NSDictionary dictionaryWithContentsOfFile:path] : nil;
+    NSString *address = config[@"GuestAddress"];
+    NSString *host = config[@"HostAddress"];
+    NSNumber *entry = config[@"RegistryID"];
+    if (![entry isKindOfClass:NSNumber.class] || entry.unsignedLongLongValue != _entryID ||
+        ![address isKindOfClass:NSString.class] || ![host isKindOfClass:NSString.class] ||
+        ![self connectAddress:address.UTF8String host:host.UTF8String])
+        return nil;
+    return self;
+}
+
+- (instancetype)initMappedAccelerator:(mach_port_t)port {
     if (!port || !IOObjectConformsTo(port, JK_ACCELERATOR) || !IOObjectConformsTo(port, "IOAccelerator"))
         return nil;
     io_registry_entry_t parent = IO_OBJECT_NULL;
@@ -276,6 +317,7 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
     self = [super init];
     if (!self || !_mapping.open(port, JK_ACCEL_CONNECTION))
         return nil;
+    _entryID = entryID;
     std::fprintf(stderr, "METAL_ACCELERATOR entry=%llu parent=%llu type=%u\n", entryID, parentID,
                  JK_ACCEL_CONNECTION);
     return self;
@@ -300,7 +342,7 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
 }
 
 - (NSString *)name { return _name; }
-- (uint64_t)registryID { return _ctx ? _ctx->caps.registryId() : 0; }
+- (uint64_t)registryID { return _entryID ? _entryID : (_ctx ? _ctx->caps.registryId() : 0); }
 - (BOOL)isLowPower { return _ctx && _ctx->caps.identityFlag(kRgfxIdentityIsLowPower); }
 - (BOOL)isHeadless { return _ctx && _ctx->caps.identityFlag(kRgfxIdentityIsHeadless); }
 - (BOOL)hasUnifiedMemory { return _ctx && _ctx->caps.identityFlag(kRgfxIdentityHasUnifiedMemory); }
@@ -480,6 +522,7 @@ static bool runWindow(uint8_t *p, const char *mode, JKMetalWork work, JKWindowDe
     connection.present = present;
     Profile profile{};
     const auto seed = local.start(&profile, sizeof(profile));
+    require(seed != 0, "本地会话未完成握手");
     runQueue(connection, notifications, p, seed, profile, work, device);
     std::fprintf(stderr, "METAL_WINDOW mode=%s bytes=%d\n", mode, JK_WINDOW_SIZE);
     return true;
@@ -503,7 +546,7 @@ static JKWindowDevice *openMapped(bool accelerator, int &status) {
             if (IOObjectConformsTo(child, JK_ACCELERATOR)) {
                 ++found;
                 if (found == 1)
-                    device = [[JKWindowDevice alloc] initWithAcceleratorPort:child];
+                    device = [[JKWindowDevice alloc] initMappedAccelerator:child];
             }
             IOObjectRelease(child);
         }

@@ -49,29 +49,36 @@ class WindowTransport {
         }
     }
 
-    void sendBytes(const void *data, size_t length) {
+    bool trySend(const void *data, size_t length) {
         auto *bytes = static_cast<const uint8_t *>(data);
         while (length) {
             const auto n = write(output, bytes, length);
             if (n < 0 && errno == EINTR)
                 continue;
-            ensure(n > 0, "宿主写入");
+            if (n <= 0)
+                return false;
             length -= n;
             bytes += n;
         }
+        return true;
     }
 
-    void receive(void *data, size_t length) {
+    bool tryReceive(void *data, size_t length) {
         auto *bytes = static_cast<uint8_t *>(data);
         while (length) {
             const auto n = read(input, bytes, length);
             if (n < 0 && errno == EINTR)
                 continue;
-            ensure(n > 0, "宿主回传");
+            if (n <= 0)
+                return false;
             length -= n;
             bytes += n;
         }
+        return true;
     }
+
+    void sendBytes(const void *data, size_t length) { ensure(trySend(data, length), "宿主写入"); }
+    void receive(void *data, size_t length) { ensure(tryReceive(data, length), "宿主回传"); }
 
     void request(uint32_t kind, const void *data, uint32_t n) {
         const uint32_t head[] = {kind, n};
@@ -381,11 +388,10 @@ class WindowTransport {
 
     uint8_t start(void *profile, size_t size) {
         uint8_t seed = 0;
-        sendBytes("RGFX07\n", 7);
-        receive(&seed, 1);
-        ensure(seed != 0, "种子");
-        request(7, nullptr, 0);
-        receive(profile, size);
+        const uint32_t query[] = {7, 0};
+        if (!trySend("RGFX07\n", 7) || !tryReceive(&seed, 1) || !seed ||
+            !trySend(query, sizeof(query)) || !tryReceive(profile, size))
+            return 0;
         return seed;
     }
 
