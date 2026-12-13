@@ -48,6 +48,7 @@ pub struct Table {
     buffers: Vec<RgfxBufferOverHostMemory>,
     fences: Vec<u64>,
     last: u64,
+    pending_commands: u64,
     textures: Vec<Texture>,
     library: Option<u64>,
     pipeline: Option<u64>,
@@ -93,6 +94,33 @@ impl Table {
         )
     }
 
+    // MTKView 可以在创建命令缓冲之后、提交之前才申请 drawable。控制消息先到，
+    // 只给命令缓冲保留最近 63 个编号中的空位，已使用或已释放的编号都不能再用。
+    fn note_id(&mut self, id: u64) {
+        if id > self.last {
+            let step = id - self.last;
+            self.pending_commands = if self.live && self.last > QUEUE && step < 64 {
+                (self.pending_commands << step) | ((1u64 << step) - 2)
+            } else {
+                0
+            };
+            self.last = id;
+        } else {
+            self.pending_commands &= !(1u64 << (self.last - id));
+        }
+    }
+
+    fn command_id(&self, id: u64) -> Result<()> {
+        if self.live
+            && id < self.last
+            && self.last - id < 64
+            && self.pending_commands & (1u64 << (self.last - id)) != 0
+        {
+            return Ok(());
+        }
+        self.unique(id)
+    }
+
     pub fn create(&mut self, data: &[u8]) -> Result<Option<RgfxBufferOverHostMemory>> {
         let (h, _) =
             RgfxMsgHeader::read_from_prefix(data).map_err(|_| Error::other("缺少创建头"))?;
@@ -107,7 +135,7 @@ impl Table {
                     "队列最多持有八个栅栏",
                 )?;
                 self.fences.push(f.obj_id);
-                self.last = f.obj_id;
+                self.note_id(f.obj_id);
                 Ok(None)
             }
             RGFX_CMD_BUFFER_OVER_HOST_MEMORY => {
@@ -127,7 +155,7 @@ impl Table {
                     "缓冲区布局不符",
                 )?;
                 self.buffers.push(b);
-                self.last = b.obj_id;
+                self.note_id(b.obj_id);
                 Ok(Some(b))
             }
             _ => Err(Error::other("不支持该 Metal 对象")),
@@ -186,7 +214,7 @@ impl Table {
             "着色器库与固定版本的绘制样例不一致",
         )?;
         self.library = Some(lib.obj_id);
-        self.last = lib.obj_id;
+        self.note_id(lib.obj_id);
         Ok(())
     }
 
@@ -206,7 +234,7 @@ impl Table {
         let expected = paint_descriptor(p.header, p.obj_id, lib);
         require(p == expected, "绘制管线描述不符")?;
         self.pipeline = Some(p.obj_id);
-        self.last = p.obj_id;
+        self.note_id(p.obj_id);
         Ok(p.obj_id)
     }
 
@@ -246,7 +274,11 @@ impl Table {
             "纹理资源或地址不符",
         )?;
         let expected = RgfxTextureDescriptor {
-            pixel_format: 80,
+            pixel_format: if self.live && t.desc.pixel_format == 81 {
+                81
+            } else {
+                80
+            },
             texture_type: 2,
             width: t.desc.width,
             height: t.desc.height,
@@ -265,7 +297,7 @@ impl Table {
                 t.desc
             )));
         }
-        self.last = t.obj_id;
+        self.note_id(t.obj_id);
         self.textures.push(Texture {
             create: t,
             initialized: false,
@@ -443,20 +475,26 @@ impl Table {
             .map_err(|_| Error::other("颜色附件截断"))?;
         let tex = color.texture_obj_id;
         let texture = self.texture(tex)?;
-        require(
-            desc == ops::RgfxRenderPassDesc {
-                color_count: 1,
-                flags: ops::RGFX_PASS_FLAG_RT_SIZE
-                    | ops::RGFX_PASS_FLAG_RT_ARRAY_LENGTH
-                    | ops::RGFX_PASS_FLAG_DEFAULT_RASTER_SAMPLE_COUNT,
-                render_target_array_length: 1,
-                render_target_width: texture.create.desc.width,
-                render_target_height: texture.create.desc.height,
-                default_raster_sample_count: 1,
-                ..Default::default()
-            },
-            "渲染目标大小或标志不符",
-        )?;
+        // MTKView 可由单张颜色附件推导尺寸。省略的字段必须为零，显式尺寸仍须完全一致。
+        let flags = ops::RGFX_PASS_FLAG_RT_SIZE
+            | ops::RGFX_PASS_FLAG_RT_ARRAY_LENGTH
+            | ops::RGFX_PASS_FLAG_DEFAULT_RASTER_SAMPLE_COUNT;
+        let mut expected = ops::RgfxRenderPassDesc {
+            color_count: 1,
+            flags: if self.live { desc.flags & flags } else { flags },
+            ..Default::default()
+        };
+        if expected.flags & ops::RGFX_PASS_FLAG_RT_SIZE != 0 {
+            expected.render_target_width = texture.create.desc.width;
+            expected.render_target_height = texture.create.desc.height;
+        }
+        if expected.flags & ops::RGFX_PASS_FLAG_RT_ARRAY_LENGTH != 0 {
+            expected.render_target_array_length = 1;
+        }
+        if expected.flags & ops::RGFX_PASS_FLAG_DEFAULT_RASTER_SAMPLE_COUNT != 0 {
+            expected.default_raster_sample_count = 1;
+        }
+        require(desc == expected, "渲染目标大小或标志不符")?;
         require(
             color
                 .clear_color_bits
@@ -483,6 +521,10 @@ impl Table {
             if tag == RGFX_OP_RENDER_UPDATE_FENCE
                 && tail.starts_with(&RGFX_OP_RENDER_SET_RENDER_PIPELINE_STATE.to_le_bytes())
             {
+                require(
+                    texture.create.desc.pixel_format == 80,
+                    "绘制管线与颜色附件格式不同",
+                )?;
                 let (rest, span) = self.draw(
                     tail,
                     texture.create.desc.width.into(),
@@ -514,7 +556,7 @@ impl Table {
                 && head.op_bytes == ops.len() as u64,
             "Metal 命令头错误",
         )?;
-        self.unique(head.cb_obj_id)?;
+        self.command_id(head.cb_obj_id)?;
         require(self.fences.len() == 8, "队列栅栏未就绪")?;
         // 队列按编码器而非命令缓冲轮转八个栅栏。清屏和后续读回分别消耗一槽。
         let index = seq - 1 + self.extra_encoders;
@@ -528,7 +570,7 @@ impl Table {
         if let Some(id) = target
             && ops.is_empty()
         {
-            self.last = head.cb_obj_id;
+            self.note_id(head.cb_obj_id);
             self.clears += 1;
             self.draws += 4 * u64::from(uniforms.is_some());
             self.initialized(id);
@@ -599,7 +641,7 @@ impl Table {
             op(end, ops::RGFX_OP_ENCODER_END, 8)?.is_empty(),
             "操作尾部多余",
         )?;
-        self.last = head.cb_obj_id;
+        self.note_id(head.cb_obj_id);
         self.extra_encoders += u64::from(render);
         self.clears += u64::from(render);
         self.draws += 4 * u64::from(uniforms.is_some());
@@ -1080,6 +1122,62 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn live_srgb_clear_derives_size_only_from_bound_attachment() -> Result<()> {
+        let mut t = texture_table()?;
+        let mut surface = t.textures[0].create;
+        surface.obj_id += 1;
+        surface.resource_id += 1;
+        surface.gpu_address += LIMIT;
+        surface.desc.pixel_format = 81;
+        assert!(t.create_texture(surface.as_bytes()).is_err());
+        t.live = true;
+        surface.desc.pixel_format = 82;
+        assert!(t.create_texture(surface.as_bytes()).is_err());
+        surface.desc.pixel_format = 81;
+        surface.desc.width = 512;
+        surface.desc.height = 512;
+        t.create_texture(surface.as_bytes())?;
+        let color = ops::RgfxRenderPassColorAttachment {
+            texture_obj_id: surface.obj_id,
+            load_action: 2,
+            store_action: 1,
+            clear_color_bits: [1f64.to_bits(), 0, 0, 1f64.to_bits()],
+            ..Default::default()
+        };
+        let valid = |desc: ops::RgfxRenderPassDesc| {
+            let mut body = Vec::new();
+            append(
+                &mut body,
+                ops::RGFX_OP_ENCODER_BEGIN_RENDER,
+                &[desc.as_bytes(), color.as_bytes()].concat(),
+            );
+            append(
+                &mut body,
+                ops::render::RGFX_OP_RENDER_UPDATE_FENCE,
+                [QUEUE + 1, 3].as_bytes(),
+            );
+            append(&mut body, ops::RGFX_OP_ENCODER_END, &[]);
+            t.render(&body, 0).is_ok()
+        };
+        let mut d = ops::RgfxRenderPassDesc {
+            color_count: 1,
+            ..Default::default()
+        };
+        assert!(valid(d));
+        d.render_target_width = 512;
+        assert!(!valid(d));
+        d.flags = ops::RGFX_PASS_FLAG_RT_SIZE;
+        assert!(!valid(d));
+        d.render_target_height = 511;
+        assert!(!valid(d));
+        d.render_target_height = 512;
+        assert!(valid(d));
+        d.flags |= 0x80000000;
+        assert!(!valid(d));
+        Ok(())
+    }
+
+    #[test]
     fn render_clear_checks_attachments_and_both_fences() -> Result<()> {
         let mut t = texture_table()?;
         t.textures[0].initialized = true;
@@ -1166,6 +1264,64 @@ pub(crate) mod tests {
         };
         cmd.header.size += ops.len() as u32;
         [cmd.as_bytes(), &ops].concat()
+    }
+
+    #[test]
+    fn command_can_precede_a_later_resource_only_once() -> Result<()> {
+        for live in [false, true] {
+            let mut table = Table {
+                live,
+                ..Default::default()
+            };
+            for i in 1..=8 {
+                table.create(
+                    RgfxObjectCreate {
+                        header: header::<RgfxObjectCreate>(RGFX_CMD_FENCE_CREATE, 0),
+                        obj_id: QUEUE + i,
+                    }
+                    .as_bytes(),
+                )?;
+            }
+            for (id, offset) in [(QUEUE + 9, INPUT), (QUEUE + 11, OUTPUT)] {
+                table.create(
+                    RgfxBufferOverHostMemory {
+                        header: header::<RgfxBufferOverHostMemory>(
+                            RGFX_CMD_BUFFER_OVER_HOST_MEMORY,
+                            0,
+                        ),
+                        obj_id: id,
+                        length: LIMIT,
+                        region_offset: offset,
+                        ..Default::default()
+                    }
+                    .as_bytes(),
+                )?;
+            }
+            table.release(QUEUE + 11)?;
+            assert!(table.unique(QUEUE + 10).is_err());
+            assert!(table.command_id(QUEUE + 9).is_err());
+            assert!(table.command_id(QUEUE + 11).is_err());
+            assert!(table.command_id(1).is_err());
+            assert!(table.decode(1, &fill(1)[..48]).is_err());
+            assert_eq!(table.decode(1, &fill(1)).is_ok(), live);
+            assert!(table.decode(1, &fill(1)).is_err());
+            assert!(table.decode(2, &fill(2)).is_err());
+            assert_eq!(table.last, QUEUE + 11);
+        }
+        let mut table = Table {
+            live: true,
+            ..Default::default()
+        };
+        table.note_id(QUEUE + 1);
+        table.note_id(QUEUE + 4);
+        table.note_id(QUEUE + 65);
+        assert!(table.command_id(QUEUE + 2).is_ok());
+        table.note_id(QUEUE + 66);
+        assert!(table.command_id(QUEUE + 2).is_err());
+        assert!(table.command_id(QUEUE + 3).is_ok());
+        table.note_id(QUEUE + 130);
+        assert!(table.command_id(QUEUE + 3).is_err());
+        Ok(())
     }
 
     #[test]

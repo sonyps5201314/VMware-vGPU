@@ -750,6 +750,7 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
         return nil;
     const size_t w = desc.width, h = desc.height;
     const size_t stride = IOSurfaceGetBytesPerRow(surface);
+    const bool srgb = desc.pixelFormat == MTLPixelFormatBGRA8Unorm_sRGB;
     std::fprintf(stderr, "LAYER_SURFACE id=%u width=%zu height=%zu format=%zu stride=%zu plane=%zu "
                  "tex_usage=%zu options=%zu mode=%zu type=%zu fourcc=%u bpe=%zu planes=%zu bytes=%zu\n",
                  IOSurfaceGetID(surface), w,h,size_t(desc.pixelFormat),stride,size_t(plane),
@@ -762,16 +763,16 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
         IOSurfaceGetPlaneCount(surface) || IOSurfaceGetBytesPerElement(surface) != 4 ||
         IOSurfaceGetPixelFormat(surface) != 0x42475241 || stride < 4*w ||
         stride > IOSurfaceGetAllocSize(surface) / h ||
-        desc.pixelFormat != MTLPixelFormatBGRA8Unorm || desc.textureType != MTLTextureType2D ||
+        (!srgb && desc.pixelFormat != MTLPixelFormatBGRA8Unorm) || desc.textureType != MTLTextureType2D ||
         desc.sampleCount != 1 || desc.mipmapLevelCount != 1 || desc.depth != 1 || desc.arrayLength != 1)
         return nil;
-    if ((w > 128 || h > 128) &&
+    if ((srgb || w > 128 || h > 128) &&
         (!_rings || !_discovery || !jk::ProviderLink().supportsWide(_discovery->endpoint)))
         return nil;
     @synchronized(self) {
         if (!_ctx->connection.resources().canCreateTexture())
             return nil;
-        auto *host = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
+        auto *host = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:desc.pixelFormat
                                                                        width:w height:h mipmapped:NO];
         host.storageMode = MTLStorageModePrivate;
         host.usage = MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget;
