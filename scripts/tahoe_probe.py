@@ -63,7 +63,8 @@ def preflight(require_media=True):
                         mac, host.network, datetime.now(timezone.utc))
     check(peer != str(host.ip), "不能将宿主地址当作客体")
     if not require_media:
-        return dict(peer=peer,boot=info["boot"],vmx_pids=info["vmx_pids"],chains=info["chains"])
+        return dict(peer=peer,boot=info["boot"],vmx_pids=info["vmx_pids"],chains=info["chains"],
+                    diagnostic_efi=info["diagnostic_efi"])
     check(info["optical_media"] in ("display","probe"),"当前不是图形测试光盘，未开启监听")
     media = DISPLAY_ISO if info["optical_media"] == "display" else ISO
     iso = pycdlib.PyCdlib()

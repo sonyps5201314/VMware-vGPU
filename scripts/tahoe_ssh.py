@@ -43,6 +43,11 @@ def session(cfg, user, fingerprint, *, login=None):
             banner_timeout=10,
         )
         check(ssh.get_transport().getpeername()[0] == cfg["peer"], "连接目标地址变化")
+        if cfg.get("diagnostic_efi"):
+            info = command(
+                ssh, ["/usr/bin/shasum", "-a", "256", "/Volumes/OPENCORE/EFI/OC/config.plist"]
+            )
+            check(info.decode().split()[0] == cfg["diagnostic_efi"], "运行的诊断介质配置不匹配")
         yield ssh
 
 

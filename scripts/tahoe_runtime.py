@@ -21,6 +21,27 @@ INSTALLED = {k:v for k,v in OFFLINE.items() if k != "sata0:1.filename"}
 DISPLAY_ISO = "Tahoe-Display.iso"
 TOOLS_ISO = VMRUN.with_name("darwin.iso")
 TOOLS_SHA256 = "e0c96286f376b30e2c2362bd991709f0f6bc6ebd911be4056a58da8698c49236"
+DIAG_DIR = "diagnostic-intel-301"
+DIAG_DISK = DIAG_DIR + "/opencore.vmdk"
+DIAG_PLIST = "c36d89ff5ade6ff39d01484c653634426655a21bcedc545d2f4146702566746a"
+
+
+def diagnostic_boot(config):
+    if config.get("usb_xhci:0.filename", "").replace("\\", "/") != DIAG_DISK:
+        return False
+    check(config.get("nvram", "").replace("\\", "/") == DIAG_DIR + "/macos.nvram",
+          "诊断机应使用独立的 NVRAM")
+    base = VM / DIAG_DIR
+    check(base.resolve() == VM.resolve() / DIAG_DIR, "诊断目录指向其他位置")
+    for name in ("opencore.vmdk", "opencore.iso", "macos.nvram"):
+        p = base / name
+        check(p.is_file() and p.resolve() == base.resolve() / name, "诊断文件异常")
+    descriptor = (base / "opencore.vmdk").read_text(encoding="utf8")
+    extents = re.findall(r'^(?:RW|RDONLY|NOACCESS)\s+[^\n]+', descriptor, re.M)
+    check(extents == ['RW 102474 FLAT "opencore.iso" 0']
+          and 'parentCID=ffffffff' in descriptor and 'parentFileNameHint' not in descriptor
+          and (base / "opencore.iso").stat().st_size == 102474 * 512, "诊断盘描述不符")
+    return True
 
 
 def optical_media(name):
@@ -41,7 +62,8 @@ def installed(drives):
     return (set(drives) == set(INSTALLED)
             and optical_media(drives["sata0:2.filename"]) is not None
             and re.fullmatch(r"macos(?:-[0-9]{6})?\.vmdk",drives["sata0:0.filename"]) is not None
-            and re.fullmatch(r"opencore(?:-[0-9]{6})?\.vmdk",drives["usb_xhci:0.filename"]) is not None)
+            and (re.fullmatch(r"opencore(?:-[0-9]{6})?\.vmdk",drives["usb_xhci:0.filename"]) is not None
+                 or drives["usb_xhci:0.filename"].replace("\\", "/") == DIAG_DISK))
 
 
 def settings(vmx):
@@ -114,6 +136,7 @@ def status():
     vmx = VM / "macos.vmx"
     cfg = settings(vmx.read_text(encoding="utf-8-sig"))
     profile = drives_for(cfg)
+    verbose = diagnostic_boot(cfg)
     if profile == OFFLINE:
         descriptor = VM / profile["sata0:1.filename"]
         image = descriptor.with_suffix(".img")
@@ -129,7 +152,8 @@ def status():
         media = VM / cd
         check(media.resolve().parent in (VM.resolve(), CACHE.resolve()) and
               digest(media) == digest(CACHE/media.name), "测试光盘与本次构建不同")
-    local_disks = [v for k,v in profile.items() if k!="sata0:2.filename"]
+    local_disks = [v for k,v in profile.items() if k!="sata0:2.filename"
+                   and not (verbose and k=="usb_xhci:0.filename")]
     for name in (*TEMPLATE, *MEDIA, *local_disks):
         file = VM / name
         check(file.is_file() and file.resolve().parent == VM.resolve(),f"不是本机独立文件 {name}")
@@ -148,12 +172,13 @@ def status():
     pids = vmx_pids()
     check(len(pids) <= 1, "新测试机活动进程数不符")
     running = vmx in paths or bool(pids and (VM/"macos.vmx.lck").exists())
-    chains = {port:chain(profile[port],DISKS[port])
+    chains = {port:([DIAG_DISK] if verbose and port=="usb_xhci:0.filename" else chain(profile[port],DISKS[port]))
               for port in ("sata0:0.filename","usb_xhci:0.filename")}
     log = (VM / "vmware.log").read_text(encoding="utf-8",errors="replace")
     efi = [x.split("Guest: ",1)[1] for x in log.splitlines() if "Guest: About to do EFI boot:" in x]
     check(efi, "未找到固件引导记录")
-    return dict(vm=NAME, running=running, total_running=len(set(paths)|({vmx} if running else set())),
+    return dict(vm=NAME, running=running, diagnostic_efi=DIAG_PLIST if verbose else None,
+                total_running=len(set(paths)|({vmx} if running else set())),
                 vmrun_listed=vmx in paths, vmx_pids=pids, disks=profile, optical_media=kind,
                 boot=efi, chains=chains, disk_bytes=(VM/profile["sata0:0.filename"]).stat().st_size,
                 host_free_bytes=shutil.disk_usage(VM).free,
