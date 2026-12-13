@@ -1,0 +1,56 @@
+"""判定同一个 Tahoe 驱动构建在磁盘、辅助内核集合和当前内核中的状态。"""
+
+import re
+from uuid import UUID
+
+
+def matching(lines, bundle_id):
+    pattern = rf"(?<![\w.-]){re.escape(bundle_id)}(?![\w.-])"
+    return [line.strip() for line in lines.splitlines() if re.search(pattern, line)]
+
+
+def identity(lines, bundle_id):
+    rows = matching(lines, bundle_id)
+    if not rows:
+        return None
+    ids = re.findall(r"(?<![0-9a-fA-F])[0-9a-fA-F-]{36}(?![0-9a-fA-F])", rows[0])
+    if len(rows) != 1 or len(ids) != 1:
+        raise ValueError("无法唯一确定驱动 UUID")
+    return str(UUID(ids[0])).upper()
+
+
+def load_result(rc, text):
+    if rc == 27 and "not approved to load" in text:
+        return "awaiting_approval"
+    if rc == 29 and "Bad code signature" in text:
+        return "signature_rejected"
+    if rc == 0:
+        return "load_requested"
+    return "request_failed"
+
+
+def decide(target, observation, last=None):
+    """以实际 UUID 为准。待批准的版本只有在 AuxKC 更新后才可继续。"""
+    disk, aux, live = (observation[key] for key in ("disk", "aux", "loaded"))
+    if disk != target:
+        return "different_file" if disk else "absent"
+    if live and live != target:
+        return "old_driver_running"
+    if live == target:
+        return "running" if aux == target else "runtime_mismatch"
+    if last and last["target"] == target:
+        state = last["state"]
+        if state in ("signature_rejected", "request_failed"):
+            return state
+        if last["boot"] == observation["boot"] and state in (
+            "submitting",
+            "load_requested",
+            "awaiting_approval",
+            "awaiting_restart",
+        ):
+            return state
+        if state == "awaiting_approval" and aux != target:
+            return state
+    if aux == target:
+        return "ready_to_load"
+    return "awaiting_restart" if last and last["target"] == target else "not_in_collection"

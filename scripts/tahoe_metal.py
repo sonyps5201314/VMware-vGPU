@@ -227,6 +227,7 @@ def exercise(ssh, cfg):
         json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf8", newline="\n"
     )
     print("Metal 原生队列验收通过", folder, flush=True)
+    return folder
 
 
 if __name__ == "__main__":

@@ -16,7 +16,7 @@ from tahoe_probe import preflight, run
 
 
 @contextmanager
-def session(cfg, user, fingerprint):
+def session(cfg, user, fingerprint, *, login=None):
     class CheckedHost(paramiko.MissingHostKeyPolicy):
         def missing_host_key(self, client, hostname, key):
             actual = "SHA256:" + base64.b64encode(
@@ -35,7 +35,7 @@ def session(cfg, user, fingerprint):
         ssh.connect(
             cfg["peer"],
             username=user,
-            password=getpass("Tahoe local account: "),
+            password=getpass("Tahoe local account: ") if login is None else login,
             look_for_keys=False,
             allow_agent=False,
             timeout=9,

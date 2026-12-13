@@ -376,3 +376,4 @@ def exercise(ssh, cfg, facts):
         json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf8", newline="\n"
     )
     print("Tahoe 跨机验证通过", folder, flush=True)
+    return folder

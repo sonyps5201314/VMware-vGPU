@@ -1,0 +1,421 @@
+"""在指定 Tahoe 测试机上构建、核对、按需安装并验收项目驱动。系统审批由用户完成。"""
+
+import argparse
+import getpass
+import hashlib
+import json
+import plistlib
+import re
+import shlex
+import stat
+import subprocess
+import sys
+import time
+from contextlib import contextmanager, nullcontext
+from datetime import datetime
+
+import paramiko
+from driver_state import decide, identity, load_result
+from prepare_tahoe import CACHE, ROOT, check, digest
+from tahoe_probe import preflight
+from tahoe_ssh import command, guest_info, session
+
+KERNEL = ROOT / "guest-macos/kernel"
+BASE = CACHE / "tahoe-driver"
+PROBE = "JKLoadProbe"
+PROBE_ID = "local.jk.JKLoadProbe"
+PROBE_EVIDENCE = ROOT / "evidence/2026-12-13/kext-probe/variant-builds.json"
+AUX = "/Library/KernelCollections/AuxiliaryKernelExtensions.kc"
+TRANSIENT = {
+    "awaiting_approval",
+    "awaiting_restart",
+    "load_requested",
+    "not_in_collection",
+    "old_driver_running",
+}
+
+
+def write(path, data):
+    temp = path.with_suffix(".tmp")
+    temp.write_text(
+        json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf8", newline="\n"
+    )
+    temp.replace(path)
+
+
+@contextmanager
+def exclusive():
+    import msvcrt
+
+    BASE.mkdir(exist_ok=True)
+    with (BASE / "driver.lock").open("a+b") as lock:
+        lock.seek(0)
+        try:
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError as exc:
+            raise RuntimeError("另一个驱动任务正在运行，未重复提交") from exc
+        try:
+            yield
+        finally:
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+
+
+def probe_sources():
+    sys.path.insert(0, str(KERNEL / PROBE))
+    try:
+        from variants import variants
+
+        return dict(variants())["version-only"]
+    finally:
+        sys.path.pop(0)
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+@contextmanager
+def staging(ssh, sftp):
+    base = (
+        command(ssh, ["/usr/bin/mktemp", "-d", "/private/tmp/vgpu-build-XXXXXXXX"]).decode().strip()
+    )
+    check(re.fullmatch(r"/private/tmp/vgpu-build-[a-zA-Z0-9]{8}", base), "创建目录失败")
+
+    def clear(path):
+        check(stat.S_ISDIR(sftp.lstat(path).st_mode), "临时目录类型变化")
+        for item in sftp.listdir_attr(path):
+            check("/" not in item.filename and item.filename not in (".", ".."), "文件名异常")
+            name = path + "/" + item.filename
+            if stat.S_ISDIR(item.st_mode):
+                clear(name)
+            else:
+                sftp.remove(name)
+        sftp.rmdir(path)
+
+    try:
+        yield base
+    finally:
+        clear(base)
+
+
+class Guest:
+    def __init__(self, ssh, login):
+        self.ssh = ssh
+        self.login = login
+
+    def execute(self, args, *, admin=False, allow_failure=False, timeout=90):
+        cmd = shlex.join(args)
+        if admin:
+            cmd = "/usr/bin/sudo -k -S -p '' " + cmd
+        source, out, err = self.ssh.exec_command(cmd, timeout=timeout)
+        if admin:
+            source.write(self.login + "\n")
+            source.flush()
+        source.close()
+        text = out.read().decode(errors="replace")
+        error = err.read().decode(errors="replace")
+        code = out.channel.recv_exit_status()
+        if code and not allow_failure:
+            raise RuntimeError(f"{args[0]} 退出 {code}，{error[:400]}")
+        return code, text, error
+
+    def read(self, *args, admin=False):
+        return self.execute(args, admin=admin)[1].strip()
+
+    def boot(self):
+        return self.read("/usr/sbin/sysctl", "-n", "kern.bootsessionuuid")
+
+    def package(self, sftp, path, name, bundle, *, installed):
+        members = ["Contents/Info.plist", f"Contents/MacOS/{name}"]
+        try:
+            sftp.lstat(path)
+        except FileNotFoundError:
+            return None
+        for rel in ("", "/Contents", "/Contents/MacOS", *("/" + m for m in members)):
+            attr = sftp.lstat(path + rel)
+            kind = stat.S_ISREG if rel.lstrip("/") in members else stat.S_ISDIR
+            check(kind(attr.st_mode), "扩展路径包含非预期文件类型")
+            if installed:
+                check(
+                    attr.st_uid == 0 and attr.st_gid == 0 and not attr.st_mode & 0o022,
+                    "已安装文件权限有误",
+                )
+        for sub, entries in [
+            ("", {"Contents"}),
+            ("/Contents", {"MacOS", "Info.plist"}),
+            ("/Contents/MacOS", {name}),
+        ]:
+            check(set(sftp.listdir(path + sub)) == entries, "扩展包内存在其他文件，停止操作")
+        with sftp.open(path + "/" + members[0], "rb") as src:
+            plist = plistlib.loads(src.read(65536))
+        check(
+            plist["CFBundleIdentifier"] == bundle
+            and plist["CFBundleExecutable"] == name
+            and plist["CFBundlePackageType"] == "KEXT",
+            "包标识或类型不符",
+        )
+        ident = self.read("/usr/bin/xcrun", "dwarfdump", "--uuid", path + "/" + members[1])
+        result = re.fullmatch(r"UUID: ([0-9A-F-]{36}) \(x86_64\) .+", ident)
+        check(result is not None, "目标架构或 UUID 异常")
+        hashes = {
+            key: self.read("/usr/bin/shasum", "-a", "256", path + "/" + key).split()[0]
+            for key in members
+        }
+        return {"version": plist["CFBundleVersion"], "uuid": result[1], "sha256": hashes}
+
+    def observe(self, sftp, name, bundle, target):
+        boot = self.boot()
+        disk = self.package(sftp, f"/Library/Extensions/{name}.kext", name, bundle, installed=True)
+        if disk and disk["uuid"] == target["uuid"]:
+            check(disk == target, "同 UUID 的安装内容已变化")
+        rows = self.read("/usr/bin/kmutil", "showloaded", "--list-only")
+        kc = self.read(
+            "/usr/bin/kmutil",
+            "inspect",
+            "--auxiliary-path",
+            AUX,
+            "--show-extension-info",
+            "--show-kext-uuids",
+            admin=True,
+        )
+        check(boot and boot == self.boot(), "读取期间发生重启")
+        return {
+            "boot": boot,
+            "disk": disk["uuid"] if disk else None,
+            "package": disk,
+            "aux": identity(kc, bundle),
+            "loaded": identity(rows, bundle),
+        }
+
+    def logs(self, name):
+        return self.read(
+            "/usr/bin/log",
+            "show",
+            "--last",
+            "boot",
+            "--style",
+            "compact",
+            "--info",
+            "--predicate",
+            f'process == "kernel" AND eventMessage CONTAINS "{name}"',
+        ).splitlines()[-12:]
+
+
+def build(guest, sftp, base, name, bundle, files, folder):
+    for key, data in files.items():
+        with sftp.open(base + "/" + key, "wx") as remote:
+            remote.write(data)
+        check(
+            guest.read("/usr/bin/shasum", "-a", "256", base + "/" + key).split()[0] == sha(data),
+            "传输校验失败",
+        )
+    rc, stdout, stderr = guest.execute(["/usr/bin/make", "-C", base, "check"], allow_failure=True)
+    (folder / "build.log").write_text(stdout + stderr, encoding="utf8")
+    check(
+        not rc and "warning:" not in stderr and "error:" not in stderr.lower(),
+        "编译或检查失败，见 build.log",
+    )
+    source = base + f"/build/{name}.kext"
+    spec = guest.package(sftp, source, name, bundle, installed=False)
+    check(spec is not None, "构建未生成目标文件")
+    for member, h in spec["sha256"].items():
+        path = folder / f"{name}.kext" / member
+        path.parent.mkdir(exist_ok=True, parents=True)
+        sftp.get(source + "/" + member, str(path))
+        check(digest(path) == h, "构建产物取回后摘要不符")
+    return source, spec
+
+
+def install(guest, sftp, source, name, bundle, target, observation):
+    path = f"/Library/Extensions/{name}.kext"
+    check(not observation["loaded"], "仍有旧版在运行，未替换")
+    check(guest.package(sftp, source, name, bundle, installed=False) == target, "候选文件已变化")
+    current = guest.package(sftp, path, name, bundle, installed=True)
+    check(current == observation["package"], "安装目标已变化")
+    if not current:
+        for sub in ("", "/Contents", "/Contents/MacOS"):
+            guest.read("/bin/mkdir", "-m", "755", path + sub, admin=True)
+    for sub in (f"Contents/MacOS/{name}", "Contents/Info.plist"):
+        mode = "644" if sub.endswith(".plist") else "755"
+        guest.read(
+            "/usr/bin/install",
+            "-m",
+            mode,
+            "-o",
+            "root",
+            "-g",
+            "wheel",
+            source + "/" + sub,
+            path + "/" + sub,
+            admin=True,
+        )
+    check(guest.package(sftp, path, name, bundle, installed=True) == target, "安装后校验未通过")
+
+
+def regression(ssh, cfg, facts, folder):
+    import ssh_graphics
+    import tahoe_metal
+
+    results = {}
+    for name, fn in [
+        ("metal", lambda: tahoe_metal.exercise(ssh, cfg)),
+        ("graphics", lambda: ssh_graphics.exercise(ssh, cfg, facts)),
+    ]:
+        path = fn() / "passed.json"
+        check(path.is_file(), "回归测试未生成报告")
+        results[name] = {"path": str(path.relative_to(ROOT)), "sha256": digest(path)}
+        write(folder / "tests.json", results)
+    return results
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--user", required=True)
+    parser.add_argument("--host-key", required=True)
+    parser.add_argument("action", choices=["build", "status", "deploy", "resume"])
+    parser.add_argument(
+        "--regress", action="store_true", help="运行后自动验收 Metal 队列、图像回传和 Aqua 状态"
+    )
+    parser.add_argument("--wait", type=int, default=0, help="等待批准及用户重启的最长秒数")
+    opts = parser.parse_args()
+    check(sys.stdin.isatty(), "请在本机终端执行")
+    check(0 <= opts.wait <= 86400, "等待时长超出范围")
+    check(
+        opts.action in ("deploy", "resume") or not (opts.regress or opts.wait),
+        "请使用 deploy 或 resume",
+    )
+    BASE.mkdir(exist_ok=True)
+    folder = BASE / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    folder.mkdir()
+    print(folder, flush=True)
+    report = {
+        "revision": subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
+        ).strip(),
+        "action": opts.action,
+        "clean_checkout": not subprocess.check_output(
+            ["git", "status", "--porcelain"], cwd=ROOT
+        ).strip(),
+        "observations": [],
+    }
+    name, bundle, files = PROBE, PROBE_ID, probe_sources()
+    target = {"version": "1.0.1", **json.loads(PROBE_EVIDENCE.read_bytes())["version-only"]}
+    report.update(bundle=bundle, target=target, sources={k: sha(v) for k, v in files.items()})
+    journal = BASE / (sha((opts.host_key + bundle + target["uuid"]).encode()) + ".json")
+    login = getpass.getpass("Tahoe local account: ")
+    deadline = time.monotonic() + opts.wait
+    first = True
+    while True:
+        connecting = True
+        try:
+            try:
+                cfg = preflight(require_media=False)
+            except ValueError as exc:
+                if str(exc) not in (
+                    "目标机或 Finder 测试光盘未就绪",
+                    "没有唯一有效的测试机 DHCP 租约",
+                    "未找到固件引导记录",
+                ):
+                    raise
+                raise ConnectionError("测试机尚未就绪") from exc
+            compiling = first and opts.action in ("build", "deploy")
+            with (
+                session(cfg, opts.user, opts.host_key, login=login) as ssh,
+                ssh.open_sftp() as sftp,
+                staging(ssh, sftp) if compiling else nullcontext() as base,
+            ):
+                guest = Guest(ssh, login)
+                facts = guest_info(ssh)
+                report["guest"] = facts
+                connecting = False
+                if compiling:
+                    source, built = build(guest, sftp, base, name, bundle, files, folder)
+                    check(built == target, "编译结果与项目的测试构建清单不符")
+                    report["build"] = built
+                    if opts.action == "build":
+                        write(folder / "built.json", report)
+                        return 0
+                last = json.loads(journal.read_bytes()) if journal.is_file() else None
+
+                def snapshot(last, guest=guest, sftp=sftp):
+                    observation = guest.observe(sftp, name, bundle, target)
+                    state = decide(target["uuid"], observation, last)
+                    item = {"state": state, **observation}
+                    if not report["observations"] or item != report["observations"][-1]:
+                        print(state, observation["boot"], observation["loaded"], flush=True)
+                        report["observations"].append(item)
+                        write(folder / "progress.json", report)
+                    return state, observation
+
+                state, obs = snapshot(last)
+                if first and opts.action == "deploy" and state in ("absent", "different_file"):
+                    if obs["package"]:
+                        known = json.loads(PROBE_EVIDENCE.read_bytes())["code-only"]
+                        check(
+                            obs["package"] == {"version": "1.0.0", **known},
+                            "拒绝替换非本实验的驱动",
+                        )
+                    install(guest, sftp, source, name, bundle, target, obs)
+                    state, obs = snapshot(last)
+                submit = opts.action in ("deploy", "resume") and state == "ready_to_load"
+                if first and opts.action == "deploy" and state == "not_in_collection":
+                    submit = True
+                first = False
+                if submit:
+                    last = {"boot": obs["boot"], "target": target["uuid"], "state": "submitting"}
+                    write(journal, last)
+                    rc, out, err = guest.execute(
+                        [
+                            "/usr/bin/kmutil",
+                            "load",
+                            "--bundle-path",
+                            f"/Library/Extensions/{name}.kext",
+                        ],
+                        admin=True,
+                        allow_failure=True,
+                    )
+                    last.update(
+                        state=load_result(rc, out + err), code=rc, detail=(out + err)[:1200]
+                    )
+                    report["request"] = last
+                    write(journal, last)
+                    state, obs = snapshot(last)
+                if state == "running":
+                    if last and last["state"] != "running" and opts.action != "status":
+                        write(
+                            journal,
+                            {"boot": obs["boot"], "target": target["uuid"], "state": "running"},
+                        )
+                    logs = guest.logs(name)
+                    report["kernel"] = logs
+                    check(any("JKLoadProbe revision 2 ready" in s for s in logs), "缺少启动标记")
+                    if opts.regress:
+                        report["regression"] = regression(ssh, cfg, facts, folder)
+                        state, after = snapshot(last)
+                        check(state == "running" and after == obs, "验收期间驱动状态变化")
+                    check(preflight(require_media=False) == cfg, "验收期间目标或快照链变化")
+                    write(folder / "passed.json", report)
+                    print("驱动验收通过", folder, flush=True)
+                    return 0
+                if (
+                    opts.action == "status"
+                    or state not in TRANSIENT
+                    or time.monotonic() >= deadline
+                ):
+                    return 2
+        except (OSError, EOFError, paramiko.SSHException, subprocess.TimeoutExpired) as exc:
+            if (
+                isinstance(exc, paramiko.AuthenticationException)
+                or (first and not connecting)
+                or isinstance(exc, (PermissionError, FileNotFoundError))
+                or time.monotonic() >= deadline
+            ):
+                raise
+            print("等待测试机连接恢复", type(exc).__name__, flush=True)
+        time.sleep(max(0, min(20, deadline - time.monotonic())))
+
+
+if __name__ == "__main__":
+    with exclusive():
+        raise SystemExit(main())
