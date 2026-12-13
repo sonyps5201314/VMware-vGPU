@@ -8,6 +8,7 @@ from unittest.mock import Mock
 from tahoe_boot_display import verify
 from tahoe_catalog import SYSTEM_MODES, validate_access
 from tahoe_driver import Guest
+from verify_display_transactions import verify as transactions
 
 ROOT = Path(__file__).resolve().parents[1] / "evidence/2026-12-14/display-association"
 
@@ -17,6 +18,16 @@ def read(name):
 
 
 class PipeAccess(unittest.TestCase):
+    def test_window_server_transaction_payloads(self):
+        path = ROOT.parent / "display-transactions"
+        report = transactions(path)
+        self.assertEqual(report, json.loads((path / "analysis.json").read_bytes()))
+        self.assertEqual(report["submitted"], report["rejected"])
+        self.assertEqual(report["payloads"], [{"count": 5, "fields": ["gamma"], "size": 280}])
+        self.assertEqual(report["dirty"], [{"count": 5, "mask": "0x0"}])
+        self.assertEqual(report["metal_opens"], 0)
+        self.assertFalse(report["render_queues"])
+
     def test_ssh_exit_status(self):
         ssh = Mock()
         stream, out, err = Mock(), Mock(), Mock()

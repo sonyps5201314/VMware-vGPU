@@ -2,6 +2,12 @@
 
 原交接的 15 个文件已核对并继承，大图层与 op9 已完成。不再恢复旧补丁。系统默认 Metal 设备和主显示器设备均已在实机上用于绘图。WindowServer 本身的 GPU 合成仍未通过。后文按阶段保留旧记录，旧 UUID、旧命令和旧结论只适用于当时的条件。
 
+## 05:21 的显示事务结果
+
+- `7b5a899` 通过客体 CUA 授权更新为 1.6.0，UUID 17931261-D8E3-3A8D-8290-047957E70712。[第十四个冷快照](evidence/2026-12-14/display-transactions/driver/snapshots.txt)保存 1.5.0。控制器在客体编译两个 Reims 原版头文件及 [264、280 字节事务检查](evidence/2026-12-14/display-transactions/driver/pipe-check.txt)，536 处非零字段均未误判为空操作。
+- [实测](evidence/2026-12-14/display-transactions/analysis.json)来自 `--primary --display-pipe --seconds 52`。主屏、默认和两个端口查询指向 4294968497。WindowServer 203 打开、关联各两次，开始五次，提交五次。kind 5 记录长度和内容类别，kind 6 记录变化掩码的低位与高位。全部五笔 kind 5 值均为 256，表示先前的颜色请求不受支持，提交结构除编号外全零。没有 IOSurface、通知和实际画面提交。没有把拒绝记为已完成。四路上游提交 8,771 次，Apple 原版绘制 104 帧。可用 `scripts/verify_display_transactions.py evidence/2026-12-14/display-transactions` 离线复核。
+- 此时启动会话 259BAD52-033C-44AA-8A56-7BB3A5EA7137、VMX PID 4968，见[撤销与驱动状态](evidence/2026-12-14/display-transactions/after.json)。服务构建目录 `system-service-20261214-051614-634679`。后续需调查类型 0 的 12 次请求及显示表面的真实来源，不能把 VMwareFramebuffer 的显存直接当作项目所有，不能跳过 WindowServer 自身的加载和绘图队列证明。
+
 ## 05:10 的真实 WindowServer 绑定结果
 
 - [第 13 个冷快照](evidence/2026-12-14/display-association/driver/snapshots.txt)保存了主屏 1.4.0 环境。1.5.0 驱动由客体 CUA 批准并重启。重启打断一次 shasum（远端状态 -1），原部署记录保留，后续通过 [resume](evidence/2026-12-14/display-association/driver/resume.json) 核验 CE50A89C-C962-3912-9DD5-2B7F9CA108D4，脚本已修复重启中断处理。新的启动会话与四个驱动状态见[停服后](evidence/2026-12-14/display-association/after.json)。

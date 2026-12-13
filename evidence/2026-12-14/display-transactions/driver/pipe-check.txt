@@ -1,0 +1,3 @@
+xcrun clang++ -arch x86_64 -mmacosx-version-min=26.5 -isysroot "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk" -I../../../reims-vgpu/guest/kext/src -Wall -Wextra -Werror -std=c++17 PipeCheck.cpp -o build/pipe-check
+build/pipe-check
+JK_PIPE sizes=264,280 declined=536

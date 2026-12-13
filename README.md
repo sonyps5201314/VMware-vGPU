@@ -12,7 +12,9 @@
 
 ## 运行系统 Metal 前台服务
 
-目录驱动 1.5.0 在 `--primary` 基础上接受 `--display-pipe`。真实 [WindowServer 两次绑定成功](evidence/2026-12-14/display-association/boot/study.json)。程序会如实报告尚未支持呈现事务。[普通进程校准](evidence/2026-12-14/display-association/unprivileged.json)验证显示绑定的权限限制。该选项未实现桌面合成。对照记录还包括[主屏服务状态](evidence/2026-12-14/display-association/stopped.json)、[四路 8,400 次提交](evidence/2026-12-14/display-association/sessions.json)及[原版应用的 105 帧](evidence/2026-12-14/display-association/verification.json)。
+目录驱动从 1.5.0 起在 `--primary` 基础上接受 `--display-pipe`。真实 [WindowServer 两次绑定成功](evidence/2026-12-14/display-association/boot/study.json)。[普通进程校准](evidence/2026-12-14/display-association/unprivileged.json)验证显示绑定的权限限制。该选项未实现桌面合成。对照记录还包括[主屏服务状态](evidence/2026-12-14/display-association/stopped.json)、[四路 8,400 次提交](evidence/2026-12-14/display-association/sessions.json)及[原版应用的 105 帧](evidence/2026-12-14/display-association/verification.json)。
+
+1.6.0 开始复用 Reims 的事务队列和通知布局，支持创建事务、核对编号及对无任何变化的空事务查询完成状态。[独立启动实测](evidence/2026-12-14/display-transactions/analysis.json)中 WindowServer 开始五笔事务。选择器 7 传入的颜色请求未支持，随后的 280 字节提交除编号外均为零，五笔都未提交新显示表面，也没有完成回执。类型 0 显示表面仍未打开，窗口服务没有绘图队列。可用 `scripts/verify_display_transactions.py evidence/2026-12-14/display-transactions` 核对原始记录。
 
 当前系统设备支持先建资源再取命令队列。运行时可同时持有多个库和管线，顶点和片元函数可以来自不同的库。实测仍为每个设备一个命令队列，每次库消息最多 16 KiB。[两个独立进程](evidence/2026-12-14/multi-library/verified.json)分别从着色器库和托管缓冲开始，在显式请求队列前完成管线配置。生产者通过两个独立管线分别绘制背景和前景，交由另一队列合成。使用 `scripts/tahoe_surface_mix.py --multiple-pipelines --probe-display` 并传入测试机参数可复测。
 

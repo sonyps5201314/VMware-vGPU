@@ -1,0 +1,234 @@
+METAL_IOGPU entry=4294968497 initialized=1
+METAL_DISCOVER entry=4294968497 parent=4294967875 mapped=0
+METAL_FEATURE_PROFILE value=10002
+METAL_FEATURE_PROFILE value=10002
+METAL_FEATURE_PROFILE value=10002
+METAL_PCI entry=4294968497 pci=4294967875 endpoint=4294968492
+METAL_PROVIDER entry=4294968492
+METAL_CAPS version=3 info=3 name_bytes=34 formats=151 families=21 features=3864250907893397508
+METAL_PROFILE sha256=c3c356d4fce44889a8f6fda8a566f111f47df99fd5c9e6005ec9628f91f1a329
+METAL_WINDOW mode=pooled bytes=393216
+METAL_POOLED entry=4294968497 parent=4294967875
+METAL_FEATURE_PROFILE value=10002
+METAL_FEATURE_PROFILE value=10002
+METAL_FEATURE_PROFILE value=10002
+METAL_FEATURE_PROFILE value=10002
+METAL_PIPELINE library_bytes=8292 object=2199023255563 resource=0 threads=0
+METAL_REFLECTION identifier=1
+LAYER_SURFACE id=219 width=512 height=512 format=81 stride=2048 plane=0 tex_usage=4 options=16 mode=1 type=2 fourcc=1111970369 bpe=4 planes=0 bytes=1048576
+LAYER_SURFACE id=220 width=512 height=512 format=81 stride=2048 plane=0 tex_usage=4 options=16 mode=1 type=2 fourcc=1111970369 bpe=4 planes=0 bytes=1048576
+LAYER_TRANSFER index=0 op=9 requests=1 bytes=1048576 elapsed_us=17465
+LAYER_COPY surface=219 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_SURFACE id=27 width=512 height=512 format=81 stride=2048 plane=0 tex_usage=4 options=16 mode=1 type=2 fourcc=1111970369 bpe=4 planes=0 bytes=1048576
+LAYER_TRANSFER index=1 op=9 requests=1 bytes=1048576 elapsed_us=7079
+LAYER_COPY surface=220 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=2 op=9 requests=1 bytes=1048576 elapsed_us=6275
+LAYER_COPY surface=27 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=3 op=9 requests=1 bytes=1048576 elapsed_us=5179
+LAYER_COPY surface=219 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=4 op=9 requests=1 bytes=1048576 elapsed_us=6442
+LAYER_COPY surface=220 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=5 op=9 requests=1 bytes=1048576 elapsed_us=5338
+LAYER_COPY surface=27 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=6 op=9 requests=1 bytes=1048576 elapsed_us=6525
+LAYER_COPY surface=219 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=7 op=9 requests=1 bytes=1048576 elapsed_us=5685
+LAYER_COPY surface=220 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=8 op=9 requests=1 bytes=1048576 elapsed_us=5313
+LAYER_COPY surface=27 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=9 op=9 requests=1 bytes=1048576 elapsed_us=6393
+LAYER_COPY surface=219 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=10 op=9 requests=1 bytes=1048576 elapsed_us=5548
+LAYER_COPY surface=220 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=11 op=9 requests=1 bytes=1048576 elapsed_us=5397
+LAYER_COPY surface=27 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=12 op=9 requests=1 bytes=1048576 elapsed_us=5321
+LAYER_COPY surface=219 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=13 op=9 requests=1 bytes=1048576 elapsed_us=5026
+LAYER_COPY surface=220 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=14 op=9 requests=1 bytes=1048576 elapsed_us=3619
+LAYER_COPY surface=27 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=15 op=9 requests=1 bytes=1048576 elapsed_us=4363
+LAYER_COPY surface=219 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=16 op=9 requests=1 bytes=1048576 elapsed_us=5148
+LAYER_COPY surface=220 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=17 op=9 requests=1 bytes=1048576 elapsed_us=5431
+LAYER_COPY surface=27 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=18 op=9 requests=1 bytes=1048576 elapsed_us=13177
+LAYER_COPY surface=219 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=19 op=9 requests=1 bytes=1048576 elapsed_us=7697
+LAYER_COPY surface=220 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=20 op=9 requests=1 bytes=1048576 elapsed_us=5493
+LAYER_COPY surface=27 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=21 op=9 requests=1 bytes=1048576 elapsed_us=5524
+LAYER_COPY surface=219 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=22 op=9 requests=1 bytes=1048576 elapsed_us=4422
+LAYER_COPY surface=220 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=23 op=9 requests=1 bytes=1048576 elapsed_us=5445
+LAYER_COPY surface=27 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=24 op=9 requests=1 bytes=1048576 elapsed_us=3090
+LAYER_COPY surface=219 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=25 op=9 requests=1 bytes=1048576 elapsed_us=6772
+LAYER_COPY surface=220 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=26 op=9 requests=1 bytes=1048576 elapsed_us=3870
+LAYER_COPY surface=27 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=27 op=9 requests=1 bytes=1048576 elapsed_us=6364
+LAYER_COPY surface=219 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=28 op=9 requests=1 bytes=1048576 elapsed_us=5061
+LAYER_COPY surface=220 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=29 op=9 requests=1 bytes=1048576 elapsed_us=5555
+LAYER_COPY surface=27 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=30 op=9 requests=1 bytes=1048576 elapsed_us=4095
+LAYER_COPY surface=219 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=31 op=9 requests=1 bytes=1048576 elapsed_us=6008
+LAYER_COPY surface=220 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=32 op=9 requests=1 bytes=1048576 elapsed_us=3800
+LAYER_COPY surface=27 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=33 op=9 requests=1 bytes=1048576 elapsed_us=5516
+LAYER_COPY surface=219 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=34 op=9 requests=1 bytes=1048576 elapsed_us=5820
+LAYER_COPY surface=220 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=35 op=9 requests=1 bytes=1048576 elapsed_us=4788
+LAYER_COPY surface=27 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=36 op=9 requests=1 bytes=1048576 elapsed_us=4806
+LAYER_COPY surface=219 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=37 op=9 requests=1 bytes=1048576 elapsed_us=6742
+LAYER_COPY surface=220 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=38 op=9 requests=1 bytes=1048576 elapsed_us=3668
+LAYER_COPY surface=27 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=39 op=9 requests=1 bytes=1048576 elapsed_us=5316
+LAYER_COPY surface=219 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=40 op=9 requests=1 bytes=1048576 elapsed_us=5889
+LAYER_COPY surface=220 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=41 op=9 requests=1 bytes=1048576 elapsed_us=5192
+LAYER_COPY surface=27 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=42 op=9 requests=1 bytes=1048576 elapsed_us=3558
+LAYER_COPY surface=219 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=43 op=9 requests=1 bytes=1048576 elapsed_us=6192
+LAYER_COPY surface=220 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=44 op=9 requests=1 bytes=1048576 elapsed_us=5372
+LAYER_COPY surface=27 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=45 op=9 requests=1 bytes=1048576 elapsed_us=6143
+LAYER_COPY surface=219 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=46 op=9 requests=1 bytes=1048576 elapsed_us=13661
+LAYER_COPY surface=220 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=47 op=9 requests=1 bytes=1048576 elapsed_us=5496
+LAYER_COPY surface=27 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=48 op=9 requests=1 bytes=1048576 elapsed_us=5599
+LAYER_COPY surface=219 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=49 op=9 requests=1 bytes=1048576 elapsed_us=6270
+LAYER_COPY surface=220 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=50 op=9 requests=1 bytes=1048576 elapsed_us=4613
+LAYER_COPY surface=27 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=51 op=9 requests=1 bytes=1048576 elapsed_us=5385
+LAYER_COPY surface=219 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=52 op=9 requests=1 bytes=1048576 elapsed_us=7989
+LAYER_COPY surface=220 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=53 op=9 requests=1 bytes=1048576 elapsed_us=4693
+LAYER_COPY surface=27 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=54 op=9 requests=1 bytes=1048576 elapsed_us=5234
+LAYER_COPY surface=219 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=55 op=9 requests=1 bytes=1048576 elapsed_us=4591
+LAYER_COPY surface=220 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=56 op=9 requests=1 bytes=1048576 elapsed_us=6748
+LAYER_COPY surface=27 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=57 op=9 requests=1 bytes=1048576 elapsed_us=6213
+LAYER_COPY surface=219 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=58 op=9 requests=1 bytes=1048576 elapsed_us=4502
+LAYER_COPY surface=220 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=59 op=9 requests=1 bytes=1048576 elapsed_us=6661
+LAYER_COPY surface=27 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=60 op=9 requests=1 bytes=1048576 elapsed_us=4415
+LAYER_COPY surface=219 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=61 op=9 requests=1 bytes=1048576 elapsed_us=5432
+LAYER_COPY surface=220 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=62 op=9 requests=1 bytes=1048576 elapsed_us=3826
+LAYER_COPY surface=27 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=63 op=9 requests=1 bytes=1048576 elapsed_us=8149
+LAYER_COPY surface=219 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=64 op=9 requests=1 bytes=1048576 elapsed_us=5347
+LAYER_COPY surface=220 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=65 op=9 requests=1 bytes=1048576 elapsed_us=4874
+LAYER_COPY surface=27 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=66 op=9 requests=1 bytes=1048576 elapsed_us=3638
+LAYER_COPY surface=219 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=67 op=9 requests=1 bytes=1048576 elapsed_us=5877
+LAYER_COPY surface=220 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=68 op=9 requests=1 bytes=1048576 elapsed_us=5451
+LAYER_COPY surface=27 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=69 op=9 requests=1 bytes=1048576 elapsed_us=5664
+LAYER_COPY surface=219 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=70 op=9 requests=1 bytes=1048576 elapsed_us=4119
+LAYER_COPY surface=220 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=71 op=9 requests=1 bytes=1048576 elapsed_us=6718
+LAYER_COPY surface=27 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=72 op=9 requests=1 bytes=1048576 elapsed_us=4427
+LAYER_COPY surface=219 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=73 op=9 requests=1 bytes=1048576 elapsed_us=6023
+LAYER_COPY surface=220 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=74 op=9 requests=1 bytes=1048576 elapsed_us=5064
+LAYER_COPY surface=27 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=75 op=9 requests=1 bytes=1048576 elapsed_us=5697
+LAYER_COPY surface=219 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=76 op=9 requests=1 bytes=1048576 elapsed_us=4021
+LAYER_COPY surface=220 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=77 op=9 requests=1 bytes=1048576 elapsed_us=6778
+LAYER_COPY surface=27 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=78 op=9 requests=1 bytes=1048576 elapsed_us=4304
+LAYER_COPY surface=219 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=79 op=9 requests=1 bytes=1048576 elapsed_us=5533
+LAYER_COPY surface=220 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=80 op=9 requests=1 bytes=1048576 elapsed_us=3716
+LAYER_COPY surface=27 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=81 op=9 requests=1 bytes=1048576 elapsed_us=4920
+LAYER_COPY surface=219 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=82 op=9 requests=1 bytes=1048576 elapsed_us=4137
+LAYER_COPY surface=220 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=83 op=9 requests=1 bytes=1048576 elapsed_us=45265
+LAYER_COPY surface=27 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=84 op=9 requests=1 bytes=1048576 elapsed_us=6277
+LAYER_COPY surface=219 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=85 op=9 requests=1 bytes=1048576 elapsed_us=6610
+LAYER_COPY surface=220 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=86 op=9 requests=1 bytes=1048576 elapsed_us=5006
+LAYER_COPY surface=27 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=87 op=9 requests=1 bytes=1048576 elapsed_us=6598
+LAYER_COPY surface=219 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=88 op=9 requests=1 bytes=1048576 elapsed_us=5507
+LAYER_COPY surface=220 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=89 op=9 requests=1 bytes=1048576 elapsed_us=4269
+LAYER_COPY surface=27 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=90 op=9 requests=1 bytes=1048576 elapsed_us=5897
+LAYER_COPY surface=219 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=91 op=9 requests=1 bytes=1048576 elapsed_us=5471
+LAYER_COPY surface=220 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=92 op=9 requests=1 bytes=1048576 elapsed_us=5915
+LAYER_COPY surface=27 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=93 op=9 requests=1 bytes=1048576 elapsed_us=7563
+LAYER_COPY surface=219 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=94 op=9 requests=1 bytes=1048576 elapsed_us=6670
+LAYER_COPY surface=220 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=95 op=9 requests=1 bytes=1048576 elapsed_us=5039
+LAYER_COPY surface=27 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=96 op=9 requests=1 bytes=1048576 elapsed_us=6463
+LAYER_COPY surface=219 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=97 op=9 requests=1 bytes=1048576 elapsed_us=4532
+LAYER_COPY surface=220 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=98 op=9 requests=1 bytes=1048576 elapsed_us=6876
+LAYER_COPY surface=27 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=99 op=9 requests=1 bytes=1048576 elapsed_us=5281
+LAYER_COPY surface=219 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=100 op=9 requests=1 bytes=1048576 elapsed_us=5089
+LAYER_COPY surface=220 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=101 op=9 requests=1 bytes=1048576 elapsed_us=4114
+LAYER_COPY surface=27 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=102 op=9 requests=1 bytes=1048576 elapsed_us=5162
+LAYER_COPY surface=219 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+LAYER_TRANSFER index=103 op=9 requests=1 bytes=1048576 elapsed_us=6266
+LAYER_COPY surface=220 bytes=1048576 sha256=914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388
+METAL_IRQ received=104
+METAL_EXIT_RETAINED queue=1 objects=17
+METAL_SERVICE commands=104 created=18 released=18 upload=96 readback=109051904 bells=104 interrupts=104 submit_bytes=64184 complete_bytes=4992 gpu_ns=10223552
+METAL_BATCH groups=0 commands=0 peak=0
+LAYER_READS blocks=208 bytes=109051904 chunk=524288
+METAL_EXIT_CLOSE commands=104
