@@ -13,6 +13,17 @@ const OUTPUT: u64 = INPUT + 0x20000;
 const END: u64 = INPUT + 0x40000;
 const MAX_BUFFERS: usize = 8;
 const MAX_TEXTURES: usize = 4;
+pub const SURFACE_BYTES: u64 = 16 * 1024 * 1024;
+
+// 大图层回读缓冲独占固定跨度。普通 MTLBuffer 的位置和上限不变。
+pub fn surface_slot(base: u64, length: u64) -> Option<usize> {
+    let offset = base.checked_sub(END)?;
+    (length > LIMIT
+        && length <= SURFACE_BYTES
+        && offset.is_multiple_of(SURFACE_BYTES)
+        && offset / SURFACE_BYTES < MAX_TEXTURES as u64)
+        .then_some((offset / SURFACE_BYTES) as usize)
+}
 
 struct Texture {
     create: RgfxTextureCreate,
@@ -105,7 +116,8 @@ impl Table {
                 self.unique(b.obj_id)?;
                 require(
                     self.buffers.len() < MAX_BUFFERS
-                        && window_range(b.region_offset, b.length)
+                        && (window_range(b.region_offset, b.length)
+                            || (self.live && surface_slot(b.region_offset, b.length).is_some()))
                         && b.options == 0
                         && b.reserved_34 == 0
                         && self.buffers.iter().all(|other| {
@@ -203,21 +215,33 @@ impl Table {
             RgfxTextureCreate::read_from_bytes(data).map_err(|_| Error::other("纹理描述截断"))?;
         self.unique(t.obj_id)?;
         let addr = RGFX_CONTEXT_VA_BASE + 2 * RGFX_CONTEXT_VA_SPAN;
+        let max_side = if self.live { 4096 } else { 128 };
+        require(
+            (1..=max_side).contains(&t.desc.width) && (1..=max_side).contains(&t.desc.height),
+            "纹理尺寸超过当前协议上限",
+        )?;
+        let bytes = u64::from(t.desc.width) * 4 * u64::from(t.desc.height);
+        let pitch = (u64::from(t.desc.width) * 4).next_multiple_of(256);
+        require(
+            pitch * u64::from(t.desc.height) <= SURFACE_BYTES
+                && (addr..=addr + RGFX_CONTEXT_VA_SPAN - bytes).contains(&t.gpu_address),
+            "纹理的回读大小或地址范围无效",
+        )?;
         require(
             t.header.r#type == RGFX_CMD_TEXTURE_CREATE
                 && t.header.size as usize == data.len()
                 && self.textures.len() < MAX_TEXTURES
-                && (1..=128).contains(&t.desc.width)
-                && (1..=128).contains(&t.desc.height)
                 && self.textures.iter().all(|tex| {
+                    let prev = tex.create;
+                    let prev_end = prev.gpu_address
+                        + u64::from(prev.desc.width) * 4 * u64::from(prev.desc.height);
                     tex.create.resource_id != t.resource_id
-                        && tex.create.gpu_address != t.gpu_address
+                        && (prev_end <= t.gpu_address || t.gpu_address + bytes <= prev.gpu_address)
                 })
                 && self.fences.len() == 8
                 && (1..=RGFX_RESOURCE_ID_CHUNK).contains(&t.resource_id)
                 && t.heap_obj_id == 0
                 && t.heap_offset == 0
-                && (addr..=addr + RGFX_CONTEXT_VA_SPAN - LIMIT).contains(&t.gpu_address)
                 && t.gpu_address.is_multiple_of(4096),
             "纹理资源或地址不符",
         )?;
@@ -725,6 +749,44 @@ pub(crate) mod tests {
         }
         t.create_texture(texture.as_bytes())?;
         Ok(t)
+    }
+
+    #[test]
+    fn wide_surface_needs_live_mode_and_nonoverlapping_address() -> Result<()> {
+        let mut table = texture_table()?;
+        let mut second = table.textures[0].create;
+        second.obj_id += 1;
+        second.resource_id += 1;
+        second.desc.width = 1920;
+        second.desc.height = 1080;
+        second.gpu_address += LIMIT;
+        let mut buffer = RgfxBufferOverHostMemory {
+            header: header::<RgfxBufferOverHostMemory>(RGFX_CMD_BUFFER_OVER_HOST_MEMORY, 0),
+            obj_id: QUEUE + 13,
+            region_offset: END,
+            length: 1920 * 1080 * 4,
+            ..Default::default()
+        };
+        assert!(table.create_texture(second.as_bytes()).is_err());
+        assert!(table.create(buffer.as_bytes()).is_err());
+        table.live = true;
+        let mut bad = second;
+        bad.desc.width = 4096;
+        bad.desc.height = 1025;
+        assert!(table.create_texture(bad.as_bytes()).is_err());
+        bad = second;
+        bad.gpu_address -= 4096;
+        assert!(table.create_texture(bad.as_bytes()).is_err());
+        table.create_texture(second.as_bytes())?;
+        buffer.region_offset += 256;
+        assert!(table.create(buffer.as_bytes()).is_err());
+        buffer.region_offset = END + SURFACE_BYTES * 4;
+        assert!(table.create(buffer.as_bytes()).is_err());
+        buffer.region_offset = END + SURFACE_BYTES * 3;
+        table.create(buffer.as_bytes())?;
+        assert!(table.span(buffer.obj_id, 0, buffer.length).is_ok());
+        assert!(table.span(buffer.obj_id, 4, buffer.length).is_err());
+        Ok(())
     }
 
     fn transfers(rect: [u64; 4]) -> Vec<u8> {

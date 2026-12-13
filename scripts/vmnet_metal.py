@@ -95,6 +95,8 @@ def package(
     check_limits=False,
     drawable=False,
     framebuffer_only=False,
+    drawable_size=None,
+    compare_reads=False,
 ):
     from tahoe_ssh import command
 
@@ -136,6 +138,19 @@ def package(
         check(provider and check_limits and not offscreen, "绘制层需要真实图形会话及设备")
         info["TestDrawable"] = True
         info["TestFramebufferOnly"] = framebuffer_only
+    if drawable_size:
+        w, h = drawable_size
+        check(
+            drawable
+            and 128 < w <= 4096
+            and 128 < h <= 4096
+            and ((w * 4 + 255) // 256 * 256) * h <= 16 << 20,
+            "图层大小不在回读范围内",
+        )
+        info.update(TestPixelWidth=w, TestPixelHeight=h)
+    if compare_reads:
+        check(drawable_size and w * h * 4 > 512 * 1024, "对照需要跨块读回")
+        info["TestCompareReads"] = True
     if check_limits:
         check(provider and native_base, "设备限制初始化需要 Apple 设备基类")
         info["TestLimits"] = True

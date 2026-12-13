@@ -120,8 +120,10 @@ void drawPaint(id<MTLRenderCommandEncoder> render, id<MTLRenderPipelineState> pi
                id<MTLBuffer> src, uint8_t value, uint8_t *expected, unsigned width = 128,
                unsigned height = 128, size_t base = 0) {
     const auto rotated = static_cast<uint8_t>((value << 3) | (value >> 5));
-    const unsigned x = width == 128 ? 24 + value % 81 : 8 + value % (width - 16);
-    const unsigned y = height == 128 ? 24 + rotated % 81 : 8 + rotated % (height - 16);
+    const unsigned x = width > 128 ? width/4 + value*width/512 :
+                       width == 128 ? 24 + value % 81 : 8 + value % (width - 16);
+    const unsigned y = height > 128 ? height/4 + rotated*height/512 :
+                       height == 128 ? 24 + rotated % 81 : 8 + rotated % (height - 16);
     const Rect areas[] = {{0, 0, x, y}, {x, 0, width - x, y}, {0, y, x, height - y},
                           {x, y, width - x, height - y}};
     const uint8_t rgba[][4] = {{value, 47, 229, 255}, {196, value, 33, 255}, {55, 199, value, 255},
@@ -161,7 +163,8 @@ void pumpWindow(double seconds) {
     } while (limit.timeIntervalSinceNow > 0);
 }
 
-NSWindow *paintWindow(bool tiles = false, bool metalLayer = false) {
+NSWindow *paintWindow(bool tiles = false, bool metalLayer = false,
+                      unsigned pixelWidth = 0, unsigned pixelHeight = 0) {
     if (!NSApp) {
         [NSApplication sharedApplication];
         [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
@@ -171,9 +174,12 @@ NSWindow *paintWindow(bool tiles = false, bool metalLayer = false) {
     require(screen && screen.frame.size.width >= 256 && screen.frame.size.height >= 256, "图形会话屏幕");
     const NSRect area = screen.visibleFrame;
     require(NSWidth(area) >= 256 && NSHeight(area) >= 256, "可见桌面不足");
-    const CGFloat height = tiles ? 192 : 256;
-    NSRect frame = NSMakeRect(std::floor(NSMinX(area) + (NSWidth(area) - 256) / 10),
-                              std::floor(NSMidY(area) - height / 2), 256, height);
+    const CGFloat scale = screen.backingScaleFactor;
+    const CGFloat width = pixelWidth ? pixelWidth / scale : 256;
+    const CGFloat height = pixelHeight ? pixelHeight / scale : (tiles ? 192 : 256);
+    require(width <= NSWidth(area) && height <= NSHeight(area), "图层超出可见桌面");
+    NSRect frame = NSMakeRect(std::floor(NSMinX(area) + (NSWidth(area) - width) / 10),
+                              std::floor(NSMidY(area) - height / 2), width, height);
     auto *window = [[NSWindow alloc] initWithContentRect:frame styleMask:NSWindowStyleMaskBorderless
                                                  backing:NSBackingStoreBuffered defer:NO];
     window.releasedWhenClosed = NO;
@@ -222,14 +228,18 @@ struct PaintObjects {
 };
 
 uint64_t drawableWork(id<MTLCommandQueue> queue, uint8_t seed) {
-    auto *window = paintWindow(false, true);
+    const unsigned w = [[NSBundle.mainBundle objectForInfoDictionaryKey:@"TestPixelWidth"] unsignedIntValue];
+    const unsigned h = [[NSBundle.mainBundle objectForInfoDictionaryKey:@"TestPixelHeight"] unsignedIntValue];
+    require((!w && !h) || (w > 128 && h > 128 && w <= 4096 && h <= 4096), "图层尺寸无效");
+    auto *window = paintWindow(false, true, w, h);
+    const unsigned width = w ? w : 128, height = h ? h : 128;
     auto *layer = [CAMetalLayer layer];
     auto device = queue.device;
     Counters counts;
     @try {
         layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
         layer.framebufferOnly = [[NSBundle.mainBundle objectForInfoDictionaryKey:@"TestFramebufferOnly"] boolValue];
-        layer.drawableSize = CGSizeMake(128,128);
+        layer.drawableSize = CGSizeMake(width,height);
         layer.maximumDrawableCount = 2;
         layer.allowsNextDrawableTimeout = YES;
         layer.frame = window.contentView.bounds;
@@ -247,12 +257,13 @@ uint64_t drawableWork(id<MTLCommandQueue> queue, uint8_t seed) {
         id<MTLLibrary> library = [device newLibraryWithData:data error:&error];
         require(uniforms && library && !error, "图层渲染的顶点数据或着色器库");
         auto pipeline = makePaint(library);
-        for (unsigned i = 0; i < 6; ++i)
+        const bool compare = [[NSBundle.mainBundle objectForInfoDictionaryKey:@"TestCompareReads"] boolValue];
+        for (unsigned i = 0; i < (compare ? 28u : 6u); ++i)
             @autoreleasepool {
                 id<CAMetalDrawable> drawable = [layer nextDrawable];
                 require(drawable && drawable.layer == layer, "未获取图层绘制对象");
                 auto tex = drawable.texture;
-                require(tex && tex.device == device && tex.width == 128 && tex.height == 128 &&
+                require(tex && tex.device == device && tex.width == width && tex.height == height &&
                         tex.pixelFormat == MTLPixelFormatBGRA8Unorm, "可绘制纹理描述不符");
                 require(tex.framebufferOnly == layer.framebufferOnly, "可绘制纹理使用标志错误");
                 std::fprintf(stderr, "LAYER_DRAWABLE index=%u class=%s texture=%s id=%llu\n", i,
@@ -264,8 +275,8 @@ uint64_t drawableWork(id<MTLCommandQueue> queue, uint8_t seed) {
                 }];
                 auto command = [queue commandBuffer];
                 auto *pass = [MTLRenderPassDescriptor renderPassDescriptor];
-                pass.renderTargetWidth = 128;
-                pass.renderTargetHeight = 128;
+                pass.renderTargetWidth = width;
+                pass.renderTargetHeight = height;
                 pass.renderTargetArrayLength = 1;
                 pass.defaultRasterSampleCount = 1;
                 auto *color = pass.colorAttachments[0];
@@ -274,7 +285,8 @@ uint64_t drawableWork(id<MTLCommandQueue> queue, uint8_t seed) {
                 color.storeAction = MTLStoreActionStore;
                 color.clearColor = MTLClearColorMake(0,0,0,1);
                 auto render = [command renderCommandEncoderWithDescriptor:pass];
-                drawPaint(render, pipeline, uniforms, static_cast<uint8_t>(seed + i*37), nullptr);
+                const unsigned frame = compare ? i/2 : i;
+                drawPaint(render, pipeline, uniforms, static_cast<uint8_t>(seed + frame*37), nullptr, width, height);
                 [render endEncoding];
                 [command presentDrawable:drawable];
                 track(command, &counts, i, nullptr, nullptr, 0, true);
@@ -286,11 +298,13 @@ uint64_t drawableWork(id<MTLCommandQueue> queue, uint8_t seed) {
                         "图层命令回调错误");
                 [CATransaction flush];
                 pumpWindow(.25);
+                if (compare)
+                    continue;
                 const NSRect rect = window.frame;
                 const CGFloat scale = window.backingScaleFactor;
-                std::fprintf(stderr, "LAYER_FRAME index=%u x=%.0f y=%.0f size=%.0f\n", i,
+                std::fprintf(stderr, "LAYER_FRAME index=%u x=%.0f y=%.0f size=%.0f height=%.0f\n", i,
                              (NSMinX(rect)-NSMinX(window.screen.frame))*scale,
-                             (NSMaxY(window.screen.frame)-NSMaxY(rect))*scale,NSWidth(rect)*scale);
+                             (NSMaxY(window.screen.frame)-NSMaxY(rect))*scale,NSWidth(rect)*scale,NSHeight(rect)*scale);
                 std::fflush(stderr);
                 pumpWindow(.95);
             }

@@ -66,6 +66,13 @@ class ProviderLink {
     Descriptor connection;
 
 public:
+    bool supportsWide(uint64_t entry) {
+        const int fd = open(entry);
+        uint8_t enabled = 0;
+        return fd >= 0 && write(fd, "JKWIDE\n", 7) == 7 &&
+               read(fd, &enabled, 1) == 1 && enabled == 2;
+    }
+
     bool inspect(uint64_t entry, void *profile, size_t length, bool &pooled) {
         const int fd = open(entry);
         uint8_t mode = 0;

@@ -4,6 +4,7 @@
 class Multiplex {
     static constexpr unsigned limit = 4;
     static constexpr uint32_t cancelOp = UINT32_MAX;
+    static constexpr uint32_t chunk = 512 * 1024;
     static constexpr unsigned stride = JK_WINDOW_SIZE / limit;
     static constexpr unsigned usable = stride - 16;
     static_assert(usable >= 65548 + 8 + 12);
@@ -18,6 +19,7 @@ class Multiplex {
         uint8_t seed = 0;
         uint32_t next = 0;
         uint32_t pending = 0;
+        uint32_t remaining = 0;
         uint32_t overlapping = 0;
         uint32_t afterCancel = 0;
         uint64_t up = 15, down = 1 + sizeof(jk::Profile);
@@ -108,6 +110,11 @@ class Multiplex {
                 ++channel.queries;
             return true;
         }
+        if (!std::memcmp(request, "JKWIDE\n", 7)) {
+            const uint8_t enabled = live ? 2 : 0;
+            sendAll(fd, &enabled, 1);
+            return true;
+        }
         if (std::memcmp(request, "JKMUX1\n", 7))
             return true;
         unsigned i = live ? 0 : started;
@@ -157,13 +164,24 @@ class Multiplex {
         if (lane.pending || lane.next >= (live ? UINT32_MAX : 8193u))
             return false;
         if (!receive(lane.peer.fd(), &h, sizeof(h)) ||
-            !h.allowed() || h.length > usable - sizeof(Frame) - sizeof(h))
+            (!h.allowed() && !(live && h.op == 9 && h.length == 16)) ||
+            h.length > usable - sizeof(Frame) - sizeof(h))
             return cancel(i);
         const Frame f{lane.token, lane.next, static_cast<uint32_t>(sizeof(h) + h.length)};
         std::memcpy(buffer, &f, sizeof(f));
         std::memcpy(buffer + sizeof(f), &h, sizeof(h));
         if (!receive(lane.peer.fd(), buffer + sizeof(f) + sizeof(h), h.length))
             return cancel(i);
+        if (h.op == 9) {
+            const auto *data = buffer + sizeof(f) + sizeof(h);
+            uint32_t offset = 0, bytes = 0;
+            std::memcpy(&offset, data + 8, 4);
+            std::memcpy(&bytes, data + 12, 4);
+            if (offset || bytes <= 65536 || bytes > 16 * 1024 * 1024 ||
+                UINT32_MAX - lane.next <= (bytes + chunk - 1) / chunk)
+                return cancel(i);
+            lane.remaining = bytes;
+        }
         if (!sendAll(host, buffer, sizeof(f) + f.length))
             return false;
         lane.up += f.length;
@@ -199,7 +217,9 @@ class Multiplex {
             !inFlight || (f.length == 0) != (lane.pending == cancelOp))
             return false;
         auto *buffer = base(i);
-        bool writable = true;
+        if (lane.pending == 9 && f.length != std::min(chunk, lane.remaining))
+            return false;
+        bool writable = lane.peer.fd() >= 0;
         for (uint32_t left = f.length; left;) {
             const auto n = std::min(usable, left);
             if (!receive(host, buffer, n) ||
@@ -212,6 +232,14 @@ class Multiplex {
         lane.down += f.length;
         lane.staged += f.length;
         ++lane.next;
+        // 一次图层请求可以连续返回多帧。每帧后回到 poll，让其他队列也能推进。
+        if (lane.pending == 9) {
+            lane.remaining -= f.length;
+            if (!writable)
+                lane.peer.reset();
+            if (lane.remaining)
+                return true;
+        }
         --inFlight;
         if (lane.pending == 6 || lane.pending == cancelOp) {
             lane.peer.reset();

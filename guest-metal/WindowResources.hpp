@@ -15,6 +15,7 @@ class WindowResources {
     std::array<Binding, 8> buffers{};
     std::array<uint64_t, 4> textures{};
     mutable std::mutex lock;
+    const bool wide;
 
     static bool overlaps(uint64_t offset, uint64_t size, const Binding &b) {
         return b.id && offset < b.offset + b.size && b.offset < offset + size;
@@ -23,6 +24,30 @@ class WindowResources {
 public:
     static constexpr uint64_t alignment = 256;
     static constexpr uint64_t limit = 65536;
+    static constexpr uint64_t surfaceBytes = 16 * 1024 * 1024;
+    static constexpr uint64_t surfaceCount = 4;
+    static constexpr uint64_t privateBytes = JK_WINDOW_SIZE + surfaceBytes * surfaceCount;
+
+    explicit WindowResources(bool privateSpace = false) : wide(privateSpace) {}
+
+    uint64_t surfaceOffset(uint64_t size) const {
+        if (!wide || size <= limit || size > surfaceBytes)
+            return 0;
+        std::lock_guard<std::mutex> guard(lock);
+        bool free = false;
+        for (const auto &b : buffers)
+            free |= !b.id;
+        if (!free)
+            return 0;
+        for (uint64_t pos = JK_WINDOW_SIZE; pos < privateBytes; pos += surfaceBytes) {
+            bool used = false;
+            for (const auto &b : buffers)
+                used |= overlaps(pos, size, b);
+            if (!used)
+                return pos;
+        }
+        return 0;
+    }
 
     // 对齐后的最早可用区间。提交和完成环不参与分配。
     uint64_t fit(uint64_t size) const {
@@ -80,11 +105,16 @@ public:
             if (length != sizeof(msg))
                 return false;
             std::memcpy(&msg, data, sizeof(msg));
-            if (!msg.obj_id || !msg.length || msg.length > limit ||
-                msg.region_offset < base + JK_UPLOAD || msg.region_offset % alignment ||
-                msg.region_offset > base + JK_WINDOW_SIZE - msg.length)
+            if (!msg.obj_id || !msg.length || msg.region_offset < base + JK_UPLOAD ||
+                msg.region_offset % alignment)
                 return false;
             const auto offset = msg.region_offset - base;
+            const bool regular = msg.length <= limit && offset <= JK_WINDOW_SIZE - msg.length;
+            const bool surface = wide && msg.length > limit && msg.length <= surfaceBytes &&
+                offset >= JK_WINDOW_SIZE && offset < privateBytes &&
+                (offset - JK_WINDOW_SIZE) % surfaceBytes == 0;
+            if (!regular && !surface)
+                return false;
             for (const auto &b : buffers)
                 if (b.id == msg.obj_id || overlaps(offset, msg.length, b))
                     return false;

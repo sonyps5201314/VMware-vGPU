@@ -232,9 +232,50 @@ bool serve(int host, uint64_t entry, unsigned index) {
 }
 
 #include "Multiplex.hpp"
+
+// 第一次只读首块就关闭，第二次在同一槽位重新创建对象并读完短尾块。
+bool drainProbe(uint64_t entry, bool abandon) {
+    jk::ProviderLink link;
+    uint8_t seed = 0, ack = 0;
+    jk::Profile profile{};
+    const Header info{7, 0}, create{1, sizeof(RgfxBufferOverHostMemory)}, readback{9, 16};
+    const int fd = link.open(entry);
+    if (fd < 0 || !jk::localChannel(fd, 5000) || !sendAll(fd, "JKMUX1\n", 7) ||
+        !receive(fd, &seed, 1) || !sendAll(fd, &info, sizeof(info)) ||
+        !receive(fd, &profile, sizeof(profile)) || !profile.valid())
+        return false;
+    RgfxBufferOverHostMemory buffer{};
+    buffer.header.type = RGFX_CMD_BUFFER_OVER_HOST_MEMORY;
+    buffer.header.size = sizeof(buffer);
+    buffer.obj_id = (uint64_t(2) << RGFX_CONTEXT_OBJ_ID_SHIFT) + 2;
+    buffer.region_offset = RGFX_CONTEXT_ALLOCATIONS_OFFSET + JK_WINDOW_SIZE;
+    buffer.length = abandon ? 8294400 : 2069760;
+    const uint32_t range[] = {0, static_cast<uint32_t>(buffer.length)};
+    if (!sendAll(fd, &create, sizeof(create)) || !sendAll(fd, &buffer, sizeof(buffer)) ||
+        !receive(fd, &ack, 1) || ack != 1 || !sendAll(fd, &readback, sizeof(readback)) ||
+        !sendAll(fd, &buffer.obj_id, 8) || !sendAll(fd, range, sizeof(range)))
+        return false;
+    std::vector<uint8_t> bytes(abandon ? 524288 : buffer.length);
+    if (!receive(fd, bytes.data(), bytes.size()) ||
+        std::any_of(bytes.begin(), bytes.end(), [](uint8_t b) { return b != 0; }))
+        return false;
+    if (!abandon) {
+        const Header release{2, 8}, end{6, 0};
+        char pass[9];
+        if (!sendAll(fd, &release, sizeof(release)) || !sendAll(fd, &buffer.obj_id, 8) ||
+            !receive(fd, &ack, 1) || ack != 2 || !sendAll(fd, &end, sizeof(end)) ||
+            !receive(fd, pass, sizeof(pass)) || std::memcmp(pass, "RGFXPASS\n", sizeof(pass)))
+            return false;
+    }
+    std::printf("DRAIN_PROBE client=%d seed=%u requested=%llu received=%zu\n",
+                getpid(), seed, static_cast<unsigned long long>(buffer.length), bytes.size());
+    return true;
+}
 }
 
 int main(int argc, char **argv) {
+    if (argc == 2 && (!std::strcmp(argv[1], "--drop-read") || !std::strcmp(argv[1], "--reuse-read")))
+        return drainProbe(deviceID(), !std::strcmp(argv[1], "--drop-read")) ? 0 : 7;
     const bool live = argc == 5 && !std::strcmp(argv[4], "--live");
     const bool multiplex = argc == 5 && !std::strcmp(argv[4], "--mux");
     if (argc != 4 && !multiplex && !live)

@@ -135,7 +135,7 @@ fn u32_at(bytes: &[u8]) -> u32 {
     u32::from_le_bytes(bytes[..4].try_into().unwrap())
 }
 
-fn read_request(conn: &mut impl Read, size: usize) -> io::Result<(Vec<u8>, bool)> {
+fn read_request(conn: &mut impl Read, size: usize, live: bool) -> io::Result<(Vec<u8>, bool)> {
     if size == 0 {
         return Ok((Vec::new(), true));
     }
@@ -145,7 +145,9 @@ fn read_request(conn: &mut impl Read, size: usize) -> io::Result<(Vec<u8>, bool)
     let mut body = vec![0; size];
     conn.read_exact(&mut body)?;
     let op = u32_at(&body);
-    if !matches!(op, 1..=6 | 8) || u32_at(&body[4..]) as usize != size - 8 || (op == 6 && size != 8)
+    if !(matches!(op, 1..=6 | 8) || (live && op == 9 && size == 24))
+        || u32_at(&body[4..]) as usize != size - 8
+        || (op == 6 && size != 8)
     {
         return Err(io::Error::other("并行队列请求头异常"));
     }
@@ -167,7 +169,7 @@ fn dispatch(conn: &mut impl Read, lanes: &mut [Lane]) -> io::Result<()> {
         if lane.closed || lane.next != seq || seq >= 8193 {
             return Err(io::Error::other("并行队列序号错误或已经关闭"));
         }
-        let (body, ending) = read_request(conn, size)?;
+        let (body, ending) = read_request(conn, size, false)?;
         lane.sender.try_send(body).map_err(io::Error::other)?;
         lane.next += 1;
         if ending {

@@ -248,7 +248,14 @@ def backend(g, cfg, root, node, folder, state):
                 ready["entry"] == node["entry"] and len(owners(g.ssh)) == 1, "后端窗口没有正确建立"
             )
             state.update(ready=ready, windows_pid=proc.pid)
-            yield
+
+            def next_event(tag):
+                event = err.readline().encode()
+                log.write(event)
+                log.flush()
+                return fields(event, tag)
+
+            yield next_event
             src.write(b"Q")
             src.flush()
             log.write(err.read())

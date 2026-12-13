@@ -473,7 +473,7 @@ def provider_sessions(ssh, sftp, cfg, root, app, folder, node, seed, count):
     }
 
 
-def exercise(ssh, cfg, count, *, parallel=False):
+def exercise(ssh, cfg, count, *, parallel=False, parallel_sessions=None):
     folder = CACHE / datetime.now().strftime("tahoe-provider-%Y%m%d-%H%M%S-%f")
     folder.mkdir()
     print(folder, flush=True)
@@ -488,6 +488,7 @@ def exercise(ssh, cfg, count, *, parallel=False):
         ).strip(),
         "guest": guest_info(ssh),
         "boot_session": guest.boot(),
+        "window_server": guest.read("/usr/bin/pgrep", "-x", "WindowServer"),
         "node": node,
         "vmx_pids": cfg["vmx_pids"],
         "reims_revision": REV,
@@ -541,7 +542,15 @@ def exercise(ssh, cfg, count, *, parallel=False):
                 from tahoe_multiplex import verify_parallel
 
                 report["parallel"] = verify_parallel(
-                    ssh, sftp, cfg, exe, binaries, folder / "parallel", node, reference, count
+                    ssh,
+                    sftp,
+                    cfg,
+                    exe,
+                    binaries,
+                    folder / "parallel",
+                    node,
+                    reference,
+                    parallel_sessions or count,
                 )
             report["after"] = inventory(ssh, root)
             report["closed"] = offline(ssh, root, node["entry"], folder / "closed.log")
@@ -551,7 +560,9 @@ def exercise(ssh, cfg, count, *, parallel=False):
                 "应用私有测试期间系统设备枚举改变",
             )
             check(
-                guest.boot() == report["boot_session"] and guest.registry("JKVgpuMetal") == node,
+                guest.boot() == report["boot_session"]
+                and guest.registry("JKVgpuMetal") == node
+                and guest.read("/usr/bin/pgrep", "-x", "WindowServer") == report["window_server"],
                 "启动会话或加速器发生变化",
             )
         finally:
@@ -573,9 +584,25 @@ if __name__ == "__main__":
         "--parallel", action="store_true", help="追加并行绘制以及每个种子的逐条对照"
     )
     parser.add_argument(
-        "--sessions", type=int, choices=range(2, 5), default=2, help="连续绘制的独立应用数"
+        "--sessions",
+        type=int,
+        choices=range(2, 5),
+        default=2,
+        help="连续绘制的独立应用数",
+    )
+    parser.add_argument(
+        "--parallel-sessions",
+        type=int,
+        choices=range(2, 5),
+        help="独立指定并行应用数量",
     )
     options = parser.parse_args()
     config = preflight(require_media=False)
     with session(config, options.user, options.host_key) as client:
-        exercise(client, config, options.sessions, parallel=options.parallel)
+        exercise(
+            client,
+            config,
+            options.sessions,
+            parallel=options.parallel or bool(options.parallel_sessions),
+            parallel_sessions=options.parallel_sessions,
+        )

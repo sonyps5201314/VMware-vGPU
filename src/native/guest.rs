@@ -4,6 +4,7 @@ use std::io::{Read, Write};
 mod buffers;
 #[path = "../../guest-wire/metal.rs"]
 mod metal_wire;
+pub use metal_wire::SURFACE_BYTES;
 mod queues;
 #[path = "../../guest-wire/region.rs"]
 mod region;

@@ -9,6 +9,7 @@ use std::{
     thread,
     time::Duration,
 };
+use vmware_vgpu::native::{READ_CHUNK, SURFACE_BYTES};
 
 const PROFILE: usize = 11688;
 const STEP: u32 = 4;
@@ -134,6 +135,20 @@ impl Lane {
         if token != self.token || seq != self.next || seq == u32::MAX {
             return Err(io::Error::other("持续队列编号过期或序号不连续"));
         }
+        let frames = if packet.len() == 24 && u32_at(&packet) == 9 {
+            let len = u32_at(&packet[20..]);
+            if u32_at(&packet[16..]) != 0 || !(65537..=SURFACE_BYTES as u32).contains(&len) {
+                return Err(io::Error::other("批量回读的起点或长度无效"));
+            }
+            len.div_ceil(READ_CHUNK as u32)
+        } else {
+            1
+        };
+        let next = self
+            .next
+            .checked_add(frames)
+            .filter(|&after| end || after < u32::MAX)
+            .ok_or_else(|| io::Error::other("回读帧序号溢出"))?;
         if self.input.is_none() {
             let (tx, input) = mpsc::sync_channel(1);
             self.jobs
@@ -158,7 +173,7 @@ impl Lane {
             .unwrap()
             .try_send(packet)
             .map_err(io::Error::other)?;
-        self.next += 1;
+        self.next = next;
         if end {
             self.input.take();
             let hash = self
@@ -211,7 +226,7 @@ fn dispatch(
         let lane = lanes
             .get_mut(index)
             .ok_or_else(|| io::Error::other("槽位超出范围"))?;
-        let (packet, end) = read_request(conn, size)?;
+        let (packet, end) = read_request(conn, size, true)?;
         lane.accept(token, seq, packet, end)?;
         sessions += u64::from(end);
     }
@@ -276,6 +291,69 @@ pub fn run(seed: u8, mut args: impl Iterator<Item = String>) -> Result<(), Box<d
 mod tests {
     use super::*;
     const END: &[u8] = b"\x06\0\0\0\0\0\0\0";
+
+    fn read_layer(offset: u32, bytes: u32) -> Vec<u8> {
+        [9, 16, 70, 0, offset, bytes]
+            .into_iter()
+            .flat_map(u32::to_le_bytes)
+            .collect()
+    }
+
+    #[test]
+    fn only_live_full_layer_requests_can_reserve_reply_sequences() {
+        let data = read_layer(0, 8294400);
+        assert!(read_request(&mut &data[..], 24, false).is_err());
+        for size in [23, 25] {
+            let mut bad = data.clone();
+            bad.resize(size, 0);
+            bad[4] = (size - 8) as u8;
+            assert!(read_request(&mut &bad[..], size, true).is_err());
+        }
+        let mut bad = data.clone();
+        bad[4] = 15;
+        assert!(read_request(&mut &bad[..], 24, true).is_err());
+        let (tx, rx) = mpsc::sync_channel(1);
+        let mut lane = Lane::new(1, tx);
+        for (offset, bytes) in [
+            (1, 8294400),
+            (0, 0),
+            (0, 65536),
+            (0, 16777217),
+            (0, u32::MAX),
+        ] {
+            assert!(lane.accept(1, 2, read_layer(offset, bytes), false).is_err());
+        }
+        for seq in [u32::MAX - 16, u32::MAX - 15, u32::MAX] {
+            lane.next = seq;
+            assert!(lane.accept(1, seq, data.clone(), false).is_err());
+        }
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn cancel_after_last_block_then_reuse_same_lane() {
+        for (bytes, frames) in [
+            (65537, 1),
+            (524288, 1),
+            (524289, 2),
+            (2069760, 4),
+            (8294400, 16),
+            (16777216, 32),
+        ] {
+            let (tx, rx) = mpsc::sync_channel(1);
+            let mut lane = Lane::new(1, tx);
+            let data = read_layer(0, bytes);
+            lane.accept(1, 2, data.clone(), false).unwrap();
+            let job = rx.try_recv().unwrap();
+            assert_eq!(job.input.try_recv().unwrap(), data);
+            assert!(lane.accept(1, 1 + frames, Vec::new(), true).is_err());
+            lane.accept(1, 2 + frames, Vec::new(), true).unwrap();
+            assert!(job.input.try_recv().unwrap().is_empty());
+            assert!(lane.accept(1, 2, END.to_vec(), true).is_err());
+            lane.accept(5, 2, END.to_vec(), true).unwrap();
+            assert_eq!(rx.try_recv().unwrap().token, 5);
+        }
+    }
 
     fn packet(token: u32, seq: u32, body: &[u8]) -> Vec<u8> {
         [

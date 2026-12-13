@@ -2,12 +2,23 @@ use super::*;
 mod batch;
 
 const SLOTS: usize = 8;
+const SURFACES: usize = 4;
 const START: u64 = RGFX_CONTEXT_ALLOCATIONS_OFFSET + 0x100000;
+const LARGE_START: u64 = START + SLOTS as u64 * SIZE as u64;
+
+fn slot_start(index: usize) -> u64 {
+    if index < SLOTS {
+        START + index as u64 * SIZE as u64
+    } else {
+        LARGE_START + (index - SLOTS) as u64 * metal_wire::SURFACE_BYTES
+    }
+}
 
 #[derive(Default)]
 struct Pool {
-    slots: [Option<(u64, u64)>; SLOTS],
+    slots: [Option<(u64, u64)>; SLOTS + SURFACES],
     granted: usize,
+    surface_grants: [bool; SURFACES],
     serial: u64,
 }
 
@@ -19,8 +30,7 @@ impl Pool {
         if len == 0 || len > SIZE as u64 {
             return Err("缓冲区长度无效".into());
         }
-        let lane = self
-            .slots
+        let lane = self.slots[..SLOTS]
             .iter()
             .position(Option::is_none)
             .ok_or("本连接的缓冲区已用完")?;
@@ -29,7 +39,20 @@ impl Pool {
         self.slots[lane] = Some((id, len));
         let fresh = lane >= self.granted;
         self.granted = self.granted.max(lane + 1);
-        Ok((id, START + lane as u64 * SIZE as u64, fresh))
+        Ok((id, slot_start(lane), fresh))
+    }
+    fn allocate_surface(&mut self, slot: usize, id: u64, len: u64) -> Result<(u64, u64, bool)> {
+        if slot >= SURFACES
+            || len <= SIZE as u64
+            || len > metal_wire::SURFACE_BYTES
+            || self.slots[SLOTS + slot].is_some()
+        {
+            return Err("回读槽位或尺寸无效".into());
+        }
+        self.slots[SLOTS + slot] = Some((id, len));
+        self.serial += 1;
+        let fresh = !std::mem::replace(&mut self.surface_grants[slot], true);
+        Ok((id, slot_start(SLOTS + slot), fresh))
     }
     fn position(&self, id: u64) -> Result<usize> {
         self.slots
@@ -48,8 +71,21 @@ impl Pool {
         if n == 0 || pos.checked_add(n).is_none_or(|end| end > len) {
             return Err("请求超过缓冲区范围".into());
         }
-        Ok(START as usize + i * SIZE + pos as usize)
+        Ok(slot_start(i) as usize + pos as usize)
     }
+    fn layer_range(&self, live: bool, id: u64, pos: u32, n: usize) -> Result<usize> {
+        let i = self.position(id)?;
+        if !live || i < SLOTS || pos != 0 || self.slots[i] != Some((id, n as u64)) {
+            return Err("分块读回只接受完整的活动图层缓冲".into());
+        }
+        Ok(slot_start(i) as usize)
+    }
+}
+
+fn read_blocks(n: usize) -> impl Iterator<Item = (usize, usize)> {
+    (0..n)
+        .step_by(READ_CHUNK)
+        .map(move |start| (start, (n - start).min(READ_CHUNK)))
 }
 
 fn header(data: &[u8], tag: u16, n: u32) -> Result<&[u8]> {
@@ -165,18 +201,30 @@ impl Native {
     }
 
     fn register_buffer(&mut self, id: u64, offset: u64, length: u64, fresh: bool) -> Result<()> {
+        let capacity = if offset >= LARGE_START {
+            metal_wire::SURFACE_BYTES
+        } else {
+            SIZE as u64
+        };
+        if length > capacity
+            || offset
+                .checked_add(capacity)
+                .is_none_or(|end| end > self.region_bytes)
+        {
+            return Err("缓冲槽超出设备内存".into());
+        }
         if fresh {
             let grant = RgfxBlockGrant {
                 context: 2,
                 offset,
-                size: SIZE as u64,
+                size: capacity,
                 ..Default::default()
             };
             self.control_post(RGFX_CMD_BLOCK_GRANT, &grant.as_bytes()[16..])?;
         }
-        // 所有槽都位于 Native::open 检查过的区域。归还必须在完成后，重新分配前清空整槽。
+        // 已核对整槽范围。每次只向设备注册并清零本次使用的区间。
         unsafe {
-            ptr::write_bytes(self.base.add(offset as usize), 0, SIZE);
+            ptr::write_bytes(self.base.add(offset as usize), 0, length as usize);
         }
         let b = RgfxBufferOverHostMemory {
             obj_id: id,
@@ -328,7 +376,13 @@ impl Native {
                 }
                 (1, 24 | 56) if metal => {
                     if let Some(b) = objects.create(&data)? {
-                        let (id, offset, fresh) = pool.allocate_named(b.length, Some(b.obj_id))?;
+                        let (id, offset, fresh) = if let Some(slot) =
+                            metal_wire::surface_slot(b.region_offset, b.length)
+                        {
+                            pool.allocate_surface(slot, b.obj_id, b.length)?
+                        } else {
+                            pool.allocate_named(b.length, Some(b.obj_id))?
+                        };
                         self.register_buffer(id, offset, b.length, fresh)?;
                     } else {
                         self.control_post(RGFX_CMD_FENCE_CREATE, &data[16..])?;
@@ -348,7 +402,7 @@ impl Native {
                     self.control_post(RGFX_CMD_OBJECT_DESTROY, &drop.as_bytes()[16..])?;
                     out.write_all(&[2])?;
                 }
-                (3, 13..) | (4, 16) => {
+                (3, 13..) | (4, 16) | (9, 16) => {
                     let id = u64::from_le_bytes(data[..8].try_into()?);
                     let pos = u32::from_le_bytes(data[8..12].try_into()?);
                     let n = if op == 3 {
@@ -356,7 +410,15 @@ impl Native {
                     } else {
                         u32::from_le_bytes(data[12..].try_into()?) as usize
                     };
-                    let at = pool.range(id, u64::from(pos), n as u64)?;
+                    let at = if op == 9 {
+                        pool.layer_range(live, id, pos, n)?
+                    } else {
+                        let limit = if live && op == 4 { READ_CHUNK } else { SIZE };
+                        if n > limit {
+                            return Err("单次缓冲传输过大".into());
+                        }
+                        pool.range(id, u64::from(pos), n as u64)?
+                    };
                     // 当前连接只在没有在途命令时读写设备共享区，地址由本地槽表解析。
                     if op == 3 {
                         unsafe {
@@ -365,12 +427,21 @@ impl Native {
                         uploaded += n;
                         out.write_all(&[3])?;
                     } else {
-                        let mut readback = vec![0u8; n];
-                        unsafe {
-                            ptr::copy_nonoverlapping(self.base.add(at), readback.as_mut_ptr(), n)
+                        let mut readback = vec![0u8; n.min(READ_CHUNK)];
+                        for (start, bytes) in read_blocks(n) {
+                            unsafe {
+                                ptr::copy_nonoverlapping(
+                                    self.base.add(at + start),
+                                    readback.as_mut_ptr(),
+                                    bytes,
+                                )
+                            }
+                            out.write_all(&readback[..bytes])?;
+                            if start + bytes < n {
+                                out.flush()?;
+                            }
                         }
                         downloaded += n;
-                        out.write_all(&readback)?;
                     }
                 }
                 (5, 104 | 112) if !metal => {
@@ -385,10 +456,10 @@ impl Native {
                     let packet = objects.decode(ring.seq + 1, &data)?;
                     let id = packet.id;
                     for span in packet.src.iter().chain(packet.dst.iter()) {
-                        if !metal_wire::window_range(
-                            span.base,
-                            u64::from(span.offset) + u64::from(span.len),
-                        ) {
+                        let extent = u64::from(span.offset) + u64::from(span.len);
+                        if !(metal_wire::window_range(span.base, extent)
+                            || (live && metal_wire::surface_slot(span.base, extent).is_some()))
+                        {
                             return Err("客体缓冲区位置无效".into());
                         }
                         pool.range(span.id, u64::from(span.offset), u64::from(span.len))?;
@@ -443,6 +514,64 @@ impl Native {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn complete_layer_only_and_exact_short_tail() -> Result<()> {
+        let mut pool = Pool::default();
+        let (normal, _, _) = pool.allocate(65536)?;
+        assert!(pool.layer_range(true, normal, 0, 65536).is_err());
+        for (n, blocks, last) in [
+            (8294400, 16, 430080),
+            (2069760, 4, 496896),
+            (524288, 1, 524288),
+            (524289, 2, 1),
+        ] {
+            let (id, base, _) = pool.allocate_surface(2, 70, n as u64)?;
+            assert_eq!(pool.layer_range(true, id, 0, n)?, base as usize);
+            assert!(pool.layer_range(false, id, 0, n).is_err());
+            assert!(pool.layer_range(true, id, 1, n - 1).is_err());
+            assert!(pool.layer_range(true, id, 0, n + 1).is_err());
+            assert!(pool.layer_range(true, id, 0, n - 1).is_err());
+            let ranges: Vec<_> = read_blocks(n).collect();
+            assert_eq!(ranges.len(), blocks);
+            assert_eq!(ranges.last(), Some(&(n - last, last)));
+            assert_eq!(ranges.iter().map(|(_, size)| size).sum::<usize>(), n);
+            pool.release(id)?;
+            assert!(pool.layer_range(true, id, 0, n).is_err());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn wide_readback_slots_are_distinct_and_reusable() -> Result<()> {
+        let mut pool = Pool::default();
+        let n = 1920 * 1080 * 4;
+        assert!(pool.allocate(n).is_err());
+        assert!(pool.allocate_surface(SURFACES, 70, n).is_err());
+        assert!(
+            pool.allocate_surface(0, 70, metal_wire::SURFACE_BYTES + 1)
+                .is_err()
+        );
+        for i in 0..SURFACES {
+            let (id, base, fresh) = pool.allocate_surface(i, 70 + i as u64, n)?;
+            assert!(fresh);
+            assert_eq!(base, LARGE_START + i as u64 * metal_wire::SURFACE_BYTES);
+            assert_eq!(
+                pool.range(id, n - 430080, 430080)?,
+                (base + n - 430080) as usize
+            );
+            assert!(pool.range(id, n - 430080, 430081).is_err());
+            assert!(pool.allocate_surface(i, 85, n).is_err());
+        }
+        pool.release(70)?;
+        let (_, base, fresh) = pool.allocate_surface(0, 85, 2069760)?;
+        assert_eq!(base, LARGE_START);
+        assert!(!fresh);
+        assert!(pool.range(70, 0, 4).is_err());
+        assert!(pool.range(85, 2069760, 4).is_err());
+        assert!(pool.range(71, 0, n).is_ok());
+        Ok(())
+    }
 
     #[test]
     fn validate_copy_and_fill_against_live_ranges() -> Result<()> {

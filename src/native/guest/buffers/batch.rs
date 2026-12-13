@@ -101,7 +101,11 @@ pub(super) fn plan<'a>(
         };
         let target = if let Some(dst) = packet.dst {
             let (op, query) = record(&mut bytes)?;
-            if op != 4 || query.len() != 16 || query[12..] != dst.len.to_le_bytes() {
+            if op != 4
+                || query.len() != 16
+                || dst.len as usize > SIZE
+                || query[12..] != dst.len.to_le_bytes()
+            {
                 return Err("批次回读范围不符".into());
             }
             Some(range(pool, &dst, query)?)

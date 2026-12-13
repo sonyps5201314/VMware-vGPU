@@ -258,8 +258,20 @@ struct Context {
     }
 };
 
-struct alignas(64) PrivateRings {
-    uint8_t bytes[JK_WINDOW_SIZE]{};
+struct PrivateRings {
+    uint8_t *bytes = nullptr;
+    PrivateRings() {
+        void *data = mmap(nullptr, jk::WindowResources::privateBytes, PROT_READ | PROT_WRITE,
+                          MAP_ANON | MAP_PRIVATE, -1, 0);
+        if (data != MAP_FAILED)
+            bytes = static_cast<uint8_t *>(data);
+    }
+    ~PrivateRings() {
+        if (bytes)
+            munmap(bytes, jk::WindowResources::privateBytes);
+    }
+    PrivateRings(const PrivateRings &) = delete;
+    PrivateRings &operator=(const PrivateRings &) = delete;
 };
 
 struct Discovery {
@@ -300,7 +312,10 @@ struct RemoteSession {
         const int socket = local ? provider.open(entry) : network.acceptHost(address, host);
         if (socket < 0)
             return false;
-        transport = std::make_unique<jk::WindowTransport>(window, socket, socket);
+        const bool compare = [NSBundle.mainBundle.bundleIdentifier isEqualToString:@"local.jk.PortTest"] &&
+                             [[NSBundle.mainBundle objectForInfoDictionaryKey:@"TestCompareReads"] boolValue];
+        transport = std::make_unique<jk::WindowTransport>(window, socket, socket, true,
+                                                         discovery && discovery->pooled, compare);
         connection.local = notifications.local = transport.get();
         Profile profile{};
         seed = transport->start(&profile, sizeof(profile), discovery && discovery->pooled);
@@ -713,6 +728,21 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
 }
 
 #if JK_IOGPU_BASE
+- (id<MTLBuffer>)newLayerReadback:(NSUInteger)length {
+    if (length <= capacity)
+        return [self newBufferWithLength:length options:MTLResourceStorageModeShared];
+    if (!_rings || !_ctx || _ctx->window != _rings->bytes)
+        return nil;
+    const auto offset = _ctx->connection.resources().surfaceOffset(length);
+    if (!offset)
+        return nil;
+    std::memset(_rings->bytes + offset, 0, length);
+    return [RgfxBuffer bufferOverHostMemoryWithContents:_rings->bytes + offset
+                                          regionOffset:Context::base + offset length:length
+                                               options:MTLResourceStorageModeShared
+                                           deallocator:nil device:self serializer:&_ctx->serializer];
+}
+
 - (id<MTLTexture>)newTextureWithDescriptor:(MTLTextureDescriptor *)desc
                                 iosurface:(IOSurfaceRef)surface plane:(NSUInteger)plane {
     if (!_queue || !surface || !desc || ![desc respondsToSelector:@selector(isDrawable)] ||
@@ -726,13 +756,17 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
                  size_t(desc.usage),size_t(desc.resourceOptions),size_t(desc.storageMode),
                  size_t(desc.textureType),IOSurfaceGetPixelFormat(surface),IOSurfaceGetBytesPerElement(surface),
                  IOSurfaceGetPlaneCount(surface),IOSurfaceGetAllocSize(surface));
-    if (!_ctx || !_ctx->connection.local || plane || !w || w > 128 || !h || h > 128 ||
+    if (!_ctx || !_ctx->connection.local || plane || !w || w > 4096 || !h || h > 4096 ||
+        readbackPitch(w) * h > jk::WindowResources::surfaceBytes ||
         IOSurfaceGetWidth(surface) != w || IOSurfaceGetHeight(surface) != h ||
         IOSurfaceGetPlaneCount(surface) || IOSurfaceGetBytesPerElement(surface) != 4 ||
         IOSurfaceGetPixelFormat(surface) != 0x42475241 || stride < 4*w ||
         stride > IOSurfaceGetAllocSize(surface) / h ||
         desc.pixelFormat != MTLPixelFormatBGRA8Unorm || desc.textureType != MTLTextureType2D ||
         desc.sampleCount != 1 || desc.mipmapLevelCount != 1 || desc.depth != 1 || desc.arrayLength != 1)
+        return nil;
+    if ((w > 128 || h > 128) &&
+        (!_rings || !_discovery || !jk::ProviderLink().supportsWide(_discovery->endpoint)))
         return nil;
     @synchronized(self) {
         if (!_ctx->connection.resources().canCreateTexture())
@@ -741,7 +775,7 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
                                                                        width:w height:h mipmapped:NO];
         host.storageMode = MTLStorageModePrivate;
         host.usage = MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget;
-        id<MTLBuffer> buffer = [self newBufferWithLength:readbackPitch(w)*h options:MTLResourceStorageModeShared];
+        id<MTLBuffer> buffer = [self newLayerReadback:readbackPitch(w) * h];
         if (!buffer)
             return nil;
         const auto wire = rgfxTextureDescriptorFromMTL(host);

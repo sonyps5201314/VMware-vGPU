@@ -1,6 +1,8 @@
 use crate::ops::{self, blit::*};
 use crate::wire::*;
 mod guest;
+pub use guest::SURFACE_BYTES;
+pub const READ_CHUNK: usize = 512 * 1024;
 mod render;
 use libloading::Library;
 use std::{
@@ -45,6 +47,7 @@ struct Config {
 pub struct Native {
     device: Handle,
     base: *mut u8,
+    region_bytes: u64,
     read: Read,
     release: Release,
     write: Write,
@@ -113,6 +116,7 @@ impl Native {
         let mut dev = Self {
             device,
             base,
+            region_bytes: len,
             read,
             release,
             write,

@@ -10,23 +10,69 @@ import tarfile
 import time
 from datetime import datetime
 from itertools import pairwise
+from statistics import median
 
 from client_test import HOST
-from metal_readback import DRAW_START, FRAME, paint
+from metal_readback import DRAW_START, FRAME, PROFILE_BYTES, paint
 from prepare_tahoe import CACHE, ROOT, check, digest
 from tahoe_catalog import MODES, backend, build_probes, exposed, publication
 from tahoe_driver import Guest, staging, write
 from tahoe_metal import REV, WRAPPERS, build, cleanup, console_ready, counters
 from tahoe_multiplex import fields, owners
 from tahoe_probe import preflight
+from tahoe_provider import app_run
 from tahoe_ssh import guest_info, session
 from vm_screen import WindowCheck, expected_rgb, screen
 from vmnet_metal import package, provider_finished
 
 FRAMES = 6
+PAIRS = 14
+WARMUP = 2
+DEFAULT = (128, 128)
+WIDE = [(959, 539), (1920, 1080)]
+CHUNK = 512 * 1024
 
 
-def playback(g, s, app, path, capture, seed):
+def layout(size):
+    width, height = size
+    check(
+        size == DEFAULT or (128 < width <= 4096 and 128 < height <= 4096),
+        "绘制尺寸无效",
+    )
+    pitch = (width * 4 + 255) // 256 * 256
+    total = pitch * height
+    check(total <= 16 * 1024 * 1024, "单个图层超过回读区")
+    return {
+        "pitch": pitch,
+        "padded": total,
+        "pixels": width * height,
+        "blocks": (total + CHUNK - 1) // CHUNK,
+        "last": (total - 1) % CHUNK + 1,
+    }
+
+
+def reference(seed, index, size, *, rgb):
+    w, h = size
+    layout(size)
+    if size == DEFAULT:
+        check(not rgb, "旧版图层的屏幕参考由 expected_rgb 生成")
+        raw = bytearray(FRAME)
+        paint(raw, seed, DRAW_START + index)
+        return raw
+    value = (seed + 37 * index) % 256
+    rotated = (value * 8) % 256 + value // 32
+    x = w // 4 + value * w // 512
+    y = h // 4 + rotated * h // 512
+
+    def pixel(red, green, blue):
+        return bytes((red, green, blue)) if rgb else bytes((blue, green, red, 255))
+
+    top = pixel(value, 47, 229) * x + pixel(196, value, 33) * (w - x)
+    bottom = pixel(55, 199, value) * x + pixel(255 - value, 32, 111) * (w - x)
+    return top * y + bottom * (h - y)
+
+
+def playback(g, s, app, path, capture, seed, dimensions=DEFAULT):
     log = app + ".log"
     with s.open(log, "wx"):
         pass
@@ -39,7 +85,10 @@ def playback(g, s, app, path, capture, seed):
     pending = b""
     begin = time.monotonic()
     try:
-        with (path / "client.log").open("xb") as rec, s.open(log, "rb", bufsize=0) as stream:
+        with (
+            (path / "client.log").open("xb") as rec,
+            s.open(log, "rb", bufsize=0) as stream,
+        ):
             while True:
                 check(time.monotonic() - begin < 85, "等待显示层完成超时")
                 part = stream.read(16384)
@@ -52,10 +101,23 @@ def playback(g, s, app, path, capture, seed):
                             continue
                         row = fields(line, b"LAYER_FRAME")
                         index, x, y, size = (row[k] for k in ("index", "x", "y", "size"))
-                        check(0 <= index < FRAMES and size in (256, 512), "画面编号或大小不符")
+                        height = row.get("height", size)
+                        legacy = dimensions == DEFAULT
+                        check(
+                            0 <= index < FRAMES
+                            and (
+                                (legacy and size in (256, 512) and height == size)
+                                or (not legacy and (size, height) == dimensions)
+                            ),
+                            "画面编号或大小不符",
+                        )
                         try:
-                            pixels = expected_rgb(seed, DRAW_START + index, size)
-                            sample = trial.sample(index, x, y, size, size, pixels)
+                            pixels = (
+                                expected_rgb(seed, DRAW_START + index, size)
+                                if legacy
+                                else reference(seed, index, dimensions, rgb=True)
+                            )
+                            sample = trial.sample(index, x, y, size, height, pixels)
                             frames.append(sample)
                         except (ValueError, RuntimeError) as exc:
                             failures.append(str(exc))
@@ -76,23 +138,81 @@ def playback(g, s, app, path, capture, seed):
         check(out.channel.recv_exit_status() == 0, "启动测试应用时出错")
     finally:
         out.channel.close()
-    result = {"seconds": round(time.monotonic() - begin, 5), "frames": frames, "failures": failures}
+    result = {
+        "seconds": round(time.monotonic() - begin, 5),
+        "frames": frames,
+        "failures": failures,
+    }
     write(path / "screen.json", result)
     return result
 
 
-def verify_pixels(log, seed, framebuffer_only):
+def transfers(text, metrics, count, compare):
+    lines = [line for line in text.splitlines() if line.startswith(b"LAYER_TRANSFER")]
+    if metrics["padded"] <= FRAME:
+        check(not lines and b"LAYER_READS" not in text, "小图层不应占用大回读区")
+        return []
+    check(len(lines) == count, "图层回读次数不符")
+    result = []
+    for i, line in enumerate(lines):
+        op = 4 if compare and i % 4 in (0, 3) else 9
+        requests = metrics["blocks"] if op == 4 else 1
+        prefix = f"LAYER_TRANSFER index={i} op={op} requests={requests} bytes={metrics['padded']} elapsed_us="
+        check(
+            re.fullmatch(prefix.encode() + rb"[1-9]\d*", line),
+            "图层回读序号、方式、大小或耗时不符",
+        )
+        result.append(fields(line, b"LAYER_TRANSFER"))
+    return result
+
+
+def comparison(rows):
+    check(len(rows) == 2 * PAIRS, "计时样本不完整")
+    pairs = []
+    for i in range(PAIRS):
+        a, b = rows[2 * i : 2 * i + 2]
+        check(a["sha256"] == b["sha256"], "同图对照内容不同")
+        times = {f"op{r['transfer']['op']}_us": r["transfer"]["elapsed_us"] for r in (a, b)}
+        pairs.append(dict(index=i, first=a["transfer"]["op"], **times))
+    measured = pairs[WARMUP:]
+    return {
+        "warmup_pairs": WARMUP,
+        "pairs": pairs,
+        "op4_median_us": median(p["op4_us"] for p in measured),
+        "op9_median_us": median(p["op9_us"] for p in measured),
+        "op9_wins": sum(p["op9_us"] < p["op4_us"] for p in measured),
+        "ties": sum(p["op9_us"] == p["op4_us"] for p in measured),
+        "requests": sum(r["transfer"]["requests"] for r in rows),
+    }
+
+
+def verify_pixels(log, seed, framebuffer_only, dimensions=DEFAULT, *, compare=False):
+    w, h = dimensions
+    metrics = layout(dimensions)
     text = log.read_bytes()
+    count = PAIRS * 2 if compare else FRAMES
+    check(not compare or metrics["blocks"] > 1, "同图对照需要跨块回读")
+    reads = transfers(text, metrics, count, compare)
     bound = counters(log, "LAYER_BOUND")
     check(
         bound
-        == {"same": 1, "width": 128, "height": 128, "framebuffer_only": int(framebuffer_only)},
+        == {
+            "same": 1,
+            "width": w,
+            "height": h,
+            "framebuffer_only": int(framebuffer_only),
+        },
         "图层设备或属性错误",
     )
     check(
         not any(
             t in text
-            for t in (b"METAL_MISSING", b"LAYER_ERROR", b"LAYER_PRESENT_FAILED", b"METAL_PRESENT ")
+            for t in (
+                b"METAL_MISSING",
+                b"LAYER_ERROR",
+                b"LAYER_PRESENT_FAILED",
+                b"METAL_PRESENT ",
+            )
         ),
         "图层接口或提交失败，或走了旧图层显示路径",
     )
@@ -103,9 +223,11 @@ def verify_pixels(log, seed, framebuffer_only):
     check(len(ids) == len(surfaces) == 2 and min(ids) > 0, "未使用两张不同的 IOSurface")
     for v in surfaces:
         check(
-            v["width"] == v["height"] == 128
+            v["width"] == w
+            and v["height"] == h
             and v["format"] == 80
-            and v["stride"] >= 512
+            and v["stride"] >= 4 * w
+            and v.get("bytes", v["stride"] * h) >= v["stride"] * h
             and v["plane"] == v["planes"] == 0
             and v["fourcc"] == 0x42475241
             and v["bpe"] == 4
@@ -113,7 +235,11 @@ def verify_pixels(log, seed, framebuffer_only):
             "图层提供的 IOSurface 属性错误",
         )
     copies = re.findall(
-        rb"^LAYER_COPY surface=(\d+) bytes=65536 sha256=([0-9a-f]{64})$", text, re.MULTILINE
+        rb"^LAYER_COPY surface=(\d+) bytes="
+        + str(4 * w * h).encode()
+        + rb" sha256=([0-9a-f]{64})$",
+        text,
+        re.MULTILINE,
     )
     drawables = re.findall(
         rb"^LAYER_DRAWABLE index=(\d+) class=CAMetalDrawable texture=JKSurfaceTexture id=(\d+)$",
@@ -125,13 +251,13 @@ def verify_pixels(log, seed, framebuffer_only):
     )
     released = list(map(int, re.findall(rb"^LAYER_RELEASE surface=(\d+)$", text, re.MULTILINE)))
     check(
-        len(copies) == len(drawables) == len(notifications) == FRAMES,
+        len(copies) == len(drawables) == len(notifications) == count,
         "绘制、复制或显示回调次数不符",
     )
     check(len(released) == 2 and set(released) == ids, "表面未完整释放")
     check(
-        len({x[1] for x in drawables}) == FRAMES
-        and sorted((i, d) for i, d, _ in notifications) == drawables,
+        len({x[1] for x in drawables}) == count
+        and sorted((i, d) for i, d, _ in notifications) == sorted(drawables),
         "显示回调与可绘制对象不匹配",
     )
     sequence = [int(k) for k, _ in copies]
@@ -141,8 +267,7 @@ def verify_pixels(log, seed, framebuffer_only):
     )
     output = []
     for index, ((sid, h), (order, did)) in enumerate(zip(copies, drawables, strict=True)):
-        data = bytearray(FRAME)
-        paint(data, seed, DRAW_START + index)
+        data = reference(seed, index // 2 if compare else index, dimensions, rgb=False)
         check(
             int(order) == index and hashlib.sha256(data).hexdigest() == h.decode(),
             "Windows 重建像素与 GPU 回读不同",
@@ -158,16 +283,49 @@ def verify_pixels(log, seed, framebuffer_only):
                 ),
             }
         )
-    return {"surfaces": surfaces, "released": released, "frames": output, "bound": bound}
+    if reads:
+        for frame, read in zip(output, reads, strict=True):
+            frame["transfer"] = read
+        check(
+            counters(log, "LAYER_READS")
+            == {
+                "blocks": metrics["blocks"] * count,
+                "bytes": metrics["padded"] * count,
+                "chunk": CHUNK,
+            },
+            "分块回读字节或次数不符",
+        )
+    result = {
+        "surfaces": surfaces,
+        "released": released,
+        "frames": output,
+        "bound": bound,
+    }
+    if dimensions != DEFAULT:
+        result["layout"] = metrics
+    if compare:
+        check(b"LAYER_FRAME " not in text, "计时组不应进行屏幕采样")
+        result["comparison"] = comparison(output)
+    return result
 
 
 def verify_group(folder, cases, entry, node):
     raw = (folder / "host.log").read_bytes().splitlines()
     replies = (folder / "provider.log").read_bytes().splitlines()
+    check(
+        counters(folder / "provider.log", "LIVE_STOP")["sessions"] == len(cases)
+        and counters(folder / "provider.log", "MUX_CLOSED")
+        == {"active": 1, "inflight": 1, "queries": len(cases), "guards": 1, "released": 1}
+        and not any(t.startswith(b"MUX_CANCEL ") for t in replies),
+        "服务退出或回收异常",
+    )
     for index, case in enumerate(cases):
         token = 1 + index * 4
         log = folder / case["name"] / "client.log"
-        output = verify_pixels(log, case["seed"], case["framebuffer_only"])
+        size = tuple(case.get("size", DEFAULT))
+        compare = case.get("compare", False)
+        output = verify_pixels(log, case["seed"], case["framebuffer_only"], size, compare=compare)
+        count = len(output["frames"])
         check(
             counters(log, "METAL_IOGPU") == {"entry": entry, "initialized": 1}
             and counters(log, "METAL_PORT") == {"entry": entry, "api": entry}
@@ -200,36 +358,117 @@ def verify_group(folder, cases, entry, node):
         check(len(stats) == 1, "宿主绘制记录缺失")
         host = stats[0]
         service = counters(log, "METAL_SERVICE")
+
+        def record(tag, token=token):
+            matches = [
+                fields(row, tag) for row in raw if row.startswith(tag + f" token={token} ".encode())
+            ]
+            check(len(matches) == 1, "宿主队列记录缺失或重复")
+            return matches[0]
+
+        sent, release = record(b"LIVE_STREAM"), record(b"LIVE_RELEASE")
+        blocks = layout(size)["blocks"] * count
+        requests = sum(f.get("transfer", {}).get("requests", 1) for f in output["frames"])
+        # 15 个资源各创建、销毁一次，另计关闭。每幅还有一次上传和一次提交。
+        controls = 15 * 2 + 1 + count * 2
+        payload = sent["up"] - 15 + release["down"] - (1 + PROFILE_BYTES)
         check(
-            host["submits"] == host["clears"] == service["commands"] == FRAMES
-            and host["draws"] == 4 * FRAMES
+            sent["frames"] == release["frames"] == done[0]["frames"] == 2 + controls + blocks
+            and sent["up"] == done[0]["up"]
+            and release["down"] == done[0]["down"]
+            and release["cancelled"] == 0
+            and release["seed"] == case["seed"]
+            and done[0]["staged"] == payload + 12 * (controls + requests),
+            "宿主、服务和应用统计的请求数或回复块不一致",
+        )
+        data = log.read_bytes()
+        check(
+            host["submits"] == host["clears"] == service["commands"] == count
+            and host["draws"] == 4 * count
             and host["textures"] == 2
             and host["buffers"] == 3
             and host["libraries"] == host["pipelines"] == 1
             and host["gpu_ns"] == service["gpu_ns"] > 0
-            and host["upload"] == service["upload"] == 1040 * FRAMES
-            and host["readback"] == service["readback"] == FRAME * FRAMES
+            and host["upload"] == service["upload"] == 1040 * count
+            and host["readback"] == service["readback"] == layout(size)["padded"] * count
             and service["created"] == service["released"] == 15
-            and service["bells"] == FRAMES
-            and counters(log, "METAL_RELEASE")["commands"] == FRAMES
-            and provider_finished(log.read_bytes()),
+            and service["bells"]
+            == service["interrupts"]
+            == counters(log, "METAL_IRQ")["received"]
+            == count
+            and counters(log, "METAL_RELEASE")["commands"] == count
+            and counters(log, "METAL_PRIVATE_CLOSE") == {"bytes": 393216}
+            and data.count(b"METAL_WORK_DONE\n") == 1
+            and re.findall(rb"^METAL_(?:EXIT_CLOSE|AUTOCLOSE) commands=(\d+)$", data, re.MULTILINE)
+            == [str(count).encode()]
+            and b"METAL_UNRELEASED" not in data
+            and provider_finished(data),
             "GPU、传输或退出回执不一致",
         )
-        check(
-            not case["screen"]["failures"]
-            and [f["frame"] for f in case["screen"]["frames"]] == list(range(FRAMES)),
-            "实际桌面显示未通过，查看 screen.json",
-        )
+        if not compare:
+            check(
+                not case["screen"]["failures"]
+                and [f["frame"] for f in case["screen"]["frames"]] == list(range(FRAMES)),
+                "实际桌面显示未通过，查看 screen.json",
+            )
         case.update(
             verification=output,
             host=host,
             app=active[0],
             completion=done[0],
+            requests=requests,
+            blocks=blocks,
             service=service,
             client_sha256=digest(log),
         )
-    hashes = {x["rgb_sha256"] for c in cases for x in c["screen"]["frames"]}
-    check(len(hashes) == len(cases) * FRAMES, "不同绘制图像出现重复")
+    displayed = [c for c in cases if not c.get("compare")]
+    hashes = {x["rgb_sha256"] for c in displayed for x in c["screen"]["frames"]}
+    check(len(hashes) == len(displayed) * FRAMES, "不同绘制图像出现重复")
+
+
+def drain_test(g, cfg, root, node, folder):
+    folder.mkdir()
+    result = {"runs": []}
+    with backend(g, cfg, root, node, folder, result) as event:
+        for flag, tag, token, seed, n, received, frames in [
+            ("--drop-read", b"MUX_CANCEL", 1, 36, 8294400, CHUNK, 20),
+            ("--reuse-read", b"MUX_DONE", 5, 53, 2069760, 2069760, 9),
+        ]:
+            probe = fields(g.read(root + "/gpu-provider", flag).encode(), b"DRAIN_PROBE")
+            active = event(b"MUX_ACTIVE")
+            done = event(tag)
+            check(
+                probe
+                == {"client": active["client"], "seed": seed, "requested": n, "received": received}
+                and done["client"] == active["client"]
+                and active["seed"] == seed
+                and active["slot"] == done["slot"] == token
+                and active["offset"] == 0
+                and done["frames"] == frames
+                and done["down"] == 1 + PROFILE_BYTES + n + (1 if token == 1 else 11),
+                "断连未排空或复用槽位的回读异常",
+            )
+            result["runs"].append({"probe": probe, "completion": done})
+    releases = [
+        fields(line, b"LIVE_RELEASE")
+        for line in (folder / "host.log").read_bytes().splitlines()
+        if line.startswith(b"LIVE_RELEASE ")
+    ]
+    check(
+        result["stop"]["sessions"] == len(releases) == 2
+        and counters(folder / "provider.log", "MUX_CLOSED")["released"] == 1,
+        "断连测试的会话没有完整释放",
+    )
+    for i, release in enumerate(releases):
+        done = result["runs"][i]["completion"]
+        check(
+            release["token"] == done["slot"]
+            and release["cancelled"] == 1 - i
+            and release["down"] == done["down"]
+            and release["frames"] == done["frames"],
+            "宿主取消或复用记录不符",
+        )
+    return result
 
 
 def exercise(g, s, cfg, root, binaries, path, user, login):
@@ -244,7 +483,10 @@ def exercise(g, s, cfg, root, binaries, path, user, login):
     with staging(g.ssh, s) as tools:
         result["tools"] = build_probes(g, s, tools, path)
         apps = []
-        for seed, only in [(36, False), (53, True)]:
+        sizes = [DEFAULT, DEFAULT, *WIDE, WIDE[-1]]
+        for i, size in enumerate(sizes):
+            compare = i == len(sizes) - 1
+            seed, only = 36 + 17 * (i % 4), compare or bool(i % 2)
             apps.append(
                 package(
                     g.ssh,
@@ -258,6 +500,8 @@ def exercise(g, s, cfg, root, binaries, path, user, login):
                     publication=MODES["iokit"],
                     drawable=True,
                     framebuffer_only=only,
+                    drawable_size=None if size == DEFAULT else size,
+                    compare_reads=compare,
                 )
             )
         with (
@@ -266,12 +510,23 @@ def exercise(g, s, cfg, root, binaries, path, user, login):
             publication(g, tools, "iokit", result) as entry,
         ):
             for i, app in enumerate(apps):
-                case = {"seed": 36 + 17 * i, "framebuffer_only": bool(i), "name": f"layer-{i}"}
+                compare = i == len(apps) - 1
+                case = {
+                    "seed": 36 + 17 * (i % 4),
+                    "framebuffer_only": compare or bool(i % 2),
+                    "compare": compare,
+                    "name": "comparison" if compare else f"layer-{i}",
+                    "size": sizes[i],
+                }
                 folder = path / case["name"]
                 folder.mkdir()
-                case["screen"] = playback(g, s, app, folder, capture, case["seed"])
+                if compare:
+                    case["seconds"], _ = app_run(g.ssh, s, app, i, folder, lambda: None)
+                else:
+                    case["screen"] = playback(g, s, app, folder, capture, case["seed"], sizes[i])
                 result["cases"].append(case)
                 write(path / "progress.json", result)
+    result["drain"] = drain_test(g, cfg, root, node, path / "drain")
     result["after"] = console_ready(g.ssh)
     check(
         g.read("/usr/bin/pgrep", "-x", "WindowServer") == result["window_server"]
@@ -281,6 +536,7 @@ def exercise(g, s, cfg, root, binaries, path, user, login):
         "图形会话状态变化或队列未回收",
     )
     verify_group(path, result["cases"], entry, node)
+    print("同图回读", result["cases"][-1]["verification"]["comparison"], flush=True)
     return result
 
 
@@ -310,7 +566,9 @@ def run(ssh, cfg, user, login):
         try:
             exe, binaries, plugin = build(ssh, s, base, root)
             report.update(
-                binaries=binaries, plugin=plugin, build_log_sha256=digest(root / "make.log")
+                binaries=binaries,
+                plugin=plugin,
+                build_log_sha256=digest(root / "make.log"),
             )
             with tarfile.open(root / "sources.tar") as tar:
                 report["command_sha256"] = {
@@ -329,7 +587,7 @@ def run(ssh, cfg, user, login):
         "验收过程中测试机或后端变化",
     )
     write(root / "passed.json", report)
-    print("两组 CAMetalLayer 显示与 GPU 校验通过", root, flush=True)
+    print("四组 CAMetalLayer 显示与 GPU 校验通过", root, flush=True)
 
 
 if __name__ == "__main__":

@@ -7,6 +7,7 @@
 #include <vector>
 #include <atomic>
 #include <cerrno>
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <cstdio>
@@ -17,7 +18,7 @@
 #include <unistd.h>
 
 namespace jk {
-// 逻辑地址仍使用 Reims 区域偏移。映射里只有应用独占的 384 KiB。
+// 大图层的逻辑偏移只对应进程内的私有缓冲。驱动映射大小保持 384 KiB。
 class WindowTransport {
     static constexpr uint64_t base = RGFX_CONTEXT_ALLOCATIONS_OFFSET;
     static constexpr uint32_t sqSize = 32768;
@@ -32,12 +33,15 @@ class WindowTransport {
     uint8_t *window;
     const int input, output;
     const bool combine;
+    const bool compareReads;
     RgfxRingHeader *sq, *cq;
     std::mutex wire, state;
     std::condition_variable work, replies;
     bool pending = false, closing = false, drained = false, opened = false;
     uint64_t serial = 2, uploads = 0, readbacks = 0, commands = 0, cpuBells = 0;
     uint64_t signals = 0, created = 0, released = 0, gpuNs = 0;
+    uint64_t wideReads = 0, wideBytes = 0;
+    static constexpr uint32_t chunk = 512 * 1024;
     uint64_t taken = 0, posted = 0;
     uint64_t groups = 0, grouped = 0, widest = 0;
     std::thread worker;
@@ -138,9 +142,10 @@ class WindowTransport {
         }
     };
 
-    Region locate(uint64_t id, uint64_t offset, uint64_t length) {
+    Region locate(uint64_t id, uint64_t offset, uint64_t length, bool textureRead = false) {
         uint64_t at = resources.resolve(id, offset, length);
-        ensure(at && length <= bufferBytes, "缓冲区范围无效");
+        ensure(at && (length <= bufferBytes || (textureRead && at >= JK_WINDOW_SIZE &&
+               length <= WindowResources::surfaceBytes)), "缓冲区范围无效");
         return {id, static_cast<uint32_t>(offset), static_cast<uint32_t>(at),
                 static_cast<uint32_t>(length)};
     }
@@ -210,7 +215,8 @@ class WindowTransport {
             ensure(op.len == 112 && resources.hasTexture(read.source_texture_obj_id) &&
                        (!job.texture || read.source_texture_obj_id == job.texture), "纹理回读对象");
             job.texture = read.source_texture_obj_id;
-            job.dst = locate(read.destination_buffer_obj_id, read.destination_offset, read.destination_bytes_per_image);
+            job.dst = locate(read.destination_buffer_obj_id, read.destination_offset,
+                             read.destination_bytes_per_image, true);
         } else if (op.tag == RGFX_OP_BLIT_COPY_BUFFER_TO_BUFFER) {
             const auto copy = field<RgfxBlitOpCopyBufferToBuffer>(job, body);
             ensure(!job.texture && op.len == 48 && copy.source_buffer_obj_id != copy.destination_buffer_obj_id,
@@ -235,14 +241,42 @@ class WindowTransport {
                    done.status == RGFX_CB_OK && !done.error_code && done.gpu_end_ns >= done.gpu_start_ns,
                "宿主完成事件");
         if (job.dst.id) {
-            if (!batch) {
+            if (batch) {
+                ensure(job.dst.length <= bufferBytes, "批次中不接收大图层");
+                receive(window + job.dst.pos, job.dst.length);
+            } else {
                 struct {
                     uint64_t id;
                     uint32_t at, size;
-                } query{job.dst.id, job.dst.offset, job.dst.length};
-                request(4, &query, sizeof(query));
+                } query{job.dst.id, job.dst.offset, 0};
+                const bool wide = job.dst.length > bufferBytes;
+                const bool stream = wide && (!compareReads || commands % 4 == 1 || commands % 4 == 2);
+                const auto start = std::chrono::steady_clock::now();
+                if (stream) {
+                    query.size = job.dst.length;
+                    request(9, &query, sizeof(query));
+                }
+                for (uint32_t pos = 0; pos < job.dst.length;) {
+                    query.at = job.dst.offset + pos;
+                    query.size = std::min(chunk, job.dst.length - pos);
+                    if (!stream)
+                        request(4, &query, sizeof(query));
+                    receive(window + job.dst.pos + pos, query.size);
+                    if (job.dst.length > bufferBytes) {
+                        ++wideReads;
+                        wideBytes += query.size;
+                    }
+                    pos += query.size;
+                }
+                if (wide) {
+                    const auto us = std::chrono::duration_cast<std::chrono::microseconds>(
+                        std::chrono::steady_clock::now() - start).count();
+                    const auto requests = stream ? 1u : (job.dst.length + chunk - 1) / chunk;
+                    std::fprintf(stderr, "LAYER_TRANSFER index=%llu op=%u requests=%u bytes=%u elapsed_us=%lld\n",
+                                 commands, stream ? 9u : 4u, requests, job.dst.length,
+                                 static_cast<long long>(us));
+                }
             }
-            receive(window + job.dst.pos, job.dst.length);
         }
         uploads += job.src.length;
         readbacks += job.dst.length;
@@ -292,7 +326,7 @@ class WindowTransport {
             if (!readJob(cursor, produced, commands + count + 1, job))
                 break;
             const size_t added = job.cmd.header.size + 8 + (job.dst.id ? 24 : 0) + (job.src.id ? 20 + job.src.length : 0);
-            if (size + added > 65536 ||
+            if (job.dst.length > bufferBytes || size + added > 65536 ||
                 std::any_of(jobs.begin(), jobs.begin() + count,
                             [&](const Job &earlier) { return job.overlaps(earlier); }))
                 break;
@@ -376,8 +410,9 @@ class WindowTransport {
 
   public:
     WindowResources resources;
-    explicit WindowTransport(uint8_t *p, int in = STDIN_FILENO, int out = STDOUT_FILENO, bool batch = true)
-        : window(p), input(in), output(out), combine(batch) {
+    explicit WindowTransport(uint8_t *p, int in = STDIN_FILENO, int out = STDOUT_FILENO,
+                             bool batch = true, bool privateSpace = false, bool compare = false)
+        : window(p), input(in), output(out), combine(batch), compareReads(compare), resources(privateSpace) {
         for (size_t i = 0; i < JK_WINDOW_SIZE; ++i)
             ensure(!window[i], "窗口未清零");
         sq = new (window + JK_SUBMIT) RgfxRingHeader{};
@@ -444,6 +479,9 @@ class WindowTransport {
                 gpuNs);
             std::fprintf(stderr, "METAL_BATCH groups=%llu commands=%llu peak=%llu\n",
                          groups, grouped, widest);
+            if (wideReads)
+                std::fprintf(stderr, "LAYER_READS blocks=%llu bytes=%llu chunk=%u\n",
+                             wideReads, wideBytes, chunk);
             return commands;
         }
         RgfxMsgHeader header{};
