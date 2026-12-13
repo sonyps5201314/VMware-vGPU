@@ -147,8 +147,39 @@ def wait_node(g, mode):
         time.sleep(0.1)
 
 
+def validate_access(report, entry, mode):
+    check(
+        report.get("version") == 1
+        and report["mode"] == mode
+        and report["entry"] == entry
+        and len(report["rows"]) <= 128,
+        "目录请求记录版本或设备归属不符",
+    )
+    total, pipes, previous = 0, 0, 0
+    unique = set()
+    for row in report["rows"]:
+        key = tuple(row[k] for k in ("pid", "kind", "key", "result"))
+        check(
+            key not in unique
+            and row["kind"] in (1, 2)
+            and 0 < row["count"] <= report["events"]
+            and previous < row["first"] <= report["events"],
+            "目录请求的种类、顺序或计数不符",
+        )
+        unique.add(key)
+        previous = row["first"]
+        total += row["count"]
+        if row["kind"] == 1 and row["key"] == 4:
+            pipes += row["count"]
+    check(
+        total + report["dropped"] == report["events"]
+        and pipes <= report["pipe_attempts"] <= pipes + report["dropped"] + report["pending"],
+        "显示管线请求与明细合计不符",
+    )
+
+
 @contextmanager
-def publication(g, base, mode, state):
+def publication(g, base, mode, state, *, observe=False):
     check(not exposed(g), "已有其他进程持有临时节点")
     args = ["/usr/bin/sudo", "-k", "-S", "-p", "", base + "/catalog-control", mode]
     src, out, err = g.ssh.exec_command(shlex.join(args), timeout=18)
@@ -164,16 +195,32 @@ def publication(g, base, mode, state):
         state["node"] = wait_node(g, mode)
         print(mode, state["node"], flush=True)
         entry = state["node"]["IORegistryEntryID"]
+
+        def access(label):
+            src.write(b"S")
+            src.flush()
+            report = json.loads(out.readline())
+            validate_access(report, entry, expected)
+            history = state.setdefault("access", {})
+            check(label not in history, "重复的目录记录阶段")
+            history[label] = report
+            return report
+
+        if observe:
+            access("published")
         if mode == "serve-display":
+
             def renew():
                 src.write(b"P")
                 src.flush()
                 check(out.readline().strip() == "CATALOG_ACTIVE", "主屏设备发布已停止")
 
             renew()
-            yield entry, renew
+            yield (entry, renew, access) if observe else (entry, renew)
         else:
-            yield entry
+            yield (entry, access) if observe else entry
+        if observe:
+            access("before_close")
         src.write(b"Q\n")
         src.flush()
         check(
@@ -285,8 +332,10 @@ def backend(g, cfg, root, node, folder, state, *, slots=2, foreground=False, con
             log.write(line)
             ready = fields(line, b"MUX_READY")
             check(
-                ready["entry"] == node["entry"] and ready["slots"] == slots
-                and len(owners(g.ssh)) == 1, "后端窗口没有正确建立"
+                ready["entry"] == node["entry"]
+                and ready["slots"] == slots
+                and len(owners(g.ssh)) == 1,
+                "后端窗口没有正确建立",
             )
             state.update(ready=ready, windows_pid=proc.pid)
 
@@ -310,7 +359,8 @@ def backend(g, cfg, root, node, folder, state, *, slots=2, foreground=False, con
                 launched = next_event(b"SYSTEM_READY")
                 job = state["launchd"]
                 check(
-                    launched == {"pid": ready["pid"], "owner": job["owner"], "display": job["display_uid"]},
+                    launched
+                    == {"pid": ready["pid"], "owner": job["owner"], "display": job["display_uid"]},
                     "启动用户或显示用户不符",
                 )
                 job["process"] = launched

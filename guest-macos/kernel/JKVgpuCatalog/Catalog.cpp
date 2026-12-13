@@ -4,6 +4,70 @@
 #include <IOKit/IOLib.h>
 #include <IOKit/IOUserClient.h>
 #include <IOKit/graphics/IOAccelerator.h>
+#include <IOKit/IOLocks.h>
+#include <sys/proc.h>
+
+// 一次发布对应一份记录。只有持有管理连接的进程能读取，卸载与读取不共享裸设备指针。
+class JKCatalogHistory final : public OSObject {
+    OSDeclareDefaultStructors(JKCatalogHistory)
+    IOLock *lock = nullptr;
+    JKAccessSnapshot data{};
+
+public:
+    bool prepare(UInt32 mode) {
+        if (!OSObject::init())
+            return false;
+        data.version = JK_ACCESS_VERSION;
+        data.mode = mode;
+        lock = IOLockAlloc();
+        return lock != nullptr;
+    }
+    void bind(UInt64 entry) {
+        IOLockLock(lock);
+        data.entry = entry;
+        IOLockUnlock(lock);
+    }
+    void free() override {
+        if (lock)
+            IOLockFree(lock);
+        OSObject::free();
+    }
+    void begin(UInt32 type) {
+        IOLockLock(lock);
+        ++data.pending;
+        if (type == 4 && data.pipes != UINT32_MAX)
+            ++data.pipes;
+        IOLockUnlock(lock);
+    }
+    void record(UInt32 pid, UInt32 kind, UInt32 key, UInt32 result) {
+        IOLockLock(lock);
+        if (kind == JK_ACCESS_CLIENT)
+            --data.pending;
+        if (data.events != UINT32_MAX) {
+            ++data.events;
+            UInt32 i = 0;
+            for (; i < data.used; ++i) {
+                const auto &r = data.rows[i];
+                if (r.pid == pid && r.kind == kind && r.key == key && r.result == result)
+                    break;
+            }
+            if (i == JK_ACCESS_LIMIT)
+                ++data.dropped;
+            else if (i == data.used)
+                data.rows[data.used++] = {pid, kind, key, result, data.events, 1};
+            else
+                ++data.rows[i].count;
+        } else {
+            data.dropped = UINT32_MAX;
+        }
+        IOLockUnlock(lock);
+    }
+    void snapshot(void *dest) {
+        IOLockLock(lock);
+        memcpy(dest, &data, sizeof(data));
+        IOLockUnlock(lock);
+    }
+};
 
 class JKVgpuCatalog final : public IOService {
     OSDeclareDefaultStructors(JKVgpuCatalog)
@@ -16,8 +80,14 @@ public:
 class JKVgpuPublished final : public IOAccelerator {
     OSDeclareDefaultStructors(JKVgpuPublished)
     IOService *backend = nullptr;
+    JKCatalogHistory *history = nullptr;
+    void noteKey(const char *key, bool found) const;
 public:
-    bool configure(UInt32 type);
+    bool configure(UInt32 type, JKCatalogHistory *log);
+    using IOAccelerator::copyProperty;
+    OSObject *copyProperty(const OSSymbol *key) const override;
+    OSObject *copyProperty(const OSString *key) const override;
+    OSObject *copyProperty(const char *key) const override;
     bool start(IOService *provider) override;
     void free() override;
     IOReturn newUserClient(task_t owner, void *security, UInt32 type, OSDictionary *properties,
@@ -27,6 +97,7 @@ public:
 class JKPublicationClient final : public IOUserClient {
     OSDeclareDefaultStructors(JKPublicationClient)
     JKVgpuPublished *device = nullptr;
+    JKCatalogHistory *history = nullptr;
     IOService *display = nullptr;
     OSString *path = nullptr;
     OSNumber *index = nullptr;
@@ -37,8 +108,12 @@ public:
     bool publish(IOService *bridge, UInt32 type);
     IOReturn clientClose() override;
     void stop(IOService *provider) override;
+    void free() override;
+    IOReturn externalMethod(uint32_t selector, IOExternalMethodArguments *args,
+                            IOExternalMethodDispatch *, OSObject *, void *) override;
 };
 
+OSDefineMetaClassAndStructors(JKCatalogHistory, OSObject)
 OSDefineMetaClassAndStructors(JKVgpuCatalog, IOService)
 OSDefineMetaClassAndStructors(JKVgpuPublished, IOAccelerator)
 OSDefineMetaClassAndStructors(JKPublicationClient, IOUserClient)
@@ -175,9 +250,13 @@ bool JKPublicationClient::publish(IOService *bridge, UInt32 type) {
     if (!parent)
         return false;
     auto *child = new JKVgpuPublished;
-    if (child && child->init() && child->configure(type) && child->attach(parent)) {
+    history = new JKCatalogHistory;
+    if (child && history && child->init() && history->prepare(type) &&
+        child->configure(type, history) && child->attach(parent)) {
         if (child->start(parent)) {
             device = child;
+            // IORegistry 在首次附加后才分配编号。
+            history->bind(child->getRegistryEntryID());
             if ((type == JK_PUBLISH_DISPLAY || type == JK_PUBLISH_METAL_DISPLAY) && !linkDisplay()) {
                 unlinkDisplay();
                 child->terminate();
@@ -213,7 +292,28 @@ void JKPublicationClient::stop(IOService *provider) {
     IOUserClient::stop(provider);
 }
 
-bool JKVgpuPublished::configure(UInt32 type) {
+void JKPublicationClient::free() {
+    OSSafeReleaseNULL(history);
+    IOUserClient::free();
+}
+
+IOReturn JKPublicationClient::externalMethod(uint32_t selector, IOExternalMethodArguments *args,
+                                             IOExternalMethodDispatch *, OSObject *, void *) {
+    if (!history || isInactive())
+        return kIOReturnNotReady;
+    if (selector != JK_CATALOG_SNAPSHOT)
+        return kIOReturnUnsupported;
+    if (!args || args->asyncWakePort || args->scalarInputCount || args->scalarOutputCount ||
+        args->structureInputSize || args->structureInputDescriptor || args->structureOutputDescriptor ||
+        !args->structureOutput || args->structureOutputSize != sizeof(JKAccessSnapshot))
+        return kIOReturnBadArgument;
+    history->snapshot(args->structureOutput);
+    return kIOReturnSuccess;
+}
+
+bool JKVgpuPublished::configure(UInt32 type, JKCatalogHistory *log) {
+    log->retain();
+    history = log;
     setName(JK_PUBLISHED);
     if (!setProperty("IOMatchCategory", "IOAccelerator") ||
         !setProperty("IOProviderClass", JK_METAL_SERVICE) ||
@@ -237,8 +337,47 @@ bool JKVgpuPublished::start(IOService *provider) {
 }
 
 void JKVgpuPublished::free() {
+    OSSafeReleaseNULL(history);
     OSSafeReleaseNULL(backend);
     IOAccelerator::free();
+}
+
+void JKVgpuPublished::noteKey(const char *key, bool found) const {
+    if (!history || !key)
+        return;
+    UInt32 property = 0;
+    if (!strcmp(key, "MetalPluginName"))
+        property = JK_KEY_METAL;
+    else if (!strcmp(key, "MetalPluginClassName"))
+        property = JK_KEY_DEVICE_CLASS;
+    else if (!strcmp(key, "AcceleratorProperties"))
+        property = JK_KEY_ACCELERATOR_PROPERTIES;
+    else if (!strcmp(key, "IOAccelIndex"))
+        property = JK_KEY_ACCELERATOR_INDEX;
+    else if (!strcmp(key, "IOAccelTypes"))
+        property = JK_KEY_ACCELERATOR_TYPES;
+    else if (!strcmp(key, "IOAccelDisplayPipeCapabilities"))
+        property = JK_KEY_DISPLAY_PIPE_CAPS;
+    if (property)
+        history->record(static_cast<UInt32>(proc_selfpid()), JK_ACCESS_PROPERTY, property, found ? 1 : 0);
+}
+
+OSObject *JKVgpuPublished::copyProperty(const OSSymbol *key) const {
+    auto *value = IOAccelerator::copyProperty(key);
+    noteKey(key ? key->getCStringNoCopy() : nullptr, value != nullptr);
+    return value;
+}
+
+OSObject *JKVgpuPublished::copyProperty(const OSString *key) const {
+    auto *value = IOAccelerator::copyProperty(key);
+    noteKey(key ? key->getCStringNoCopy() : nullptr, value != nullptr);
+    return value;
+}
+
+OSObject *JKVgpuPublished::copyProperty(const char *key) const {
+    auto *value = IOAccelerator::copyProperty(key);
+    noteKey(key, value != nullptr);
+    return value;
 }
 
 IOReturn JKVgpuPublished::newUserClient(task_t owner, void *security, UInt32 type,
@@ -246,9 +385,15 @@ IOReturn JKVgpuPublished::newUserClient(task_t owner, void *security, UInt32 typ
     if (!handler || !owner)
         return kIOReturnBadArgument;
     *handler = nullptr;
-    if (type != JK_METAL_DEVICE_TYPE)
-        return kIOReturnUnsupported;
-    if (!backend || backend->isInactive() || isInactive())
+    if (!history)
         return kIOReturnNotReady;
-    return backend->newUserClient(owner, security, type, properties, handler);
+    history->begin(type);
+    const auto pid = static_cast<UInt32>(proc_selfpid());
+    IOReturn result = kIOReturnUnsupported;
+    if (type == JK_METAL_DEVICE_TYPE) {
+        result = !backend || backend->isInactive() || isInactive() ? kIOReturnNotReady :
+            backend->newUserClient(owner, security, type, properties, handler);
+    }
+    history->record(pid, JK_ACCESS_CLIENT, type, static_cast<UInt32>(result));
+    return result;
 }

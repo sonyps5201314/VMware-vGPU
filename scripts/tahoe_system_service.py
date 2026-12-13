@@ -89,13 +89,14 @@ def serve(g, s, cfg, folder, source, seconds=0, slots=4, transport="auto"):
                 backend(
                     g, cfg, root, node, folder, info, slots=slots, foreground=True, control=control
                 ) as monitor,
-                publication(g, root, "serve-display", info) as (entry, renew),
+                publication(g, root, "serve-display", info, observe=True) as (entry, renew, access),
             ):
                 if control:
                     verify_process(g, info)
                 start = time.monotonic()
                 info["active"] = aqua(g, s, tools, "online")
                 info["route"] = display_link(info["active"], entry)
+                access("after_enumeration")
                 check(
                     info["active"]["default"].get("id") == entry
                     and [d["id"] for d in info["active"]["devices"]] == [entry],

@@ -1,4 +1,5 @@
 #pragma once
+#include <stdint.h>
 
 #define JK_CATALOG "JKVgpuCatalog"
 #define JK_PUBLISHED "JKVgpuPublished"
@@ -12,3 +13,30 @@ enum {
     JK_PUBLISH_DISPLAY = 0x4A4B1003,
     JK_PUBLISH_METAL_DISPLAY = 0x4A4B1004
 };
+
+enum {
+    JK_CATALOG_SNAPSHOT = 0,
+    JK_ACCESS_VERSION = 1,
+    JK_ACCESS_LIMIT = 128,
+    JK_ACCESS_CLIENT = 1,
+    JK_ACCESS_PROPERTY = 2,
+    JK_KEY_METAL = 1,
+    JK_KEY_DEVICE_CLASS = 2,
+    JK_KEY_ACCELERATOR_PROPERTIES = 3,
+    JK_KEY_ACCELERATOR_INDEX = 4,
+    JK_KEY_ACCELERATOR_TYPES = 5,
+    JK_KEY_DISPLAY_PIPE_CAPS = 6
+};
+
+typedef struct {
+    uint32_t pid, kind, key, result;
+    uint32_t first, count;
+} JKAccessRecord;
+
+typedef struct {
+    uint64_t entry;
+    uint32_t version, mode;
+    uint32_t events, pending, pipes, dropped;
+    uint32_t used, reserved;
+    JKAccessRecord rows[JK_ACCESS_LIMIT];
+} JKAccessSnapshot;
