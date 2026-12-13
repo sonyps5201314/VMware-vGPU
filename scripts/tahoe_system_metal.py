@@ -39,7 +39,7 @@ SEAL = "Contents/_CodeSignature/CodeResources"
 BASELINE = ROOT / "evidence/2026-12-14/display-link/catalog.json"
 
 
-def prepare(g, s, base, source, state):
+def prepare(g, s, base, source, state, *, service=False):
     baseline = json.loads(BASELINE.read_bytes())
     check(baseline["clean_checkout"] and baseline["display"]["withdrawn"], "主屏验收尚未完成")
     check(baseline["host_sha256"] == digest(HOST), "宿主程序与主屏基线不同")
@@ -59,14 +59,17 @@ def prepare(g, s, base, source, state):
             s.chmod(base + "/" + name, 0o700)
         state["binaries"][name] = h
     state["sources"] = {}
-    for p in (
-        ROOT / "guest-metal/SystemClient.m",
-        ROOT / "guest-metal/SystemLayer.mm",
-        ROOT / "guest-metal/Queue.mm",
-        ROOT / "guest-metal/Workload.h",
-        ROOT / "guest-metal/CatalogControl.c",
-        CATALOG_HEADER,
-    ):
+    sources = [ROOT / "guest-metal/CatalogControl.c", CATALOG_HEADER]
+    if not service:
+        sources.extend(
+            [
+                ROOT / "guest-metal/SystemClient.m",
+                ROOT / "guest-metal/SystemLayer.mm",
+                ROOT / "guest-metal/Queue.mm",
+                ROOT / "guest-metal/Workload.h",
+            ]
+        )
+    for p in sources:
         s.put(str(p), base + "/" + p.name)
         state["sources"][p.name] = digest(p)
         check(
@@ -76,13 +79,22 @@ def prepare(g, s, base, source, state):
     compile_args = ["/usr/bin/xcrun", "clang", "-arch", "x86_64", "-Wall", "-Wextra", "-Werror"]
     g.read(
         *compile_args,
-        "-DJK_SYSTEM_TRIAL=1",
+        "-DJK_SYSTEM_SERVICE=1" if service else "-DJK_SYSTEM_TRIAL=1",
         base + "/CatalogControl.c",
         "-framework",
         "IOKit",
         "-o",
         base + "/catalog-control",
     )
+    bundle = base + "/JKIOGPU.bundle"
+    g.read("/usr/bin/codesign", "--sign", "-", bundle)
+    g.read("/usr/bin/codesign", "--verify", "--strict", bundle)
+    state["signed"] = {
+        name: g.read("/usr/bin/shasum", "-a", "256", bundle + "/" + name).split()[0]
+        for name in (PLIST, EXE, SEAL)
+    }
+    if service:
+        return None
     client = base + "/system-client"
     g.read(
         *compile_args,
@@ -115,13 +127,6 @@ def prepare(g, s, base, source, state):
     )
     state["dependencies"] = g.read("/usr/bin/xcrun", "otool", "-L", client).splitlines()[1:]
     state["client_sha256"] = g.read("/usr/bin/shasum", "-a", "256", client).split()[0]
-    bundle = base + "/JKIOGPU.bundle"
-    g.read("/usr/bin/codesign", "--sign", "-", bundle)
-    g.read("/usr/bin/codesign", "--verify", "--strict", bundle)
-    state["signed"] = {
-        name: g.read("/usr/bin/shasum", "-a", "256", bundle + "/" + name).split()[0]
-        for name in (PLIST, EXE, SEAL)
-    }
     return client
 
 

@@ -29,7 +29,7 @@ from tahoe_ssh import command, guest_info, session
 from vmnet_metal import package, select_peer
 
 MODES = {"attach": 0x4A4B1000, "iokit": 0x4A4B1001, "display": 0x4A4B1003}
-TRIALS = {"trial": 0x4A4B1002, "trial-display": 0x4A4B1004}
+SYSTEM_MODES = {"trial": 0x4A4B1002, "trial-display": 0x4A4B1004, "serve-display": 0x4A4B1004}
 PUBLIC = "JKVgpuPublished"
 
 
@@ -132,7 +132,7 @@ def wait_node(g, mode):
             check(len(present) == 1 and present[0]["IOObjectClass"] == PUBLIC, "临时设备不唯一")
             item = present[0]
             check(
-                item["JKPublicationMode"] == (MODES | TRIALS)[mode]
+                item["JKPublicationMode"] == (MODES | SYSTEM_MODES)[mode]
                 and item["IOProviderClass"] == "JKVgpuMetal"
                 and item["JKWindowABI"] == 1
                 and item["JKWindowSize"] == 393216
@@ -140,7 +140,7 @@ def wait_node(g, mode):
                 "临时设备属性错误",
             )
             keys = (item["MetalPluginName"], item["MetalPluginClassName"])
-            expected = ("JKIOGPU", "JKIOGPUDevice") if mode in TRIALS else (None, None)
+            expected = ("JKIOGPU", "JKIOGPUDevice") if mode in SYSTEM_MODES else (None, None)
             check(keys == expected, "系统插件配置不符合模式")
             return item
         check(time.monotonic() < limit, "临时节点未出现或未回收")
@@ -159,11 +159,21 @@ def publication(g, base, mode, state):
         if not first:
             raise RuntimeError("控制连接未开启 " + err.read(384).decode(errors="replace"))
         state["lease"] = fields(first.encode(), b"CATALOG_OPEN")
-        expected = (MODES | TRIALS)[mode]
+        expected = (MODES | SYSTEM_MODES)[mode]
         check(state["lease"]["mode"] == expected, "控制连接模式错误")
         state["node"] = wait_node(g, mode)
         print(mode, state["node"], flush=True)
-        yield state["node"]["IORegistryEntryID"]
+        entry = state["node"]["IORegistryEntryID"]
+        if mode == "serve-display":
+            def renew():
+                src.write(b"P")
+                src.flush()
+                check(out.readline().strip() == "CATALOG_ACTIVE", "主屏设备发布已停止")
+
+            renew()
+            yield entry, renew
+        else:
+            yield entry
         src.write(b"Q\n")
         src.flush()
         check(
@@ -245,9 +255,10 @@ def aqua(g, s, base, label):
 
 
 @contextmanager
-def backend(g, cfg, root, node, folder, state):
+def backend(g, cfg, root, node, folder, state, *, slots=2, foreground=False):
     check(not owners(g.ssh), "已有窗口客户端")
-    args = [root + "/gpu-provider", cfg["peer"], cfg["host_ip"], "2", "--live"]
+    check(1 <= slots <= 4, "并行数超出范围")
+    args = [root + "/gpu-provider", cfg["peer"], cfg["host_ip"], str(slots), "--live"]
     src, out, err = g.ssh.exec_command(shlex.join(args), timeout=55)
     proc = None
     with (folder / "host.log").open("xb") as diag, (folder / "provider.log").open("xb") as log:
@@ -256,16 +267,18 @@ def backend(g, cfg, root, node, folder, state):
             log.write(hello)
             peer = select_peer(hello.strip(), cfg)
             proc = subprocess.Popen(
-                [HOST, "36", "--vmnet-live", "2", cfg["host_ip"], peer],
+                [HOST, "36", "--vmnet-live", str(slots), cfg["host_ip"], peer],
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=diag,
+                creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if foreground else 0,
             )
             line = err.readline().encode()
             log.write(line)
             ready = fields(line, b"MUX_READY")
             check(
-                ready["entry"] == node["entry"] and len(owners(g.ssh)) == 1, "后端窗口没有正确建立"
+                ready["entry"] == node["entry"] and ready["slots"] == slots
+                and len(owners(g.ssh)) == 1, "后端窗口没有正确建立"
             )
             state.update(ready=ready, windows_pid=proc.pid)
 
@@ -275,9 +288,19 @@ def backend(g, cfg, root, node, folder, state):
                 log.flush()
                 return fields(event, tag)
 
-            yield next_event
+            def monitor():
+                check(proc.poll() is None and not out.channel.exit_status_ready(), "后端提前退出")
+                while out.channel.recv_stderr_ready():
+                    block = out.channel.recv_stderr(65536)
+                    log.write(block)
+                    log.flush()
+                    print(block.decode(errors="replace"),end="",flush=True)
+
+            yield monitor if foreground else next_event
             src.write(b"Q")
             src.flush()
+            if foreground:
+                out.channel.settimeout(None)
             log.write(err.read())
             check(
                 not out.read()
