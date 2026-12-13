@@ -2,6 +2,8 @@
 #include "MetalNode.h"
 #include "Window.h"
 #include <IOKit/IOLib.h>
+#include <IOKit/IOMemoryDescriptor.h>
+#include <libkern/c++/OSSerialize.h>
 #include <IOKit/IOUserClient.h>
 #include <IOKit/graphics/IOAccelerator.h>
 #include <IOKit/IOLocks.h>
@@ -80,10 +82,15 @@ public:
 class JKVgpuPublished final : public IOAccelerator {
     OSDeclareDefaultStructors(JKVgpuPublished)
     IOService *backend = nullptr;
+    IOService *pipeFB = nullptr;
+    OSString *pipePath = nullptr;
+    IOReturn openPipe(task_t owner, void *security, UInt32 type, OSDictionary *properties,
+                      IOUserClient **handler);
     JKCatalogHistory *history = nullptr;
     void noteKey(const char *key, bool found) const;
 public:
     bool configure(UInt32 type, JKCatalogHistory *log, IOService *endpoint);
+    bool bindPipe(IOService *fb, OSString *path);
     using IOAccelerator::copyProperty;
     OSObject *copyProperty(const OSSymbol *key) const override;
     OSObject *copyProperty(const OSString *key) const override;
@@ -102,7 +109,7 @@ class JKPublicationClient final : public IOUserClient {
     OSString *path = nullptr;
     OSNumber *index = nullptr;
     bool selectDisplay();
-    bool linkDisplay();
+    bool linkDisplay(bool withPipe);
     void unlinkDisplay();
 public:
     bool start(IOService *provider) override;
@@ -128,7 +135,7 @@ static bool number(IOService *service, const char *key, UInt32 value) {
 }
 
 static bool pciMode(UInt32 type) {
-    return type == JK_PUBLISH_PCI_DISPLAY || type == JK_PUBLISH_PCI_METAL;
+    return type == JK_PUBLISH_PCI_DISPLAY || type == JK_PUBLISH_PCI_METAL || type == JK_PUBLISH_PIPE;
 }
 
 static bool pciValue(IOService *device, const char *name, UInt32 expected) {
@@ -260,7 +267,7 @@ bool JKPublicationClient::selectDisplay() {
            !display->getProperty("IOAccelIndex");
 }
 
-bool JKPublicationClient::linkDisplay() {
+bool JKPublicationClient::linkDisplay(bool withPipe) {
     if (!display || display->isInactive() || display->getProperty("IOAccelTypes") ||
         display->getProperty("IOAccelIndex"))
         return false;
@@ -277,6 +284,7 @@ bool JKPublicationClient::linkDisplay() {
     path = OSString::withCString(location);
     index = OSNumber::withNumber(0ull, 32);
     return path && index && device->setProperty("IOAccelIndex", index) &&
+           (!withPipe || device->bindPipe(display, path)) &&
            display->setProperty("IOAccelIndex", index) && display->setProperty("IOAccelTypes", path);
 }
 
@@ -313,7 +321,7 @@ bool JKPublicationClient::publish(IOService *bridge, UInt32 type) {
             device = child;
             // IORegistry 在首次附加后才分配编号。
             history->bind(child->getRegistryEntryID());
-            if (link && !linkDisplay()) {
+            if (link && !linkDisplay(type == JK_PUBLISH_PIPE)) {
                 child->terminate();
                 device = nullptr;
             } else if (type != JK_ATTACH_ONLY) {
@@ -383,7 +391,8 @@ bool JKVgpuPublished::configure(UInt32 type, JKCatalogHistory *log, IOService *e
         !setProperty("JKPublicationMode", type, 32) ||
         !setProperty(JK_ABI_KEY, JK_ABI, 32) || !setProperty(JK_SIZE_KEY, JK_WINDOW_SIZE, 32))
         return false;
-    return (type != JK_PUBLISH_METAL && type != JK_PUBLISH_METAL_DISPLAY && type != JK_PUBLISH_PCI_METAL) ||
+    return (type != JK_PUBLISH_METAL && type != JK_PUBLISH_METAL_DISPLAY &&
+            type != JK_PUBLISH_PCI_METAL && type != JK_PUBLISH_PIPE) ||
            (setProperty("MetalPluginName", JK_PLUGIN_NAME) &&
             setProperty("MetalPluginClassName", JK_PLUGIN_CLASS));
 }
@@ -395,6 +404,8 @@ bool JKVgpuPublished::start(IOService *provider) {
 }
 
 void JKVgpuPublished::free() {
+    OSSafeReleaseNULL(pipePath);
+    OSSafeReleaseNULL(pipeFB);
     OSSafeReleaseNULL(history);
     OSSafeReleaseNULL(backend);
     IOAccelerator::free();
@@ -438,6 +449,163 @@ OSObject *JKVgpuPublished::copyProperty(const char *key) const {
     return value;
 }
 
+class JKDisplayPipe final : public IOUserClient {
+    OSDeclareDefaultStructors(JKDisplayPipe)
+    JKCatalogHistory *history = nullptr;
+    IOService *display = nullptr;
+    OSString *route = nullptr;
+    UInt64 accelerator = 0;
+    bool permitted = false;
+    IOLock *lock = nullptr;
+    bool associated = false;
+
+    IOReturn capabilities(IOExternalMethodArguments *a) {
+        if (a->scalarInputCount || a->structureInputSize || a->structureInputDescriptor ||
+            a->scalarOutputCount)
+            return kIOReturnBadArgument;
+        auto *caps = OSDictionary::withCapacity(2);
+        auto *serialized = OSSerialize::withCapacity(512);
+        const bool ok = caps && serialized &&
+            caps->setObject("DisplayPipeSupported", kOSBooleanFalse) &&
+            caps->setObject("TransactionsSupported", kOSBooleanFalse) && caps->serialize(serialized);
+        OSSafeReleaseNULL(caps);
+        if (!ok) {
+            OSSafeReleaseNULL(serialized);
+            return kIOReturnNoMemory;
+        }
+        const UInt32 bytes = serialized->getLength();
+        IOReturn status = kIOReturnNoSpace;
+        if (auto *buffer = a->structureOutputDescriptor) {
+            if (bytes <= a->structureOutputDescriptorSize && bytes <= buffer->getLength()) {
+                status = buffer->prepare(kIODirectionIn);
+                if (status == kIOReturnSuccess) {
+                    const auto copied = buffer->writeBytes(0, serialized->text(), bytes);
+                    status = buffer->complete(kIODirectionIn);
+                    if (copied != bytes)
+                        status = kIOReturnError;
+                    if (status == kIOReturnSuccess)
+                        a->structureOutputDescriptorSize = bytes;
+                }
+            }
+        } else if (a->structureOutput && bytes <= a->structureOutputSize) {
+            memcpy(a->structureOutput, serialized->text(), bytes);
+            a->structureOutputSize = bytes;
+            status = kIOReturnSuccess;
+        }
+        serialized->release();
+        return status;
+    }
+
+    IOReturn call(UInt32 selector, IOExternalMethodArguments *a) {
+        if (!a || a->asyncWakePort)
+            return kIOReturnUnsupported;
+        if (isInactive() || display->isInactive())
+            return kIOReturnNotAttached;
+        auto *path = display->copyProperty("IOAccelTypes");
+        const bool linked = path && path == route && number(display, "IOAccelIndex", 0);
+        OSSafeReleaseNULL(path);
+        if (!linked)
+            return kIOReturnNotAttached;
+        if (selector == 2)
+            return capabilities(a);
+        if (selector != 0)
+            return kIOReturnUnsupported;
+        if (a->scalarInputCount != 1 || !a->scalarInput || a->scalarOutputCount != 1 ||
+            !a->scalarOutput || a->structureInputSize || a->structureOutputSize ||
+            a->structureInputDescriptor || a->structureOutputDescriptor)
+            return kIOReturnBadArgument;
+        if (!permitted)
+            return kIOReturnNotPrivileged;
+        const auto index = a->scalarInput[0];
+        if (index && index != UINT32_MAX && index != UINT64_MAX)
+            return kIOReturnBadArgument;
+        associated = true;
+        a->scalarOutput[0] = accelerator;
+        return kIOReturnSuccess;
+    }
+
+public:
+    bool bind(task_t owner, JKCatalogHistory *log, IOService *fb, OSString *path, UInt64 entry) {
+        lock = IOLockAlloc();
+        if (!lock || !log || !fb || !path || !entry)
+            return false;
+        // 使用 Reims 在显示管线关联时检查的系统授权，不授予普通应用绑定权限。
+        auto *grant = copyClientEntitlement(owner, "com.apple.private.hid.client.event-monitor");
+        permitted = grant == kOSBooleanTrue;
+        OSSafeReleaseNULL(grant);
+        log->retain();
+        history = log;
+        fb->retain();
+        display = fb;
+        path->retain();
+        route = path;
+        accelerator = entry;
+        return true;
+    }
+
+    IOReturn externalMethod(uint32_t selector, IOExternalMethodArguments *args,
+                            IOExternalMethodDispatch *, OSObject *, void *) override {
+        IOLockLock(lock);
+        const auto status = call(selector, args);
+        const auto kind = associated ? JK_ACCESS_BOUND_PIPE : JK_ACCESS_PIPE;
+        IOLockUnlock(lock);
+        history->record(static_cast<UInt32>(proc_selfpid()), kind, selector,
+                        static_cast<UInt32>(status));
+        return status;
+    }
+
+    IOReturn clientClose() override {
+        if (!isInactive())
+            terminate();
+        return kIOReturnSuccess;
+    }
+
+    void free() override {
+        OSSafeReleaseNULL(route);
+        OSSafeReleaseNULL(display);
+        OSSafeReleaseNULL(history);
+        if (lock)
+            IOLockFree(lock);
+        IOUserClient::free();
+    }
+};
+
+OSDefineMetaClassAndStructors(JKDisplayPipe, IOUserClient)
+
+bool JKVgpuPublished::bindPipe(IOService *fb, OSString *path) {
+    if (!fb || !path || pipeFB || pipePath || !fb->metaCast("VMwareFramebuffer"))
+        return false;
+    fb->retain();
+    pipeFB = fb;
+    path->retain();
+    pipePath = path;
+    return true;
+}
+
+IOReturn JKVgpuPublished::openPipe(task_t owner, void *security, UInt32 type,
+                                   OSDictionary *properties, IOUserClient **handler) {
+    if (!pipeFB || !pipePath)
+        return kIOReturnUnsupported;
+    if (isInactive() || pipeFB->isInactive())
+        return kIOReturnNotAttached;
+    auto *client = new JKDisplayPipe;
+    if (!client)
+        return kIOReturnNoMemory;
+    if (!client->initWithTask(owner, security, type, properties) ||
+        !client->bind(owner, history, pipeFB, pipePath, getRegistryEntryID()) ||
+        !client->attach(this)) {
+        client->release();
+        return kIOReturnNotReady;
+    }
+    if (!client->start(this)) {
+        client->detach(this);
+        client->release();
+        return kIOReturnNotReady;
+    }
+    *handler = client;
+    return kIOReturnSuccess;
+}
+
 IOReturn JKVgpuPublished::newUserClient(task_t owner, void *security, UInt32 type,
                                         OSDictionary *properties, IOUserClient **handler) {
     if (!handler || !owner)
@@ -448,7 +616,9 @@ IOReturn JKVgpuPublished::newUserClient(task_t owner, void *security, UInt32 typ
     history->begin(type);
     const auto pid = static_cast<UInt32>(proc_selfpid());
     IOReturn result = kIOReturnUnsupported;
-    if (type == JK_METAL_DEVICE_TYPE) {
+    if (type == 4) {
+        result = openPipe(owner, security, type, properties, handler);
+    } else if (type == JK_METAL_DEVICE_TYPE) {
         result = !backend || backend->isInactive() || isInactive() ? kIOReturnNotReady :
             backend->newUserClient(owner, security, type, properties, handler);
     }

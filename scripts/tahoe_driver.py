@@ -616,7 +616,7 @@ def main():
                         check(name in (PROBE, CATALOG), "其他驱动的升级需要单独核对，未覆盖")
                         if name == CATALOG:
                             version = obs["package"]["version"]
-                            check(version in ("1.0.0", "1.1.0", "1.2.0", "1.3.0"), "未知的目录驱动版本")
+                            check(version in ("1.0.0", "1.1.0", "1.2.0", "1.3.0", "1.4.0"), "未知的目录驱动版本")
                             known = json.loads((KERNEL / CATALOG / f"build-{version}.json").read_bytes())
                         elif opts.driver == "probe-log":
                             known = driver_config("probe")[3]
