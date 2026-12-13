@@ -4,6 +4,37 @@
 
 **Intel macOS Tahoe 26.7.3（25G342）已向 Windows Reims 后端提交图形命令，回传的 309 帧均与宿主 GPU 回读逐字节一致。** 当前是应用层调用。SSH 进程与本地 Aqua 图形会话均未发现默认 Metal 设备。WindowServer 加速尚未实现。
 
+## 原生 Metal 对象与设备服务
+
+`0c0e78f` 使用客体自己的 Apple Clang 和系统框架，分别构建两个 macOS 程序和一个插件。两个程序运行在不同进程中。
+
+- [独立插件检查](guest-metal/BundleCheck.m)从临时目录用 NSBundle 加载完整的上游插件，验证主类来自该插件并遵循 MTLDevice 协议。主类是 RgfxMetalDevice，父类是 IOGPUMetalDevice。实机没有 RgfxAccelerator 服务，加载前后 MTLCopyAllDevices 均为 0，系统默认设备为空。此检查没有往系统目录安装插件。构建脚本在上游源码中统计到 267 处标记为 RGFX_UNSUPPORTED 的成员。
+- [原生队列客户端](guest-metal/Queue.mm)直接构造上游 RgfxCommandQueue 和 RgfxBuffer，对象的 device 参数为 nil。随后用 Metal 协议的 commandBuffer、blitCommandEncoder、fillBuffer、copyFromBuffer、commit 和回调接口运行任务。此路径独立于系统设备枚举，未让完整插件创建设备。应用代码没有自行拼装命令缓冲区。
+
+队列客户端将上游的 RgfxRingWriter 和 RgfxReplyReader 放在客体进程共享的映射上，设备进程接收上游序列化器产生的 QUEUE_CREATE，按其布局创建 Reims 队列。共享区映射和对象 ID 由[设备进程](guest-macos/src/metal/service.rs)及[两端的命令校验](guest-wire/metal.rs)检查。RGFX07 通过 SSH 将 8 个队列栅栏和 2 个缓冲对象的生命周期及命令流交给 Windows。Windows 为每个缓冲区分配独立的本地存储，保留客体对象编号。复制前上传源范围，GPU 完成后回传目标范围。设备服务先写回共享区，再发布完成事件。
+
+客体 RgfxCompletionThread 通过管道接收 Reims 设备模型的中断通知，一次唤醒能取走多条记录。每轮先后提交两个命令缓冲区。第二条的完成回调先核验目标缓冲区再发出信号，应用收到信号后才调用 waitUntilCompleted。因此这项测试能区分后台完成和等待线程自行处理完成环。设备服务当前仍逐条等待 Windows 回读，两条在途的客体命令不代表 GPU 并行执行。
+
+| 干净构建上的实机核对 | 结果 |
+|---|---|
+| 填充及局部拷贝 | 192 轮，384 条命令，各有 384 次调度和完成回调 |
+| 回调内的内容检查 | 192 × 65,536 字节全部一致 |
+| 资源回收 | 10 个对象全部释放，关闭上下文后无剩余队列 |
+| 数据量 | 上传 269,952 字节，GPU 回读 12,852,864 字节 |
+| 事件 | 门铃 383 次，设备模型中断 192 次，完成线程收到 192 次 |
+| GPU 时间 | Windows 和 macOS 报告的累计值均为 4,407,936 ns，端到端测试用时约 8.28 秒 |
+| 共享环（含尾部填充） | 提交 50,592 字节，完成 18,448 字节，两个环都发生回绕 |
+
+[原生插件和队列结果](evidence/2026-12-13/tahoe-metal/passed.json)、[跨机图像及 Aqua 回归](evidence/2026-12-13/tahoe-metal/graphics.json)、[Windows 构建和回归摘要](evidence/2026-12-13/tahoe-metal/build.json)。`gpu_ns` 是累计命令执行时长，不能用来代表传输延迟或桌面刷新率。当前 RGFX07 只接受每条命令缓冲区内一次填充或一次拷贝，以及上游队列自动附加的栅栏操作。
+
+使用下方 SSH 构建流程准备好 `guest-host` 和 `vgpu-guest` 后，运行以下命令。脚本从固定上游提交导出源码，在测试机的独立临时目录编译，取回产物及哈希，结束后清理远端目录。运行时不需要 sudo。
+
+```powershell
+& ".\artifacts\ssh-env\Scripts\python.exe" -X utf8 scripts\tahoe_metal.py --user "$GuestUser" --host-key "$ExpectedHostKey"
+```
+
+系统级接入仍需提供有效的图形加速器服务。上游 `guest/bundle/src/RgfxMetalDevice.mm` 的 `initWithAcceleratorPort:` 首先让 IOGPU 基类打开设备，再通过 IOServiceOpen 取到用户客户端并协商特性、创建上下文。当前没有可供它打开的服务。普通应用的系统 Metal 设备和 WindowServer 加速必须另行验收。
+
 ## Tahoe 设备进程和共享队列
 
 在 `b6e368c` 的干净检出上，RGFX06 绘制和长序列各启动两个 macOS 进程。应用进程用 C++ 编码器生成命令。设备进程运行上游 `reims_vgpu_graphics::Device`，核对寄存器标识与协议版本，经控制环授权两段存储、创建队列、处理门铃，最后销毁队列并关闭上下文。设备进程把队列实际交出的命令发往 Windows，使用 `CompletionPoster` 把 Windows 返回的提交和完成事件分别写入完成环。
