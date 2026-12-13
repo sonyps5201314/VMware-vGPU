@@ -1,0 +1,41 @@
+METAL_APP pid=1311
+METAL_IOGPU entry=4294969339 initialized=1
+METAL_DISCOVER entry=4294969339 parent=4294968479 mapped=0
+METAL_FEATURE_PROFILE value=10002
+METAL_FEATURE_PROFILE value=10002
+METAL_FEATURE_PROFILE value=10002
+SYSTEM_SCREEN display=1535231424 associated=0 primary=4294969339
+METAL_PROVIDER entry=4294968479
+METAL_CAPS version=3 info=3 name_bytes=34 formats=151 families=21 features=3864250907893397508
+METAL_PROFILE sha256=c3c356d4fce44889a8f6fda8a566f111f47df99fd5c9e6005ec9628f91f1a329
+METAL_WINDOW mode=pooled bytes=393216
+METAL_POOLED entry=4294969339 parent=4294968479
+LAYER_BOUND same=1 width=1920 height=1080 framebuffer_only=1
+METAL_PIPELINE library_bytes=7094 object=2199023255564 resource=0 threads=0
+METAL_REFLECTION identifier=1
+LAYER_SURFACE id=41 width=1920 height=1080 format=80 stride=7680 plane=0 tex_usage=4 options=16 mode=1 type=2 fourcc=1111970369 bpe=4 planes=0 bytes=8294400
+LAYER_DRAWABLE index=0 class=CAMetalDrawable texture=JKSurfaceTexture id=0
+LAYER_TRANSFER index=0 op=9 requests=1 bytes=8294400 elapsed_us=72071
+LAYER_COPY surface=41 bytes=8294400 sha256=53a7c36c0bb0d35e80b405d7db4709d1f80a14847c34c881b58a8a0918fb0d24
+LAYER_SHOWN index=0 id=0 time=0.000000
+LAYER_FRAME index=0 x=14 y=98 size=1920 height=1080
+LAYER_SURFACE id=42 width=1920 height=1080 format=80 stride=7680 plane=0 tex_usage=4 options=16 mode=1 type=2 fourcc=1111970369 bpe=4 planes=0 bytes=8294400
+LAYER_DRAWABLE index=1 class=CAMetalDrawable texture=JKSurfaceTexture id=1
+LAYER_TRANSFER index=1 op=9 requests=1 bytes=8294400 elapsed_us=32318
+LAYER_COPY surface=42 bytes=8294400 sha256=f2076dac508e4aded71e8d35b2077ec90111d6ba9e24772824d515bb13ce9838
+LAYER_FRAME index=1 x=14 y=98 size=1920 height=1080
+LAYER_SHOWN index=1 id=1 time=0.000000
+LAYER_DRAWABLE index=2 class=CAMetalDrawable texture=JKSurfaceTexture id=2
+LAYER_TRANSFER index=2 op=9 requests=1 bytes=8294400 elapsed_us=35955
+LAYER_COPY surface=41 bytes=8294400 sha256=55f4bfe1e11bddf01cb5f601165710bdaeaaa311d089c1c94e2c375cc8a2b5cc
+LAYER_FRAME index=2 x=14 y=98 size=1920 height=1080
+LAYER_SHOWN index=2 id=2 time=0.000000
+LAYER_RELEASE surface=42
+LAYER_RELEASE surface=41
+METAL_WORK_DONE
+METAL_IRQ received=3
+METAL_SERVICE commands=3 created=15 released=15 upload=3120 readback=24883200 bells=3 interrupts=3 submit_bytes=2784 complete_bytes=144 gpu_ns=2022272
+METAL_BATCH groups=0 commands=0 peak=0
+LAYER_READS blocks=48 bytes=24883200 chunk=524288
+METAL_PRIVATE_CLOSE bytes=393216
+METAL_EXIT_CLOSE commands=3

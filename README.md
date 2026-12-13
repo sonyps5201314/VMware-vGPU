@@ -4,6 +4,16 @@
 
 **Intel macOS Tahoe 26.7.3（25G342）在限时发布期间已能用系统 Metal API 发现 RTX 4060 Laptop GPU，独立桌面应用通过默认设备绘制并呈现了 1080p 图层。** 此次使用临时安装的插件。主显示器 Metal 关联、持续可用性、普通第三方应用兼容性和 WindowServer 合成仍待验证或实现。
 
+## 2026-12-14 同一节点同时发布系统 Metal 设备和主屏 IOKit 路径
+
+目录驱动 1.2.0 已通过[客体系统授权](evidence/2026-12-14/metal-display/approved.json)并在[新启动会话加载](evidence/2026-12-14/metal-display/resume.json)。旧版本 1.1.0 第一次停用时，kmutil 返回 71，报告仍被引用。保留磁盘包，正常重启后在绘图程序启动前[重新部署](evidence/2026-12-14/metal-display/deploy.json)，正常停用并提交新版本，使用客体 CUA 完成系统设置确认和重启。
+
+**主屏 Metal 关联验收仍失败。** 在 `--link-display` [联合发布实验](evidence/2026-12-14/metal-display/linked-clients.json)中，主屏 `1535231424` 对应 VMwareFramebuffer `4294968437`。同一进程中，IOKit 查到的端口与系统默认设备的 `acceleratorPort` 完全相同，均解析到注册表项 `4294969339`。但显示系统返回的加速器端口为零，两个独立应用的 `CGDirectDisplayCopyCurrentMetalDevice` 均为空。绘图前后由两个进程分别核实。端口号仅在同一进程内比较。额外的 [Tahoe 诊断程序](guest-metal/DisplayRoute.m)读取 SkyLight 的显示查询结果，未链接到绘图应用。该接口属于具体版本的诊断依据。
+
+同次实验中默认设备上的两种工作负载通过，第三个进程运行原版 [Reims submit_probe](https://github.com/steelbrain/reims-vgpu/blob/d06718de7bf23fa45668bd84c056a1ec6045c893/guest/bundle/tools/submit_probe.m) 的 `rate.wait.tiny`。从 Git 取出未修改的源码，在客体编译。它未附带驱动，直接向系统申请默认设备和队列。[本次 32 次预热加 192 次计量](evidence/2026-12-14/metal-display/upstream.txt)与[宿主 224 次提交](evidence/2026-12-14/metal-display/host.txt)一致。[首次运行](evidence/2026-12-14/metal-display/first.json)另完成了 278 次。范围仅覆盖这项同步填充操作，未证明任意第三方应用兼容。
+
+WindowServer 的 [Library Validation 拒绝](evidence/2026-12-14/metal-display/windowserver.json)仍在。当前没有证据证明它能加载此 GPU 插件或进行 GPU 合成，也没有证据证明只解决签名就足够。程序退出后恢复原始显示属性，撤销临时节点并移除试用插件。关联检查失败时只写入 `linked-clients.json`，不生成 `passed.json`。
+
 ## 2026-12-14 系统枚举和无自带插件的应用
 
 在 `c0d9984` 的[实机验收](evidence/2026-12-14/system-metal/passed.json)中，临时安装了前一轮主屏验收的同版 JKIOGPU，并通过有超时的控制连接单独发布 Metal 发现属性。普通的 `iokit` 和 `display` 模式均不设置这些属性。没有修改系统的签名或库验证设置。

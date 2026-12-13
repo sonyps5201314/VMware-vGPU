@@ -1,0 +1,54 @@
+{
+  "seconds": 5.06644,
+  "frames": [
+    {
+      "frame": 0,
+      "screen": [
+        2063,
+        1334
+      ],
+      "rect": [
+        14,
+        98,
+        1920,
+        1080
+      ],
+      "attempts": 1,
+      "pixels": 2073600,
+      "rgb_sha256": "11e9e363df62f6531e41d8e396450f6a9db8fd3b62991d4bd7300a63fd383003"
+    },
+    {
+      "frame": 1,
+      "screen": [
+        2063,
+        1334
+      ],
+      "rect": [
+        14,
+        98,
+        1920,
+        1080
+      ],
+      "attempts": 1,
+      "pixels": 2073600,
+      "rgb_sha256": "61f97adf60a8ce1925a66889ceb3bcdb1a6eff0b6dfdef63d2edde13762592a9"
+    },
+    {
+      "frame": 2,
+      "screen": [
+        2063,
+        1334
+      ],
+      "rect": [
+        14,
+        98,
+        1920,
+        1080
+      ],
+      "attempts": 1,
+      "pixels": 2073600,
+      "rgb_sha256": "5c0a765cec33f49e5ef60dc81a41f1f4af4386ce236939a7ac7811f78ab214e1"
+    }
+  ],
+  "failures": []
+}
