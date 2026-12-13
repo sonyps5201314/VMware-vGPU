@@ -74,7 +74,7 @@ struct Layers {
         desc.colorAttachments[0].pixelFormat = MTLPixelFormatBGRA8Unorm;
 #if MIX_RETRY
         @autoreleasepool {
-            auto *bad = [desc copy];
+            MTLRenderPipelineDescriptor *bad = [desc copy];
             bad.vertexFunction = desc.fragmentFunction;
             if ([device newRenderPipelineStateWithDescriptor:bad error:&error] || !error)
                 return false;
