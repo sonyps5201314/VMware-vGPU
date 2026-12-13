@@ -1,0 +1,14 @@
+{
+  "stage": "开发测试，旧命令数上限未分离",
+  "token": 13,
+  "original_limit": 2048,
+  "guest_tail": "窗口传输失败 宿主回传",
+  "host_error": [
+    "Error: \"队列 1 处理失败 Metal 命令头错误\""
+  ],
+  "file_sha256": {
+    "host.log": "8c10603440502404d8e3628c48646ebe83c60d20aff40751e33f211568d5e60d",
+    "service.log": "45b54ed56c450a303a3e4f0525756285607dd74086f0a290a8544975356d31da",
+    "queue-13/client.log": "33fafd23432e6a3635107f55564bd64d58fead87d38e216fc87fbe5bd25be49e"
+  }
+}

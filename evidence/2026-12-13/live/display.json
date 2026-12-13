@@ -1,0 +1,267 @@
+{
+  "revision": "a084116469792af50a63761df99b4b30ebd7d83a",
+  "boot_session": "F96C03C7-C904-4E4E-B81C-5551F2180940",
+  "offscreen": false,
+  "cases": {
+    "1": {
+      "seed": 36,
+      "active": {
+        "slot": 1,
+        "client": 8022,
+        "seed": 36,
+        "live": 1,
+        "offset": 0
+      },
+      "done": {
+        "slot": 1,
+        "client": 8022,
+        "frames": 1706,
+        "up": 2535031,
+        "down": 26174316,
+        "staged": 28718091,
+        "overlapping": 0,
+        "after_cancel": 0
+      },
+      "presentation": [
+        {
+          "frame": 96,
+          "screen": [
+            2063,
+            1334
+          ],
+          "rect": [
+            180,
+            510,
+            256,
+            256
+          ],
+          "attempts": 1,
+          "pixels": 65536,
+          "rgb_sha256": "f7f6473097f02835dc42fd462e2a84ed6b1e86068739f03c847bee2584b015af",
+          "surface": 16
+        },
+        {
+          "frame": 117,
+          "screen": [
+            2063,
+            1334
+          ],
+          "rect": [
+            180,
+            510,
+            256,
+            256
+          ],
+          "attempts": 1,
+          "pixels": 65536,
+          "rgb_sha256": "fe632f57bad3c1b53f43d852f9386d92276eb06c4851512a2078ec6da7ffa62e",
+          "surface": 16
+        },
+        {
+          "frame": 138,
+          "screen": [
+            2063,
+            1334
+          ],
+          "rect": [
+            180,
+            510,
+            256,
+            256
+          ],
+          "attempts": 1,
+          "pixels": 65536,
+          "rgb_sha256": "eda8e88834fc8bf524014700fc3bf7235a9f50de60053a314a9a3bf5aebcec2c",
+          "surface": 16
+        },
+        {
+          "frame": 159,
+          "screen": [
+            2063,
+            1334
+          ],
+          "rect": [
+            180,
+            510,
+            256,
+            256
+          ],
+          "attempts": 1,
+          "pixels": 65536,
+          "rgb_sha256": "1ee6f33cb83a679dae78dac38bd403945fd36bd1264ef8a609e018345d2d440b",
+          "surface": 16
+        }
+      ],
+      "tiles": {
+        "frame": 31,
+        "screen": [
+          2063,
+          1334
+        ],
+        "rect": [
+          180,
+          542,
+          256,
+          192
+        ],
+        "attempts": 1,
+        "pixels": 49152,
+        "rgb_sha256": "25383126371985a267ea0cb398f1f8baf4da08cf705ae17b77a72520da859d41",
+        "surfaces": [
+          34,
+          35,
+          36,
+          38
+        ]
+      },
+      "client_sha256": "96a43d6092b95176ac2a228dd07e683baef2cf544d1e2176266ea25b0969e9ad"
+    },
+    "5": {
+      "seed": 53,
+      "active": {
+        "slot": 5,
+        "client": 8033,
+        "seed": 53,
+        "live": 1,
+        "offset": 0
+      },
+      "done": {
+        "slot": 5,
+        "client": 8033,
+        "frames": 1717,
+        "up": 2535031,
+        "down": 26174316,
+        "staged": 28718223,
+        "overlapping": 0,
+        "after_cancel": 0
+      },
+      "presentation": [
+        {
+          "frame": 96,
+          "screen": [
+            2063,
+            1334
+          ],
+          "rect": [
+            180,
+            510,
+            256,
+            256
+          ],
+          "attempts": 1,
+          "pixels": 65536,
+          "rgb_sha256": "2aa5e9e03756f0dd69eaa1e113e5c26142f0009d8a26c1800db32ed67a38476f",
+          "surface": 34
+        },
+        {
+          "frame": 117,
+          "screen": [
+            2063,
+            1334
+          ],
+          "rect": [
+            180,
+            510,
+            256,
+            256
+          ],
+          "attempts": 1,
+          "pixels": 65536,
+          "rgb_sha256": "598cb7cfc8326bbdb8973eea80d1d0fa1d91f95c4ce855c4e6d1a44410f26ab3",
+          "surface": 34
+        },
+        {
+          "frame": 138,
+          "screen": [
+            2063,
+            1334
+          ],
+          "rect": [
+            180,
+            510,
+            256,
+            256
+          ],
+          "attempts": 1,
+          "pixels": 65536,
+          "rgb_sha256": "6b218e5be638b7fe76263b5c680f70a3e9f839148a748e9128891960e6877b2d",
+          "surface": 34
+        },
+        {
+          "frame": 159,
+          "screen": [
+            2063,
+            1334
+          ],
+          "rect": [
+            180,
+            510,
+            256,
+            256
+          ],
+          "attempts": 1,
+          "pixels": 65536,
+          "rgb_sha256": "73aa2b3fc1fbacf7b2aef17236983e521489c34636324d352c58815a1c224f19",
+          "surface": 34
+        }
+      ],
+      "tiles": {
+        "frame": 31,
+        "screen": [
+          2063,
+          1334
+        ],
+        "rect": [
+          180,
+          542,
+          256,
+          192
+        ],
+        "attempts": 1,
+        "pixels": 49152,
+        "rgb_sha256": "7c5145c1b8244a7883e7c3f0b2c78d28273fe245f2d97fb803062d7bb182b3eb",
+        "surfaces": [
+          16,
+          35,
+          36,
+          38
+        ]
+      },
+      "client_sha256": "c6f4cec50e4c0f55d64c663d13925da6cb5ee06449df450a647b064c55a87f9e"
+    }
+  },
+  "before": {
+    "logged_in": true,
+    "locked": false
+  },
+  "host_pid": 44612,
+  "ready": {
+    "pid": 8013,
+    "entry": 4294968514,
+    "type": 1246429185,
+    "abi": 1,
+    "bytes": 393216,
+    "stride": 98304,
+    "slots": 2
+  },
+  "drain": {
+    "active": 0
+  },
+  "stop": {
+    "sessions": 2,
+    "pings": 0
+  },
+  "closed": {
+    "active": 1,
+    "inflight": 1,
+    "queries": 2,
+    "guards": 1,
+    "released": 1
+  },
+  "host_sha256": "0052dc784d1875363c4df68cc858aaae55205fea88707f9e180bc13efdf884b2",
+  "service_sha256": "0dfdd23ee945fd7d9b26605c8595486e748d9c3d9f19cfe7f12183a4e15430c5",
+  "after": {
+    "logged_in": true,
+    "locked": false
+  }
+}

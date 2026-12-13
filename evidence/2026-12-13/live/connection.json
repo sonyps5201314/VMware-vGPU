@@ -1,0 +1,50 @@
+[
+  {
+    "at": "2026-12-13T22:10:54.2457677+08:00",
+    "host_pid": 29756,
+    "start_time": "2026-12-13T22:10:25.8363829+08:00",
+    "cpu_total": 0.421875,
+    "working_set": 91672576,
+    "private_bytes": 109305856,
+    "local_port": 49693,
+    "remote_port": 49206,
+    "tcp_state": "Established",
+    "last_event": "MUX_DONE slot=1 client=7796 frames=1712 up=2535039 down=26174316 staged=28718171 overlapping=0 after_cancel=663"
+  },
+  {
+    "at": "2026-12-13T22:11:19.7940303+08:00",
+    "host_pid": 29756,
+    "start_time": "2026-12-13T22:10:25.8363829+08:00",
+    "cpu_total": 0.421875,
+    "working_set": 91656192,
+    "private_bytes": 109264896,
+    "local_port": 49693,
+    "remote_port": 49206,
+    "tcp_state": "Established",
+    "last_event": "MUX_DONE slot=1 client=7796 frames=1712 up=2535039 down=26174316 staged=28718171 overlapping=0 after_cancel=663"
+  },
+  {
+    "at": "2026-12-13T22:11:43.4837025+08:00",
+    "host_pid": 29756,
+    "start_time": "2026-12-13T22:10:25.8363829+08:00",
+    "cpu_total": 0.421875,
+    "working_set": 91656192,
+    "private_bytes": 109264896,
+    "local_port": 49693,
+    "remote_port": 49206,
+    "tcp_state": "Established",
+    "last_event": "MUX_DONE slot=1 client=7796 frames=1712 up=2535039 down=26174316 staged=28718171 overlapping=0 after_cancel=663"
+  },
+  {
+    "at": "2026-12-13T22:12:09.4434362+08:00",
+    "host_pid": 29756,
+    "start_time": "2026-12-13T22:10:25.8363829+08:00",
+    "cpu_total": 0.421875,
+    "working_set": 91656192,
+    "private_bytes": 109264896,
+    "local_port": 49693,
+    "remote_port": 49206,
+    "tcp_state": "Established",
+    "last_event": "MUX_DONE slot=1 client=7796 frames=1712 up=2535039 down=26174316 staged=28718171 overlapping=0 after_cancel=663"
+  }
+]

@@ -1,0 +1,21 @@
+METAL_APP pid=7811 detached=1
+METAL_CLASS name=JKIOGPUDevice base=IOGPUMetalDevice
+METAL_IOGPU entry=4294968514 initialized=1
+METAL_DISCOVER entry=4294968514 parent=4294968476 mapped=0
+METAL_OPEN entry=4294968514 elapsed_us=6791 ready=1
+METAL_PORT entry=4294968514 api=4294968514
+METAL_DEVICE id=4294968514 threads_x=1024 threads_y=1024 threads_z=64 max_buffer=65536 unified=0 mac2=1 sample1=1
+METAL_NAME NVIDIA GeForce RTX 4060 Laptop GPU
+METAL_PROVIDER entry=4294968514
+METAL_CAPS version=3 info=3 name_bytes=34 formats=151 families=21 features=3864250907893397508
+METAL_PROFILE sha256=c3c356d4fce44889a8f6fda8a566f111f47df99fd5c9e6005ec9628f91f1a329
+METAL_WINDOW mode=pooled bytes=393216
+METAL_POOLED entry=4294968514 parent=4294968476
+METAL_LONG commands=2816 copied=34603008 sha256=4acfc2b9599733c279917368c244837facb6df522ef403ec415bd57c827180f3
+METAL_RELEASE commands=2816 released=0
+METAL_WORK_DONE
+METAL_IRQ received=2816
+METAL_SERVICE commands=2816 created=10 released=10 upload=34603008 readback=34603008 bells=2816 interrupts=2816 submit_bytes=384248 complete_bytes=135296 gpu_ns=48429408
+METAL_BATCH groups=0 commands=0 peak=0
+METAL_PRIVATE_CLOSE bytes=393216
+METAL_EXIT_CLOSE commands=2816
