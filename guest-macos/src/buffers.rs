@@ -1,8 +1,5 @@
-use std::{
-    io::{Read, Write},
-    net::{SocketAddrV4, TcpStream},
-    time::Duration,
-};
+use crate::link::{Endpoint, Link};
+use std::io::{Read, Write};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 unsafe extern "C" {
@@ -20,7 +17,7 @@ unsafe extern "C" {
 }
 
 pub struct Session {
-    stream: TcpStream,
+    stream: Link,
     seq: u64,
     pub seed: u8,
 }
@@ -40,15 +37,8 @@ impl Buffer {
 }
 
 impl Session {
-    pub fn connect(addr: SocketAddrV4) -> Result<Self> {
-        if !(addr.ip().is_private() || addr.ip().is_loopback()) {
-            return Err("仅允许私有地址或回环".into());
-        }
-        let t = Duration::from_secs(15);
-        let mut stream = TcpStream::connect_timeout(&addr.into(), t)?;
-        stream.set_nodelay(true)?;
-        stream.set_read_timeout(Some(t))?;
-        stream.set_write_timeout(Some(t))?;
+    pub fn connect(addr: Endpoint) -> Result<Self> {
+        let mut stream = addr.connect()?;
         stream.write_all(b"RGFX05\n")?;
         let mut seed = [0];
         stream.read_exact(&mut seed)?;

@@ -56,7 +56,7 @@ impl Stream {
         crate::region::append(&image, rect, &mut batch);
         batch.extend_from_slice(&packet[..len]);
         self.previous = image;
-        println!(
+        eprintln!(
             "纹理帧 {} 区域 {rect:?} 上传 {n} 字节 命令 {len} 字节 摘要 {hash:016x}",
             index + 1
         );

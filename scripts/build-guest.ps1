@@ -1,4 +1,4 @@
-param([switch]$Finder,[switch]$Display)
+param([switch]$Finder,[switch]$Display,[switch]$Ssh)
 $ErrorActionPreference = 'Stop'
 Push-Location (Split-Path -Parent $PSScriptRoot)
 $old = @{}
@@ -23,14 +23,21 @@ try {
     $env:ZIG_LOCAL_CACHE_DIR = "$PWD\artifacts\zig-local"
     $env:MACOSX_DEPLOYMENT_TARGET = '13.0'
     & "$PSScriptRoot\build-encoder.ps1" -Darwin
-    $crossTarget = if ($Display) { 'target/display' } else { 'target/guest' }
+    $crossTarget = if ($Ssh) { 'target/ssh-guest' } elseif ($Display) { 'target/display' } else { 'target/guest' }
     cargo +stable zigbuild --manifest-path guest-macos/Cargo.toml --target-dir $crossTarget --target x86_64-apple-darwin --locked --release
     if ($LASTEXITCODE) { throw 'macOS 客户端交叉编译失败' }
     cargo +stable build --manifest-path guest-macos/Cargo.toml --target-dir target/guest --locked --release
     if ($LASTEXITCODE) { throw '本机对照程序编译失败' }
     cargo +stable build --manifest-path guest-probe/Cargo.toml --target-dir target/efi --target x86_64-unknown-uefi --locked --release
     if ($LASTEXITCODE) { throw 'UEFI 探针编译失败' }
-    if ($Finder -or $Display) {
+    if ($Ssh) {
+        if (!(Test-Path -LiteralPath 'artifacts\ssh-env\Scripts\python.exe')) {
+            python -m venv artifacts\ssh-env
+            if ($LASTEXITCODE) { throw '无法创建本地 SSH 环境' }
+        }
+        & '.\artifacts\ssh-env\Scripts\python.exe' -m pip install --disable-pip-version-check --only-binary=:all: paramiko==5.1.0 pycdlib==1.14.0
+        if ($LASTEXITCODE) { throw 'SSH 依赖安装失败' }
+    } elseif ($Finder -or $Display) {
         $addresses = @(Get-NetIPAddress -InterfaceAlias 'VMware Network Adapter VMnet8' -AddressFamily IPv4 | Select-Object -ExpandProperty IPAddress)
         if ($addresses.Count -ne 1) { throw '无法唯一确定 VMnet8 宿主地址' }
         $options = @()

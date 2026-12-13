@@ -30,7 +30,6 @@ def check_session(folder, generated):
     seed = secrets.randbelow(127)+1
     source = folder/"source.bgra"
     ranges = write_test(source) if generated else [(0,0,128,128),(39,51,37,23),(0,0,0,0)]
-    expected = [(0,0,128,128)]*3 + ranges
     with (folder/"host.log").open("xb") as f, subprocess.Popen(
             [HOST,str(seed),"--listen","127.0.0.1:0","--peer","127.0.0.1"],
             stdout=subprocess.PIPE,stderr=f,env={**os.environ,"VGPU_CAPTURE_DIR":str(folder)}) as p:
@@ -47,6 +46,13 @@ def check_session(folder, generated):
         finally:
             if p.poll() is None:
                 p.kill()
+    return validate_capture(folder,seed,ranges,generated)
+
+
+def validate_capture(folder,seed,ranges,generated=False):
+    received=folder/"received"
+    source=folder/"source.bgra"
+    expected = [(0,0,128,128)]*3 + ranges
     log=(folder/"host.log").read_text(encoding="utf8",errors="replace")
     check(f"RGFX06 连接成功，种子 {seed}" in log and "RGFXPASS" in log.splitlines(),"协议或客体确认不符")
     replies=re.findall(r"^RETURN (\d+) 矩形 \[([\d, ]+)\] 像素 (\d+)$",log,re.M)

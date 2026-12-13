@@ -1,5 +1,7 @@
 #[path = "../buffers.rs"]
 mod buffers;
+#[path = "../link.rs"]
+mod link;
 use buffers::Session;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -52,6 +54,8 @@ fn main() -> Result<()> {
     }
     conn.release(source)?;
     conn.finish()?;
-    println!("RGFXPASS 64 次目标分配与复用，192 条 GPU 操作和 129 次完整回读一致");
+    addr.log(format_args!(
+        "RGFXPASS 64 次目标分配与复用，192 条 GPU 操作和 129 次完整回读一致"
+    ));
     Ok(())
 }

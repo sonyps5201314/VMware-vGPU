@@ -1,13 +1,13 @@
 use std::{
     io::{Read, Write},
-    net::{SocketAddrV4, TcpStream},
-    time::{Duration, Instant},
+    time::Instant,
 };
 #[path = "../../guest-wire/draw.rs"]
 mod draw;
 mod encoder;
 #[path = "../../guest-wire/frames.rs"]
 mod frames;
+mod link;
 #[cfg(target_os = "macos")]
 mod macos;
 #[path = "../../guest-wire/packet.rs"]
@@ -19,6 +19,15 @@ mod texture;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(target_os = "macos")]
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--session-check")) {
+        return macos::session_check();
+    }
+    #[cfg(target_os = "macos")]
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--metal-status")) {
+        println!("{}", macos::metal()?);
+        return Ok(());
+    }
+    #[cfg(target_os = "macos")]
     if std::env::args_os()
         .nth(1)
         .is_none_or(|v| v.to_string_lossy().starts_with("-psn_"))
@@ -28,7 +37,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let addr = std::env::args()
         .nth(1)
         .ok_or("请指定宿主的 VMnet IPv4 地址及端口")?
-        .parse::<SocketAddrV4>()?;
+        .parse::<link::Endpoint>()?;
     let mut args = std::env::args_os().skip(2);
     let source = args.next();
     if source.as_deref() == Some(std::ffi::OsStr::new("--capture")) {
@@ -60,18 +69,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 type Present<'a> = dyn FnMut(u64, &[u8]) -> std::io::Result<()> + 'a;
 fn run(
-    addr: SocketAddrV4,
+    addr: link::Endpoint,
     mut textures: texture::Stream,
     mut present: Option<&mut Present<'_>>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    if !addr.ip().is_private() && !addr.ip().is_loopback() {
-        return Err("测试只允许回环或私有地址".into());
-    }
-    let deadline = Duration::from_secs(15);
-    let mut stream = TcpStream::connect_timeout(&addr.into(), deadline)?;
-    stream.set_nodelay(true)?;
-    stream.set_read_timeout(Some(deadline))?;
-    stream.set_write_timeout(Some(deadline))?;
+    let mut stream = addr.connect()?;
     let mut screen = surface::Surface::default();
     stream.write_all(if present.is_some() {
         b"RGFX06\n"
@@ -112,19 +114,19 @@ fn run(
         {
             let (pixels, n) = screen.read(&mut stream, u64::from_le_bytes(sample))?;
             accept(seq, pixels)?;
-            println!("DISPLAY {seq} 收到 {n} 字节像素");
+            addr.log(format_args!("DISPLAY {seq} 收到 {n} 字节像素"));
         }
-        println!(
+        addr.log(format_args!(
             "命令 {seq} 值 {value} 提交耗时 {accepted:?} 完成往返 {:?}",
             start.elapsed()
-        );
+        ));
         stream.write_all(&[0xac, seq as u8, value])?;
         if present.is_some() && seq > 1 {
             stream.write_all(&screen.checksum().to_le_bytes())?;
         }
     }
     stream.write_all(b"RGFXPASS\n")?;
-    println!("RGFXPASS");
+    addr.log(format_args!("RGFXPASS"));
     Ok(())
 }
 

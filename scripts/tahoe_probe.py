@@ -41,18 +41,30 @@ def active_lease(records, mac, net, now):
     return str(candidates[0])
 
 
-def preflight():
+def preflight(require_media=True):
     import pycdlib
     from finder_iso import APP, DISPLAY_ISO, ISO
 
     info = status()
     check(info["running"] and (info["disks"] == OFFLINE or installed(info["disks"])),
           "目标机或 Finder 测试光盘未就绪")
-    check(info["optical_media"] in ("display","probe"),"当前不是图形测试光盘，未开启监听")
     cfg = settings((VM/"macos.vmx").read_text(encoding="utf-8-sig"))
     check(cfg.get("ethernet0.connectiontype") == "nat" and
           cfg.get("ethernet0.present","").upper() == "TRUE", "测试机的 NAT 网卡未启用")
     mac = cfg["ethernet0.generatedaddress"]
+    adapter = subprocess.check_output([
+        "powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+        "Get-NetIPAddress -InterfaceAlias 'VMware Network Adapter VMnet8' -AddressFamily IPv4 "
+        "| ForEach-Object { $_.IPAddress + '/' + $_.PrefixLength }"
+    ], timeout=20, text=True).strip()
+    host = ipaddress.IPv4Interface(adapter)
+    check(host.ip.is_private and not host.ip.is_loopback, "VMnet8 本机地址不符")
+    peer = active_lease(LEASES.read_text(encoding="ascii", errors="replace"),
+                        mac, host.network, datetime.now(timezone.utc))
+    check(peer != str(host.ip), "不能将宿主地址当作客体")
+    if not require_media:
+        return dict(peer=peer,boot=info["boot"],vmx_pids=info["vmx_pids"],chains=info["chains"])
+    check(info["optical_media"] in ("display","probe"),"当前不是图形测试光盘，未开启监听")
     media = DISPLAY_ISO if info["optical_media"] == "display" else ISO
     iso = pycdlib.PyCdlib()
     iso.open(str(media))
@@ -62,17 +74,7 @@ def preflight():
     finally:
         iso.close()
     endpoint = buf.getvalue().decode("ascii").strip()
-    adapter = subprocess.check_output([
-        "powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
-        "Get-NetIPAddress -InterfaceAlias 'VMware Network Adapter VMnet8' -AddressFamily IPv4 "
-        "| ForEach-Object { $_.IPAddress + '/' + $_.PrefixLength }"
-    ], timeout=20, text=True).strip()
-    host = ipaddress.IPv4Interface(adapter)
-    check(host.ip.is_private and not host.ip.is_loopback and endpoint == f"{host.ip}:43726",
-          "VMnet8 地址与光盘不同")
-    peer = active_lease(LEASES.read_text(encoding="ascii", errors="replace"),
-                        mac, host.network, datetime.now(timezone.utc))
-    check(peer != str(host.ip), "不能将宿主地址当作客体")
+    check(endpoint == f"{host.ip}:43726","VMnet8 地址与光盘不同")
     return dict(endpoint=endpoint, peer=peer, iso_sha256=digest(media),
                 protocol="RGFX06" if media == DISPLAY_ISO else "RGFX03",
                 vmx_hash=info["vmx_hash"], boot=info["boot"])
@@ -97,7 +99,7 @@ def check_rejected_source():
                 p.terminate()
 
 
-def run(loopback=False):
+def run(loopback=False, start_guest=None):
     if loopback:
         check_rejected_source()
     cfg = dict(endpoint="127.0.0.1:0",peer="127.0.0.1") if loopback else preflight()
@@ -119,8 +121,11 @@ def run(loopback=False):
                 check(b"RGFXPASS" in client.stdout, "本机对照程序未完成")
             else:
                 check(address == cfg["endpoint"], "宿主监听地址不符")
-                label="VGPUDISPLAY" if cfg["protocol"]=="RGFX06" else "VGPUPROBE"
-                print(f"90 秒内从新测试机的 {label} 光盘打开 VMware vGPU.app",flush=True)
+                if start_guest is None:
+                    label="VGPUDISPLAY" if cfg["protocol"]=="RGFX06" else "VGPUPROBE"
+                    print(f"90 秒内从新测试机的 {label} 光盘打开 VMware vGPU.app",flush=True)
+                else:
+                    start_guest(cfg,folder)
             check(p.wait(timeout=130) == 0, "宿主没有完成本次测试")
         finally:
             if p.poll() is None:
@@ -149,6 +154,7 @@ def run(loopback=False):
                   host_log_sha256=digest(folder/"host.log"), confirmations=7, frames=frames)
     (folder/"probe.json").write_text(json.dumps(result,indent=2)+"\n",encoding="utf8",newline="\n")
     print(mode, "七次确认及六帧独立回读通过", flush=True)
+    return folder
 
 
 if __name__ == "__main__":

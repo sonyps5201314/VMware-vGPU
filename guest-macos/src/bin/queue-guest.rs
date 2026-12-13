@@ -1,7 +1,8 @@
+#[path = "../link.rs"]
+mod link;
 use std::{
     io::{Read, Write},
-    net::{SocketAddrV4, TcpStream},
-    time::{Duration, Instant},
+    time::Instant,
 };
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -77,21 +78,13 @@ fn main() -> Result<()> {
     let endpoint = args
         .next()
         .ok_or("需要宿主地址和端口")?
-        .parse::<SocketAddrV4>()?;
+        .parse::<link::Endpoint>()?;
     let width = args.next().ok_or("需要队列数")?.parse::<u8>()?;
     let rounds = args.next().ok_or("需要轮数")?.parse::<u32>()?;
-    if args.next().is_some()
-        || !(1..=2).contains(&width)
-        || !(1..=4096).contains(&rounds)
-        || !(endpoint.ip().is_private() || endpoint.ip().is_loopback())
-    {
+    if args.next().is_some() || !(1..=2).contains(&width) || !(1..=4096).contains(&rounds) {
         return Err("仅支持私有地址或回环地址、1 到 2 条队列及 1 到 4096 轮".into());
     }
-    let timeout = Duration::from_secs(15);
-    let mut stream = TcpStream::connect_timeout(&endpoint.into(), timeout)?;
-    stream.set_nodelay(true)?;
-    stream.set_read_timeout(Some(timeout))?;
-    stream.set_write_timeout(Some(timeout))?;
+    let mut stream = endpoint.connect()?;
     let mut hello = b"RGFX04\n".to_vec();
     hello.push(width);
     hello.extend(rounds.to_le_bytes());
@@ -123,9 +116,9 @@ fn main() -> Result<()> {
         return Err("宿主没有确认".into());
     }
     for (seq, ns, [a, b]) in samples {
-        println!("{seq} {ns} {a} {b}");
+        endpoint.log(format_args!("{seq} {ns} {a} {b}"));
     }
-    println!("RGFXPASS");
+    endpoint.log(format_args!("RGFXPASS"));
     Ok(())
 }
 
