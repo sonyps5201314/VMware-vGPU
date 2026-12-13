@@ -1,6 +1,14 @@
 # VMware-vGPU 续接 · 2026-12-14 系统 Metal 服务
 
-原交接的 15 个文件已核对并继承，大图层与 op9 已完成。不再恢复旧补丁。用户最终目标仍然有效。下一轮先核对 Git、测试机启动会话和实际安装状态，再从系统显示端口及 WindowServer 的加载条件继续。
+原交接的 15 个文件已核对并继承，大图层与 op9 已完成。不再恢复旧补丁。系统默认 Metal 设备和主显示器设备均已在实机上用于绘图。WindowServer 本身的 GPU 合成仍未通过。后文按阶段保留旧记录，旧 UUID、旧命令和旧结论只适用于当时的条件。
+
+## 04:57 的主屏接入结果
+
+- 目录驱动 1.4.0 经开发机上的正常 CUA 流程升级并重启。[第十二个冷快照](evidence/2026-12-14/pci-display/driver/snapshots.txt)在这次升级前。[重启记录](evidence/2026-12-14/pci-display/driver/deploy.json)和[操作经验](scripts/tahoe_cua.md)。显示 PCI 节点由唯一的 VMwareFramebuffer 向上定位，核对 VMwareGfx 及硬件编号，只挂接项目加速器。原有 IOResources 后端仍负责绘图端点。
+- 主屏 GPU 分组的有效改变见 [GPUWrangler](evidence/2026-12-14/pci-display/display-service.txt)。[旧端口对照](evidence/2026-12-14/pci-display/service/route.json)显示重新发布不能沿用旧节点。必须保持同一启动节点。这个阶段不能通过在线切换分辨率解决。
+- 实机从主屏取设备的应用使用了 [CGDirectDisplayCopyCurrentMetalDevice](https://developer.apple.com/documentation/metal/getting-the-gpu-that-drives-a-views-display)，二进制没有默认设备导入。与使用默认设备的 XPC 生产者分别打开两条 GPU 队列。两库、三条管线、十次提交和 809,935 个屏幕像素均已核验。见 [主屏结果](evidence/2026-12-14/primary/verified.json)和[启动时的访问](evidence/2026-12-14/primary/boot/study.json)。前台服务随后独立重启，重复核对主屏，运行四个原版上游进程与 Apple 原版 01-primitive。[启动和释放](evidence/2026-12-14/primary-service/stopped.json)与[退出后](evidence/2026-12-14/primary-service/after.json)。此时 VMX PID 23976，启动会话 33911CAE-1910-47DB-A00C-C7AA9B61BAF3，系统服务已退出。原版应用绘图不依赖项目启动器，但需要在插件就绪后启动。早于插件的观察进程一直看到空列表。
+- 实用入口为 `scripts/tahoe_system_service.py --primary`，另传账号和主机指纹，**会重启 Tahoe**。上次成功为 `4af6de7`、`--seconds 65`，本机构建 `system-service-20261214-045142-507271`。主屏双进程验收使用 `scripts/tahoe_boot_display.py --arm-for-next-boot --pci --metal`，正常重启，SSH 和桌面就绪后尽快执行 `scripts/tahoe_surface_mix.py --multiple-pipelines --boot-publication 开机目录名 --build 已验证的服务构建目录名`，两步均另传身份参数。开机程序无续期时至多等待四分钟。只操作项目创建且摘要确认过的启动任务。中断后用 `scripts/tahoe_boot_display.py --collect 开机目录名` 取回记录并清理。离线执行 `scripts/test_primary_display.py` 和 `scripts/tahoe_surface_mix.py --verify evidence/2026-12-14/primary`。
+- 在两轮成功的主屏启动中，WindowServer 均真实尝试类型 0 十二次、类型 4 两次，返回 0xe00002c7，无类型 5，无主机队列。启动时仅有插件属性，插件在 SSH 和桌面恢复后临时安装，故不能把在线发布时的库验证日志直接归因于这两轮。另见[同 PCI 在线发布的拒载记录](evidence/2026-12-14/pci-display/service/windowserver.json)。系统 XNU 扩展授权与 WindowServer 允许的插件来源条件仍相互独立。后续着重 Reims 的 RgfxSurfaceUserClient 和 RgfxDisplayPipeUserClient，必须按真实回执决定事务结果。禁止把应用合成、主屏 ID 或仅有驱动打开当作桌面合成通过。
 
 ## 04:32 的主屏分组诊断与多库绘制
 
