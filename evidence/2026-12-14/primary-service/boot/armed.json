@@ -1,0 +1,38 @@
+{
+  "boot": "B939EEA1-11C1-4C7B-B568-6CC972B2E662",
+  "vmx": [
+    23976
+  ],
+  "driver": {
+    "boot": "B939EEA1-11C1-4C7B-B568-6CC972B2E662",
+    "disk": "D68C91BD-9EDD-31CA-9F28-6D2E10FB3FBD",
+    "package": {
+      "version": "1.4.0",
+      "uuid": "D68C91BD-9EDD-31CA-9F28-6D2E10FB3FBD",
+      "sha256": {
+        "Contents/Info.plist": "4e339a7ab1df2f0e51cd404ce20591cab446eb3f727df8dda58348086a4df016",
+        "Contents/MacOS/JKVgpuCatalog": "fc5c3125b313bcd33115072c2461a1f320f18bd26772c58185df604117fb9bde"
+      }
+    },
+    "aux": "D68C91BD-9EDD-31CA-9F28-6D2E10FB3FBD",
+    "loaded": "D68C91BD-9EDD-31CA-9F28-6D2E10FB3FBD"
+  },
+  "revision": "4af6de7d5104fa3fc0e8e2fef54bbb5b340b2c37",
+  "clean_checkout": true,
+  "mode": "serve-pci",
+  "sources": {
+    "CatalogControl.c": "4b6a77970b84a79418d351ce780531bf96062928e6c1121a81513a5760aced75",
+    "Catalog.h": "d153f9b0473f35e9fc38e22b3c689b2f1abd5a0b89e8057d34e2fc3214979856"
+  },
+  "spec": {
+    "Label": "local.jk.JKBootDisplay",
+    "ProgramArguments": [
+      "/Library/Application Support/local.jk.JKBootDisplay/display"
+    ],
+    "RunAtLoad": true,
+    "KeepAlive": false,
+    "Umask": 63
+  },
+  "executable": "c8bc7348a916157a4370d589a1c265b63ba059fb40a413cc6c98d795cb162808",
+  "config": "da1965b5a531919bf8400ab10e8440a007070cf22a243d287c61b794df6753c5"
+}

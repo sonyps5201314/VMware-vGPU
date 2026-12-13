@@ -33,6 +33,8 @@ $python = ".\artifacts\ssh-env\Scripts\python.exe"
 
 ## 已授权测试机上更新 JKVgpuCatalog 的实测
 
+1.3.0 升至 1.4.0 前创建了[第十二个冷快照](../evidence/2026-12-14/pci-display/driver/snapshots.txt)。客体 CUA 确认 UserNotificationCenter 提示中的驱动名后点“打开系统设置”，核对隐私页的开发者名，再单独查“允许”。密码表单属于系统设置新出现的 AXSheet。按“修改设置”后短暂出现的窗口会消失，应重新列出窗口并从隐私页获取“重新启动”的按钮。确认[磁盘和 AuxKC 一致](../evidence/2026-12-14/pci-display/driver/allow.json)后点击重启。`tahoe_driver.py --driver catalog deploy --wait 210` 在这轮自动跨过连接中断，[完成重启核验](../evidence/2026-12-14/pci-display/driver/deploy.json)，无需另跑 resume。
+
 2026-12-14 在 Tahoe 26.7.3 上用客体 Cua Driver 0.73.7 的持续 MCP 连接完成目录驱动从 1.0.0 到 1.1.0 的正常系统批准和重启。操作前有[冷快照和旧驱动核对](../evidence/2026-12-14/display-link/cold.json)。[部署记录](../evidence/2026-12-14/display-link/deploy.json)中 kmutil 返回 27，系统设置和通知中心都指出更新来自 `Unidentified - JKVgpuCatalog`。
 
 1. 核对桌面账号，打开“隐私与安全性”，按“系统软件”和“允许”查询。确认提示与本次更新对应后，用当前快照的按钮执行 AXPress。不要把应用来源下拉菜单当成批准按钮。

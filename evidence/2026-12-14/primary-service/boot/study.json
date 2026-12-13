@@ -1,0 +1,145 @@
+{
+  "entry": 4294968527,
+  "opened_us": 1797195132095724,
+  "ws": {
+    "pid": 203,
+    "uid": 88,
+    "start_us": 1797195129051756
+  },
+  "lead_us": -3043968,
+  "published_before_ws": false,
+  "pipe_attempts": 2,
+  "events": 107,
+  "window_server": [
+    {
+      "pid": 203,
+      "kind": 2,
+      "key": 4,
+      "result": 1,
+      "first": 1,
+      "count": 1
+    },
+    {
+      "pid": 203,
+      "kind": 2,
+      "key": 1,
+      "result": 1,
+      "first": 2,
+      "count": 14
+    },
+    {
+      "pid": 203,
+      "kind": 1,
+      "key": 0,
+      "result": 3758097095,
+      "first": 4,
+      "count": 12
+    },
+    {
+      "pid": 203,
+      "kind": 1,
+      "key": 4,
+      "result": 3758097095,
+      "first": 27,
+      "count": 2
+    }
+  ],
+  "opens": [
+    {
+      "pid": 203,
+      "kind": 1,
+      "key": 0,
+      "result": 3758097095,
+      "first": 4,
+      "count": 12
+    },
+    {
+      "pid": 203,
+      "kind": 1,
+      "key": 4,
+      "result": 3758097095,
+      "first": 27,
+      "count": 2
+    },
+    {
+      "pid": 1396,
+      "kind": 1,
+      "key": 5,
+      "result": 0,
+      "first": 64,
+      "count": 1
+    },
+    {
+      "pid": 1402,
+      "kind": 1,
+      "key": 5,
+      "result": 0,
+      "first": 71,
+      "count": 1
+    },
+    {
+      "pid": 1410,
+      "kind": 1,
+      "key": 5,
+      "result": 0,
+      "first": 78,
+      "count": 1
+    },
+    {
+      "pid": 1412,
+      "kind": 1,
+      "key": 5,
+      "result": 0,
+      "first": 85,
+      "count": 1
+    },
+    {
+      "pid": 711,
+      "kind": 1,
+      "key": 5,
+      "result": 0,
+      "first": 88,
+      "count": 1
+    },
+    {
+      "pid": 1449,
+      "kind": 1,
+      "key": 5,
+      "result": 0,
+      "first": 97,
+      "count": 1
+    },
+    {
+      "pid": 1447,
+      "kind": 1,
+      "key": 5,
+      "result": 0,
+      "first": 98,
+      "count": 1
+    },
+    {
+      "pid": 1448,
+      "kind": 1,
+      "key": 5,
+      "result": 0,
+      "first": 99,
+      "count": 1
+    },
+    {
+      "pid": 1450,
+      "kind": 1,
+      "key": 5,
+      "result": 0,
+      "first": 100,
+      "count": 1
+    },
+    {
+      "pid": 1462,
+      "kind": 1,
+      "key": 5,
+      "result": 0,
+      "first": 103,
+      "count": 1
+    }
+  ]
+}

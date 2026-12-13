@@ -27,8 +27,12 @@
 ```powershell
 $python = '.\artifacts\ssh-env\Scripts\python.exe'
 $config = Get-Content -LiteralPath '.\artifacts\cua-guest\connection.json' -Raw | ConvertFrom-Json
-& $python -X utf8 -u scripts/tahoe_system_service.py --user $config.user --host-key $config.host_key
+& $python -X utf8 -u scripts/tahoe_system_service.py --user $config.user --host-key $config.host_key --primary
 ```
+
+**上面的 `--primary` 会重启专用 Tahoe 虚拟机。** 启动前先保存工作。服务安装一次性 launchd 任务，重启后等待原用户的桌面，验证 SSH 主机密钥和主屏关联，随后接受普通应用。可追加 `--seconds 65` 定时关闭。省略 `--primary` 可在不重启的情况下只验证应用默认设备。单独传 `--pci` 可验证在线挂接，不保证现有桌面重新分配设备。每次主屏运行需要重新启动，因为已结束的设备端口可能被当前图形会话保留。前台客户端按 Q 后等待正常清理。启动时四分钟内没有续期，或者开始续期后约二十秒未收到新心跳，启动节点会退出。异常中断后先核对启动目录、临时插件和任务状态。
+
+[独立启动的前台服务](evidence/2026-12-14/primary-service/stopped.json)运行 65.114 秒，续期 22 次。四个[上游应用](evidence/2026-12-14/primary-service/sessions.json)提交 8,858 次，Apple 原版 [01-primitive](evidence/2026-12-14/primary-service/verification.json)绘制 105 帧。**在终端报告设备就绪后再启动应用。** [本轮对照](evidence/2026-12-14/primary-service/report.json)中，插件安装前已观察设备的进程始终没有枚举到 GPU。新进程能获得主屏和默认设备。[WindowServer 的两次类型 4 请求](evidence/2026-12-14/primary-service/boot/study.json)仍未成功。
 
 在终端提示时认证。默认从当前源码和固定版本的 Reims 编译插件与客体服务。可用 `--build` 指定 artifacts 下已经干净构建并正常停服、与当前宿主哈希一致的目录名。看到系统设备已就绪后，在客体启动应用。默认最多四个并行客户端。可用 `--slots` 指定一到四个位置，`--seconds` 设置运行时长。按 **Q** 正常停服，等待已有客户端退出，核对恢复情况和 `artifacts/system-service-*/stopped.json`。控制器定期续期，失联后自动撤销节点。强制终止宿主进程可能使临时插件留在磁盘，重新启动时脚本拒绝覆盖已经存在的插件目录。
 
