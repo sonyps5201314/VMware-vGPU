@@ -192,7 +192,7 @@ def verify(folder):
     (opened,) = [r for r in rows if r.get("status") == 0]
     snaps = [r for r in rows if "entry" in r]
     metal = info.get("mode") == "serve-pci"
-    check(2 <= len(snaps) <= 53 if metal else len(snaps) == 17, "驱动快照缺失")
+    check(2 <= len(snaps) <= 54 if metal else len(snaps) == 17, "驱动快照缺失")
     entry = snaps[0]["entry"]
     mode = info.get("mode", "display")
     check(mode in ("display", "pci-display", "serve-pci"), "开机观察模式错误")
@@ -257,6 +257,13 @@ def stop_publication(g, s, folder):
     wait_node(g, None)
 
 
+def renew(g, s, node):
+    check(exposed(g) == [node], "主屏启动节点已失效")
+    owned(s, BASE, stat.S_ISDIR)
+    g.read("/usr/bin/touch", BASE + "/live", admin=True)
+    owned(s, BASE + "/live", stat.S_ISREG)
+
+
 def collect(g, s, folder):
     info = json.loads((folder / "armed.json").read_bytes())
     owned(s, BASE, stat.S_ISDIR)
@@ -280,6 +287,9 @@ def collect(g, s, folder):
         owned(s, LOG, stat.S_ISREG)
         record = g.read("/bin/cat", LOG, admin=True).encode() + b"\n"
         (folder / "boot.ndjson").write_bytes(record)
+    if "live" in s.listdir(BASE):
+        owned(s, BASE + "/live", stat.S_ISREG)
+        g.read("/bin/rm", BASE + "/live", admin=True)
     for path in [CONFIG, EXE] + ([LOG] if record else []):
         g.read("/bin/rm", path, admin=True)
     if "done" in s.listdir(BASE):

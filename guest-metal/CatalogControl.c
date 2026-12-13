@@ -29,6 +29,7 @@ static void snapshot(io_connect_t handle) {
 #if JK_BOOT_DISPLAY
 #include <fcntl.h>
 #include <libproc.h>
+#include <sys/stat.h>
 #include <sys/sysctl.h>
 #include <sys/time.h>
 
@@ -99,10 +100,26 @@ int main(void) {
     }
     mark("published");
     snapshot(handle);
-    for (unsigned i = 0; i < (metal ? 240u : 60u); ++i) {
+    struct timespec last = {};
+    unsigned missed = 0;
+    int claimed = 0;
+    for (unsigned i = 0; i < (metal ? 240u : 60u) || claimed; ++i) {
         sleep(1);
-        const int done = metal && access("/Library/Application Support/local.jk.JKBootDisplay/done", F_OK) == 0;
-        if (i < 5 || i % 5 == 4 || done) {
+        int done = metal && access("/Library/Application Support/local.jk.JKBootDisplay/done", F_OK) == 0;
+        if (metal) {
+            struct stat value = {};
+            if (!lstat("/Library/Application Support/local.jk.JKBootDisplay/live", &value) &&
+                S_ISREG(value.st_mode) && value.st_uid == 0 &&
+                (last.tv_sec != value.st_mtimespec.tv_sec || last.tv_nsec != value.st_mtimespec.tv_nsec)) {
+                last = value.st_mtimespec;
+                claimed = 1;
+                missed = 0;
+                alarm(30);
+            }
+            if (claimed && ++missed >= 20)
+                done = 1;
+        }
+        if (i < 5 || (i < 240 && i % 5 == 4) || done) {
             mark("observe");
             snapshot(handle);
         }

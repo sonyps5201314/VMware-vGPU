@@ -2,16 +2,19 @@
 
 import argparse
 import getpass
+import json
 import msvcrt
 import signal
 import subprocess
 import sys
 import threading
 import time
-from contextlib import nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
 from datetime import datetime
 
+import tahoe_boot_display as startup
 from client_test import HOST
+from paramiko import SSHException
 from prepare_tahoe import CACHE, ROOT, check, digest
 from tahoe_catalog import (
     aqua,
@@ -27,16 +30,80 @@ from tahoe_metal import console_ready, counters
 from tahoe_multiplex import owners
 from tahoe_probe import preflight
 from tahoe_ssh import guest_info, session
-from tahoe_system_metal import installed, prepare
+from tahoe_system_metal import existing_build, installed, prepare, route_diagnostic
 
 
-def serve(g, s, cfg, folder, source, seconds=0, slots=4, transport="auto", *, pci=False):
+@contextmanager
+def start_session(cfg, user, host_key, login, folder, primary):
+    if not primary:
+        with session(cfg, user, host_key, login=login) as ssh, ssh.open_sftp() as s:
+            yield Guest(ssh, login), s, cfg, None
+        return
+    early = folder / "boot"
+    early.mkdir()
+    with session(cfg, user, host_key, login=login) as ssh, ssh.open_sftp() as s:
+        g = Guest(ssh, login)
+        console_ready(ssh)
+        check(
+            g.read("/usr/bin/stat", "-f", "%Su", "/dev/console") == user, "控制台与登录用户不一致"
+        )
+        info = startup.arm(g, s, cfg, early, pci=True, metal=True)
+        print("已准备一次性主屏节点，正在重启 Tahoe 测试机", flush=True)
+        try:
+            rc, _, _ = g.execute(
+                ["/sbin/shutdown", "-r", "now"], admin=True, timeout=15, allow_failure=True
+            )
+            check(rc in (0, -1), "系统重启请求失败")
+        except (EOFError, OSError):
+            pass
+    deadline = time.monotonic() + 210
+    time.sleep(12)
+    while True:
+        with ExitStack() as stack:
+            try:
+                current = preflight(require_media=False)
+                check(
+                    current["vmx_pids"] == cfg["vmx_pids"] and current["chains"] == cfg["chains"],
+                    "重启期间测试机或磁盘发生变化",
+                )
+                ssh = stack.enter_context(session(current, user, host_key, login=login))
+                g = Guest(ssh, login)
+                check(g.boot() != info["boot"], "等待系统重启")
+                console_ready(ssh)
+                check(g.read("/usr/bin/stat", "-f", "%Su", "/dev/console") == user, "等待桌面登录")
+                s = stack.enter_context(ssh.open_sftp())
+            except (
+                ValueError,
+                RuntimeError,
+                OSError,
+                EOFError,
+                SSHException,
+                subprocess.SubprocessError,
+            ) as e:
+                if time.monotonic() > deadline:
+                    raise RuntimeError(f"等待桌面超时，保留启动任务记录 {early}") from e
+                time.sleep(3)
+                continue
+            try:
+                yield g, s, current, early
+            finally:
+                if not (early / "removed.json").exists():
+                    startup.collect(g, s, early)
+            return
+
+
+def serve(
+    g, s, cfg, folder, source, seconds=0, slots=4, transport="auto", *, pci=False, early=None
+):
     name, bundle, _, target = driver_config("catalog")[:4]
     driver = g.observe(s, name, bundle, target)
+    if early:
+        pci = True
+        early_node = startup.published(g, s, early)
     check(
         driver["loaded"] == driver["aux"] == target["uuid"]
         and driver["package"] == target
-        and not exposed(g)
+        and (not exposed(g) if not early else exposed(g) == [early_node])
         and not owners(g.ssh),
         "目录驱动、发布节点或窗口状态不符",
     )
@@ -57,6 +124,7 @@ def serve(g, s, cfg, folder, source, seconds=0, slots=4, transport="auto", *, pc
         "window_server": g.read(*ws),
         "duration_limit": seconds,
         "pci": pci,
+        "primary": bool(early),
     }
     stop = threading.Event()
     old = signal.signal(signal.SIGINT, lambda *_: stop.set())
@@ -82,24 +150,42 @@ def serve(g, s, cfg, folder, source, seconds=0, slots=4, transport="auto", *, pc
                 "已存在其他 Metal 设备，未发布",
             )
             check(not stop.is_set(), "已取消启动")
+            close = None
+            lease = publication(
+                g, root, "serve-pci" if pci else "serve-display", info, observe=True
+            )
+            if early:
+                info["node"] = early_node
+                diagnose = route_diagnostic(g, s, tools, info)
+
+                def keep():
+                    startup.renew(g, s, early_node)
+
+                def close():
+                    startup.stop_publication(g, s, early)
+                    info["withdrawn"] = not exposed(g)
+
+                lease = nullcontext((early_node["IORegistryEntryID"], keep, None))
             with (
                 activation(g, s, root, cfg, node, info, slots)
                 if transport == "launchd"
                 else nullcontext() as control,
-                installed(g, s, root, info),
+                installed(g, s, root, info, before_remove=close),
                 backend(
                     g, cfg, root, node, folder, info, slots=slots, foreground=True, control=control
                 ) as monitor,
-                publication(
-                    g, root, "serve-pci" if pci else "serve-display", info, observe=True
-                ) as (entry, renew, access),
+                lease as (entry, renew, access),
             ):
                 if control:
                     verify_process(g, info)
                 start = time.monotonic()
                 info["active"] = aqua(g, s, tools, "online")
                 info["route"] = display_link(info["active"], entry)
-                access("after_enumeration")
+                if early:
+                    renew()
+                    info["diagnosis"] = diagnose()
+                else:
+                    access("after_enumeration")
                 check(
                     info["active"]["default"].get("id") == entry
                     and [d["id"] for d in info["active"]["devices"]] == [entry],
@@ -107,6 +193,18 @@ def serve(g, s, cfg, folder, source, seconds=0, slots=4, transport="auto", *, pc
                 )
                 (primary,) = [d for d in info["active"]["displays"] if d["main"]]
                 info["main_device"] = primary["gpu"].get("id", 0)
+                if early:
+                    d = info["diagnosis"]
+                    check(
+                        info["main_device"]
+                        == d["current"]
+                        == d["default"]["registry"]
+                        == d["screen"]["entry"]
+                        == d["iokit"]["entry"]
+                        == entry
+                        and d["screen"]["port"] == d["iokit"]["port"] == d["default"]["port"] != 0,
+                        "主屏与默认设备不一致，撤销本次启动",
+                    )
                 print(
                     f"应用默认 Metal 设备 {entry}，主屏 Metal 设备 {info['main_device'] or '未关联'}，可用队列 {slots}，接入方式 {transport}。按 Q 停止。",
                     flush=True,
@@ -136,7 +234,26 @@ def serve(g, s, cfg, folder, source, seconds=0, slots=4, transport="auto", *, pc
                     active_seconds=round(time.monotonic() - start, 3),
                 )
                 print("撤销发布，等待已连接应用退出", flush=True)
+                if early:
+                    close()
             info["final"] = aqua(g, s, tools, "after")
+        if early:
+            info["boot_study"] = startup.collect(g, s, early)
+            snaps = [
+                json.loads(x)
+                for x in (early / "boot.ndjson").read_bytes().splitlines()
+                if x.startswith(b'{"version":')
+            ]
+            info["access"] = {"published": snaps[0], "before_close": snaps[-1]}
+            check(
+                info["boot_study"]["entry"] == entry
+                and len(info["final"]["framebuffers"]) == 1
+                and info["final"]["framebuffers"][0]["id"] == info["route"]["framebuffer"]
+                and not info["final"]["framebuffers"][0].get("IOAccelTypes")
+                and "IOAccelIndex" not in info["final"]["framebuffers"][0]
+                and not info["final"]["accelerators"],
+                "主屏未正确撤回",
+            )
         info.update(
             boot_after=g.boot(),
             ws_after=g.read(*ws),
@@ -157,6 +274,7 @@ def serve(g, s, cfg, folder, source, seconds=0, slots=4, transport="auto", *, pc
             and all(
                 info["initial"][k] == info["final"][k]
                 for k in ("devices", "default", "framebuffers", "displays")
+                if k != "framebuffers" or not early
             )
             and digest(HOST) == info["host_binary_sha256"]
             and preflight(require_media=False) == cfg,
@@ -183,11 +301,19 @@ if __name__ == "__main__":
     )
     parser.add_argument("--seconds", type=int, default=0, help="运行秒数，默认等待 Q 或 Ctrl+C")
     parser.add_argument("--pci", action="store_true", help="将发布节点挂接到 VMware 显示控制器")
+    parser.add_argument(
+        "--primary",
+        action="store_true",
+        help="将重启授权的 Tahoe 测试机并保持启动节点，要求主屏 Metal 设备与默认设备一致",
+    )
     args = parser.parse_args()
     check(args.seconds >= 0, "时长不能为负数")
     source = (CACHE / args.build).resolve() if args.build else None
     if source is not None:
         check(source.parent == CACHE.resolve() and source.is_dir(), "构建目录错误")
+        if args.primary:
+            check(existing_build(source).get("pci"), "主屏路径需要支持 PCI 的已验收构建")
+    check(not args.primary or args.transport != "private", "主屏模式需要系统域服务")
     cfg = preflight(require_media=False)
     folder = CACHE / datetime.now().strftime("system-service-%Y%m%d-%H%M%S-%f")
     folder.mkdir()
@@ -195,11 +321,15 @@ if __name__ == "__main__":
     login = getpass.getpass("Tahoe local account: ")
     with (
         exclusive(),
-        session(cfg, args.user, args.host_key, login=login) as ssh,
-        ssh.open_sftp() as s,
+        start_session(cfg, args.user, args.host_key, login, folder, args.primary) as (
+            g,
+            s,
+            cfg,
+            early,
+        ),
     ):
         serve(
-            Guest(ssh, login),
+            g,
             s,
             cfg,
             folder,
@@ -208,4 +338,5 @@ if __name__ == "__main__":
             args.slots,
             args.transport,
             pci=args.pci,
+            early=early,
         )
