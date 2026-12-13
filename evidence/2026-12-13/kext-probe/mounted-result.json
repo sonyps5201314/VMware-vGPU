@@ -1,0 +1,95 @@
+{
+  "guest": {
+    "ProductName": "macOS",
+    "ProductVersion": "26.7.3",
+    "BuildVersion": "25G342",
+    "arch": "x86_64"
+  },
+  "method": "Read-only OC4VM data media, native kmutil load",
+  "boot_enabled": false,
+  "boot": {
+    "code": 0,
+    "stdout": "{ sec = 1797147081, usec = 133116 } Sat Dec 12 23:31:21 2026\n",
+    "stderr": ""
+  },
+  "sip": {
+    "code": 0,
+    "stdout": "System Integrity Protection status: disabled.\n",
+    "stderr": ""
+  },
+  "clock": {
+    "code": 0,
+    "stdout": "2026-12-12 23:51:34 -0800\n",
+    "stderr": ""
+  },
+  "loaded_initial": {
+    "code": 0,
+    "stdout": "",
+    "stderr": "No variant specified, falling back to release\n"
+  },
+  "disk_initial": {
+    "code": 0,
+    "stdout": "UUID: E012970E-BAAC-3EF5-8B97-D003FB49E0A6 (x86_64) /Library/Extensions/JKLoadProbe.kext/Contents/MacOS/JKLoadProbe\n",
+    "stderr": ""
+  },
+  "efi": {
+    "code": 0,
+    "stdout": "25f4512a4ed989c401e9d978ff2bc327ac794d08881e2a43a6da9ba7ddb57ff6  /Volumes/OPENCORE/EFI/OC/config.plist\n",
+    "stderr": ""
+  },
+  "installed": {
+    "uuid": "E012970E-BAAC-3EF5-8B97-D003FB49E0A6",
+    "sha256": {
+      "Contents/Info.plist": "a5ca3a2cf3ab8d82a8b15e3584fb53f004fd16430a24cc877c74d8c04a45a5c6",
+      "Contents/MacOS/JKLoadProbe": "ac0a28549b71eee43696e0b2a5dd86f1fdc1d2a60605b1ae608281c2ab269008"
+    }
+  },
+  "guest_os": {
+    "code": 0,
+    "stdout": "25.6.0\n",
+    "stderr": ""
+  },
+  "stock_boot_objects": [
+    {
+      "bundle": "as.vit9696.Lilu",
+      "version": "1.7.2",
+      "uuid": "C2A303B8-6D22-3163-A905-5DB8E340D285",
+      "matched": true
+    },
+    {
+      "bundle": "as.vit9696.VirtualSMC",
+      "version": "1.3.7",
+      "uuid": "DE3A2587-8A7F-389A-BC66-19277E0D0835",
+      "matched": true
+    },
+    {
+      "bundle": "as.lvs1974.DebugEnhancer",
+      "version": "1.1.1",
+      "uuid": "E1915082-44AF-3C52-8AF7-0BD8450C0298",
+      "matched": true
+    },
+    {
+      "bundle": "net.daveparsons.RestrictEvents",
+      "version": "1.1.7",
+      "uuid": "2FEE3756-F5A9-3D08-9F4C-4FD6583E18A0",
+      "matched": true
+    },
+    {
+      "bundle": "com.apple.driver.Intel82574LEthernet",
+      "version": "2.7.2",
+      "uuid": "743D3CBA-8235-388C-AD43-CF0C1B143A5D",
+      "matched": true
+    }
+  ],
+  "log_excerpt": [
+    "2026-12-12 23:49:59.156 Df kernel[0:2c80] (JKLoadProbe) JKLoadProbe revision 2 stop",
+    "2026-12-12 23:49:59.961 Df kernel[0:1dec] (JKLoadProbe) JKLoadProbe revision 2 start",
+    "2026-12-12 23:49:59.961 Df kernel[0:1dec] (JKLoadProbe) JKLoadProbe revision 2 ready",
+    "2026-12-12 23:50:02.617 Df kernel[0:2c81] (JKLoadProbe) JKLoadProbe revision 2 stop",
+    "approvedUnbuiltExtensions: [Kext local.jk.JKLoadProbe v1.0.1 in executable kext bundle local.jk.JKLoadProbe at /Library/Extensions/JKLoadProbe.kext]",
+    "2026-12-12 23:50:05.174 E  kernelmanagerd[123:2c81] library rebuild request failed: Extension with identifiers local.jk.JKLoadProbe not approved to load. Please approve using System Settings.",
+    "2026-12-12 23:50:06.215 E  kernelmanagerd[123:2c81] failed to load/rebuild extensions: Extension with identifiers local.jk.JKLoadProbe not approved to load. Please approve using System Settings.",
+    "2026-12-12 23:50:06.215 E  kmutil[959:2d41] (KernelManagement) Remote encountered error: Error Domain=KMErrorDomain Code=27 \"Extension with identifiers local.jk.JKLoadProbe not approved to load. Please approve using System Settings.\" UserInfo={NSLocalizedDescription=Extension with identifiers local.jk.JKLoadProbe not approved to load. Please approve using System Settings.}",
+    "2026-12-12 23:50:06.216 E  kmutil[959:2d41] kmutil encountered error (27): Extension with identifiers local.jk.JKLoadProbe not approved to load. Please approve using System Settings."
+  ]
+}

@@ -66,6 +66,23 @@
 
 [第一轮原始数据](../../../evidence/2026-12-13/kext-probe/media-forward.json) · [反序复测](../../../evidence/2026-12-13/kext-probe/media-reverse.json)
 
+## 从只读封包复装和更新
+
+测试机在北京时间 15:31 经原来的 OC4VM 启动，用户批准的第二份 1.0.0 已列入辅助内核集合（AuxKC）。该模块没有设备匹配项，重启后最初未在运行。常规加载返回 0，运行中 UUID 为 D4C9F83F-0053-306D-A081-2FF5D5D4F53E，内核同时记录了 revision 2 start 和 ready。[批准后首次启动记录](../../../evidence/2026-12-13/kext-probe/approved-code-only.json)
+
+本次使用反序封包的两个镜像作为只读安装介质。每次都先确认上一版已停止并从加载列表消失，再从镜像复制文件到 /Library/Extensions，核对 SHA-256 和 UUID 后通过系统常规接口请求加载。两次之间未重启，均使用管理员权限，没有修改系统审批策略。
+
+| 安装内容 | 加载结果 | 交叉验证 |
+|---|---|---|
+| 同一份已批准的 1.0.0 | 返回 0，无需再次批准 | 记录了 stop、start、ready，运行中和 AuxKC 的 UUID 均为 D4C9F83F 开头 |
+| 1.0.1，仅改版本数据 | 返回 27，要求在系统设置中批准 | 磁盘 UUID 以 E012970E 开头，AuxKC 仍为 D4C9F83F，运行中没有 JKLoadProbe |
+
+1.0.1 与 1.0.0 的指令段相同，整个二进制和 plist 的哈希均不同。日志中有 approvedUnbuiltExtensions 字样，随后明确记录重建失败及错误 27。本次没有观察到系统设置的具体对话框，不能据此判断再次认证的形式。加载失败后两份临时介质均已卸载。
+
+当前引导配置中启用的 5 个原配扩展均能在已加载列表匹配对应的 UUID。JKLoadProbe 仅在封包的数据目录里，未参与本次引导。这里验证的是常规安装后能否复用已有批准，无法回答 OpenCore 在引导阶段载入自研驱动时是否存在首次或更新审批。
+
+[两次复装及系统响应](../../../evidence/2026-12-13/kext-probe/mounted-reinstall.json) · [更新后复核及原配扩展匹配](../../../evidence/2026-12-13/kext-probe/mounted-result.json)
+
 ## 只读核验
 
 ```sh

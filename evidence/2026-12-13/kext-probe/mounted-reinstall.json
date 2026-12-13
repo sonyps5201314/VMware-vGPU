@@ -1,0 +1,242 @@
+{
+  "guest": {
+    "ProductName": "macOS",
+    "ProductVersion": "26.7.3",
+    "BuildVersion": "25G342",
+    "arch": "x86_64"
+  },
+  "method": "Read-only OC4VM data media, native kmutil load",
+  "boot_enabled": false,
+  "boot": {
+    "code": 0,
+    "stdout": "{ sec = 1797147081, usec = 133116 } Sat Dec 12 23:31:21 2026\n",
+    "stderr": ""
+  },
+  "sip": {
+    "code": 0,
+    "stdout": "System Integrity Protection status: disabled.\n",
+    "stderr": ""
+  },
+  "clock": {
+    "code": 0,
+    "stdout": "2026-12-12 23:49:49 -0800\n",
+    "stderr": ""
+  },
+  "loaded_initial": {
+    "code": 0,
+    "stdout": "  159    0 [address] 0x391      0x391      local.jk.JKLoadProbe (1.0.0) D4C9F83F-0053-306D-A081-2FF5D5D4F53E <6>",
+    "stderr": "No variant specified, falling back to release\n"
+  },
+  "disk_initial": {
+    "code": 0,
+    "stdout": "UUID: D4C9F83F-0053-306D-A081-2FF5D5D4F53E (x86_64) /Library/Extensions/JKLoadProbe.kext/Contents/MacOS/JKLoadProbe\n",
+    "stderr": ""
+  },
+  "efi": {
+    "code": 0,
+    "stdout": "25f4512a4ed989c401e9d978ff2bc327ac794d08881e2a43a6da9ba7ddb57ff6  /Volumes/OPENCORE/EFI/OC/config.plist\n",
+    "stderr": ""
+  },
+  "installed": {
+    "uuid": "D4C9F83F-0053-306D-A081-2FF5D5D4F53E",
+    "sha256": {
+      "Contents/Info.plist": "d77e41b4bca6ca4a37424c742bcdf7bc42ddbff3f8e7c0dfb364dcb0c8f0300f",
+      "Contents/MacOS/JKLoadProbe": "734e455d9d849b79b356b396149f057b93d219df68989efa8818f66405cb621d"
+    }
+  },
+  "sudo_no_cache": {
+    "code": 1,
+    "stdout": "",
+    "stderr": "sudo: a password is required\n"
+  },
+  "code-only": {
+    "media_sha256": "168da37ec87c785fe2c895fa1458d68000905503ab64246bfc31d7bf2df32350",
+    "manifest": {
+      "sample": "code-only",
+      "version": "1.0.0",
+      "boot_enabled": false,
+      "uuid": "D4C9F83F-0053-306D-A081-2FF5D5D4F53E",
+      "sha256": {
+        "Contents/Info.plist": "d77e41b4bca6ca4a37424c742bcdf7bc42ddbff3f8e7c0dfb364dcb0c8f0300f",
+        "Contents/MacOS/JKLoadProbe": "734e455d9d849b79b356b396149f057b93d219df68989efa8818f66405cb621d"
+      }
+    },
+    "verified": {
+      "uuid": "D4C9F83F-0053-306D-A081-2FF5D5D4F53E",
+      "sha256": {
+        "Contents/Info.plist": "d77e41b4bca6ca4a37424c742bcdf7bc42ddbff3f8e7c0dfb364dcb0c8f0300f",
+        "Contents/MacOS/JKLoadProbe": "734e455d9d849b79b356b396149f057b93d219df68989efa8818f66405cb621d"
+      }
+    },
+    "installed": {
+      "uuid": "D4C9F83F-0053-306D-A081-2FF5D5D4F53E",
+      "sha256": {
+        "Contents/Info.plist": "d77e41b4bca6ca4a37424c742bcdf7bc42ddbff3f8e7c0dfb364dcb0c8f0300f",
+        "Contents/MacOS/JKLoadProbe": "734e455d9d849b79b356b396149f057b93d219df68989efa8818f66405cb621d"
+      }
+    }
+  },
+  "version-only": {
+    "media_sha256": "3716ea29a9135449f446b9c5ec9166e2c5a2aaa5271327fb5bf664e303fbfbe5",
+    "manifest": {
+      "sample": "version-only",
+      "version": "1.0.1",
+      "boot_enabled": false,
+      "uuid": "E012970E-BAAC-3EF5-8B97-D003FB49E0A6",
+      "sha256": {
+        "Contents/Info.plist": "a5ca3a2cf3ab8d82a8b15e3584fb53f004fd16430a24cc877c74d8c04a45a5c6",
+        "Contents/MacOS/JKLoadProbe": "ac0a28549b71eee43696e0b2a5dd86f1fdc1d2a60605b1ae608281c2ab269008"
+      }
+    },
+    "verified": {
+      "uuid": "E012970E-BAAC-3EF5-8B97-D003FB49E0A6",
+      "sha256": {
+        "Contents/Info.plist": "a5ca3a2cf3ab8d82a8b15e3584fb53f004fd16430a24cc877c74d8c04a45a5c6",
+        "Contents/MacOS/JKLoadProbe": "ac0a28549b71eee43696e0b2a5dd86f1fdc1d2a60605b1ae608281c2ab269008"
+      }
+    },
+    "installed": {
+      "uuid": "E012970E-BAAC-3EF5-8B97-D003FB49E0A6",
+      "sha256": {
+        "Contents/Info.plist": "a5ca3a2cf3ab8d82a8b15e3584fb53f004fd16430a24cc877c74d8c04a45a5c6",
+        "Contents/MacOS/JKLoadProbe": "ac0a28549b71eee43696e0b2a5dd86f1fdc1d2a60605b1ae608281c2ab269008"
+      }
+    }
+  },
+  "root": {
+    "code": 0,
+    "stdout": "0\n",
+    "stderr": ""
+  },
+  "code-only_time": {
+    "code": 0,
+    "stdout": "2026-12-12 23:49:59 -0800\n",
+    "stderr": ""
+  },
+  "code-only_unload": {
+    "code": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  "loaded_unload_code-only": {
+    "code": 0,
+    "stdout": "",
+    "stderr": "No variant specified, falling back to release\n"
+  },
+  "code-only_install_755": {
+    "code": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  "code-only_install_644": {
+    "code": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  "code-only_version": {
+    "code": 0,
+    "stdout": "1.0.0\n",
+    "stderr": ""
+  },
+  "code-only_uuid": {
+    "code": 0,
+    "stdout": "UUID: D4C9F83F-0053-306D-A081-2FF5D5D4F53E (x86_64) /Library/Extensions/JKLoadProbe.kext/Contents/MacOS/JKLoadProbe\n",
+    "stderr": ""
+  },
+  "code-only_signature": {
+    "code": 1,
+    "stdout": "",
+    "stderr": "/Library/Extensions/JKLoadProbe.kext: code object is not signed at all\n"
+  },
+  "code-only_request": {
+    "code": 0,
+    "stdout": "2026-12-12 23:49:59 -0800\n",
+    "stderr": ""
+  },
+  "code-only_load": {
+    "code": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  "loaded_after_code-only": {
+    "code": 0,
+    "stdout": "  160    0 [address] 0x391      0x391      local.jk.JKLoadProbe (1.0.0) D4C9F83F-0053-306D-A081-2FF5D5D4F53E <6>",
+    "stderr": "No variant specified, falling back to release\n"
+  },
+  "aux_after_code-only": {
+    "code": 0,
+    "stdout": "local.jk.JKLoadProbe\t1.0.0\t/Library/Extensions/JKLoadProbe.kext\t(D4C9F83F-0053-306D-A081-2FF5D5D4F53E)",
+    "stderr": "No variant specified, falling back to release\n"
+  },
+  "code-only_log": {
+    "code": 0,
+    "stdout": "Timestamp               Ty Process[PID:TID]\n2026-12-12 23:49:59.156 Df kernel[0:2c80] (JKLoadProbe) JKLoadProbe revision 2 stop\n2026-12-12 23:49:59.961 Df kernel[0:1dec] (JKLoadProbe) JKLoadProbe revision 2 start\n2026-12-12 23:49:59.961 Df kernel[0:1dec] (JKLoadProbe) JKLoadProbe revision 2 ready\n",
+    "stderr": ""
+  },
+  "version-only_time": {
+    "code": 0,
+    "stdout": "2026-12-12 23:50:02 -0800\n",
+    "stderr": ""
+  },
+  "version-only_unload": {
+    "code": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  "loaded_unload_version-only": {
+    "code": 0,
+    "stdout": "",
+    "stderr": "No variant specified, falling back to release\n"
+  },
+  "version-only_install_755": {
+    "code": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  "version-only_install_644": {
+    "code": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  "version-only_version": {
+    "code": 0,
+    "stdout": "1.0.1\n",
+    "stderr": ""
+  },
+  "version-only_uuid": {
+    "code": 0,
+    "stdout": "UUID: E012970E-BAAC-3EF5-8B97-D003FB49E0A6 (x86_64) /Library/Extensions/JKLoadProbe.kext/Contents/MacOS/JKLoadProbe\n",
+    "stderr": ""
+  },
+  "version-only_signature": {
+    "code": 1,
+    "stdout": "",
+    "stderr": "/Library/Extensions/JKLoadProbe.kext: code object is not signed at all\n"
+  },
+  "version-only_request": {
+    "code": 0,
+    "stdout": "2026-12-12 23:50:03 -0800\n",
+    "stderr": ""
+  },
+  "version-only_load": {
+    "code": 27,
+    "stdout": "",
+    "stderr": "Extension with identifiers local.jk.JKLoadProbe not approved to load. Please approve using System Settings.\n"
+  },
+  "loaded_after_version-only": {
+    "code": 0,
+    "stdout": "",
+    "stderr": "No variant specified, falling back to release\n"
+  },
+  "aux_after_version-only": {
+    "code": 0,
+    "stdout": "local.jk.JKLoadProbe\t1.0.0\t/Library/Extensions/JKLoadProbe.kext\t(D4C9F83F-0053-306D-A081-2FF5D5D4F53E)",
+    "stderr": "No variant specified, falling back to release\n"
+  },
+  "version-only_log": {
+    "code": 0,
+    "stdout": "Timestamp               Ty Process[PID:TID]\n2026-12-12 23:50:02.617 Df kernel[0:2c81] (JKLoadProbe) JKLoadProbe revision 2 stop\n2026-12-12 23:50:05.174 E  kernelmanagerd[123:2c81] library rebuild request failed: Extension with identifiers local.jk.JKLoadProbe not approved to load. Please approve using System Settings.\n2026-12-12 23:50:06.215 E  kernelmanagerd[123:2c81] failed to load/rebuild extensions: Extension with identifiers local.jk.JKLoadProbe not approved to load. Please approve using System Settings.\n",
+    "stderr": ""
+  },
+  "temporary_media_detached": true
+}

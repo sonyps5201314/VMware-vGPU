@@ -1,0 +1,97 @@
+{
+  "guest": {
+    "ProductName": "macOS",
+    "ProductVersion": "26.7.3",
+    "BuildVersion": "25G342",
+    "arch": "x86_64"
+  },
+  "sha256": {
+    "Contents/MacOS/JKLoadProbe": "734e455d9d849b79b356b396149f057b93d219df68989efa8818f66405cb621d",
+    "Contents/Info.plist": "d77e41b4bca6ca4a37424c742bcdf7bc42ddbff3f8e7c0dfb364dcb0c8f0300f"
+  },
+  "sip": {
+    "code": 0,
+    "stdout": "System Integrity Protection status: disabled.\n",
+    "stderr": ""
+  },
+  "boot": {
+    "code": 0,
+    "stdout": "{ sec = 1797147079, usec = 298521 } Sat Dec 12 23:31:19 2026\n",
+    "stderr": ""
+  },
+  "sudo_no_cache": {
+    "code": 1,
+    "stdout": "",
+    "stderr": "sudo: a password is required\n"
+  },
+  "loaded_before": {
+    "code": 0,
+    "stdout": "",
+    "stderr": "No variant specified, falling back to release\n"
+  },
+  "owner": {
+    "code": 0,
+    "stdout": "root:wheel drwxr-xr-x /Library/Extensions/JKLoadProbe.kext\nroot:wheel drwxr-xr-x /Library/Extensions/JKLoadProbe.kext/Contents\nroot:wheel drwxr-xr-x /Library/Extensions/JKLoadProbe.kext/Contents/MacOS\nroot:wheel -rwxr-xr-x /Library/Extensions/JKLoadProbe.kext/Contents/MacOS/JKLoadProbe\nroot:wheel -rw-r--r-- /Library/Extensions/JKLoadProbe.kext/Contents/Info.plist\n",
+    "stderr": ""
+  },
+  "signature": {
+    "code": 1,
+    "stdout": "",
+    "stderr": "/Library/Extensions/JKLoadProbe.kext: code object is not signed at all\n"
+  },
+  "profile": {
+    "code": 0,
+    "stdout": "Enrolled via DEP: No\nMDM enrollment: No\n",
+    "stderr": ""
+  },
+  "clock": {
+    "code": 0,
+    "stdout": "2026-12-12 23:32:44 -0800\n",
+    "stderr": ""
+  },
+  "uuid_file": {
+    "code": 0,
+    "stdout": "UUID: D4C9F83F-0053-306D-A081-2FF5D5D4F53E (x86_64) /Library/Extensions/JKLoadProbe.kext/Contents/MacOS/JKLoadProbe\n",
+    "stderr": ""
+  },
+  "efi_hash": {
+    "code": 0,
+    "stdout": "25f4512a4ed989c401e9d978ff2bc327ac794d08881e2a43a6da9ba7ddb57ff6  /Volumes/OPENCORE/EFI/OC/config.plist\n",
+    "stderr": ""
+  },
+  "startup": {
+    "code": 0,
+    "stdout": "Timestamp               Ty Process[PID:TID]\n",
+    "stderr": ""
+  },
+  "policy_log": {
+    "code": 0,
+    "stdout": "Timestamp               Ty Process[PID:TID]\n2026-12-12 23:31:25.725 Df kernelmanagerd[123:2c8] Validate approval for /Library/Extensions/JKLoadProbe.kext in auxKC: approved\n2026-12-12 23:31:25.725 Df kernelmanagerd[123:2c8] installation check: bundle for local.jk.JKLoadProbe is at /Library/Extensions/JKLoadProbe.kext\n2026-12-12 23:31:25.745 I  kernelmanagerd[123:2c8] Could not find Kext local.jk.JKLoadProbe v1.0.0 in auxiliary kext collection at /Library/KernelCollections/AuxiliaryKernelExtensions.kc in manager. Attempting to insert bundle\n2026-12-12 23:31:25.745 I  kernelmanagerd[123:2c8] Unable to determine signature for Kext local.jk.JKLoadProbe v1.0.0 in executable kext bundle local.jk.JKLoadProbe at /Library/Extensions/JKLoadProbe.kext, generating adhoc signature... (Code signature error: Signing information did not contain a cdhash)\n2026-12-12 23:31:25.749 E  kernelmanagerd[123:2c8] error: tried to insert an invalid codeful kernel extension in the restricted lookup table: Kext local.jk.JKLoadProbe v1.0.0 in executable kext bundle local.jk.JKLoadProbe at /Library/Extensions/JKLoadProbe.kext\n",
+    "stderr": ""
+  },
+  "root": {
+    "code": 0,
+    "stdout": "0\n",
+    "stderr": ""
+  },
+  "aux_approved": {
+    "code": 0,
+    "stdout": "local.jk.JKLoadProbe\t1.0.0\t/Library/Extensions/JKLoadProbe.kext\t(D4C9F83F-0053-306D-A081-2FF5D5D4F53E)",
+    "stderr": "No variant specified, falling back to release\n"
+  },
+  "load": {
+    "code": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  "loaded_after": {
+    "code": 0,
+    "stdout": "  159    0 [address] 0x391      0x391      local.jk.JKLoadProbe (1.0.0) D4C9F83F-0053-306D-A081-2FF5D5D4F53E <6>",
+    "stderr": "No variant specified, falling back to release\n"
+  },
+  "start_log": {
+    "code": 0,
+    "stdout": "Timestamp               Ty Process[PID:TID]\n2026-12-12 23:32:53.341 Df kernel[0:a25] KextLog: AuxKC bundle local.jk.JKLoadProbe marked as loadable\n2026-12-12 23:32:53.341 Df kernel[0:a25] (JKLoadProbe) JKLoadProbe revision 2 start\n2026-12-12 23:32:53.341 Df kernel[0:a25] (JKLoadProbe) JKLoadProbe revision 2 ready\n",
+    "stderr": ""
+  }
+}
