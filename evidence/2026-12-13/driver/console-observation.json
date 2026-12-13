@@ -1,0 +1,20 @@
+{
+  "observed_local": "2026-12-13 17:12 to 17:15 +08:00",
+  "console": "三次观察均为苹果标志、进度约 45%，无可见密码框、批准提示或内核崩溃文字。",
+  "start": "2026-12-13T17:13:16.5019778+08:00",
+  "end": "2026-12-13T17:13:42.0232359+08:00",
+  "vmx_pid": 42024,
+  "vmx_cpu_seconds": 0.046875,
+  "read_bytes": 18396,
+  "write_bytes": 1544,
+  "most_active_threads_delta_ms": [
+    0.0,
+    0.0,
+    46.875,
+    0.0
+  ],
+  "active_disk_mtime_unchanged": "2026-12-13T17:00:40.5100983+08:00",
+  "cause_confirmed": false,
+  "duration_seconds": 25.521258,
+  "scope": "进程 CPU、读写计数取自 VMware 虚拟机进程，不能直接等同于 macOS 的磁盘或 CPU 进度。"
+}
