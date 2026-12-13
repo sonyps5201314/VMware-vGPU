@@ -219,10 +219,26 @@ def aqua(g, s, base, label):
     log = base + "/" + label + ".json"
     with s.open(log, "wx"):
         pass
-    g.read("/usr/bin/open", "-W", "-g", "-n", "--stdout", log, app)
-    with s.open(log, "rb") as f:
-        result = json.loads(f.read(65536))
-    return result
+    # 短进程可能在 open -W 安装 kevent 前退出。等待本次独占文件的完整输出，再核对进程退出。
+    g.read("/usr/bin/open", "-g", "-n", "--stdout", log, app)
+    deadline = time.monotonic() + 10
+    result = None
+    while time.monotonic() < deadline:
+        if result is None:
+            with s.open(log, "rb") as f:
+                data = f.read(65536)
+            if data.endswith(b"\n"):
+                result = json.loads(data)
+                check(isinstance(result.get("pid"), int) and result["pid"] > 1, "枚举进程编号错误")
+        if result is not None:
+            rc, out, err = g.execute(
+                ["/bin/ps", "-p", str(result["pid"]), "-o", "pid="], allow_failure=True
+            )
+            if rc == 1 and not out.strip() and not err:
+                return result
+            check(rc == 0 and not err, "无法核对枚举进程的退出状态")
+        time.sleep(0.05)
+    raise TimeoutError(f"{label} 未完成枚举或未退出")
 
 
 @contextmanager
