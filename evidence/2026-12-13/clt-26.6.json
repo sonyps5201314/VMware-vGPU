@@ -1,0 +1,97 @@
+{
+  "distribution": "https://swdist.apple.com/content/downloads/33/19/140-17812-A_21ZLMMLY4E/zu3xwktttpoe71qiawhzgzvqss6rovawsa/140-17812.English.dist",
+  "dist_sha256": "a94ca0c60e6939938bf1e03b813a9b9a9d2d570c38614cfca3715c9c350ca724",
+  "packages": {
+    "CLTools_Executables_Universal.pkg": {
+      "bytes": 775796124,
+      "sha256": "a1486ac20337956d9553de7c4cc6bf58fe7bd1ad7c1d76dec68901c96fb4572e",
+      "toc_sha1": "7014962b2a8f82f7bd795a42c9213e57cbc7280d",
+      "archived_sha1": {
+        "Payload": "fd8199e899fa71d3684c9e82e7ec49a7f1c270fd",
+        "Bom": "165dc31be8d1f0a7e46b22ebe5541300c1d219da",
+        "Scripts": "680442ad83561f4111703fd917b4be2af9fcd8ba",
+        "PackageInfo": "6905cb42f4fd77bc78c3852dce0c9c2515a89c5f"
+      }
+    },
+    "CLTools_macOSNMOS_SDK.pkg": {
+      "bytes": 61622368,
+      "sha256": "debe353b27a13cd678b26ab216a040acf07b62c0639d8ac522df4ca07d121eb2",
+      "toc_sha1": "3994b1aa793317dac60a9170063edf737204e3fc",
+      "archived_sha1": {
+        "Payload": "782d569ac19c39fe19cb4c51d67f501a88504340",
+        "Bom": "546c4011d012b455425e7afedb68ef14abdd1a68",
+        "PackageInfo": "27828c7dd1c25fba5c626179f9e63a6ac9c1bb90"
+      }
+    },
+    "CLTools_macOSLMOS_SDK.pkg": {
+      "bytes": 55803148,
+      "sha256": "07835d08fcdc4a57b930c9a7f5c91df18666d4fa246ae994c8850cfe5aab9753",
+      "toc_sha1": "87b7c0da1fcf0e7f1f9de75f5f8e87e91e02a8d3",
+      "archived_sha1": {
+        "Payload": "4a4a6eccf563c7bb9ef5d5fb3251dad63ef5eed8",
+        "Bom": "1b27b111cafbfe484054a3b02ed3421a0f5b7cb9",
+        "PackageInfo": "7a08eb58d6a7dc8067b7c4989e4ea1f2437f5ecd"
+      }
+    },
+    "CLTools_SwiftBackDeploy.pkg": {
+      "bytes": 49100608,
+      "sha256": "1c3242d9ffb9cbde2853d2362913e7c367269b1ab9766d2e22b89fdd61377fcf",
+      "toc_sha1": "da1fae8d55c0029e7e0649c36bb0bef3dfd662cf",
+      "archived_sha1": {
+        "Payload": "a542f1731cd074fe66199c936895a096effb5c33",
+        "Bom": "5ee4165b5e8b82ae63e5a1dd0f8b9c1104d01a64",
+        "PackageInfo": "ea36f65168e3b4dcce666a3e308d530986ff7dc9"
+      }
+    },
+    "CLTools_macOS_DevSDK_Remove_macOS14.pkg": {
+      "bytes": 39986,
+      "sha256": "c19a61d24b5f5230a7cea1583320cb41ff8c8a34eb1c4b10ba40acb06a4f0c77",
+      "toc_sha1": "7dde59834fd55884a9616cf21f733da5d7d799d6",
+      "archived_sha1": {
+        "Payload": "859803d32c52dbec02cafac2ccd2390656a9b43f",
+        "Bom": "2d7a1060f0a93c4e937bb0cff3a1d181a3d69c67",
+        "PackageInfo": "9b803ca816d5c827b1b80bc4c684ef204b4f5a8b"
+      }
+    },
+    "CLTools_macOS_DevSDK_Remove_macOS110.pkg": {
+      "bytes": 39986,
+      "sha256": "186b59700b2fc5e00843b1cd19af9cbf24a46cc44e9b67e14456f92351eea4ae",
+      "toc_sha1": "76c09129c26a6bd93fb7c6450fe7ad0d71dbcc00",
+      "archived_sha1": {
+        "Payload": "859803d32c52dbec02cafac2ccd2390656a9b43f",
+        "Bom": "2d7a1060f0a93c4e937bb0cff3a1d181a3d69c67",
+        "PackageInfo": "1c00d8956e3b19a786a5628b4d399c3c8fb6fc01"
+      }
+    },
+    "CLTools_macOS_DevSDK_Remove_macOS13.pkg": {
+      "bytes": 39986,
+      "sha256": "ddcd3b8c3d1e8cc7349000d14dde58a4cb3df64c682c6a0ab4101b6bffd126b0",
+      "toc_sha1": "ee53f1f9429e6ad8a6a84e0f43ac630829381bef",
+      "archived_sha1": {
+        "Payload": "859803d32c52dbec02cafac2ccd2390656a9b43f",
+        "Bom": "2d7a1060f0a93c4e937bb0cff3a1d181a3d69c67",
+        "PackageInfo": "6214f170ea50dcdd2e30edbb95422f3d632eb8e1"
+      }
+    },
+    "CLTools_macOS_DevSDK_Remove_macOS12.pkg": {
+      "bytes": 39985,
+      "sha256": "81a078c579598b7b04eb9ff1774825630058f44ba1ff4cf30ba9bac042956170",
+      "toc_sha1": "83a25f91271bf21edfe69018c4ca7e32e2b4feb6",
+      "archived_sha1": {
+        "Payload": "859803d32c52dbec02cafac2ccd2390656a9b43f",
+        "Bom": "2d7a1060f0a93c4e937bb0cff3a1d181a3d69c67",
+        "PackageInfo": "2d1e8b85d952beec8b42dfebf84362ef73e58f1b"
+      }
+    },
+    "CLTools_macOS_SDK.pkg": {
+      "bytes": 39967,
+      "sha256": "5832a2626db5b0ae8dcae14caaaa0020f9e328a1babb7e58113cb4c1ff9ab18e",
+      "toc_sha1": "56e17ffe65deeb3efecfb7cef1daaa1ec37f4f61",
+      "archived_sha1": {
+        "Payload": "8696b7dfe9571bbee57bcfc9e3af71afd2fdeb18",
+        "Bom": "1c215e90f64a99af7aac68d0ec9ba6c5bdea7542",
+        "PackageInfo": "c0b7eeebdd5ae0db4c3b0111de6c08d5543963cd"
+      }
+    }
+  }
+}
