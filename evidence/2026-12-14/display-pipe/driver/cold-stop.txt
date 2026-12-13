@@ -1,0 +1,1 @@
+2026-12-13T19:49:29.407Z -INFO vmware-vmx.exe 43320 [ws@4413 threadName="vmx"] VMX exit (0).

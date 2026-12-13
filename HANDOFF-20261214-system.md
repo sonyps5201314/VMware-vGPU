@@ -2,7 +2,14 @@
 
 原交接的 15 个文件已核对并继承，大图层与 op9 已完成。不再恢复旧补丁。用户最终目标仍然有效。下一轮先核对 Git、测试机启动会话和实际安装状态，再从系统显示端口及 WindowServer 的加载条件继续。
 
-## 本轮新增进展
+## 03:48 至 04:02 的显示管线进展
+
+- `80f5e0d` 更新 JKVgpuCatalog 至 1.3.0。在管理员持有的临时连接上统计项目设备的打开请求和六类属性读取。记录调用进程、种类、结果、次数、首次序号、丢失和在途总数。只记录本项目发布的节点。沿用原有发布与撤销权限，不提供类型 4 的虚构功能。
+- 第十一个[冷快照](evidence/2026-12-14/display-pipe/driver/snapshots.txt)位于升级前。实机通过[客体 CUA 的正常授权](scripts/tahoe_cua.md)，[启动后四个驱动](evidence/2026-12-14/display-pipe/driver/loaded.json)核验一致。[最新停服记录](evidence/2026-12-14/display-pipe/driver/post-display.json)的启动会话为 `C7E45132-4AA3-4467-9076-8525547C7AC1`，VMX PID 28356。以下旧版号仅适用于各自历史记录。
+- [只发布显示路径](evidence/2026-12-14/display-pipe/without-plugin.json)及 `50cb141` 的[双 GPU 联合试验](evidence/2026-12-14/display-pipe/verified.json)均未发现系统主动打开类型 4。联合试验按 2063×1334、2048×1280、2063×1334 切换和恢复。合成后有 106 次记录。WindowServer 203 读取两个插件属性成功，随后系统明确拒绝加载 JKIOGPU。1358 与 1359 成功打开类型 5 并实际执行五帧，1366 在最后独立尝试类型 4 和 5，分别返回不支持和成功。总数 114，丢失与在途均为 0。限制在本轮观察时段内。未覆盖绕过单属性读取的批量查询，也不能据此判断插件加载成功后是否需要类型 4。
+- 复测可在下方双进程命令追加 `--probe-display`。若复用先前构建，插件和提供程序沿用经哈希核验的版本，控制程序、显示诊断和应用在客体重新编译。下一次判断重点是能否让系统接受图形驱动、主屏返回真实设备，以及真实 WindowServer 提交合成。不要用独立校准程序的打开请求推断系统需要显示管线。
+
+## 此前的双进程合成进展
 
 - 当前功能提交 `d2b1306`。前台服务默认使用系统域 launchd 的临时套接字，服务实际 UID 501、父进程 PID 1。控制套接字面向桌面账号，绘图套接字也允许图形系统账号。ACL 授权不代表真正的 WindowServer 已接入。退出后核对 `launchctl print system/local.jk.JKVgpuService` 找不到任务，且 `/Library/Application Support/local.jk.JKVgpuService` 不存在。不要覆盖未知同名文件。新版本可使用 `--transport private` 回归私人端点。
 - 当前启动会话 `B82D2B7C-8E67-44A2-B0EE-092D83989619`，VMX PID 43320，见[启动前](evidence/2026-12-14/gpu-surfaces/before-shutdown.json)、[关机成功](evidence/2026-12-14/gpu-surfaces/cold-stop.txt)、[重启后](evidence/2026-12-14/gpu-surfaces/after-cold.json)。冷启动沿用第十个快照后的磁盘链，没有回滚。测试机在本轮结束时已停服。启动会话、PID 和设备编号会变，后续仍以现场为准。

@@ -8,7 +8,9 @@
 
 新构建默认由 macOS 系统域的 [launchd](https://developer.apple.com/documentation/xpc/launch_activate_socket) 管理两个本地套接字，GPU 进程以当前桌面用户身份执行。Windows 端仍控制启动和撤销，不写入开机目录。控制端点仅向测试用户授权，绘图端点另向图形服务账号授权，并在服务器核对对端身份。停服时依次撤销图形节点、排空队列、移除插件、卸载临时任务并核对目录。可用 `--transport private` 运行原来的用户私有端点。指定旧构建时默认保留其原接入方式。
 
-适用于已配置好本仓库四个内核扩展的 Tahoe 测试机，目录驱动版本为 1.2.0。该实验会改变整个客体的设备枚举，可能使图形会话退出。先保存工作并确认测试机快照可用。普通进程可以在服务启动后自行调用系统 API，程序无需携带 JKIOGPU。当前已实测共享缓冲复制和填充、sRGB 图层清屏、运行时 MSL 编译、简单的托管顶点绘制和跨进程 IOSurface 图层合成，仍不宜用作日常桌面驱动。
+适用于已配置好本仓库四个内核扩展的 Tahoe 测试机，目录驱动版本为 1.3.0。该实验会改变整个客体的设备枚举，可能使图形会话退出。先保存工作并确认测试机快照可用。普通进程可以在服务启动后自行调用系统 API，程序无需携带 JKIOGPU。当前已实测共享缓冲复制和填充、sRGB 图层清屏、运行时 MSL 编译、简单的托管顶点绘制和跨进程 IOSurface 图层合成，仍不宜用作日常桌面驱动。
+
+最新[显示管线实测](evidence/2026-12-14/display-pipe/verified.json)中，WindowServer 读取了设备的两个插件属性，随后[系统日志](evidence/2026-12-14/display-pipe/observed.json)记录平台库验证拒载。该进程未打开项目加速器，未建立 GPU 队列。发布、切换分辨率、恢复和双进程合成期间，驱动收到的类型 4 请求均为零。独立程序随后各打开一次类型 4 和 5，成功校准计数。运行 `scripts/tahoe_surface_mix.py --probe-display` 并传入上述测试机参数可复测。离线执行 `scripts/tahoe_surface_mix.py --verify evidence/2026-12-14/display-pipe` 只核对记录和像素，返回成功不表示桌面已经加速。
 
 ```powershell
 $python = '.\artifacts\ssh-env\Scripts\python.exe'

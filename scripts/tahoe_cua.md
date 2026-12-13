@@ -39,3 +39,5 @@ $python = ".\artifacts\ssh-env\Scripts\python.exe"
 2. 单独定位系统设置的授权表单，核对账号、密码框以及“修改设置”。本次 `type_text` 报告投递 0 个字符。重新读取表单后，用 `run_steps` 在密码框执行 `set_value` 并按“修改设置”。登录值仅取自当次交互认证，不写入命令行、文件或操作回显。
 3. 表单消失后，页面提示需要重新启动。[批准后的实测](../evidence/2026-12-14/display-link/after-allow.json)显示磁盘与 AuxKC 已更新，内核尚未加载。按该页面的“重新启动”后 SSH 断开。SSH 比桌面更早恢复，需另查已登录且未锁屏。
 4. [重启验收](../evidence/2026-12-14/display-link/resumed.json)确认启动会话改变，磁盘包、AuxKC 与当前加载的 UUID 均为 `80F2BFA2-E556-374B-BFE3-52E50B024D6E`。再用独立枚举和绘图程序核对主屏路由与释放。本次不需要在 Windows 控制台操作。其他驱动或系统版本仍要以实际提示和结果为准。
+
+1.2.0 升至 1.3.0 时重复实测了这一流程。在[第十一个冷快照](../evidence/2026-12-14/display-pipe/driver/snapshots.txt)后，从通知确认项目名称，在隐私与安全性页面点“允许”。在同一表单中用两步完成 `set_value` 和“修改设置”。此时 [AuxKC 已更新但尚未加载](../evidence/2026-12-14/display-pipe/driver/allow.json)。点击“重新启动”后，[部署轮询](../evidence/2026-12-14/display-pipe/driver/deploy.json)在 SSH 中断时超时。恢复 SSH 后用 `tahoe_driver.py --driver catalog resume` 延续原请求，[重启后的核对](../evidence/2026-12-14/display-pipe/driver/resume.json)确认 UUID 为 `99DE37C1-0677-3DD9-9B13-26509C41E4CE`。本次没有重复安装。随后在干净源码上完成[两路 GPU 及显示测量](../evidence/2026-12-14/display-pipe/observed.json)。

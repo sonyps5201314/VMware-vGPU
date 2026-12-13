@@ -1,0 +1,12 @@
+Total snapshots: 11
+Tahoe-26.7.3-Pre-VMware-Tools-20261213
+开启自动登录和开启sshd后
+Tahoe-26.7.3-Bridge-Approved-Stall-Cold-20261213-1719
+Tahoe-26.7.3-Bridge-IOKit-Passed-Cold-20261213-1727
+Tahoe-26.7.3-Accelerator-Approved-Cold-20261213-1956
+Tahoe-26.7.3-Accelerator-Verified-Cold-20261213-2035
+Tahoe-26.7.3-Metal-Approved-Cold-20261213-2040
+Tahoe-26.7.3-Catalog-Verified-Cold-20261213-2256
+Tahoe-26.7.3-Pre-Display-Link-Cold-20261214
+Tahoe-26.7.3-System-Metal-Service-Cold-20261214
+Tahoe-26.7.3-Pre-Display-Pipe-Cold-20261214
