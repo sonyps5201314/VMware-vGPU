@@ -1,0 +1,1046 @@
+{
+  "before": {
+    "logged_in": true,
+    "locked": false
+  },
+  "window_server": "203",
+  "backend": {
+    "class": "JKVgpuMetal",
+    "entry": 4294968495,
+    "parent": 4294968478,
+    "abi": 1,
+    "window": 393216
+  },
+  "cases": [
+    {
+      "seed": 36,
+      "framebuffer_only": false,
+      "name": "layer-0",
+      "size": [
+        128,
+        128
+      ],
+      "screen": {
+        "seconds": 7.97272,
+        "frames": [
+          {
+            "frame": 0,
+            "screen": [
+              2063,
+              1334
+            ],
+            "rect": [
+              180,
+              510,
+              256,
+              256
+            ],
+            "attempts": 1,
+            "pixels": 65536,
+            "rgb_sha256": "f7f6473097f02835dc42fd462e2a84ed6b1e86068739f03c847bee2584b015af"
+          },
+          {
+            "frame": 1,
+            "screen": [
+              2063,
+              1334
+            ],
+            "rect": [
+              180,
+              510,
+              256,
+              256
+            ],
+            "attempts": 1,
+            "pixels": 65536,
+            "rgb_sha256": "0f8008228b4fdf127ff1d3008f4bacb7988c05990d4e78bf68792d8f1f920148"
+          },
+          {
+            "frame": 2,
+            "screen": [
+              2063,
+              1334
+            ],
+            "rect": [
+              180,
+              510,
+              256,
+              256
+            ],
+            "attempts": 1,
+            "pixels": 65536,
+            "rgb_sha256": "2dee9ed05dc344f08503f35592ce89d5771fcb430a975a77fffb8189a68d25cb"
+          },
+          {
+            "frame": 3,
+            "screen": [
+              2063,
+              1334
+            ],
+            "rect": [
+              180,
+              510,
+              256,
+              256
+            ],
+            "attempts": 1,
+            "pixels": 65536,
+            "rgb_sha256": "c57b1ca41600aaa6212acdf9f0b75cc74d984db0d2c2317e190bf048e3846c34"
+          },
+          {
+            "frame": 4,
+            "screen": [
+              2063,
+              1334
+            ],
+            "rect": [
+              180,
+              510,
+              256,
+              256
+            ],
+            "attempts": 1,
+            "pixels": 65536,
+            "rgb_sha256": "4e22af1590625ba110fe58a235934a8c5da7ca97c8aa80c928c5a32779b0bcc3"
+          },
+          {
+            "frame": 5,
+            "screen": [
+              2063,
+              1334
+            ],
+            "rect": [
+              180,
+              510,
+              256,
+              256
+            ],
+            "attempts": 1,
+            "pixels": 65536,
+            "rgb_sha256": "136d0e5f7006c97c4c8edc7e1b012fb0e1b3c0fafaffae7861b7b8502966276c"
+          }
+        ],
+        "failures": []
+      },
+      "verification": {
+        "surfaces": [
+          {
+            "id": 35,
+            "width": 128,
+            "height": 128,
+            "format": 80,
+            "stride": 512,
+            "plane": 0,
+            "tex_usage": 0,
+            "options": 16,
+            "mode": 1,
+            "type": 2,
+            "fourcc": 1111970369,
+            "bpe": 4,
+            "planes": 0,
+            "bytes": 65536
+          },
+          {
+            "id": 195,
+            "width": 128,
+            "height": 128,
+            "format": 80,
+            "stride": 512,
+            "plane": 0,
+            "tex_usage": 0,
+            "options": 16,
+            "mode": 1,
+            "type": 2,
+            "fourcc": 1111970369,
+            "bpe": 4,
+            "planes": 0,
+            "bytes": 65536
+          }
+        ],
+        "released": [
+          35,
+          195
+        ],
+        "frames": [
+          {
+            "index": 0,
+            "id": 0,
+            "surface": 35,
+            "sha256": "b24fee4a7f1d57ad0689c4d5f9f8de699648d00916c2e14ed221ff9a9d508abd",
+            "presented_time": 0.0
+          },
+          {
+            "index": 1,
+            "id": 1,
+            "surface": 195,
+            "sha256": "576724fa1ec8deff08290b8bc2769b71a75f619be18835d72534c3cc6bb41aba",
+            "presented_time": 0.0
+          },
+          {
+            "index": 2,
+            "id": 2,
+            "surface": 35,
+            "sha256": "d2f8cbb27a4421dee66561a34e334101e8453809731afcecff4c1b1bac9d39c3",
+            "presented_time": 0.0
+          },
+          {
+            "index": 3,
+            "id": 3,
+            "surface": 195,
+            "sha256": "bd15798867fb9afd5f6677021386a3c525da246d9c6c6e3d25c08092f9033be2",
+            "presented_time": 0.0
+          },
+          {
+            "index": 4,
+            "id": 4,
+            "surface": 35,
+            "sha256": "bd666b4aaa73a0c3fff5af5c0280b201032172b0d8287b7c9fb95b14447420c1",
+            "presented_time": 0.0
+          },
+          {
+            "index": 5,
+            "id": 5,
+            "surface": 195,
+            "sha256": "0d87b69fcda87b16d5cf59f4a4183c2f174e95b8974216f2b870c30097a862eb",
+            "presented_time": 0.0
+          }
+        ],
+        "bound": {
+          "same": 1,
+          "width": 128,
+          "height": 128,
+          "framebuffer_only": 0
+        }
+      },
+      "host": {
+        "buffers": 3,
+        "fences": 8,
+        "submits": 6,
+        "upload": 6240,
+        "readback": 393216,
+        "gpu_ns": 161280,
+        "textures": 2,
+        "clears": 6,
+        "libraries": 1,
+        "pipelines": 1,
+        "draws": 24
+      },
+      "app": {
+        "slot": 1,
+        "client": 2364,
+        "seed": 36,
+        "live": 1,
+        "offset": 0
+      },
+      "completion": {
+        "slot": 1,
+        "client": 2364,
+        "frames": 51,
+        "up": 20831,
+        "down": 405318,
+        "staged": 415033,
+        "overlapping": 0,
+        "after_cancel": 0
+      },
+      "service": {
+        "commands": 6,
+        "created": 15,
+        "released": 15,
+        "upload": 6240,
+        "readback": 393216,
+        "bells": 6,
+        "interrupts": 6,
+        "submit_bytes": 5648,
+        "complete_bytes": 288,
+        "gpu_ns": 161280
+      },
+      "client_sha256": "bae892a5bdcb4bbd763a3b1e99c3e52f354f95729badc3244e6df2febae40011"
+    },
+    {
+      "seed": 53,
+      "framebuffer_only": true,
+      "name": "layer-1",
+      "size": [
+        128,
+        128
+      ],
+      "screen": {
+        "seconds": 8.01085,
+        "frames": [
+          {
+            "frame": 0,
+            "screen": [
+              2063,
+              1334
+            ],
+            "rect": [
+              180,
+              510,
+              256,
+              256
+            ],
+            "attempts": 1,
+            "pixels": 65536,
+            "rgb_sha256": "2aa5e9e03756f0dd69eaa1e113e5c26142f0009d8a26c1800db32ed67a38476f"
+          },
+          {
+            "frame": 1,
+            "screen": [
+              2063,
+              1334
+            ],
+            "rect": [
+              180,
+              510,
+              256,
+              256
+            ],
+            "attempts": 1,
+            "pixels": 65536,
+            "rgb_sha256": "54986e19b45bace276c24c36c535c0cceba91ab4521ad2970db946e207a686b3"
+          },
+          {
+            "frame": 2,
+            "screen": [
+              2063,
+              1334
+            ],
+            "rect": [
+              180,
+              510,
+              256,
+              256
+            ],
+            "attempts": 1,
+            "pixels": 65536,
+            "rgb_sha256": "c1eb85594ff89b1c74bde12c815c0c7ca7abd6aaf803e4d1df3912fd56121f64"
+          },
+          {
+            "frame": 3,
+            "screen": [
+              2063,
+              1334
+            ],
+            "rect": [
+              180,
+              510,
+              256,
+              256
+            ],
+            "attempts": 1,
+            "pixels": 65536,
+            "rgb_sha256": "0bbd4b036a0ae5c1494cc922e41c312c1ee6990dfc0978ed65428c6896e3aa13"
+          },
+          {
+            "frame": 4,
+            "screen": [
+              2063,
+              1334
+            ],
+            "rect": [
+              180,
+              510,
+              256,
+              256
+            ],
+            "attempts": 1,
+            "pixels": 65536,
+            "rgb_sha256": "898093589b45f8a82d25a5896f6dd65075b49ea59d8245377fb54dc991cedd54"
+          },
+          {
+            "frame": 5,
+            "screen": [
+              2063,
+              1334
+            ],
+            "rect": [
+              180,
+              510,
+              256,
+              256
+            ],
+            "attempts": 1,
+            "pixels": 65536,
+            "rgb_sha256": "40024fb45d35b69e7a9d08b3aac47ac5ec820a8f3e570c694773b92cd3284bff"
+          }
+        ],
+        "failures": []
+      },
+      "verification": {
+        "surfaces": [
+          {
+            "id": 35,
+            "width": 128,
+            "height": 128,
+            "format": 80,
+            "stride": 512,
+            "plane": 0,
+            "tex_usage": 4,
+            "options": 16,
+            "mode": 1,
+            "type": 2,
+            "fourcc": 1111970369,
+            "bpe": 4,
+            "planes": 0,
+            "bytes": 65536
+          },
+          {
+            "id": 195,
+            "width": 128,
+            "height": 128,
+            "format": 80,
+            "stride": 512,
+            "plane": 0,
+            "tex_usage": 4,
+            "options": 16,
+            "mode": 1,
+            "type": 2,
+            "fourcc": 1111970369,
+            "bpe": 4,
+            "planes": 0,
+            "bytes": 65536
+          }
+        ],
+        "released": [
+          35,
+          195
+        ],
+        "frames": [
+          {
+            "index": 0,
+            "id": 0,
+            "surface": 35,
+            "sha256": "aa92d52c697c01fde8b701d762d86e7c3cf3f4a451e57717b593fb74509ad642",
+            "presented_time": 0.0
+          },
+          {
+            "index": 1,
+            "id": 1,
+            "surface": 195,
+            "sha256": "8577d89184af07957c9b3ed639459835a1086d351877683016e9207301bc4f2b",
+            "presented_time": 0.0
+          },
+          {
+            "index": 2,
+            "id": 2,
+            "surface": 35,
+            "sha256": "49e1a8daee8c56d5fd07393335fd25c45b097259afeffb9a1ed8388fcb3ba7b9",
+            "presented_time": 0.0
+          },
+          {
+            "index": 3,
+            "id": 3,
+            "surface": 195,
+            "sha256": "2bd7ade10d84c2564543ca15936dbb9e756eaf3803584bf0262f825988b75ac7",
+            "presented_time": 0.0
+          },
+          {
+            "index": 4,
+            "id": 4,
+            "surface": 35,
+            "sha256": "2fb46262b4613bac921439a2d7e12f83ddfc83f9c5b1c6a508f5cf38361326af",
+            "presented_time": 0.0
+          },
+          {
+            "index": 5,
+            "id": 5,
+            "surface": 195,
+            "sha256": "66943e1b32719d4472bda5500235ef793f32ad2f379e07882af93e9a039a4acd",
+            "presented_time": 0.0
+          }
+        ],
+        "bound": {
+          "same": 1,
+          "width": 128,
+          "height": 128,
+          "framebuffer_only": 1
+        }
+      },
+      "host": {
+        "buffers": 3,
+        "fences": 8,
+        "submits": 6,
+        "upload": 6240,
+        "readback": 393216,
+        "gpu_ns": 203456,
+        "textures": 2,
+        "clears": 6,
+        "libraries": 1,
+        "pipelines": 1,
+        "draws": 24
+      },
+      "app": {
+        "slot": 5,
+        "client": 2369,
+        "seed": 53,
+        "live": 1,
+        "offset": 0
+      },
+      "completion": {
+        "slot": 5,
+        "client": 2369,
+        "frames": 51,
+        "up": 20831,
+        "down": 405318,
+        "staged": 415033,
+        "overlapping": 0,
+        "after_cancel": 0
+      },
+      "service": {
+        "commands": 6,
+        "created": 15,
+        "released": 15,
+        "upload": 6240,
+        "readback": 393216,
+        "bells": 6,
+        "interrupts": 6,
+        "submit_bytes": 5648,
+        "complete_bytes": 288,
+        "gpu_ns": 203456
+      },
+      "client_sha256": "bb3767a520de939b5fdf5d2e659e19cb1e62899b58d3e59baab279295366b068"
+    },
+    {
+      "seed": 70,
+      "framebuffer_only": false,
+      "name": "layer-2",
+      "size": [
+        959,
+        539
+      ],
+      "screen": {
+        "seconds": 8.12601,
+        "frames": [
+          {
+            "frame": 0,
+            "screen": [
+              2063,
+              1334
+            ],
+            "rect": [
+              110,
+              368,
+              959,
+              539
+            ],
+            "attempts": 1,
+            "pixels": 516901,
+            "rgb_sha256": "38b6d0f351594d1d8616cf5140e3c344e6cb14f53ec74d9a14b64f934f636e09"
+          },
+          {
+            "frame": 1,
+            "screen": [
+              2063,
+              1334
+            ],
+            "rect": [
+              110,
+              368,
+              959,
+              539
+            ],
+            "attempts": 1,
+            "pixels": 516901,
+            "rgb_sha256": "1f3fb043f8f9490ca998aac0ada738ae240a0813ff52f6136dd357680d58ec91"
+          },
+          {
+            "frame": 2,
+            "screen": [
+              2063,
+              1334
+            ],
+            "rect": [
+              110,
+              368,
+              959,
+              539
+            ],
+            "attempts": 1,
+            "pixels": 516901,
+            "rgb_sha256": "b557496308f2015133c3e4e78d9a2175b6e7643c39f6c58144e41829faee8a6d"
+          },
+          {
+            "frame": 3,
+            "screen": [
+              2063,
+              1334
+            ],
+            "rect": [
+              110,
+              368,
+              959,
+              539
+            ],
+            "attempts": 1,
+            "pixels": 516901,
+            "rgb_sha256": "65fa48dfc3278e1aec3666b5b4f523e9e627207cceb2f7f7369544b8cf40dc25"
+          },
+          {
+            "frame": 4,
+            "screen": [
+              2063,
+              1334
+            ],
+            "rect": [
+              110,
+              368,
+              959,
+              539
+            ],
+            "attempts": 1,
+            "pixels": 516901,
+            "rgb_sha256": "90bc37fe12572613aaec15152afcfbd5749e42a76498bbfe63b9a4a9f6fe0198"
+          },
+          {
+            "frame": 5,
+            "screen": [
+              2063,
+              1334
+            ],
+            "rect": [
+              110,
+              368,
+              959,
+              539
+            ],
+            "attempts": 1,
+            "pixels": 516901,
+            "rgb_sha256": "4b833e9706ec2559fba1b12da462d57780848c3ca56127fa0a30544a53371401"
+          }
+        ],
+        "failures": []
+      },
+      "verification": {
+        "surfaces": [
+          {
+            "id": 35,
+            "width": 959,
+            "height": 539,
+            "format": 80,
+            "stride": 3840,
+            "plane": 0,
+            "tex_usage": 0,
+            "options": 16,
+            "mode": 1,
+            "type": 2,
+            "fourcc": 1111970369,
+            "bpe": 4,
+            "planes": 0,
+            "bytes": 2072576
+          },
+          {
+            "id": 195,
+            "width": 959,
+            "height": 539,
+            "format": 80,
+            "stride": 3840,
+            "plane": 0,
+            "tex_usage": 0,
+            "options": 16,
+            "mode": 1,
+            "type": 2,
+            "fourcc": 1111970369,
+            "bpe": 4,
+            "planes": 0,
+            "bytes": 2072576
+          }
+        ],
+        "released": [
+          35,
+          195
+        ],
+        "frames": [
+          {
+            "index": 0,
+            "id": 0,
+            "surface": 35,
+            "sha256": "0d7d86cb6753ac14219793f8af8463be975b69722c471dd5110a345f06a0bd0c",
+            "presented_time": 0.0
+          },
+          {
+            "index": 1,
+            "id": 1,
+            "surface": 195,
+            "sha256": "7d3a1d2122efefd61170ef0b652b65de6d4d75a0705ccd7e04bf56b4d1258bfa",
+            "presented_time": 0.0
+          },
+          {
+            "index": 2,
+            "id": 2,
+            "surface": 35,
+            "sha256": "0c4d539717772894aa672ad7bbb348f3076ebff060d6e934dd92bc9d22d1886b",
+            "presented_time": 0.0
+          },
+          {
+            "index": 3,
+            "id": 3,
+            "surface": 195,
+            "sha256": "3cbbb60245ea2e9c9c1bedf46783f551cd197e6867118d2c48d97b29c1fbcf9a",
+            "presented_time": 0.0
+          },
+          {
+            "index": 4,
+            "id": 4,
+            "surface": 35,
+            "sha256": "768e0479cdfc9c91d3a8cbd0e15614c8b1425b63321a475d9bd9170d95ae07a0",
+            "presented_time": 0.0
+          },
+          {
+            "index": 5,
+            "id": 5,
+            "surface": 195,
+            "sha256": "7f86b5c5b1bc782fc04c74340ae6664df8caa5e2f2e39108f5eb2fb8b8ec3fb3",
+            "presented_time": 0.0
+          }
+        ],
+        "bound": {
+          "same": 1,
+          "width": 959,
+          "height": 539,
+          "framebuffer_only": 0
+        },
+        "layout": {
+          "pitch": 3840,
+          "padded": 2069760,
+          "pixels": 516901,
+          "blocks": 4,
+          "last": 496896
+        }
+      },
+      "host": {
+        "buffers": 3,
+        "fences": 8,
+        "submits": 6,
+        "upload": 6240,
+        "readback": 12418560,
+        "gpu_ns": 1615616,
+        "textures": 2,
+        "clears": 6,
+        "libraries": 1,
+        "pipelines": 1,
+        "draws": 24
+      },
+      "app": {
+        "slot": 9,
+        "client": 2371,
+        "seed": 70,
+        "live": 1,
+        "offset": 0
+      },
+      "completion": {
+        "slot": 9,
+        "client": 2371,
+        "frames": 69,
+        "up": 21263,
+        "down": 12430662,
+        "staged": 12441025,
+        "overlapping": 0,
+        "after_cancel": 0
+      },
+      "service": {
+        "commands": 6,
+        "created": 15,
+        "released": 15,
+        "upload": 6240,
+        "readback": 12418560,
+        "bells": 6,
+        "interrupts": 6,
+        "submit_bytes": 5648,
+        "complete_bytes": 288,
+        "gpu_ns": 1615616
+      },
+      "client_sha256": "64c2ad4dffb9b10522a063fa30d1c183c1844e46679a1d402f1bfe1c5f6910a8"
+    },
+    {
+      "seed": 87,
+      "framebuffer_only": true,
+      "name": "layer-3",
+      "size": [
+        1920,
+        1080
+      ],
+      "screen": {
+        "seconds": 8.39723,
+        "frames": [
+          {
+            "frame": 0,
+            "screen": [
+              2063,
+              1334
+            ],
+            "rect": [
+              14,
+              98,
+              1920,
+              1080
+            ],
+            "attempts": 1,
+            "pixels": 2073600,
+            "rgb_sha256": "11e9e363df62f6531e41d8e396450f6a9db8fd3b62991d4bd7300a63fd383003"
+          },
+          {
+            "frame": 1,
+            "screen": [
+              2063,
+              1334
+            ],
+            "rect": [
+              14,
+              98,
+              1920,
+              1080
+            ],
+            "attempts": 1,
+            "pixels": 2073600,
+            "rgb_sha256": "61f97adf60a8ce1925a66889ceb3bcdb1a6eff0b6dfdef63d2edde13762592a9"
+          },
+          {
+            "frame": 2,
+            "screen": [
+              2063,
+              1334
+            ],
+            "rect": [
+              14,
+              98,
+              1920,
+              1080
+            ],
+            "attempts": 1,
+            "pixels": 2073600,
+            "rgb_sha256": "5c0a765cec33f49e5ef60dc81a41f1f4af4386ce236939a7ac7811f78ab214e1"
+          },
+          {
+            "frame": 3,
+            "screen": [
+              2063,
+              1334
+            ],
+            "rect": [
+              14,
+              98,
+              1920,
+              1080
+            ],
+            "attempts": 1,
+            "pixels": 2073600,
+            "rgb_sha256": "b7d466b5f5c551b4ba11f5091df9414c2be520ab9ced55137e15a472be42c219"
+          },
+          {
+            "frame": 4,
+            "screen": [
+              2063,
+              1334
+            ],
+            "rect": [
+              14,
+              98,
+              1920,
+              1080
+            ],
+            "attempts": 1,
+            "pixels": 2073600,
+            "rgb_sha256": "0da08380c4a93a336c0ff3d7578784596c30bcffb978b374e4f71c04543c308f"
+          },
+          {
+            "frame": 5,
+            "screen": [
+              2063,
+              1334
+            ],
+            "rect": [
+              14,
+              98,
+              1920,
+              1080
+            ],
+            "attempts": 1,
+            "pixels": 2073600,
+            "rgb_sha256": "69ed0486323ed7d6b3729665082306fb5a08bf5b62cef26949e7661ac32a1931"
+          }
+        ],
+        "failures": []
+      },
+      "verification": {
+        "surfaces": [
+          {
+            "id": 35,
+            "width": 1920,
+            "height": 1080,
+            "format": 80,
+            "stride": 7680,
+            "plane": 0,
+            "tex_usage": 4,
+            "options": 16,
+            "mode": 1,
+            "type": 2,
+            "fourcc": 1111970369,
+            "bpe": 4,
+            "planes": 0,
+            "bytes": 8294400
+          },
+          {
+            "id": 195,
+            "width": 1920,
+            "height": 1080,
+            "format": 80,
+            "stride": 7680,
+            "plane": 0,
+            "tex_usage": 4,
+            "options": 16,
+            "mode": 1,
+            "type": 2,
+            "fourcc": 1111970369,
+            "bpe": 4,
+            "planes": 0,
+            "bytes": 8294400
+          }
+        ],
+        "released": [
+          35,
+          195
+        ],
+        "frames": [
+          {
+            "index": 0,
+            "id": 0,
+            "surface": 35,
+            "sha256": "53a7c36c0bb0d35e80b405d7db4709d1f80a14847c34c881b58a8a0918fb0d24",
+            "presented_time": 0.0
+          },
+          {
+            "index": 1,
+            "id": 1,
+            "surface": 195,
+            "sha256": "f2076dac508e4aded71e8d35b2077ec90111d6ba9e24772824d515bb13ce9838",
+            "presented_time": 0.0
+          },
+          {
+            "index": 2,
+            "id": 2,
+            "surface": 35,
+            "sha256": "55f4bfe1e11bddf01cb5f601165710bdaeaaa311d089c1c94e2c375cc8a2b5cc",
+            "presented_time": 0.0
+          },
+          {
+            "index": 3,
+            "id": 3,
+            "surface": 195,
+            "sha256": "1c8d08c2cceaa965f0c6dd9c6407e9446c5ad4c73144059aca89abc7514ec4d2",
+            "presented_time": 0.0
+          },
+          {
+            "index": 4,
+            "id": 4,
+            "surface": 35,
+            "sha256": "59727f53a261fa254ff6d871da91188dddb070385995b8fa52798a38458ca3f2",
+            "presented_time": 0.0
+          },
+          {
+            "index": 5,
+            "id": 5,
+            "surface": 195,
+            "sha256": "28aa77634f0339c827b7f489d4db9d7e505d337ab58c7e97f64b005df900fb38",
+            "presented_time": 0.0
+          }
+        ],
+        "bound": {
+          "same": 1,
+          "width": 1920,
+          "height": 1080,
+          "framebuffer_only": 1
+        },
+        "layout": {
+          "pitch": 7680,
+          "padded": 8294400,
+          "pixels": 2073600,
+          "blocks": 16,
+          "last": 430080
+        }
+      },
+      "host": {
+        "buffers": 3,
+        "fences": 8,
+        "submits": 6,
+        "upload": 6240,
+        "readback": 49766400,
+        "gpu_ns": 5986432,
+        "textures": 2,
+        "clears": 6,
+        "libraries": 1,
+        "pipelines": 1,
+        "draws": 24
+      },
+      "app": {
+        "slot": 13,
+        "client": 2373,
+        "seed": 87,
+        "live": 1,
+        "offset": 0
+      },
+      "completion": {
+        "slot": 13,
+        "client": 2373,
+        "frames": 141,
+        "up": 22991,
+        "down": 49778502,
+        "staged": 49791457,
+        "overlapping": 0,
+        "after_cancel": 0
+      },
+      "service": {
+        "commands": 6,
+        "created": 15,
+        "released": 15,
+        "upload": 6240,
+        "readback": 49766400,
+        "bells": 6,
+        "interrupts": 6,
+        "submit_bytes": 5648,
+        "complete_bytes": 288,
+        "gpu_ns": 5986432
+      },
+      "client_sha256": "adea9e74a44c20cf1908852ecdc40e80a6a8f46af749330b21017fee38b7b8a4"
+    }
+  ],
+  "tools": {
+    "catalog-control": "e17e39c527f05fcf9d10e8967b3ece59a215df3405dd04b4a6504b1200285d90",
+    "metal-discovery": "4add0ac27ba7c3884726357f6208e2ef96422a32fd2c5cb72a494fd808aefbda"
+  },
+  "ready": {
+    "pid": 2357,
+    "entry": 4294968495,
+    "type": 1246429185,
+    "abi": 1,
+    "bytes": 393216,
+    "stride": 98304,
+    "slots": 2
+  },
+  "windows_pid": 23572,
+  "lease": {
+    "pid": 2361,
+    "mode": 1246433281
+  },
+  "node": {
+    "IOObjectClass": "JKVgpuPublished",
+    "IORegistryEntryID": 4294969910,
+    "IOProviderClass": "JKVgpuMetal",
+    "JKPublicationMode": 1246433281,
+    "IOMatchCategory": "IOAccelerator",
+    "MetalPluginName": null,
+    "MetalPluginClassName": null,
+    "JKWindowABI": 1,
+    "JKWindowSize": 393216
+  },
+  "withdrawn": true,
+  "host_sha256": "22c8f396ad08dc1903171692c76f959ab457e986c4d24dbc565225f418f5bde6",
+  "provider_sha256": "964222a3a623f8d9ec49e38e6f4804f06744963a3528eaf34181740289f3b4b8",
+  "stop": {
+    "sessions": 4,
+    "pings": 0
+  },
+  "after": {
+    "logged_in": true,
+    "locked": false
+  }
+}
