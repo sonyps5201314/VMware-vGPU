@@ -386,6 +386,16 @@ impl Native {
                         ));
                     } else {
                         pipelines += 1;
+                        if live {
+                            let (desc, _) = RgfxRenderPipelineCreate::read_from_prefix(&data)
+                                .map_err(|_| "管线库引用不完整")?;
+                            self.trace(format_args!(
+                                "PIPELINE_SOURCES object={id} vertex={} fragment={} format={}",
+                                desc.vertex_library_obj_id,
+                                desc.fragment_library_obj_id,
+                                desc.colors[0].pixel_format
+                            ));
+                        }
                         self.trace(format_args!(
                             "RGFX07_PIPELINE object={id} resource={} threads={} seq={}",
                             info.gpu_resource_id,

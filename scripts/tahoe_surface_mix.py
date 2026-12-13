@@ -32,7 +32,7 @@ SIZE = PITCH * H
 FRAMES = 5
 
 
-def compile_app(g, s, root, folder, gpu_producer, retry=False):
+def compile_app(g, s, root, folder, gpu_producer, retry=False, multiple=False):
     app = root + "/SurfaceMix.app"
     helper = app + "/Contents/XPCServices/SurfaceProducer.xpc"
     record = {}
@@ -82,6 +82,7 @@ def compile_app(g, s, root, folder, gpu_producer, retry=False):
             "-fobjc-arc",
             f"-DMIX_METAL_PRODUCER={int(gpu_producer)}",
             f"-DMIX_RETRY={int(retry)}",
+            f"-DMIX_MULTIPLE={int(multiple)}",
             remote,
             "-o",
             exe,
@@ -253,7 +254,7 @@ def queue_records(path, tag, key, slots):
     return {r[key]: r for r in records}
 
 
-def verify_output(rows, text, app, inputs):
+def verify_output(rows, text, app, inputs, multiple=False):
     target = [fields(row, b"SURFACE_TARGET") for row in rows if row.startswith(b"SURFACE_TARGET ")]
     check(
         len(target) == 2
@@ -269,7 +270,7 @@ def verify_output(rows, text, app, inputs):
         and gpu["readback"] == 5 * SIZE
         and gpu["textures"] == 2
         and gpu["buffers"] == 3
-        and gpu["pipelines"] == gpu["libraries"] == 1
+        and gpu["pipelines"] == gpu["libraries"] == (2 if multiple else 1)
         and gpu["gpu_ns"] > 0,
         "生产者未独立提交 GPU 图层绘制",
     )
@@ -299,11 +300,34 @@ def verify_recovery(rows):
         refusals.append(row)
     lib, bad, good = refusals
     check(
-        lib["object"] < bad["object"] < good["object"]
-        and lib["seq"] < bad["seq"] < good["seq"],
+        lib["object"] < bad["object"] < good["object"] and lib["seq"] < bad["seq"] < good["seq"],
         "未在两次拒绝后创建新管线",
     )
     return {"library": lib, "pipeline": bad, "accepted": good}
+
+
+def verify_multiple(rows, log, result):
+    text = log.read_bytes()
+    first = b"METAL_RESOURCE_FIRST kind=library entry=%d" % result["app"]["entry"]
+    check(
+        text.count(first) == 1
+        and text.index(first) < text.index(b"METAL_PIPELINE ") < text.index(b"METAL_QUEUE_CLAIM ")
+        and counters(log, "METAL_QUEUE_CLAIM")["entry"] == result["app"]["entry"]
+        and counters(log, "MIX_RESOURCES_FIRST")["producer"] == result["producer"],
+        "资源和队列初始化顺序错误",
+    )
+    sources = [fields(r, b"PIPELINE_SOURCES") for r in rows if r.startswith(b"PIPELINE_SOURCES ")]
+    made = [
+        fields(r, b"RGFX07_PIPELINE")["object"] for r in rows if r.startswith(b"RGFX07_PIPELINE ")
+    ]
+    a, b = sources
+    check(
+        made == [a["object"], b["object"]]
+        and a["format"] == b["format"] == 80
+        and a["vertex"] == a["fragment"] == b["vertex"] < a["object"] < b["fragment"] < b["object"],
+        "未通过两个独立库和两个管线绘制",
+    )
+    return sources
 
 
 def verify(folder):
@@ -369,7 +393,11 @@ def verify(folder):
             and counters(provider, "MUX_CLOSED")["active"] == 2,
             "生产者没有独立占用第二条 GPU 队列",
         )
-        result["writer"] = verify_output(output_rows, text, app, result["inputs"])
+        result["writer"] = verify_output(
+            output_rows, text, app, result["inputs"], run.get("multiple", False)
+        )
+        if run.get("multiple"):
+            result["sources"] = verify_multiple(output_rows, log, result)
         if run.get("retry"):
             result["recovery"] = verify_recovery(output_rows)
     for slot in slots:
@@ -459,8 +487,21 @@ def playback(g, s, app, folder, info, capture, renew, monitor):
     check(info.get("rc") == 0 and len(info["frames"]) == FRAMES, "合成应用未完成")
 
 
-def run(g, s, cfg, folder, source, *, gpu_producer=True, probe_display=False, retry=False):
-    check(gpu_producer or not (probe_display or retry), "显示管线和重试核验需要两个独立 GPU 客户端")
+def run(
+    g,
+    s,
+    cfg,
+    folder,
+    source,
+    *,
+    gpu_producer=True,
+    probe_display=False,
+    retry=False,
+    multiple=False,
+):
+    check(
+        gpu_producer or not (probe_display or retry or multiple), "这一模式需要两个独立 GPU 客户端"
+    )
     _, bundle, _, target, _ = driver_config("catalog")
     driver = g.observe(s, "JKVgpuCatalog", bundle, target)
     node = g.registry("JKVgpuMetal")
@@ -481,6 +522,7 @@ def run(g, s, cfg, folder, source, *, gpu_producer=True, probe_display=False, re
         "gpu_producer": gpu_producer,
         "probe_display": probe_display,
         "retry": retry,
+        "multiple": multiple,
         "backend": node,
         "host_binary_sha256": digest(HOST),
         "revision": subprocess.check_output(
@@ -491,7 +533,9 @@ def run(g, s, cfg, folder, source, *, gpu_producer=True, probe_display=False, re
     try:
         with staging(g.ssh, s) as root:
             prepare(g, s, root, source, info, service=True, folder=folder)
-            app, info["applications"] = compile_app(g, s, root, folder, gpu_producer, retry)
+            app, info["applications"] = compile_app(
+                g, s, root, folder, gpu_producer, retry, multiple
+            )
             study = DisplayStudy(g, s, root, folder, info) if probe_display else None
             with (
                 screen(g.ssh.get_transport().get_username(), g.login) as capture,
@@ -538,6 +582,11 @@ if __name__ == "__main__":
     parser.add_argument("--build", help="复用 artifacts 下已验证的系统服务构建")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
+        "--multiple-pipelines",
+        action="store_true",
+        help="先建资源再请求队列，验证跨库管线及交替绘制",
+    )
+    mode.add_argument(
         "--retry-shaders", action="store_true", help="在生产者队列核验着色器库与管线失败后的恢复"
     )
     mode.add_argument(
@@ -573,6 +622,7 @@ if __name__ == "__main__":
                 gpu_producer=not args.cpu_producer,
                 probe_display=args.probe_display,
                 retry=args.retry_shaders,
+                multiple=args.multiple_pipelines,
             )
         write(folder / "verified.json", result)
     print(json.dumps(result, ensure_ascii=False, indent=2))

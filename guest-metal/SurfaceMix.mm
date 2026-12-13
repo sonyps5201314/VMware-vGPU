@@ -23,9 +23,11 @@ void pump(double duration) {
 }
 
 bool compose(id<MTLDevice> device, CAMetalLayer *layer, NSWindow *window, xpc_connection_t producer) {
+#if !MIX_MULTIPLE
     auto queue = [device newCommandQueue];
     if (!queue)
         return false;
+#endif
     const char *source = R"(
         #include <metal_stdlib>
         using namespace metal;
@@ -57,6 +59,11 @@ bool compose(id<MTLDevice> device, CAMetalLayer *layer, NSWindow *window, xpc_co
         std::fprintf(stderr, "MIX_ERROR pipeline %s\n", error.localizedDescription.UTF8String);
         return false;
     }
+#if MIX_MULTIPLE
+    auto queue = [device newCommandQueue];
+    if (!queue || queue.device != device || [device newCommandQueue])
+        return false;
+#endif
     id<MTLTexture> textures[2] = {nil,nil};
     for (unsigned i = 0; i < 5; ++i) {
         @autoreleasepool {
@@ -68,6 +75,11 @@ bool compose(id<MTLDevice> device, CAMetalLayer *layer, NSWindow *window, xpc_co
                 return false;
             }
             if (i == 0) {
+#if MIX_MULTIPLE
+                if (!xpc_dictionary_get_bool(reply, "resourcesBeforeQueue"))
+                    return false;
+                std::fprintf(stderr, "MIX_RESOURCES_FIRST producer=%d\n", xpc_connection_get_pid(producer));
+#endif
                 auto *desc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
                                       width:width height:height mipmapped:NO];
                 desc.storageMode = MTLStorageModeManaged;

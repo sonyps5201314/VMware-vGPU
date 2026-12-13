@@ -3,6 +3,7 @@ use reims_vgpu_graphics::{
     ops::{self, blit::*, render::*},
     wire::*,
 };
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Error, Result};
 use zerocopy::FromBytes;
 
@@ -60,10 +61,9 @@ pub struct Table {
     pending_commands: u64,
     textures: Vec<Texture>,
     surfaces: Vec<SurfaceBinding>,
-    library: Option<u64>,
+    libraries: BTreeSet<u64>,
     runtime_library: bool,
-    pipeline: Option<u64>,
-    runtime_format: Option<u32>,
+    pipelines: BTreeMap<u64, u32>,
     extra_encoders: u64,
     pub clears: u64,
     pub draws: u64,
@@ -175,13 +175,7 @@ impl Table {
     }
 
     pub fn release(&mut self, id: u64) -> Result<bool> {
-        if self.pipeline == Some(id) {
-            self.pipeline = None;
-            self.runtime_format = None;
-            return Ok(false);
-        }
-        if self.library == Some(id) {
-            self.library = None;
+        if self.pipelines.remove(&id).is_some() || self.libraries.remove(&id) {
             return Ok(false);
         }
         if let Some(i) = self.textures.iter().position(|tex| tex.create.obj_id == id) {
@@ -214,8 +208,8 @@ impl Table {
             && self.buffers.is_empty()
             && self.textures.is_empty()
             && self.surfaces.is_empty()
-            && self.library.is_none()
-            && self.pipeline.is_none()
+            && self.libraries.is_empty()
+            && self.pipelines.is_empty()
     }
 
     pub fn create_library(&mut self, data: &[u8]) -> Result<u64> {
@@ -229,7 +223,8 @@ impl Table {
             .ok_or_else(|| Error::other("着色器数据截断"))?;
         let fixed = data.len() == LIBRARY_BYTES && file == PAINT;
         require(
-            self.library.is_none()
+            ((self.libraries.is_empty() && self.pipelines.is_empty())
+                || (self.live && self.runtime_library && !fixed))
                 && lib.header.r#type == RGFX_CMD_LIBRARY_CREATE
                 && data.len() <= 16384
                 && lib.header.size as usize == data.len()
@@ -241,19 +236,23 @@ impl Table {
                 && (fixed || (self.live && valid_metallib(file))),
             "着色器库类型、长度或填充不一致",
         )?;
-        self.library = Some(lib.obj_id);
+        self.libraries.insert(lib.obj_id);
         self.runtime_library = !fixed;
         self.note_id(lib.obj_id);
         Ok(lib.obj_id)
     }
 
     pub fn create_pipeline(&mut self, data: &[u8]) -> Result<u64> {
-        let lib = self.library.ok_or_else(|| Error::other("着色器库未加载"))?;
         let (p, names) = RgfxRenderPipelineCreate::read_from_prefix(data)
             .map_err(|_| Error::other("管线头截断"))?;
         self.unique(p.obj_id)?;
+        let lib = p.vertex_library_obj_id;
         require(
-            self.pipeline.is_none()
+            self.libraries.contains(&lib) && self.libraries.contains(&p.fragment_library_obj_id),
+            "着色器库未加载或已释放",
+        )?;
+        require(
+            (self.pipelines.is_empty() || (self.live && self.runtime_library))
                 && p.header.r#type == RGFX_CMD_RENDER_PIPELINE_CREATE
                 && p.header.size as usize == data.len(),
             "管线类型、入口或长度不符",
@@ -275,7 +274,10 @@ impl Table {
                     && names[end..].iter().all(|&b| b == 0),
                 "管线入口名称或填充无效",
             )?;
-            pipeline_descriptor(p.header, p.obj_id, lib, v, f, p.colors[0].pixel_format)
+            let mut desc =
+                pipeline_descriptor(p.header, p.obj_id, lib, v, f, p.colors[0].pixel_format);
+            desc.fragment_library_obj_id = p.fragment_library_obj_id;
+            desc
         } else {
             require(
                 data.len() == PIPELINE_BYTES && names == b"coverpaint\0\0\0\0\0\0",
@@ -284,8 +286,7 @@ impl Table {
             paint_descriptor(p.header, p.obj_id, lib)
         };
         require(p == expected, "绘制管线描述不符")?;
-        self.pipeline = Some(p.obj_id);
-        self.runtime_format = self.runtime_library.then_some(p.colors[0].pixel_format);
+        self.pipelines.insert(p.obj_id, p.colors[0].pixel_format);
         self.note_id(p.obj_id);
         Ok(p.obj_id)
     }
@@ -613,7 +614,10 @@ impl Table {
 
     fn draw<'a>(&self, body: &'a [u8], width: u64, height: u64) -> Result<(&'a [u8], Span)> {
         let ([state], body) = args(body, RGFX_OP_RENDER_SET_RENDER_PIPELINE_STATE)?;
-        require(Some(state) == self.pipeline, "绘制管线未创建或已释放")?;
+        require(
+            self.pipelines.contains_key(&state),
+            "绘制管线未创建或已释放",
+        )?;
         let ([input, offset, slot], mut body) = args(body, RGFX_OP_RENDER_SET_VERTEX_BUFFER)?;
         let span = self.span(input, offset, 1024 + 16)?;
         require(offset.is_multiple_of(256) && slot == 0, "顶点缓冲绑定错误")?;
@@ -652,7 +656,7 @@ impl Table {
 
     fn draw_managed<'a>(&self, body: &'a [u8]) -> Result<&'a [u8]> {
         let ([state], mut tail) = args(body, RGFX_OP_RENDER_SET_RENDER_PIPELINE_STATE)?;
-        require(Some(state) == self.pipeline, "绘制管线已释放")?;
+        require(self.pipelines.contains_key(&state), "绘制管线已释放")?;
         let mut slots = 0u32;
         let mut sampled = 0u32;
         loop {
@@ -761,11 +765,12 @@ impl Table {
             if tag == RGFX_OP_RENDER_UPDATE_FENCE
                 && tail.starts_with(&RGFX_OP_RENDER_SET_RENDER_PIPELINE_STATE.to_le_bytes())
             {
+                let ([state], _) = args(tail, RGFX_OP_RENDER_SET_RENDER_PIPELINE_STATE)?;
                 require(
-                    target.pixel_format == self.runtime_format.unwrap_or(80),
+                    self.pipelines.get(&state) == Some(&target.pixel_format),
                     "绘制管线与颜色附件格式不同",
                 )?;
-                if self.runtime_format.is_some() {
+                if self.runtime_library {
                     tail = self.draw_managed(tail)?;
                     draws = 1;
                 } else {
@@ -1400,7 +1405,7 @@ pub(crate) mod tests {
             ..input
         };
         assert!(table.create_texture(&wire(other, facts)).is_err());
-        table.pipeline = Some(pipeline);
+        table.pipelines.insert(pipeline, 80);
         let sample = |slot: u64, repeat: bool| {
             let mut body = Vec::new();
             append(
@@ -1544,7 +1549,7 @@ pub(crate) mod tests {
         let mut table = texture_table()?;
         table.live = true;
         table.runtime_library = true;
-        table.library = Some(QUEUE + 12);
+        table.libraries.insert(QUEUE + 12);
         let id = QUEUE + 13;
         let names = b"geometryMaincolorMain";
         let len = (size_of::<RgfxRenderPipelineCreate>() + names.len()).next_multiple_of(8);
@@ -1581,7 +1586,7 @@ pub(crate) mod tests {
             assert!(table.create_pipeline(&bad).is_err());
         }
         table.create_pipeline(&msg)?;
-        assert_eq!(table.runtime_format, Some(81));
+        assert_eq!(table.pipelines.get(&id), Some(&81));
         let draw = |offset: u64, slot: u64, count: u64| {
             let mut body = Vec::new();
             append(
@@ -1624,6 +1629,52 @@ pub(crate) mod tests {
         }
         table.release(QUEUE + 10)?;
         assert!(table.draw_managed(&data).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn live_pipeline_pairs_libraries_and_preserves_existing_states() -> Result<()> {
+        let mut t = Table {
+            live: true,
+            runtime_library: true,
+            ..Default::default()
+        };
+        let a = QUEUE + 1;
+        let b = QUEUE + 2;
+        let build = |id, fragment, format| {
+            let mut p = pipeline_descriptor(
+                RgfxMsgHeader {
+                    r#type: RGFX_CMD_RENDER_PIPELINE_CREATE,
+                    size: PIPELINE_BYTES as u32,
+                    ..Default::default()
+                },
+                id,
+                a,
+                5,
+                5,
+                format,
+            );
+            p.fragment_library_obj_id = fragment;
+            let mut msg = p.as_bytes().to_vec();
+            msg.extend(b"coverpaint");
+            msg.resize(PIPELINE_BYTES, 0);
+            msg
+        };
+        t.libraries.insert(a);
+        assert!(t.create_pipeline(&build(b + 1, b, 80)).is_err());
+        t.libraries.insert(b);
+        t.create_pipeline(&build(b + 1, a, 81))?;
+        t.create_pipeline(&build(b + 2, b, 80))?;
+        t.release(b)?;
+        assert!(t.create_pipeline(&build(b + 3, b, 80)).is_err());
+        assert_eq!(t.pipelines[&(b + 1)], 81);
+        assert_eq!(t.pipelines[&(b + 2)], 80);
+        t.release(b + 1)?;
+        assert!(t.create_pipeline(&build(b + 1, a, 81)).is_err());
+        t.release(a)?;
+        assert!(!t.empty());
+        t.release(b + 2)?;
+        assert!(t.empty());
         Ok(())
     }
 
@@ -1712,7 +1763,7 @@ pub(crate) mod tests {
             );
         }
         assert!(t.draw(&commands, 128, 128).is_err());
-        t.pipeline = Some(id);
+        t.pipelines.insert(id, 80);
         let (rest, uniform) = t.draw(&commands, 128, 128)?;
         assert!(rest.is_empty());
         assert_eq!((uniform.id, uniform.offset, uniform.len), (input, 0, 1040));

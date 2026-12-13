@@ -21,13 +21,22 @@ struct Layers {
     id<MTLTexture> targets[2] = {nil, nil};
     id<MTLBuffer> parameters = nil;
     id<MTLRenderPipelineState> pipeline = nil;
+#if MIX_MULTIPLE
+    id<MTLRenderPipelineState> overlay = nil;
+#endif
     double elapsed = 0;
 
     bool setup() {
         device = MTLCreateSystemDefaultDevice();
+#if MIX_MULTIPLE
+        parameters = [device newBufferWithLength:16 options:MTLResourceStorageModeManaged];
+        if (!parameters || parameters.device != device)
+            return false;
+#else
         queue = [device newCommandQueue];
         if (!queue)
             return false;
+#endif
         const char *source = R"(
             #include <metal_stdlib>
             using namespace metal;
@@ -82,7 +91,31 @@ struct Layers {
         error = nil;
 #endif
         pipeline = [device newRenderPipelineStateWithDescriptor:desc error:&error];
+#if MIX_MULTIPLE
+        if (!pipeline || error)
+            return false;
+        const char *extra = R"(
+            #include <metal_stdlib>
+            using namespace metal;
+            struct Out { float4 p [[position]]; float2 params; };
+            fragment float4 overlayLayer(Out v [[stage_in]]) {
+                int frame=int(round(v.params.y));
+                int2 d=int2(v.p.xy)-int2(frame==0 ? 110 : frame<4 ? 254 : 396,158);
+                int r2=d.x*d.x+d.y*d.y;
+                return float4(252,177,39,r2<2704 ? 255 : r2<5776 ? 170 : r2<9604 ? 85 : 0)/255.0f;
+            }
+        )";
+        auto library = [device newLibraryWithSource:[NSString stringWithUTF8String:extra]
+                                             options:nil error:&error];
+        if (!library || error)
+            return false;
+        desc.fragmentFunction = [library newFunctionWithName:@"overlayLayer"];
+        overlay = [device newRenderPipelineStateWithDescriptor:desc error:&error];
+        if (!overlay || overlay == pipeline || error)
+            return false;
+#else
         parameters = [device newBufferWithLength:16 options:MTLResourceStorageModeManaged];
+#endif
         return pipeline && parameters && !error;
     }
 
@@ -98,7 +131,17 @@ struct Layers {
             if (!targets[plane])
                 return false;
         }
+#if MIX_MULTIPLE
+        if (!queue) {
+            queue = [device newCommandQueue];
+            if (!queue || queue.device != device || [device newCommandQueue])
+                return false;
+        }
+        // 第一个管线只输出背景。选择错误的管线会在真实画面中丢失前景。
+        const float args[4] = {0, float(frame)};
+#else
         const float args[4] = {float(plane), float(frame)};
+#endif
         std::memcpy(parameters.contents, args, sizeof(args));
         [parameters didModifyRange:NSMakeRange(0,sizeof(args))];
         auto command = [queue commandBuffer];
@@ -109,7 +152,11 @@ struct Layers {
         auto render = [command renderCommandEncoderWithDescriptor:pass];
         if (!render)
             return false;
+#if MIX_MULTIPLE
+        [render setRenderPipelineState:plane ? overlay : pipeline];
+#else
         [render setRenderPipelineState:pipeline];
+#endif
         [render setVertexBuffer:parameters offset:0 atIndex:0];
         [render drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
         [render endEncoding];
@@ -192,6 +239,9 @@ struct Layers {
 #if MIX_METAL_PRODUCER
         xpc_dictionary_set_uint64(reply, "producerDevice", device.registryID);
         xpc_dictionary_set_uint64(reply, "gpuNs", static_cast<uint64_t>(elapsed * 1e9 + .5));
+#if MIX_MULTIPLE
+        xpc_dictionary_set_bool(reply, "resourcesBeforeQueue", true);
+#endif
 #endif
         ++next;
         return true;

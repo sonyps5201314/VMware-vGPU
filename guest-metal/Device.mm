@@ -353,6 +353,8 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
 - (uint8_t *)window;
 - (BOOL)closeWindow;
 - (BOOL)bindContext:(Context *)ctx;
+- (id<MTLCommandQueue>)jkPrepareQueue;
+- (BOOL)jkPrepareResource:(const char *)kind;
 - (void)finish;
 @end
 
@@ -364,6 +366,7 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
     const RgfxCaps *_caps;
     Context *_ctx;
     RgfxCommandQueue *_queue;
+    bool _queueClaimed;
     bool _atExit;
     bool _runtime;
     NSUInteger _libraryBytes;
@@ -641,8 +644,34 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
 
 - (id<MTLCommandQueue>)newCommandQueueWithMaxCommandBufferCount:(NSUInteger)count {
     @synchronized(self) {
-        if (_queue || count != 8)
+        if (_queueClaimed || count != 8)
             return nil;
+        const bool prepared = _queue != nil;
+        if (![self jkPrepareQueue])
+            return nil;
+        _queueClaimed = true;
+        if (prepared)
+            std::fprintf(stderr, "METAL_QUEUE_CLAIM entry=%llu\n", _entryID);
+        return _queue;
+    }
+}
+
+// Reims 传输先分配队列编号。系统 API 可以先创建资源，第一次显式取队列时交付同一对象。
+- (BOOL)jkPrepareResource:(const char *)kind {
+    @synchronized(self) {
+        if (_queue)
+            return YES;
+        if (!_discovery || !_discovery->pooled || ![self jkPrepareQueue])
+            return NO;
+        std::fprintf(stderr, "METAL_RESOURCE_FIRST kind=%s entry=%llu\n", kind, _entryID);
+        return YES;
+    }
+}
+
+- (id<MTLCommandQueue>)jkPrepareQueue {
+    @synchronized(self) {
+        if (_queue)
+            return _queue;
         if (_discovery && !_ctx) {
             io_registry_entry_t parent = IO_OBJECT_NULL;
             if (IORegistryEntryGetParentEntry(_discovery->port, kIOServicePlane, &parent) != KERN_SUCCESS)
@@ -670,7 +699,7 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
                 std::fprintf(stderr, "METAL_ACCELERATOR entry=%llu parent=%llu type=%u\n",
                              _entryID, parentID, JK_ACCEL_CONNECTION);
         }
-        return [self buildQueue:count];
+        return [self buildQueue:8];
     }
 }
 
@@ -694,9 +723,13 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
 }
 
 - (id<MTLBuffer>)newBufferWithLength:(NSUInteger)length options:(MTLResourceOptions)options {
+    if (!length || length > capacity ||
+        (options != MTLResourceStorageModeShared && options != MTLResourceStorageModeManaged) ||
+        ![self jkPrepareResource:"buffer"])
+        return nil;
     const bool managed = options == MTLResourceStorageModeManaged && _rings && _discovery &&
                          (_runtime || jk::ProviderLink().supportsDraw(_discovery->endpoint));
-    if (!_queue || !length || length > capacity || (options != MTLResourceStorageModeShared && !managed))
+    if (options != MTLResourceStorageModeShared && !managed)
         return nil;
     @synchronized(self) {
         const uint64_t offset = _ctx->connection.resources().fit(length);
@@ -727,11 +760,12 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
 }
 
 - (id<MTLTexture>)newTextureWithDescriptor:(MTLTextureDescriptor *)desc {
-    if (!_queue || !desc.width || desc.width > 128 || !desc.height || desc.height > 128 ||
+    if (!desc.width || desc.width > 128 || !desc.height || desc.height > 128 ||
         desc.depth != 1 || desc.arrayLength != 1 || desc.mipmapLevelCount != 1 ||
         desc.textureType != MTLTextureType2D || desc.pixelFormat != MTLPixelFormatBGRA8Unorm ||
         desc.sampleCount != 1 || desc.resourceOptions != MTLResourceStorageModePrivate ||
-        desc.usage != (MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget))
+        desc.usage != (MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget) ||
+        ![self jkPrepareResource:"texture"])
         return nil;
     @synchronized(self) {
         if (!_ctx->connection.resources().canCreateTexture())
@@ -759,7 +793,7 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
 
 - (id<MTLTexture>)newTextureWithDescriptor:(MTLTextureDescriptor *)desc
                                 iosurface:(IOSurfaceRef)surface plane:(NSUInteger)plane {
-    if (!_queue || !surface || !desc)
+    if (!surface || !desc || plane || ![self jkPrepareResource:"surface"])
         return nil;
     const bool drawable = [desc respondsToSelector:@selector(isDrawable)] &&
                           [(id<RgfxMetalTextureDescriptor>)desc isDrawable];
@@ -865,35 +899,39 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
     uint64_t fileLength = 0;
     if (mapping && length >= 88 && !std::memcmp(bytes, "MTLB", 4))
         std::memcpy(&fileLength, static_cast<const uint8_t *>(bytes) + 16, 8);
-    const bool runtime = !fixed && _rings && _discovery && length >= 88 &&
-        length <= 16384 - sizeof(RgfxLibraryCreate) && fileLength == length &&
-        jk::ProviderLink().supportsDraw(_discovery->endpoint);
-    if (!_queue || _libraryBytes || (!fixed && !runtime)) {
-        std::fprintf(stderr, "METAL_LIBRARY_DECLINED bytes=%zu declared=%llu\n", length, fileLength);
+    const bool candidate = !fixed && _discovery && _discovery->pooled && length >= 88 &&
+        length <= 16384 - sizeof(RgfxLibraryCreate) && fileLength == length;
+    @synchronized(self) {
+        const bool ready = (fixed || candidate) && [self jkPrepareResource:"library"];
+        const bool runtime = candidate && ready && _rings &&
+            jk::ProviderLink().supportsDraw(_discovery->endpoint);
+        if (!ready || (_libraryBytes && !(_runtime && runtime)) || (!fixed && !runtime)) {
+            std::fprintf(stderr, "METAL_LIBRARY_DECLINED bytes=%zu declared=%llu\n", length, fileLength);
+            if (error)
+                *error = [NSError errorWithDomain:MTLLibraryErrorDomain code:MTLLibraryErrorUnsupported userInfo:nil];
+            return nil;
+        }
+        uint32_t status = 0;
+        auto *library = [RgfxLibrary libraryWithData:bytes length:length key:nullptr device:self
+                                          serializer:&_ctx->serializer status:&status];
+        if (!library || status != RGFX_STATUS_OK) {
+            const bool refused = status == RGFX_STATUS_REFUSED;
+            if (refused)
+                std::fprintf(stderr, "METAL_LIBRARY_REFUSED bytes=%zu\n", length);
+            if (error)
+                *error = [NSError errorWithDomain:MTLLibraryErrorDomain
+                                             code:refused ? MTLLibraryErrorUnsupported : MTLLibraryErrorInternal
+                                         userInfo:nil];
+            return nil;
+        }
+        _libraryBytes = length;
+        _runtime = runtime;
+        if (_runtime)
+            _ctx->connection.local->useRuntimeLibrary();
         if (error)
-            *error = [NSError errorWithDomain:MTLLibraryErrorDomain code:MTLLibraryErrorUnsupported userInfo:nil];
-        return nil;
+            *error = nil;
+        return library;
     }
-    uint32_t status = 0;
-    auto *library = [RgfxLibrary libraryWithData:bytes length:length key:nullptr device:self
-                                      serializer:&_ctx->serializer status:&status];
-    if (!library || status != RGFX_STATUS_OK) {
-        const bool refused = status == RGFX_STATUS_REFUSED;
-        if (refused)
-            std::fprintf(stderr, "METAL_LIBRARY_REFUSED bytes=%zu\n", length);
-        if (error)
-            *error = [NSError errorWithDomain:MTLLibraryErrorDomain
-                                         code:refused ? MTLLibraryErrorUnsupported : MTLLibraryErrorInternal
-                                     userInfo:nil];
-        return nil;
-    }
-    _libraryBytes = length;
-    _runtime = runtime;
-    if (_runtime)
-        _ctx->connection.local->useRuntimeLibrary();
-    if (error)
-        *error = nil;
-    return library;
 }
 
 - (id<MTLRenderPipelineState>)newRenderPipelineStateWithDescriptor:(MTLRenderPipelineDescriptor *)desc
@@ -910,68 +948,71 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
         }
         return true;
     };
-    const bool named = _runtime
-        ? validName(desc.vertexFunction.name) && validName(desc.fragmentFunction.name)
-        : [desc.vertexFunction.name isEqualToString:@"cover"] && [desc.fragmentFunction.name isEqualToString:@"paint"];
-    bool simple = true;
-    if (_runtime) {
-        simple = !desc.label.length && desc.rasterSampleCount == 1 &&
-                 desc.depthAttachmentPixelFormat == MTLPixelFormatInvalid &&
-                 desc.stencilAttachmentPixelFormat == MTLPixelFormatInvalid &&
-                 !desc.colorAttachments[0].blendingEnabled &&
-                 desc.colorAttachments[0].writeMask == MTLColorWriteMaskAll;
-        for (NSUInteger i = 1; i < 8; ++i)
-            simple &= desc.colorAttachments[i].pixelFormat == MTLPixelFormatInvalid;
-        // Tahoe 即使未设置顶点布局也会返回描述对象，和 Reims 一样只计实际启用的项目。
-        MTLVertexDescriptor *layout = desc.vertexDescriptor;
-        for (NSUInteger i = 0; layout && simple && i < 31; ++i)
-            simple = !layout.layouts[i].stride && layout.attributes[i].format == MTLVertexFormatInvalid;
+    @synchronized(self) {
+        const bool named = _runtime
+            ? validName(desc.vertexFunction.name) && validName(desc.fragmentFunction.name)
+            : [desc.vertexFunction.name isEqualToString:@"cover"] && [desc.fragmentFunction.name isEqualToString:@"paint"];
+        bool simple = true;
+        if (_runtime) {
+            simple = !desc.label.length && desc.rasterSampleCount == 1 &&
+                     desc.depthAttachmentPixelFormat == MTLPixelFormatInvalid &&
+                     desc.stencilAttachmentPixelFormat == MTLPixelFormatInvalid &&
+                     !desc.colorAttachments[0].blendingEnabled &&
+                     desc.colorAttachments[0].writeMask == MTLColorWriteMaskAll;
+            for (NSUInteger i = 1; i < 8; ++i)
+                simple &= desc.colorAttachments[i].pixelFormat == MTLPixelFormatInvalid;
+            // Tahoe 即使未设置顶点布局也会返回描述对象，和 Reims 一样只计实际启用的项目。
+            MTLVertexDescriptor *layout = desc.vertexDescriptor;
+            for (NSUInteger i = 0; layout && simple && i < 31; ++i)
+                simple = !layout.layouts[i].stride && layout.attributes[i].format == MTLVertexFormatInvalid;
+        }
+        if (!_queue || !_libraryBytes || (_pipeline && !_runtime) || desc.vertexFunction.device != self ||
+            desc.fragmentFunction.device != self || !named || !simple ||
+            (format != MTLPixelFormatBGRA8Unorm && !(_runtime && format == MTLPixelFormatBGRA8Unorm_sRGB))) {
+            if (error)
+                *error = [NSError errorWithDomain:@"local.jk.JKWindow.Pipeline" code:1 userInfo:nil];
+            return nil;
+        }
+        auto *state = [RgfxRenderPipelineState renderPipelineStateWithDescriptor:desc
+                                                                          device:self
+                                                                      serializer:&_ctx->serializer
+                                                                           error:error];
+        if (!state)
+            return nil;
+        auto answer = _ctx->connection.reflection;
+        require(answer.header.type == RGFX_EVT_PIPELINE_REFLECTION && answer.header.size == sizeof(answer) &&
+                    answer.header.seqno && answer.obj_id == state.rgfxObjId &&
+                    answer.kind == RGFX_PIPELINE_KIND_RENDER &&
+                    (answer.status == RGFX_PIPELINE_OK ||
+                     (_rings && answer.status == RGFX_PIPELINE_REFUSED && !answer.gpu_resource_id)),
+                "宿主管线反射回复错误");
+        // 设备服务还会发送块授权等控制命令，控制环序号与客体客户端的请求序号独立。
+        answer.header.seqno = state.rgfxSeqno;
+        RgfxReplyReader replies;
+        [state rgfxRegisterWithReplyReader:&replies];
+        replies.deliver(&answer, sizeof(answer));
+        if (state.rgfxRefused) {
+            std::fprintf(stderr, "METAL_PIPELINE_REFUSED object=%llu\n", answer.obj_id);
+            if (error)
+                *error = [NSError errorWithDomain:@"local.jk.JKWindow.Pipeline" code:2
+                                         userInfo:@{NSLocalizedDescriptionKey: @"宿主 GPU 未能创建绘制管线"}];
+            return nil;
+        }
+        require(!state.rgfxRefused && state.gpuResourceID._impl == answer.gpu_resource_id &&
+                    state.maxTotalThreadsPerThreadgroup == answer.max_total_threads_per_threadgroup,
+                "管线反射与 Metal 对象不一致");
+        std::fprintf(stderr, "METAL_PIPELINE library_bytes=%zu object=%llu resource=%llu threads=%llu\n",
+                     static_cast<size_t>(_libraryBytes), answer.obj_id, answer.gpu_resource_id, answer.max_total_threads_per_threadgroup);
+        std::fprintf(stderr, "METAL_REFLECTION identifier=%llu\n", answer.unique_identifier);
+        _pipeline = true;
+        return state;
     }
-    if (!_queue || !_libraryBytes || _pipeline || desc.vertexFunction.device != self ||
-        desc.fragmentFunction.device != self || !named || !simple ||
-        (format != MTLPixelFormatBGRA8Unorm && !(_runtime && format == MTLPixelFormatBGRA8Unorm_sRGB))) {
-        if (error)
-            *error = [NSError errorWithDomain:@"local.jk.JKWindow.Pipeline" code:1 userInfo:nil];
-        return nil;
-    }
-    auto *state = [RgfxRenderPipelineState renderPipelineStateWithDescriptor:desc
-                                                                      device:self
-                                                                  serializer:&_ctx->serializer
-                                                                       error:error];
-    if (!state)
-        return nil;
-    auto answer = _ctx->connection.reflection;
-    require(answer.header.type == RGFX_EVT_PIPELINE_REFLECTION && answer.header.size == sizeof(answer) &&
-                answer.header.seqno && answer.obj_id == state.rgfxObjId &&
-                answer.kind == RGFX_PIPELINE_KIND_RENDER &&
-                (answer.status == RGFX_PIPELINE_OK ||
-                 (_rings && answer.status == RGFX_PIPELINE_REFUSED && !answer.gpu_resource_id)),
-            "宿主管线反射回复错误");
-    // 设备服务还会发送块授权等控制命令，控制环序号与客体客户端的请求序号独立。
-    answer.header.seqno = state.rgfxSeqno;
-    RgfxReplyReader replies;
-    [state rgfxRegisterWithReplyReader:&replies];
-    replies.deliver(&answer, sizeof(answer));
-    if (state.rgfxRefused) {
-        std::fprintf(stderr, "METAL_PIPELINE_REFUSED object=%llu\n", answer.obj_id);
-        if (error)
-            *error = [NSError errorWithDomain:@"local.jk.JKWindow.Pipeline" code:2
-                                     userInfo:@{NSLocalizedDescriptionKey: @"宿主 GPU 未能创建绘制管线"}];
-        return nil;
-    }
-    require(!state.rgfxRefused && state.gpuResourceID._impl == answer.gpu_resource_id &&
-                state.maxTotalThreadsPerThreadgroup == answer.max_total_threads_per_threadgroup,
-            "管线反射与 Metal 对象不一致");
-    std::fprintf(stderr, "METAL_PIPELINE library_bytes=%zu object=%llu resource=%llu threads=%llu\n",
-                 static_cast<size_t>(_libraryBytes), answer.obj_id, answer.gpu_resource_id, answer.max_total_threads_per_threadgroup);
-    std::fprintf(stderr, "METAL_REFLECTION identifier=%llu\n", answer.unique_identifier);
-    _pipeline = true;
-    return state;
 }
 
 - (void)finish {
     _ctx->drain();
     _queue = nil;
+    _queueClaimed = false;
     _ctx = nullptr;
     _caps = _discovery ? &_discovery->caps : nullptr;
 }
