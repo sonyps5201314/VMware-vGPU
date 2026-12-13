@@ -2,13 +2,43 @@
 
 在 Windows Workstation 上验证 macOS 26 客体向独立 Reims 后端提交 Metal 工作的可行性。
 
-**新 Tahoe 测试机已进入 Finder，关于本机显示 macOS Tahoe 26.7.3。** 安装 VMware Tools 前的关机快照已核验。macOS 客户端、系统 Metal 和桌面加速仍待实测。独立 UEFI 客体已验证实际绘制、局部纹理上传和跨帧复用，宿主 GPU 的六帧回读均通过逐像素检查。当前没有对 VMX 进程或宿主注册表做改动。
+**Intel macOS Tahoe 26.7.3（25G342）已向 Windows Reims 后端提交图形命令，回传的 309 帧均与宿主 GPU 回读逐字节一致。** 当前是应用层调用。SSH 进程与本地 Aqua 图形会话均未发现默认 Metal 设备。WindowServer 加速尚未实现。
+
+## 真实 Tahoe 客体结果
+
+在用户新建的“开启自动登录和开启sshd后”快照之上验证。临时试引导机 MediaCheck 已从磁盘和虚拟机库移除。主机和 OpenCore 都使用第二层增量盘。
+
+最初光盘版程序连接 VMnet8 上的宿主端口超时，未确认原因。随后用户态客户端使用 `--stdio` 直接通过 SSH 通道与 `guest-host --stdio` 通信，诊断输出写到独立的标准错误流。未更改防火墙、sudo 配置、系统安全策略或 VMX 进程。传输数字是 SSH 加密封装前的程序数据量。
+
+| 检查 | 在 c57d808 上的观测 |
+|---|---|
+| RGFX06 绘制 | 3 帧几何和 3 帧纹理，客体逐帧确认，下载客体保存的像素与宿主回读比对。Aqua 会话的 AppKit 解码出 384×256 预览 |
+| RGFX06 长序列 | 3 帧几何和 300 帧纹理，回传 1,822,496 字节像素，包含 59 帧零像素更新。300 帧输入与回传的 SHA-256 一致 |
+| RGFX05 缓冲区 | 65 个对象复用 2 个槽，192 次 GPU 操作，129 次完整回读，共 8,454,144 字节 |
+| RGFX04 队列 | 单队列 128 轮和双队列 64 轮，各 128 条命令，两端核对 GPU 时间戳 |
+| 系统图形栈 | VMwareFramebuffer，显示 PCI 设备 15ad:0405，显存报告 128 MB。未发现 IOAccelerator 或 IOGPU 实例，MTLCopyAllDevices 返回 0 个设备 |
+
+[跨机验收记录](evidence/2026-12-13/tahoe-ssh/passed.json)和[宿主回归及构建摘要](evidence/2026-12-13/tahoe-ssh/build.json)。图像由从 macOS 客体取回的 BGRA 字节编码。Aqua 的后台检查没有弹出窗口，不包含屏幕合成性能测试。
+
+![客体从 Windows GPU 收到的几何绘制](evidence/2026-12-13/tahoe-ssh/geometry.png)
+
+![客体收到的纹理、局部修改及复用](evidence/2026-12-13/tahoe-ssh/textures.png)
+
+在已有宿主后端的环境中，使用独立目录构建 SSH 客户端。下面的主机公钥指纹需要预先通过独立可信渠道核实。测试器只使用当前 DHCP 租约对应的目标机，核对 Ed25519 主机公钥，在本机终端中以无回显方式接收本地账户密码。使用 SFTP 传输三个客户端并核对二进制哈希，结束后清理临时目录。图形测试本身不需要 sudo。
+
+```powershell
+& ".\scripts\build-guest.ps1" -Ssh
+& ".\scripts\verify.ps1" -CheckRunningTahoe -CheckDisplay
+& ".\artifacts\ssh-env\Scripts\python.exe" -X utf8 scripts\tahoe_ssh.py --user "$GuestUser" --host-key "$ExpectedHostKey"
+```
+
+第三方驱动适配要先解决设备绑定。实机 46 个 PCI 节点里没有上游 `guest/kext/src/Info.plist` 匹配的 1234:5247。`ReimsGraphics.cpp` 的 `start` 还要映射 BAR0 并检查 RGFX 标识及协议版本。单改匹配表不能提供这些寄存器。下一步需为 VMware 的客体图形服务设计独立的设备接口，并让 Metal 插件使用该接口。
 
 ## Reims 客体编码器
 
 Windows 对照程序和 Intel macOS 用户态客户端直接编译上游 `guest/bundle/src/RgfxEncoder.cpp`。提交时由[转发适配层](guest-encoder/transport.cpp)收集完整的命令缓冲，交给 [Rust 客户端](guest-macos/src/encoder.rs)。当前只支持填充、四区域绘制和纹理采样这三种约定布局。Reims 的 IOKit、原生内存映射和系统级 Metal 插件还未接入。UEFI 保留独立 Rust 实现，便于发现两种编码的差异。
 
-Windows 上对照了 256 组填充、256 组几何绘制和 2,048 组纹理命令，全部字节一致。使用 C++ 编码器重跑 300 帧跨进程测试，输入与读回摘要相同。Darwin 构建产生的两个 x86-64 Mach-O 目标文件和最终客户端已核对，未在 macOS 上执行。见[本轮产物与测试记录](evidence/2026-12-13/encoder/passed.json)。
+Windows 上对照了 256 组填充、256 组几何绘制和 2,048 组纹理命令，全部字节一致。使用 C++ 编码器重跑 300 帧跨进程测试，输入与读回摘要相同。Darwin 构建产生的两个 x86-64 Mach-O 目标文件和最终客户端已核对，该早期版本未在 macOS 上执行。见[本轮产物与测试记录](evidence/2026-12-13/encoder/passed.json)。
 
 真实图形服务还有两个必须在目标系统上验证的条件。上游 `guest/kext/src/ReimsGraphics.cpp` 的 `start` 要求 IOPCIDevice，匹配表指定 1234:5247。上游 `guest/bundle/src/RgfxMetalDevice.mm` 的 `initWithAcceleratorPort:` 依赖 IOGPU 初始化及 IOKit 用户客户端。因此，仅让用户程序提交命令并不能使应用通过 `MTLCreateSystemDefaultDevice` 发现加速器。修改和验证这些组件需要具备 Xcode 和 macOS SDK 的 Mac 构建环境，以及可启动的目标客体。上游的导入与对象布局检查另需匹配版本的 KDK。
 
@@ -33,7 +63,7 @@ Windows 宿主对相邻两次 GPU 读回计算[变化区域](guest-wire/region.r
 
 ![客户端重建的三帧纹理](evidence/2026-12-13/display/textures.png)
 
-长序列的 303 帧包括三帧几何和 300 帧纹理。整帧像素为 19,857,408 字节，实际返回 1,822,496 字节像素和 2,424 字节矩形头，59 帧没有返回像素。像素量减少 90.82%，未计入控制、确认和上传数据。比例只描述这组输入。[构建记录](evidence/2026-12-13/display/passed.json)包含 Finder 镜像和 Mach-O 的摘要。本次未切换虚拟机光驱，macOS 内显示仍待验证。
+长序列的 303 帧包括三帧几何和 300 帧纹理。整帧像素为 19,857,408 字节，实际返回 1,822,496 字节像素和 2,424 字节矩形头，59 帧没有返回像素。像素量减少 90.82%，未计入控制、确认和上传数据。比例只描述这组输入。[构建记录](evidence/2026-12-13/display/passed.json)包含 Finder 镜像和 Mach-O 的摘要。这次回环未切换虚拟机光驱，后续的 Aqua 解码结果见上文。
 
 ## RGFX05 缓冲区分配与回读
 
@@ -41,7 +71,7 @@ Windows 宿主对相邻两次 GPU 读回计算[变化区域](guest-wire/region.r
 
 [Windows 回环测试](scripts/buffer_test.py)将一个 64 KiB 源对象保留 64 轮。每轮上传 53 字节不对齐更新，向另一个对象复制四字节对齐的可变区间，再局部覆盖并回读整块，核对更新区和其余字节。下一轮要先确认新对象的所有字节都是零。最后回读源对象验证它仍等于预期。使用 `scripts/verify.ps1` 会运行这条路径。独立的 Intel macOS 命令行客户端为 `buffer-guest 宿主地址:端口`，它与首张 Finder 光盘上的程序分开构建。
 
-在提交 2c176fd 上 [Windows 实测](evidence/2026-12-13/buffers/buffers.json)共创建 65 个对象，使用两个槽，提交 192 条 GPU 操作，上传 68,928 字节，回读 8,454,144 字节。另有[构建摘要](evidence/2026-12-13/buffers/passed.json)、[双队列复测](evidence/2026-12-13/buffers/queues.json)、[300 帧回环](evidence/2026-12-13/buffers/stream.json)和[UEFI 客体回归](evidence/2026-12-13/buffers/draw.json)。UEFI 路径仍使用 RGFX03，Intel macOS 的 buffer-guest 仅完成交叉编译及 Mach-O 头检查。
+在提交 2c176fd 上 [Windows 实测](evidence/2026-12-13/buffers/buffers.json)共创建 65 个对象，使用两个槽，提交 192 条 GPU 操作，上传 68,928 字节，回读 8,454,144 字节。另有[构建摘要](evidence/2026-12-13/buffers/passed.json)、[双队列复测](evidence/2026-12-13/buffers/queues.json)、[300 帧回环](evidence/2026-12-13/buffers/stream.json)和[UEFI 客体回归](evidence/2026-12-13/buffers/draw.json)。UEFI 路径仍使用 RGFX03，当时 Intel macOS 的 buffer-guest 仅完成交叉编译及 Mach-O 头检查，后续已在客体通过。
 
 ## RGFX04 双队列提交
 
@@ -218,6 +248,6 @@ Windows 回环验证使用相同客户端源码和临时端口。两端均须报
 | 4 MiB 更新 | 内联数据的往返中位数为 6.538 ms，本地映射为 5.687 ms。两者均包含客户端生成数据及整帧回读。映射路径仍有拷贝，结果不能外推为 VMware 带宽、Backdoor 性能或桌面 FPS。 |
 | 已知差异 | Reims 记录了 sRGB 解码、颜色转换、插值和采样精度提示。当前测试图案精确匹配，其他输入需要独立验证。早期调试版宿主 DLL 链接时有 LNK4098，验收使用的发布版无该警告。 |
 
-下一步核实新系统构建号和默认 Metal 设备，验证用户态跨虚拟机命令收发。其后需要在 macOS 侧实现图形服务绑定、资源创建与更新、队列异步完成、显示接管和清理。最终必须用 Metal 应用和 WindowServer 的实际行为验证加速。当前没有证据表明 VMware Backdoor 已支持自定义 GPU 回调，亦没有 Windows 与 macOS 跨虚拟机共享内存的性能数据。
+后续需要在 macOS 侧实现图形服务绑定、资源创建与更新、队列异步完成、显示接管和清理。最终必须用 Metal 应用和 WindowServer 的实际行为验证加速。当前没有证据表明 VMware Backdoor 已支持自定义 GPU 回调，亦没有 Windows 与 macOS 跨虚拟机共享内存的性能数据。
 
 研究背景见[传输方案比较](VMware-vGPU-transport.md)和[安装器通信的线程分析](VMware-Backdoor-RPC.md)。
