@@ -231,6 +231,48 @@ def build_upstream(g, s, base, state):
     return exe
 
 
+def route_diagnostic(g, s, base, state):
+    path = ROOT / "guest-metal/DisplayRoute.m"
+    src = base + "/DisplayRoute.m"
+    exe = base + "/display-route"
+    s.put(str(path), src)
+    state["sources"][path.name] = digest(path)
+    check(
+        g.read("/usr/bin/shasum", "-a", "256", src).split()[0] == digest(path), "显示诊断源码不一致"
+    )
+    g.read(
+        "/usr/bin/xcrun",
+        "clang",
+        "-arch",
+        "x86_64",
+        "-fobjc-arc",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-Wno-deprecated-declarations",
+        src,
+        "-framework",
+        "CoreGraphics",
+        "-framework",
+        "IOKit",
+        "-framework",
+        "Metal",
+        "-framework",
+        "Foundation",
+        "-o",
+        exe,
+    )
+    state["route_binary_sha256"] = g.read("/usr/bin/shasum", "-a", "256", exe).split()[0]
+
+    def sample():
+        rc, out, err = g.execute([exe], allow_failure=True, timeout=6)
+        if rc:
+            return {"exit": rc, "error": err[:300]}
+        return json.loads(out)
+
+    return sample
+
+
 def check_session(folder, log, entry, token, count, draws, upload, readback, *, upstream=False):
     text = log.read_bytes()
     service = counters(log, "METAL_SERVICE")
@@ -366,6 +408,8 @@ def run(g, s, cfg, folder, source, *, linked=False):
                 state["probes"] = build_probes(g, s, tools, folder)
                 state["initial"] = aqua(g, s, tools, "initial")
                 probe = build_upstream(g, s, base, state)
+                sample = route_diagnostic(g, s, base, state)
+                state["routing"] = {"before": sample()}
             layer = folder / "layer"
             layer.mkdir()
             state["control"] = client_run(g, client, folder, "control")
@@ -386,6 +430,7 @@ def run(g, s, cfg, folder, source, *, linked=False):
                     if state["active"]["exit"] == 0:
                         if linked:
                             state["aqua"] = aqua(g, s, tools, "during")
+                            state["routing"]["active"] = sample()
                             write(folder / "progress.json", state)
                         state["screen"] = playback(g, s, app, layer, capture, 87, (1920, 1080))
                         if linked:
@@ -398,10 +443,12 @@ def run(g, s, cfg, folder, source, *, linked=False):
                                 out + err, encoding="utf8", newline="\n"
                             )
                             state["upstream"]["exit"] = rc
+                            state["routing"]["after_work"] = sample()
                 state["lease_seconds"] = round(time.monotonic() - start, 4)
             state["after_control"] = client_run(g, client, folder, "after")
             if linked:
                 state["final"] = aqua(g, s, tools, "final")
+                state["routing"]["after"] = sample()
     finally:
         write(folder / "progress.json", state)
         time.sleep(2)
