@@ -52,7 +52,7 @@ def check_file(g, s, path, expected):
     )
 
 
-def compile_study(g, s, base, folder, pci=False, metal=False, pipe=False):
+def compile_study(g, s, base, folder, pci=False, metal=False, pipe=False, surfaces=False):
     sources = {}
     for src in [ROOT / "guest-metal/CatalogControl.c", CATALOG_HEADER]:
         dst = base + "/" + src.name
@@ -70,7 +70,7 @@ def compile_study(g, s, base, folder, pci=False, metal=False, pipe=False):
         "-Wall",
         "-Wextra",
         "-Werror",
-        f"-DJK_BOOT_DISPLAY={4 if pipe else 3 if metal else 2 if pci else 1}",
+        f"-DJK_BOOT_DISPLAY={5 if surfaces else 4 if pipe else 3 if metal else 2 if pci else 1}",
         base + "/CatalogControl.c",
         "-framework",
         "IOKit",
@@ -84,7 +84,8 @@ def compile_study(g, s, base, folder, pci=False, metal=False, pipe=False):
     return sources
 
 
-def arm(g, s, cfg, folder, *, pci=False, metal=False, pipe=False):
+def arm(g, s, cfg, folder, *, pci=False, metal=False, pipe=False, surfaces=False):
+    pipe = pipe or surfaces
     check(not pipe or (pci and metal), "管线绑定需要启用 PCI 主屏模式")
     check(not metal or pci, "启动期间的 Metal 节点必须连接同一 PCI 设备")
     name, bundle, _, target, _ = driver_config("catalog")
@@ -128,9 +129,17 @@ def arm(g, s, cfg, folder, *, pci=False, metal=False, pipe=False):
     data = plistlib.dumps(spec)
     with staging(g.ssh, s) as base:
         info["mode"] = (
-            "serve-pipe" if pipe else "serve-pci" if metal else "pci-display" if pci else "display"
+            "serve-surfaces"
+            if surfaces
+            else "serve-pipe"
+            if pipe
+            else "serve-pci"
+            if metal
+            else "pci-display"
+            if pci
+            else "display"
         )
-        info["sources"] = compile_study(g, s, base, folder, pci, metal, pipe)
+        info["sources"] = compile_study(g, s, base, folder, pci, metal, pipe, surfaces)
         with s.open(base + "/job.plist", "wx") as f:
             f.write(data)
         g.read("/usr/bin/plutil", "-lint", base + "/job.plist")
@@ -194,11 +203,14 @@ def verify(folder):
     )
     (opened,) = [r for r in rows if r.get("status") == 0]
     snaps = [r for r in rows if "entry" in r]
-    metal = info.get("mode") in ("serve-pci", "serve-pipe")
+    metal = info.get("mode") in ("serve-pci", "serve-pipe", "serve-surfaces")
     check(2 <= len(snaps) <= 54 if metal else len(snaps) == 17, "驱动快照缺失")
     entry = snaps[0]["entry"]
     mode = info.get("mode", "display")
-    check(mode in ("display", "pci-display", "serve-pci", "serve-pipe"), "开机观察模式错误")
+    check(
+        mode in ("display", "pci-display", "serve-pci", "serve-pipe", "serve-surfaces"),
+        "开机观察模式错误",
+    )
     for r in snaps:
         validate_access(r, entry, (MODES | PCI_MODES | SYSTEM_MODES)[mode])
     final = snaps[-1]
@@ -232,7 +244,8 @@ def verify(folder):
 def published(g, s, folder):
     meta = json.loads((folder / "armed.json").read_bytes())
     check(
-        meta.get("mode") in ("serve-pci", "serve-pipe") and meta["boot"] != g.boot(),
+        meta.get("mode") in ("serve-pci", "serve-pipe", "serve-surfaces")
+        and meta["boot"] != g.boot(),
         "开机发布凭据不符",
     )
     owned(s, BASE, stat.S_ISDIR)
@@ -277,7 +290,7 @@ def collect(g, s, folder):
     check_file(g, s, CONFIG, info["config"])
     boot = g.boot()
     check(boot != info["boot"], "尚未重启")
-    if info.get("mode") in ("serve-pci", "serve-pipe"):
+    if info.get("mode") in ("serve-pci", "serve-pipe", "serve-surfaces"):
         stop_publication(g, s, folder)
     end = time.monotonic() + 100
     while True:
@@ -336,6 +349,11 @@ if __name__ == "__main__":
     )
     option.add_argument("--collect", help="重启后收集指定 artifacts 子目录的结果，卸载并移除启动项")
     option.add_argument("--verify", type=Path, help="离线核对记录")
+    parser.add_argument(
+        "--surface-client",
+        action="store_true",
+        help="同时开放类型 0 的调用方缓冲区表面，需要主屏模式",
+    )
     args = parser.parse_args()
     if args.verify:
         print(json.dumps(verify(args.verify), indent=2))
@@ -361,5 +379,14 @@ if __name__ == "__main__":
             if args.collect:
                 print(json.dumps(collect(g, s, folder), indent=2))
             else:
-                arm(g, s, cfg, folder, pci=args.pci, metal=args.metal, pipe=args.display_pipe)
+                arm(
+                    g,
+                    s,
+                    cfg,
+                    folder,
+                    pci=args.pci,
+                    metal=args.metal,
+                    pipe=args.display_pipe,
+                    surfaces=args.surface_client,
+                )
                 print("已部署，下次启动后使用 --collect", folder.name)
