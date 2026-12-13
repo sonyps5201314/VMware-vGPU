@@ -218,7 +218,7 @@ impl Table {
             && self.pipeline.is_none()
     }
 
-    pub fn create_library(&mut self, data: &[u8]) -> Result<()> {
+    pub fn create_library(&mut self, data: &[u8]) -> Result<u64> {
         let (lib, bytes) = RgfxLibraryCreate::read_from_prefix(data)
             .map_err(|_| Error::other("着色器库头截断"))?;
         self.unique(lib.obj_id)?;
@@ -244,7 +244,7 @@ impl Table {
         self.library = Some(lib.obj_id);
         self.runtime_library = !fixed;
         self.note_id(lib.obj_id);
-        Ok(())
+        Ok(lib.obj_id)
     }
 
     pub fn create_pipeline(&mut self, data: &[u8]) -> Result<u64> {

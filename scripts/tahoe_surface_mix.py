@@ -32,7 +32,7 @@ SIZE = PITCH * H
 FRAMES = 5
 
 
-def compile_app(g, s, root, folder, gpu_producer):
+def compile_app(g, s, root, folder, gpu_producer, retry=False):
     app = root + "/SurfaceMix.app"
     helper = app + "/Contents/XPCServices/SurfaceProducer.xpc"
     record = {}
@@ -81,6 +81,7 @@ def compile_app(g, s, root, folder, gpu_producer):
             "-Werror",
             "-fobjc-arc",
             f"-DMIX_METAL_PRODUCER={int(gpu_producer)}",
+            f"-DMIX_RETRY={int(retry)}",
             remote,
             "-o",
             exe,
@@ -291,6 +292,20 @@ def verify_output(rows, text, app, inputs):
     return {"targets": target, "host": gpu, "producer_samples": progress}
 
 
+def verify_recovery(rows):
+    refusals = []
+    for tag in (b"LIBRARY_REFUSED", b"PIPELINE_REFUSED", b"RGFX07_PIPELINE"):
+        (row,) = [fields(line, tag) for line in rows if line.startswith(tag + b" ")]
+        refusals.append(row)
+    lib, bad, good = refusals
+    check(
+        lib["object"] < bad["object"] < good["object"]
+        and lib["seq"] < bad["seq"] < good["seq"],
+        "未在两次拒绝后创建新管线",
+    )
+    return {"library": lib, "pipeline": bad, "accepted": good}
+
+
 def verify(folder):
     run = json.loads((folder / "observed.json").read_bytes())
     host = folder / "host.txt"
@@ -355,6 +370,8 @@ def verify(folder):
             "生产者没有独立占用第二条 GPU 队列",
         )
         result["writer"] = verify_output(output_rows, text, app, result["inputs"])
+        if run.get("retry"):
+            result["recovery"] = verify_recovery(output_rows)
     for slot in slots:
         check(
             releases[slot]["cancelled"] == 0
@@ -442,8 +459,8 @@ def playback(g, s, app, folder, info, capture, renew, monitor):
     check(info.get("rc") == 0 and len(info["frames"]) == FRAMES, "合成应用未完成")
 
 
-def run(g, s, cfg, folder, source, *, gpu_producer=True, probe_display=False):
-    check(gpu_producer or not probe_display, "显示管线核验需要两个独立 GPU 客户端")
+def run(g, s, cfg, folder, source, *, gpu_producer=True, probe_display=False, retry=False):
+    check(gpu_producer or not (probe_display or retry), "显示管线和重试核验需要两个独立 GPU 客户端")
     _, bundle, _, target, _ = driver_config("catalog")
     driver = g.observe(s, "JKVgpuCatalog", bundle, target)
     node = g.registry("JKVgpuMetal")
@@ -463,6 +480,7 @@ def run(g, s, cfg, folder, source, *, gpu_producer=True, probe_display=False):
         "driver": driver,
         "gpu_producer": gpu_producer,
         "probe_display": probe_display,
+        "retry": retry,
         "backend": node,
         "host_binary_sha256": digest(HOST),
         "revision": subprocess.check_output(
@@ -473,7 +491,7 @@ def run(g, s, cfg, folder, source, *, gpu_producer=True, probe_display=False):
     try:
         with staging(g.ssh, s) as root:
             prepare(g, s, root, source, info, service=True, folder=folder)
-            app, info["applications"] = compile_app(g, s, root, folder, gpu_producer)
+            app, info["applications"] = compile_app(g, s, root, folder, gpu_producer, retry)
             study = DisplayStudy(g, s, root, folder, info) if probe_display else None
             with (
                 screen(g.ssh.get_transport().get_username(), g.login) as capture,
@@ -520,6 +538,9 @@ if __name__ == "__main__":
     parser.add_argument("--build", help="复用 artifacts 下已验证的系统服务构建")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
+        "--retry-shaders", action="store_true", help="在生产者队列核验着色器库与管线失败后的恢复"
+    )
+    mode.add_argument(
         "--probe-display", action="store_true", help="在专用测试机切换和恢复主屏模式，核验访问记录"
     )
     mode.add_argument(
@@ -551,6 +572,7 @@ if __name__ == "__main__":
                 source,
                 gpu_producer=not args.cpu_producer,
                 probe_display=args.probe_display,
+                retry=args.retry_shaders,
             )
         write(folder / "verified.json", result)
     print(json.dumps(result, ensure_ascii=False, indent=2))

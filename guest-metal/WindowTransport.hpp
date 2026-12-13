@@ -615,7 +615,8 @@ class WindowTransport {
         return true;
     }
 
-    uint64_t requestLocal(uint32_t n, const void *data, RgfxPipelineReflection *reflection) {
+    uint64_t requestLocal(uint32_t n, const void *data, RgfxPipelineReflection *reflection,
+                          uint32_t *status = nullptr) {
         if (!n) {
             std::lock_guard<std::mutex> guard(state);
             pending = true;
@@ -713,7 +714,17 @@ class WindowTransport {
                          (n == 512 || (pooled && n <= 1024)))),
                    "非预期对象");
             request(1, data, n);
-            ack(1);
+            if (pooled && header.type == RGFX_CMD_LIBRARY_CREATE) {
+                uint8_t code = 0;
+                receive(&code, 1);
+                if (code == RGFX_STATUS_REFUSED && status) {
+                    *status = code;
+                    return ++serial;
+                }
+                ensure(code == 1, "着色器库回执错误");
+            } else {
+                ack(1);
+            }
             if (reflection)
                 receive(reflection, sizeof(*reflection));
             if (pooled) {

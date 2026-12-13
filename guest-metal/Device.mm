@@ -158,14 +158,16 @@ struct Connection {
     jk::WindowResources owned;
     jk::WindowResources &resources() { return local ? local->resources : owned; }
     RgfxPipelineReflection reflection{};
-    uint64_t request(uint32_t length, const void *message = nullptr) {
+    uint64_t request(uint32_t length, const void *message = nullptr, uint32_t *status = nullptr) {
         std::lock_guard<std::mutex> guard(lock);
+        if (status)
+            *status = RGFX_STATUS_OK;
         RgfxMsgHeader header{};
         if (message && length >= sizeof(header))
             std::memcpy(&header, message, sizeof(header));
         auto *reply = header.type == RGFX_CMD_RENDER_PIPELINE_CREATE ? &reflection : nullptr;
         if (local)
-            return local->requestLocal(length, message, reply);
+            return local->requestLocal(length, message, reply, status);
         transfer(&length, sizeof(length), true);
         if (!length)
             return 0;
@@ -182,11 +184,9 @@ struct Connection {
 };
 
 bool control(void *ctx, const void *message, uint32_t n, uint64_t *seq, uint32_t *status) {
-    const auto value = static_cast<Connection *>(ctx)->request(n, message);
+    const auto value = static_cast<Connection *>(ctx)->request(n, message, status);
     if (seq)
         *seq = value;
-    if (status)
-        *status = RGFX_STATUS_OK;
     return true;
 }
 
@@ -878,8 +878,13 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
     auto *library = [RgfxLibrary libraryWithData:bytes length:length key:nullptr device:self
                                       serializer:&_ctx->serializer status:&status];
     if (!library || status != RGFX_STATUS_OK) {
+        const bool refused = status == RGFX_STATUS_REFUSED;
+        if (refused)
+            std::fprintf(stderr, "METAL_LIBRARY_REFUSED bytes=%zu\n", length);
         if (error)
-            *error = [NSError errorWithDomain:MTLLibraryErrorDomain code:MTLLibraryErrorInternal userInfo:nil];
+            *error = [NSError errorWithDomain:MTLLibraryErrorDomain
+                                         code:refused ? MTLLibraryErrorUnsupported : MTLLibraryErrorInternal
+                                     userInfo:nil];
         return nil;
     }
     _libraryBytes = length;
@@ -938,13 +943,22 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
     auto answer = _ctx->connection.reflection;
     require(answer.header.type == RGFX_EVT_PIPELINE_REFLECTION && answer.header.size == sizeof(answer) &&
                 answer.header.seqno && answer.obj_id == state.rgfxObjId &&
-                answer.kind == RGFX_PIPELINE_KIND_RENDER && answer.status == RGFX_PIPELINE_OK,
+                answer.kind == RGFX_PIPELINE_KIND_RENDER &&
+                (answer.status == RGFX_PIPELINE_OK ||
+                 (_rings && answer.status == RGFX_PIPELINE_REFUSED && !answer.gpu_resource_id)),
             "宿主管线反射回复错误");
     // 设备服务还会发送块授权等控制命令，控制环序号与客体客户端的请求序号独立。
     answer.header.seqno = state.rgfxSeqno;
     RgfxReplyReader replies;
     [state rgfxRegisterWithReplyReader:&replies];
     replies.deliver(&answer, sizeof(answer));
+    if (state.rgfxRefused) {
+        std::fprintf(stderr, "METAL_PIPELINE_REFUSED object=%llu\n", answer.obj_id);
+        if (error)
+            *error = [NSError errorWithDomain:@"local.jk.JKWindow.Pipeline" code:2
+                                     userInfo:@{NSLocalizedDescriptionKey: @"宿主 GPU 未能创建绘制管线"}];
+        return nil;
+    }
     require(!state.rgfxRefused && state.gpuResourceID._impl == answer.gpu_resource_id &&
                 state.maxTotalThreadsPerThreadgroup == answer.max_total_threads_per_threadgroup,
             "管线反射与 Metal 对象不一致");

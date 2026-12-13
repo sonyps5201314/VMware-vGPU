@@ -1,4 +1,5 @@
 use super::*;
+use std::collections::BTreeSet;
 mod batch;
 
 const SLOTS: usize = 8;
@@ -288,6 +289,7 @@ impl Native {
         let mut pool = Pool::default();
         let mut objects = metal_wire::Table::default();
         objects.live = live;
+        let mut refused_pipelines = BTreeSet::new();
         let max_requests = if live { u32::MAX - 2 } else { 8192 };
         let mut fences = 0;
         let mut textures = 0;
@@ -332,15 +334,28 @@ impl Native {
                         && (live || len == metal_wire::LIBRARY_BYTES)
                         && data.starts_with(&RGFX_CMD_LIBRARY_CREATE.to_le_bytes()) =>
                 {
-                    objects.create_library(&data)?;
+                    let id = objects.create_library(&data)?;
                     let reply = self.call(RGFX_CMD_LIBRARY_CREATE, &data[16..])?;
                     let done =
                         RgfxComplete::read_from_bytes(&reply).map_err(|_| "Metal 库回复无效")?;
-                    if done.header.r#type != RGFX_EVT_COMPLETE || done.status != RGFX_STATUS_OK {
+                    if done.header.r#type != RGFX_EVT_COMPLETE {
                         return Err(format!("加载客体 Metal 库失败 {done:?}").into());
                     }
-                    libraries += 1;
-                    out.write_all(&[1])?;
+                    match done.status {
+                        RGFX_STATUS_OK => {
+                            libraries += 1;
+                            out.write_all(&[1])?;
+                        }
+                        RGFX_STATUS_REFUSED if live => {
+                            objects.release(id)?;
+                            self.trace(format_args!(
+                                "LIBRARY_REFUSED object={id} seq={}",
+                                done.header.seqno
+                            ));
+                            out.write_all(&[RGFX_STATUS_REFUSED as u8])?;
+                        }
+                        _ => return Err(format!("加载客体 Metal 库失败 {done:?}").into()),
+                    }
                 }
                 (1, 496..=1024)
                     if metal
@@ -354,17 +369,30 @@ impl Native {
                     if info.header.r#type != RGFX_EVT_PIPELINE_REFLECTION
                         || info.obj_id != id
                         || info.kind != RGFX_PIPELINE_KIND_RENDER
-                        || info.status != RGFX_PIPELINE_OK
+                        || !(info.status == RGFX_PIPELINE_OK
+                            || (live
+                                && info.status == RGFX_PIPELINE_REFUSED
+                                && info.gpu_resource_id == 0))
                     {
                         return Err(format!("客体绘制管线创建失败 {info:?}").into());
                     }
-                    pipelines += 1;
-                    self.trace(format_args!(
-                        "RGFX07_PIPELINE object={id} resource={} threads={} seq={}",
-                        info.gpu_resource_id,
-                        info.max_total_threads_per_threadgroup,
-                        info.header.seqno,
-                    ));
+                    if info.status == RGFX_PIPELINE_REFUSED {
+                        // Reims 保留拒绝记录直到收到销毁消息。立即禁止该编号参与绘制，允许应用重新创建管线。
+                        objects.release(id)?;
+                        refused_pipelines.insert(id);
+                        self.trace(format_args!(
+                            "PIPELINE_REFUSED object={id} seq={}",
+                            info.header.seqno
+                        ));
+                    } else {
+                        pipelines += 1;
+                        self.trace(format_args!(
+                            "RGFX07_PIPELINE object={id} resource={} threads={} seq={}",
+                            info.gpu_resource_id,
+                            info.max_total_threads_per_threadgroup,
+                            info.header.seqno,
+                        ));
+                    }
                     out.write_all(&[1])?;
                     out.write_all(&reply)?;
                 }
@@ -413,7 +441,7 @@ impl Native {
                 }
                 (2, 8) => {
                     let id = u64::from_le_bytes(data[..8].try_into()?);
-                    if !metal || objects.release(id)? {
+                    if !metal || (!refused_pipelines.remove(&id) && objects.release(id)?) {
                         pool.release(id)?;
                     }
                     let drop = RgfxObjectDestroy {
@@ -513,7 +541,11 @@ impl Native {
                     gpu_ns += done.gpu_end_ns - done.gpu_start_ns;
                     out.write_all(&message)?;
                 }
-                (6, 0) if pool.slots.iter().all(Option::is_none) && objects.empty() => {
+                (6, 0)
+                    if pool.slots.iter().all(Option::is_none)
+                        && objects.empty()
+                        && refused_pipelines.is_empty() =>
+                {
                     if metal {
                         uploaded += grouped.upload;
                         downloaded += grouped.readback;

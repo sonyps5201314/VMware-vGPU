@@ -51,6 +51,19 @@ struct Layers {
             }
         )";
         NSError *error = nil;
+#if MIX_RETRY
+        // 没有函数表的库应返回错误。随后仍用同一个设备和队列加载应用的正常着色器。
+        uint64_t empty[12]{};
+        std::memcpy(empty, "MTLB", 4);
+        empty[2] = sizeof(empty);
+        empty[9] = 88;
+        empty[10] = 8;
+        auto bytes = dispatch_data_create(empty, sizeof(empty), nullptr, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
+        if ([device newLibraryWithData:bytes error:&error] ||
+            ![error.domain isEqualToString:MTLLibraryErrorDomain] || error.code != MTLLibraryErrorUnsupported)
+            return false;
+        error = nil;
+#endif
         auto lib = [device newLibraryWithSource:[NSString stringWithUTF8String:source]
                                        options:nil error:&error];
         if (!lib)
@@ -59,9 +72,18 @@ struct Layers {
         desc.vertexFunction = [lib newFunctionWithName:@"screen"];
         desc.fragmentFunction = [lib newFunctionWithName:@"paintLayer"];
         desc.colorAttachments[0].pixelFormat = MTLPixelFormatBGRA8Unorm;
+#if MIX_RETRY
+        @autoreleasepool {
+            auto *bad = [desc copy];
+            bad.vertexFunction = desc.fragmentFunction;
+            if ([device newRenderPipelineStateWithDescriptor:bad error:&error] || !error)
+                return false;
+        }
+        error = nil;
+#endif
         pipeline = [device newRenderPipelineStateWithDescriptor:desc error:&error];
         parameters = [device newBufferWithLength:16 options:MTLResourceStorageModeManaged];
-        return pipeline && parameters;
+        return pipeline && parameters && !error;
     }
 
     bool render(unsigned plane, unsigned frame) {
