@@ -589,13 +589,15 @@ if __name__ == "__main__":
     mode.add_argument(
         "--retry-shaders", action="store_true", help="在生产者队列核验着色器库与管线失败后的恢复"
     )
-    mode.add_argument(
+    parser.add_argument(
         "--probe-display", action="store_true", help="在专用测试机切换和恢复主屏模式，核验访问记录"
     )
     mode.add_argument(
         "--cpu-producer", action="store_true", help="改用 CPU 生成两张图层，合成仍由 GPU 完成"
     )
     args = parser.parse_args()
+    if args.cpu_producer and args.probe_display:
+        parser.error("显示核验需要两个 GPU 客户端，无法同时选用 CPU 生产者")
     if args.verify:
         result = verify(args.verify)
     else:
