@@ -336,6 +336,40 @@ struct RemoteSession {
     }
 };
 
+// PCI 模式下显示器和加速器共用物理父节点，图形队列仍连接原来的项目服务。
+static bool routeForPort(io_service_t port, bool published, uint64_t &parentID, uint64_t &endpoint) {
+    io_registry_entry_t parent = IO_OBJECT_NULL;
+    if (IORegistryEntryGetParentEntry(port, kIOServicePlane, &parent) != KERN_SUCCESS)
+        return false;
+    const bool direct = IOObjectConformsTo(parent, published ? JK_METAL_SERVICE : JK_SERVICE);
+    const bool pci = published && IOObjectConformsTo(parent, "IOPCIDevice");
+    const bool valid = IORegistryEntryGetRegistryEntryID(parent, &parentID) == KERN_SUCCESS;
+    IOObjectRelease(parent);
+    if (!valid || !parentID || (!direct && !pci))
+        return false;
+    if (direct) {
+        endpoint = parentID;
+        return true;
+    }
+    CFTypeRef property = IORegistryEntryCreateCFProperty(port, CFSTR(JK_METAL_BACKEND), kCFAllocatorDefault, 0);
+    if (!property)
+        return false;
+    int64_t expected = 0;
+    const bool numbered = CFGetTypeID(property) == CFNumberGetTypeID() &&
+        CFNumberGetValue(static_cast<CFNumberRef>(property), kCFNumberSInt64Type, &expected);
+    CFRelease(property);
+    if (!numbered || expected <= 0)
+        return false;
+    auto backend = IORegistryEntryFromPath(kIOMainPortDefault, "IOService:/IOResources/" JK_SERVICE "/" JK_METAL_SERVICE);
+    if (!backend)
+        return false;
+    const bool found = IOObjectConformsTo(backend, JK_METAL_SERVICE) &&
+        IORegistryEntryGetRegistryEntryID(backend, &endpoint) == KERN_SUCCESS &&
+        endpoint == static_cast<uint64_t>(expected) && endpoint != parentID;
+    IOObjectRelease(backend);
+    return found;
+}
+
 static int runSession(const char *mode, JKMetalWork work);
 static JKWindowDevice *openMapped(bool accelerator, int &status);
 }
@@ -504,14 +538,9 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
     if (!IOObjectConformsTo(port, JK_ACCELERATOR))
         return nil;
 #endif
-    io_registry_entry_t parent = IO_OBJECT_NULL;
-    if (IORegistryEntryGetParentEntry(port, kIOServicePlane, &parent) != KERN_SUCCESS)
-        return nil;
-    uint64_t parentID = 0, entryID = 0;
-    const bool valid = IOObjectConformsTo(parent, published ? JK_METAL_SERVICE : JK_SERVICE) &&
-                       IORegistryEntryGetRegistryEntryID(parent, &parentID) == KERN_SUCCESS &&
+    uint64_t parentID = 0, entryID = 0, endpoint = 0;
+    const bool valid = routeForPort(port, published, parentID, endpoint) &&
                        IORegistryEntryGetRegistryEntryID(port, &entryID) == KERN_SUCCESS;
-    IOObjectRelease(parent);
     if (!valid || !parentID || !entryID || entryID == parentID)
         return nil;
 #if JK_IOGPU_BASE
@@ -527,8 +556,7 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
         if (!published && !IOObjectConformsTo(port, JK_METAL_SERVICE))
             return nil;
         _discovery = std::make_unique<Discovery>();
-        // 对外保留系统发布的编号，通信使用其父节点的长期端点。
-        if (!_discovery->inspect(port, published ? parentID : entryID) ||
+        if (!_discovery->inspect(port, published ? endpoint : entryID) ||
             (published && !_discovery->pooled))
             return nil;
         _caps = &_discovery->caps;
@@ -673,17 +701,14 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
         if (_queue)
             return _queue;
         if (_discovery && !_ctx) {
-            io_registry_entry_t parent = IO_OBJECT_NULL;
-            if (IORegistryEntryGetParentEntry(_discovery->port, kIOServicePlane, &parent) != KERN_SUCCESS)
-                return nil;
-            uint64_t parentID = 0;
+            uint64_t parentID = 0, endpoint = 0;
             const bool published = _entryID != _discovery->endpoint;
-            const bool valid = IOObjectConformsTo(parent, published ? JK_METAL_SERVICE : JK_SERVICE) &&
-                IORegistryEntryGetRegistryEntryID(parent, &parentID) == KERN_SUCCESS &&
-                (!published || parentID == _discovery->endpoint);
-            IOObjectRelease(parent);
+            const bool valid = routeForPort(_discovery->port, published, parentID, endpoint) &&
+                (!published || endpoint == _discovery->endpoint);
             if (!valid)
                 return nil;
+            if (parentID != endpoint)
+                std::fprintf(stderr, "METAL_PCI entry=%llu pci=%llu endpoint=%llu\n", _entryID, parentID, endpoint);
             if (_discovery->pooled)
                 _rings = std::make_unique<PrivateRings>();
             else if (!_mapping.open(_discovery->port, JK_ACCEL_CONNECTION))

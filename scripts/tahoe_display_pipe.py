@@ -194,6 +194,16 @@ def verify_study(run, folder, rendering):
         display = main_display(sample["aqua"])
         route = sample["route"]
         linked = display_link(sample["aqua"], entry)
+        if run.get("pci"):
+            (device,) = [a for a in sample["aqua"]["accelerators"] if a["id"] == entry]
+            common = sample["aqua"]["framebuffers"][0]["path"].removesuffix(
+                "/VMwareGfx/VMwareFramebuffer"
+            )
+            check(
+                device["parent"] == rendering["pci"]["pci"]
+                and device["path"] == common + "/JKVgpuPublished",
+                "主屏与发布节点没有共用同一显示控制器",
+            )
         size = changes[0]["size"] if key == "resized" else initial
         check(
             [display["width"], display["height"]] == sample["vix"] == size
@@ -217,7 +227,9 @@ def verify_study(run, folder, rendering):
     counts = {}
     for phase in PHASES:
         snap = history[phase]
-        validate_access(snap, entry, SYSTEM_MODES["serve-display"])
+        validate_access(
+            snap, entry, SYSTEM_MODES["serve-pci" if run.get("pci") else "serve-display"]
+        )
         check(snap["pending"] == snap["dropped"] == 0, "存在未完成或丢失的记录，无法判定显示请求")
         now = {
             tuple(r[k] for k in ("pid", "kind", "key", "result")): (r["first"], r["count"])

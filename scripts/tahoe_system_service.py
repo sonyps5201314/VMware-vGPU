@@ -30,7 +30,7 @@ from tahoe_ssh import guest_info, session
 from tahoe_system_metal import installed, prepare
 
 
-def serve(g, s, cfg, folder, source, seconds=0, slots=4, transport="auto"):
+def serve(g, s, cfg, folder, source, seconds=0, slots=4, transport="auto", *, pci=False):
     name, bundle, _, target = driver_config("catalog")[:4]
     driver = g.observe(s, name, bundle, target)
     check(
@@ -56,6 +56,7 @@ def serve(g, s, cfg, folder, source, seconds=0, slots=4, transport="auto"):
         "console": console_ready(g.ssh),
         "window_server": g.read(*ws),
         "duration_limit": seconds,
+        "pci": pci,
     }
     stop = threading.Event()
     old = signal.signal(signal.SIGINT, lambda *_: stop.set())
@@ -89,7 +90,9 @@ def serve(g, s, cfg, folder, source, seconds=0, slots=4, transport="auto"):
                 backend(
                     g, cfg, root, node, folder, info, slots=slots, foreground=True, control=control
                 ) as monitor,
-                publication(g, root, "serve-display", info, observe=True) as (entry, renew, access),
+                publication(
+                    g, root, "serve-pci" if pci else "serve-display", info, observe=True
+                ) as (entry, renew, access),
             ):
                 if control:
                     verify_process(g, info)
@@ -102,8 +105,10 @@ def serve(g, s, cfg, folder, source, seconds=0, slots=4, transport="auto"):
                     and [d["id"] for d in info["active"]["devices"]] == [entry],
                     "系统默认设备未切换为本次发布的设备",
                 )
+                (primary,) = [d for d in info["active"]["displays"] if d["main"]]
+                info["main_device"] = primary["gpu"].get("id", 0)
                 print(
-                    f"系统 Metal 设备已就绪，编号 {entry}，可用队列 {slots}，接入方式 {transport}。按 Q 停止。",
+                    f"应用默认 Metal 设备 {entry}，主屏 Metal 设备 {info['main_device'] or '未关联'}，可用队列 {slots}，接入方式 {transport}。按 Q 停止。",
                     flush=True,
                 )
                 count = 0
@@ -177,6 +182,7 @@ if __name__ == "__main__":
         help="新构建默认由 launchd 管理接入，旧构建使用原账号的私人端点",
     )
     parser.add_argument("--seconds", type=int, default=0, help="运行秒数，默认等待 Q 或 Ctrl+C")
+    parser.add_argument("--pci", action="store_true", help="将发布节点挂接到 VMware 显示控制器")
     args = parser.parse_args()
     check(args.seconds >= 0, "时长不能为负数")
     source = (CACHE / args.build).resolve() if args.build else None
@@ -192,4 +198,14 @@ if __name__ == "__main__":
         session(cfg, args.user, args.host_key, login=login) as ssh,
         ssh.open_sftp() as s,
     ):
-        serve(Guest(ssh, login), s, cfg, folder, source, args.seconds, args.slots, args.transport)
+        serve(
+            Guest(ssh, login),
+            s,
+            cfg,
+            folder,
+            source,
+            args.seconds,
+            args.slots,
+            args.transport,
+            pci=args.pci,
+        )

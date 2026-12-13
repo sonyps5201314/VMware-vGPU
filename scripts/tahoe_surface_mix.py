@@ -424,6 +424,16 @@ def verify(folder):
         "GPU 提交、回读或资源回收不符",
     )
     result.update(app=app, host=stats, service=svc)
+    if run.get("pci"):
+        link = counters(log, "METAL_PCI")
+        check(
+            link["entry"] == app["entry"]
+            and link["pci"] == counters(log, "METAL_POOLED")["parent"]
+            and link["endpoint"] == run["backend"]["entry"] == run["node"]["JKMetalBackend"]
+            and len(set(link.values())) == 3,
+            "PCI、发布的加速器和实际图形服务端点不符",
+        )
+        result["pci"] = link
     if run.get("probe_display"):
         result["display_study"] = verify_study(run, folder, result)
     return result
@@ -498,6 +508,7 @@ def run(
     probe_display=False,
     retry=False,
     multiple=False,
+    pci=False,
 ):
     check(
         gpu_producer or not (probe_display or retry or multiple), "这一模式需要两个独立 GPU 客户端"
@@ -523,6 +534,7 @@ def run(
         "probe_display": probe_display,
         "retry": retry,
         "multiple": multiple,
+        "pci": pci,
         "backend": node,
         "host_binary_sha256": digest(HOST),
         "revision": subprocess.check_output(
@@ -544,7 +556,9 @@ def run(
                 backend(
                     g, cfg, root, node, folder, info, slots=4, foreground=True, control=control
                 ) as monitor,
-                publication(g, root, "serve-display", info, observe=True) as (entry, renew, read),
+                publication(
+                    g, root, "serve-pci" if pci else "serve-display", info, observe=True
+                ) as (entry, renew, read),
             ):
                 verify_process(g, info)
                 if study:
@@ -580,6 +594,7 @@ if __name__ == "__main__":
     parser.add_argument("--user")
     parser.add_argument("--host-key")
     parser.add_argument("--build", help="复用 artifacts 下已验证的系统服务构建")
+    parser.add_argument("--pci", action="store_true", help="将发布节点挂接到 VMware 显示控制器")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
         "--multiple-pipelines",
@@ -625,6 +640,7 @@ if __name__ == "__main__":
                 probe_display=args.probe_display,
                 retry=args.retry_shaders,
                 multiple=args.multiple_pipelines,
+                pci=args.pci,
             )
         write(folder / "verified.json", result)
     print(json.dumps(result, ensure_ascii=False, indent=2))
