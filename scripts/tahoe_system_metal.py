@@ -5,6 +5,7 @@ import getpass
 import hashlib
 import json
 import plistlib
+import re
 import stat
 import subprocess
 import time
@@ -13,7 +14,15 @@ from datetime import datetime
 
 from client_test import HOST
 from prepare_tahoe import CACHE, ROOT, check, digest
-from tahoe_catalog import backend, exposed, publication, wait_node
+from tahoe_catalog import (
+    aqua,
+    backend,
+    build_probes,
+    display_link,
+    exposed,
+    publication,
+    wait_node,
+)
 from tahoe_drawable import playback, verify_pixels
 from tahoe_driver import Guest, driver_config, exclusive, staging, write
 from tahoe_metal import CATALOG_HEADER, REV, UPSTREAM, console_ready, counters
@@ -189,10 +198,42 @@ def layer_app(g, s, base, state):
     return app
 
 
-def check_session(folder, log, entry, token, count, draws, upload, readback):
+def build_upstream(g, s, base, state):
+    source = "guest/bundle/tools/submit_probe.m"
+    data = subprocess.check_output(["git", "show", REV + ":" + source], cwd=UPSTREAM)
+    name = base + "/submit_probe.m"
+    exe = base + "/submit_probe"
+    with s.open(name, "wx") as f:
+        f.write(data)
+    h = hashlib.sha256(data).hexdigest()
+    check(g.read("/usr/bin/shasum", "-a", "256", name).split()[0] == h, "上游源码传输不一致")
+    g.read(
+        "/usr/bin/xcrun",
+        "clang",
+        "-arch",
+        "x86_64",
+        "-O2",
+        "-fobjc-arc",
+        name,
+        "-framework",
+        "Foundation",
+        "-framework",
+        "Metal",
+        "-o",
+        exe,
+    )
+    state["upstream"] = {
+        "path": source,
+        "revision": REV,
+        "source_sha256": h,
+        "binary_sha256": g.read("/usr/bin/shasum", "-a", "256", exe).split()[0],
+    }
+    return exe
+
+
+def check_session(folder, log, entry, token, count, draws, upload, readback, *, upstream=False):
     text = log.read_bytes()
     service = counters(log, "METAL_SERVICE")
-    pid = counters(log, "METAL_APP" if draws else "SYSTEM_CLIENT")["pid"]
 
     def one(path, prefix, match):
         rows = [
@@ -205,14 +246,20 @@ def check_session(folder, log, entry, token, count, draws, upload, readback):
 
     stats = one("host.log", f"MUX_TRACE slot={token} ".encode(), b"RGFX07 ")
     done = one("provider.log", b"", f"MUX_DONE slot={token} ".encode())
+    active = one("provider.log", b"", f"MUX_ACTIVE slot={token} ".encode())
+    pid = (
+        active["client"]
+        if upstream
+        else counters(log, "METAL_APP" if draws else "SYSTEM_CLIENT")["pid"]
+    )
     check(
-        done["client"] == pid
+        done["client"] == active["client"] == pid
         and counters(log, "METAL_POOLED")["entry"] == entry
         and stats["submits"] == service["commands"] == count
         and stats["draws"] == draws
         and stats["upload"] == service["upload"] == upload
         and stats["readback"] == service["readback"] == readback
-        and service["created"] == service["released"] == (15 if draws else 10)
+        and service["created"] == service["released"] == (9 if upstream else 15 if draws else 10)
         and stats["gpu_ns"] == service["gpu_ns"] > 0
         and b"METAL_MISSING " not in text
         and b"METAL_UNRELEASED " not in text
@@ -282,7 +329,7 @@ def client_run(g, client, folder, key):
     return {"exit": rc, "log_sha256": digest(path)}
 
 
-def run(g, s, cfg, folder, source):
+def run(g, s, cfg, folder, source, *, linked=False):
     n, b, _, target, _ = driver_config("catalog")
     driver = g.observe(s, n, b, target)
     check(
@@ -307,11 +354,18 @@ def run(g, s, cfg, folder, source):
         "ws_before": g.read(*ws),
         "backend": node,
         "vmx": cfg["vmx_pids"],
+        "linked": linked,
     }
     try:
         with staging(g.ssh, s) as base:
             client = prepare(g, s, base, source, state)
             app = layer_app(g, s, base, state)
+            if linked:
+                tools = base + "/discovery"
+                s.mkdir(tools, 0o700)
+                state["probes"] = build_probes(g, s, tools, folder)
+                state["initial"] = aqua(g, s, tools, "initial")
+                probe = build_upstream(g, s, base, state)
             layer = folder / "layer"
             layer.mkdir()
             state["control"] = client_run(g, client, folder, "control")
@@ -327,12 +381,27 @@ def run(g, s, cfg, folder, source):
             ):
                 write(folder / "progress.json", state)
                 start = time.monotonic()
-                with publication(g, base, "trial", state) as entry:
+                with publication(g, base, "trial-display" if linked else "trial", state) as entry:
                     state["active"] = client_run(g, client, folder, "active")
                     if state["active"]["exit"] == 0:
+                        if linked:
+                            state["aqua"] = aqua(g, s, tools, "during")
+                            write(folder / "progress.json", state)
                         state["screen"] = playback(g, s, app, layer, capture, 87, (1920, 1080))
+                        if linked:
+                            rc, out, err = g.execute(
+                                [probe, "-t", "0.15", "rate.wait.tiny"],
+                                timeout=5,
+                                allow_failure=True,
+                            )
+                            (folder / "upstream.txt").write_text(
+                                out + err, encoding="utf8", newline="\n"
+                            )
+                            state["upstream"]["exit"] = rc
                 state["lease_seconds"] = round(time.monotonic() - start, 4)
             state["after_control"] = client_run(g, client, folder, "after")
+            if linked:
+                state["final"] = aqua(g, s, tools, "final")
     finally:
         write(folder / "progress.json", state)
         time.sleep(2)
@@ -368,7 +437,7 @@ def run(g, s, cfg, folder, source):
     state["drawing"] = check_session(folder, log, entry, 5, 3, 12, 3120, 24883200)
     check(
         state["primary"]["primary"] == entry
-        and state["stop"]["sessions"] == 2
+        and state["stop"]["sessions"] == (3 if linked else 2)
         and not state["screen"]["failures"]
         and [x["frame"] for x in state["screen"]["frames"]] == [0, 1, 2]
         and state["copy"]["pid"] != state["drawing"]["pid"]
@@ -378,6 +447,32 @@ def run(g, s, cfg, folder, source):
     write(folder / "client-verified.json", state)
     check(state["ws_after"] == state["ws_before"], "WindowServer 会话发生变化")
     state["after"] = console_ready(g.ssh)
+    if linked:
+        state["route"] = display_link(state["aqua"], entry)
+        check(
+            state["final"]["framebuffers"] == state["initial"]["framebuffers"]
+            and state["initial"]["displays"] == state["final"]["displays"],
+            "主屏状态未恢复",
+        )
+        log = folder / "upstream.txt"
+        match = re.search(
+            rb"^submit_probe: rate\.wait\.tiny OK n=(\d+) ", log.read_bytes(), re.MULTILINE
+        )
+        check(
+            state["upstream"]["exit"] == 0 and match and int(match[1]) > 0, "上游原版提交程序未通过"
+        )
+        # 上游先执行 32 次同步预热，再按时限循环，每条命令填充 16 字节。
+        total = int(match[1]) + 32
+        state["upstream"]["session"] = check_session(
+            folder, log, entry, 9, total, 0, 0, 16 * total, upstream=True
+        )
+        write(folder / "linked-clients.json", state)
+        main = next(d for d in state["aqua"]["displays"] if d["main"])
+        check(
+            state["primary"]["associated"] == main["gpu"].get("id") == entry
+            and state["primary"]["display"] == main["id"],
+            "主屏 Metal 查询未返回同一设备",
+        )
     write(folder / "passed.json", state)
 
 
@@ -386,6 +481,9 @@ if __name__ == "__main__":
     parser.add_argument("--user", required=True)
     parser.add_argument("--host-key", required=True)
     parser.add_argument("--build", required=True, help="artifacts 下已验证的主屏构建目录名")
+    parser.add_argument(
+        "--link-display", action="store_true", help="同时关联主屏并运行上游原版提交程序"
+    )
     parser.add_argument(
         "--temporary-system-trial",
         action="store_true",
@@ -405,4 +503,4 @@ if __name__ == "__main__":
         session(cfg, args.user, args.host_key, login=login) as ssh,
         ssh.open_sftp() as s,
     ):
-        run(Guest(ssh, login), s, cfg, folder, source)
+        run(Guest(ssh, login), s, cfg, folder, source, linked=args.link_display)
