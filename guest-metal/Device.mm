@@ -362,6 +362,7 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
     Context *_ctx;
     RgfxCommandQueue *_queue;
     bool _atExit;
+    bool _runtime;
     NSUInteger _libraryBytes;
     bool _pipeline;
     NSString *_name;
@@ -690,7 +691,9 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
 }
 
 - (id<MTLBuffer>)newBufferWithLength:(NSUInteger)length options:(MTLResourceOptions)options {
-    if (!_queue || !length || length > capacity || options != MTLResourceStorageModeShared)
+    const bool managed = options == MTLResourceStorageModeManaged && _rings && _discovery &&
+                         (_runtime || jk::ProviderLink().supportsDraw(_discovery->endpoint));
+    if (!_queue || !length || length > capacity || (options != MTLResourceStorageModeShared && !managed))
         return nil;
     @synchronized(self) {
         const uint64_t offset = _ctx->connection.resources().fit(length);
@@ -712,8 +715,11 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
     if (!bytes)
         return nil;
     auto buffer = [self newBufferWithLength:length options:options];
-    if (buffer)
+    if (buffer) {
         std::memcpy(buffer.contents, bytes, length);
+        if (options == MTLResourceStorageModeManaged)
+            [buffer didModifyRange:NSMakeRange(0, length)];
+    }
     return buffer;
 }
 
@@ -803,6 +809,22 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
 }
 #endif
 
+#if JK_IOGPU_BASE
+- (id<MTLLibrary>)newLibraryWithSource:(NSString *)source options:(MTLCompileOptions *)options
+                                  error:(NSError **)error {
+    return [self newLibraryWithSource:source options:options compilerTask:nil error:error];
+}
+
+- (id<MTLLibrary>)newLibraryWithSource:(NSString *)source options:(MTLCompileOptions *)options
+                           compilerTask:(id)task error:(NSError **)error {
+    return RgfxCompileOverMetal(^id<MTLLibrary>(NSError *__autoreleasing *err) {
+        return [super newLibraryWithSource:source options:options compilerTask:task error:err];
+    }, ^id<MTLLibrary>(dispatch_data_t bytes, NSError *__autoreleasing *err) {
+        return [self newLibraryWithData:bytes error:err];
+    }, error);
+}
+#endif
+
 - (id<MTLLibrary>)newLibraryWithData:(dispatch_data_t)data error:(NSError **)error {
     static const uint8_t supported[] = {
 #include "build/Paint.inc"
@@ -811,8 +833,15 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
     size_t length = 0;
     __attribute__((objc_precise_lifetime)) dispatch_data_t mapping =
         data ? dispatch_data_create_map(data, &bytes, &length) : nil;
-    if (!_queue || _libraryBytes || !mapping || length != sizeof(supported) ||
-        std::memcmp(bytes, supported, length) != 0) {
+    const bool fixed = mapping && length == sizeof(supported) && !std::memcmp(bytes, supported, length);
+    uint64_t fileLength = 0;
+    if (mapping && length >= 88 && !std::memcmp(bytes, "MTLB", 4))
+        std::memcpy(&fileLength, static_cast<const uint8_t *>(bytes) + 16, 8);
+    const bool runtime = !fixed && _rings && _discovery && length >= 88 &&
+        length <= 16384 - sizeof(RgfxLibraryCreate) && fileLength == length &&
+        jk::ProviderLink().supportsDraw(_discovery->endpoint);
+    if (!_queue || _libraryBytes || (!fixed && !runtime)) {
+        std::fprintf(stderr, "METAL_LIBRARY_DECLINED bytes=%zu declared=%llu\n", length, fileLength);
         if (error)
             *error = [NSError errorWithDomain:MTLLibraryErrorDomain code:MTLLibraryErrorUnsupported userInfo:nil];
         return nil;
@@ -826,6 +855,9 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
         return nil;
     }
     _libraryBytes = length;
+    _runtime = runtime;
+    if (_runtime)
+        _ctx->connection.local->useRuntimeLibrary();
     if (error)
         *error = nil;
     return library;
@@ -833,10 +865,34 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
 
 - (id<MTLRenderPipelineState>)newRenderPipelineStateWithDescriptor:(MTLRenderPipelineDescriptor *)desc
                                                             error:(NSError **)error {
+    const auto format = desc.colorAttachments[0].pixelFormat;
+    const auto validName = [](NSString *name) {
+        if (!name.length || name.length > 255 || ![name canBeConvertedToEncoding:NSASCIIStringEncoding])
+            return false;
+        for (NSUInteger i = 0; i < name.length; ++i) {
+            const auto c = [name characterAtIndex:i];
+            if (!(('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z') ||
+                  ('0' <= c && c <= '9') || c == '_'))
+                return false;
+        }
+        return true;
+    };
+    const bool named = _runtime
+        ? validName(desc.vertexFunction.name) && validName(desc.fragmentFunction.name)
+        : [desc.vertexFunction.name isEqualToString:@"cover"] && [desc.fragmentFunction.name isEqualToString:@"paint"];
+    bool simple = true;
+    if (_runtime) {
+        simple = !desc.label.length && !desc.vertexDescriptor && desc.rasterSampleCount == 1 &&
+                 desc.depthAttachmentPixelFormat == MTLPixelFormatInvalid &&
+                 desc.stencilAttachmentPixelFormat == MTLPixelFormatInvalid &&
+                 !desc.colorAttachments[0].blendingEnabled &&
+                 desc.colorAttachments[0].writeMask == MTLColorWriteMaskAll;
+        for (NSUInteger i = 1; i < 8; ++i)
+            simple &= desc.colorAttachments[i].pixelFormat == MTLPixelFormatInvalid;
+    }
     if (!_queue || !_libraryBytes || _pipeline || desc.vertexFunction.device != self ||
-        desc.fragmentFunction.device != self || ![desc.vertexFunction.name isEqualToString:@"cover"] ||
-        ![desc.fragmentFunction.name isEqualToString:@"paint"] ||
-        desc.colorAttachments[0].pixelFormat != MTLPixelFormatBGRA8Unorm) {
+        desc.fragmentFunction.device != self || !named || !simple ||
+        (format != MTLPixelFormatBGRA8Unorm && !(_runtime && format == MTLPixelFormatBGRA8Unorm_sRGB))) {
         if (error)
             *error = [NSError errorWithDomain:@"local.jk.JKWindow.Pipeline" code:1 userInfo:nil];
         return nil;

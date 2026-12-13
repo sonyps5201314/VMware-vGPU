@@ -327,7 +327,11 @@ impl Native {
                     self.register_buffer(id, offset, u64::from(size), fresh)?;
                     out.write_all(&id.to_le_bytes())?;
                 }
-                (1, metal_wire::LIBRARY_BYTES) if metal => {
+                (1, 152..=16384)
+                    if metal
+                        && (live || len == metal_wire::LIBRARY_BYTES)
+                        && data.starts_with(&RGFX_CMD_LIBRARY_CREATE.to_le_bytes()) =>
+                {
                     objects.create_library(&data)?;
                     let reply = self.call(RGFX_CMD_LIBRARY_CREATE, &data[16..])?;
                     let done =
@@ -338,7 +342,11 @@ impl Native {
                     libraries += 1;
                     out.write_all(&[1])?;
                 }
-                (1, metal_wire::PIPELINE_BYTES) if metal => {
+                (1, 496..=1024)
+                    if metal
+                        && (live || len == metal_wire::PIPELINE_BYTES)
+                        && data.starts_with(&RGFX_CMD_RENDER_PIPELINE_CREATE.to_le_bytes()) =>
+                {
                     let id = objects.create_pipeline(&data)?;
                     let reply = self.call(RGFX_CMD_RENDER_PIPELINE_CREATE, &data[16..])?;
                     let info = RgfxPipelineReflection::read_from_bytes(&reply)
@@ -448,11 +456,30 @@ impl Native {
                     validate_blit(&pool, ring.seq + 1, &data)?;
                     self.submit_blit(&mut ring, &data, out, None)?;
                 }
-                (
-                    5,
-                    112 | 120 | 128 | 136 | 184 | 200 | 296 | 312 | 320 | 344 | 464 | 480 | 504
-                    | 784 | 808 | 928 | 944 | 968,
-                ) if metal => {
+                (5, 112..=968)
+                    if metal
+                        && ((live && len.is_multiple_of(8))
+                            || matches!(
+                                len,
+                                112 | 120
+                                    | 128
+                                    | 136
+                                    | 184
+                                    | 200
+                                    | 296
+                                    | 312
+                                    | 320
+                                    | 344
+                                    | 464
+                                    | 480
+                                    | 504
+                                    | 784
+                                    | 808
+                                    | 928
+                                    | 944
+                                    | 968
+                            )) =>
+                {
                     let packet = objects.decode(ring.seq + 1, &data)?;
                     let id = packet.id;
                     for span in packet.src.iter().chain(packet.dst.iter()) {

@@ -11,6 +11,7 @@ class WindowResources {
     static constexpr uint64_t base = RGFX_CONTEXT_ALLOCATIONS_OFFSET;
     struct Binding {
         uint64_t id = 0, offset = 0, size = 0;
+        bool managed = false;
     };
     std::array<Binding, 8> buffers{};
     std::array<uint64_t, 4> textures{};
@@ -90,6 +91,14 @@ public:
         return false;
     }
 
+    uint64_t managedOffset(uint64_t id, uint64_t offset, uint64_t length) const {
+        std::lock_guard<std::mutex> guard(lock);
+        for (const auto &b : buffers)
+            if (id && b.id == id && b.managed && length && offset < b.size && length <= b.size-offset)
+                return b.offset + offset;
+        return 0;
+    }
+
     bool canCreateTexture() const {
         std::lock_guard<std::mutex> guard(lock);
         for (auto texture : textures)
@@ -113,14 +122,14 @@ public:
             const bool surface = wide && msg.length > limit && msg.length <= surfaceBytes &&
                 offset >= JK_WINDOW_SIZE && offset < privateBytes &&
                 (offset - JK_WINDOW_SIZE) % surfaceBytes == 0;
-            if (!regular && !surface)
+            if ((!regular && !surface) || (msg.options && !(regular && wide && msg.options == 16)))
                 return false;
             for (const auto &b : buffers)
                 if (b.id == msg.obj_id || overlaps(offset, msg.length, b))
                     return false;
             for (auto &b : buffers)
                 if (!b.id) {
-                    b = {msg.obj_id, offset, msg.length};
+                    b = {msg.obj_id, offset, msg.length, msg.options == 16};
                     return true;
                 }
             return false;

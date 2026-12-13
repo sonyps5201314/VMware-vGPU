@@ -115,6 +115,11 @@ class Multiplex {
             sendAll(fd, &enabled, 1);
             return true;
         }
+        if (!std::memcmp(request, "JKDRAW\n", 7)) {
+            const uint8_t enabled = live ? 1 : 0;
+            sendAll(fd, &enabled, 1);
+            return true;
+        }
         if (std::memcmp(request, "JKMUX1\n", 7))
             return true;
         unsigned i = live ? 0 : started;
@@ -163,16 +168,19 @@ class Multiplex {
         auto *buffer = base(i);
         if (lane.pending || lane.next >= (live ? UINT32_MAX : 8193u))
             return false;
-        if (!receive(lane.peer.fd(), &h, sizeof(h)) ||
-            (!h.allowed() && !(live && h.op == 9 && h.length == 16)) ||
-            h.length > usable - sizeof(Frame) - sizeof(h))
+        if (!receive(lane.peer.fd(), &h, sizeof(h)) || h.length > usable - sizeof(Frame) - sizeof(h))
+            return cancel(i);
+        const bool stream = live && h.op == 9 && h.length == 16;
+        const bool control = live && h.op == 1 && h.length >= sizeof(RgfxLibraryCreate) + 88 &&
+                             h.length <= 16384 && !(h.length % 8);
+        if (!h.allowed() && !stream && !control)
             return cancel(i);
         const Frame f{lane.token, lane.next, static_cast<uint32_t>(sizeof(h) + h.length)};
         std::memcpy(buffer, &f, sizeof(f));
         std::memcpy(buffer + sizeof(f), &h, sizeof(h));
         if (!receive(lane.peer.fd(), buffer + sizeof(f) + sizeof(h), h.length))
             return cancel(i);
-        if (h.op == 9) {
+        if (stream) {
             const auto *data = buffer + sizeof(f) + sizeof(h);
             uint32_t offset = 0, bytes = 0;
             std::memcpy(&offset, data + 8, 4);

@@ -66,6 +66,13 @@ class ProviderLink {
     Descriptor connection;
 
 public:
+    bool supportsDraw(uint64_t entry) {
+        const int fd = open(entry);
+        uint8_t enabled = 0;
+        return fd >= 0 && write(fd, "JKDRAW\n", 7) == 7 &&
+               read(fd, &enabled, 1) == 1 && enabled == 1;
+    }
+
     bool supportsWide(uint64_t entry) {
         const int fd = open(entry);
         uint8_t enabled = 0;

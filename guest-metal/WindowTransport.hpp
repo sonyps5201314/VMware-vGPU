@@ -38,6 +38,7 @@ class WindowTransport {
     const bool pooled;
     std::vector<uint64_t> objects;
     bool retired = false;
+    bool runtimeLibrary = false;
     RgfxRingHeader *sq, *cq;
     std::mutex wire, state;
     std::condition_variable work, replies;
@@ -135,6 +136,7 @@ class WindowTransport {
         const uint8_t *bytes = nullptr;
         RgfxCommandBuffer cmd{};
         Region src, dst;
+        bool managed = false;
         uint64_t texture = 0;
 
         bool overlaps(const Job &other) const {
@@ -178,14 +180,38 @@ class WindowTransport {
             const bool waits = field<RgfxOpHeader>(job, at + first.len).tag == RGFX_OP_RENDER_WAIT_FOR_FENCE;
             const auto start = at + first.len + (waits ? 24 : 0);
             const bool draw = field<RgfxOpHeader>(job,start).tag == RGFX_OP_RENDER_SET_RENDER_PIPELINE_STATE;
-            const auto end = start + (draw ? 464u : 0u) + 32;
+            size_t end = start;
+            if (draw && runtimeLibrary) {
+                const auto bind = field<RgfxOpHeader>(job, end);
+                ensure(bind.len == 16 && !bind.flags, "绘制管线绑定错误");
+                end += bind.len;
+                uint32_t slots = 0;
+                while (field<RgfxOpHeader>(job, end).tag == RGFX_OP_RENDER_SET_VERTEX_BUFFER) {
+                    const auto op = field<RgfxOpHeader>(job, end);
+                    const auto id = field<uint64_t>(job, end + 8);
+                    const auto offset = field<uint64_t>(job, end + 16);
+                    const auto slot = field<uint64_t>(job, end + 24);
+                    ensure(!op.flags && op.len == 32 && slot < 8 && !(slots & (1u << slot)) &&
+                           !(offset & 3) && resources.managedOffset(id, offset, 4), "顶点缓冲位置错误");
+                    slots |= 1u << slot;
+                    end += op.len;
+                }
+                const auto primitive = field<RgfxOpHeader>(job, end);
+                ensure(primitive.tag == RGFX_OP_RENDER_DRAW_PRIMITIVES &&
+                       !primitive.flags && primitive.len == 32, "绘制命令格式错误");
+                end += primitive.len;
+                job.managed = true;
+            } else if (draw) {
+                end += 464;
+            }
+            end += 32;
             ensure(first.len == 248 && (end == length || end + 144 == length || end + 160 == length),
                    "渲染通道长度错误");
             const auto attachment = field<RgfxRenderPassColorAttachment>(
                 job, at + sizeof(first) + sizeof(RgfxRenderPassDesc));
             job.texture = attachment.texture_obj_id;
             ensure(resources.hasTexture(job.texture), "未绑定颜色附件");
-            if (draw) {
+            if (draw && !runtimeLibrary) {
                 const auto binding = start + 16;
                 const auto op = field<RgfxOpHeader>(job, binding);
                 ensure(op.tag == RGFX_OP_RENDER_SET_VERTEX_BUFFER && op.len == 32, "顶点绑定错误");
@@ -330,7 +356,7 @@ class WindowTransport {
             if (!readJob(cursor, produced, commands + count + 1, job))
                 break;
             const size_t added = job.cmd.header.size + 8 + (job.dst.id ? 24 : 0) + (job.src.id ? 20 + job.src.length : 0);
-            if (job.dst.length > bufferBytes || size + added > 65536 ||
+            if (job.managed || job.dst.length > bufferBytes || size + added > 65536 ||
                 std::any_of(jobs.begin(), jobs.begin() + count,
                             [&](const Job &earlier) { return job.overlaps(earlier); }))
                 break;
@@ -414,6 +440,10 @@ class WindowTransport {
 
   public:
     WindowResources resources;
+    void useRuntimeLibrary() {
+        std::lock_guard<std::mutex> guard(wire);
+        runtimeLibrary = true;
+    }
     explicit WindowTransport(uint8_t *p, int in = STDIN_FILENO, int out = STDOUT_FILENO,
                              bool batch = true, bool privateSpace = false, bool compare = false)
         : window(p), input(in), output(out), combine(batch), compareReads(compare), pooled(privateSpace),
@@ -522,6 +552,20 @@ class WindowTransport {
                        q.complete_data_size == cqSize,
                    "队列布局");
             opened = true;
+        } else if (header.type == RGFX_CMD_BUFFER_DID_MODIFY_RANGE) {
+            RgfxBufferDidModifyRange change{};
+            ensure(opened && pooled && n == sizeof(change), "托管缓冲更新消息错误");
+            std::memcpy(&change, data, sizeof(change));
+            const auto pos = resources.managedOffset(change.obj_id, change.location, change.length);
+            ensure(pos && change.length <= bufferBytes, "托管缓冲更新越界");
+            const uint32_t fields[] = {3, 12 + static_cast<uint32_t>(change.length)};
+            const uint32_t offset = static_cast<uint32_t>(change.location);
+            sendBytes(fields, sizeof(fields));
+            sendBytes(&change.obj_id, sizeof(change.obj_id));
+            sendBytes(&offset, sizeof(offset));
+            sendBytes(window + pos, change.length);
+            ack(3);
+            uploads += change.length;
         } else if (header.type == RGFX_CMD_OBJECT_DESTROY) {
             RgfxObjectDestroy d{};
             ensure(n == sizeof(d), "对象销毁");
@@ -545,8 +589,9 @@ class WindowTransport {
             ensure(opened &&
                        (header.type == RGFX_CMD_BUFFER_OVER_HOST_MEMORY ||
                         header.type == RGFX_CMD_FENCE_CREATE || header.type == RGFX_CMD_TEXTURE_CREATE ||
-                        (header.type == RGFX_CMD_LIBRARY_CREATE && n <= 8192) ||
-                        (header.type == RGFX_CMD_RENDER_PIPELINE_CREATE && reflection && n == 512)),
+                        (header.type == RGFX_CMD_LIBRARY_CREATE && n <= (pooled ? 16384u : 8192u)) ||
+                        (header.type == RGFX_CMD_RENDER_PIPELINE_CREATE && reflection &&
+                         (n == 512 || (pooled && n <= 1024)))),
                    "非预期对象");
             request(1, data, n);
             ack(1);

@@ -51,7 +51,9 @@ pub struct Table {
     pending_commands: u64,
     textures: Vec<Texture>,
     library: Option<u64>,
+    runtime_library: bool,
     pipeline: Option<u64>,
+    runtime_format: Option<u32>,
     extra_encoders: u64,
     pub clears: u64,
     pub draws: u64,
@@ -146,7 +148,7 @@ impl Table {
                     self.buffers.len() < MAX_BUFFERS
                         && (window_range(b.region_offset, b.length)
                             || (self.live && surface_slot(b.region_offset, b.length).is_some()))
-                        && b.options == 0
+                        && (b.options == 0 || (self.live && b.options == 16 && b.length <= LIMIT))
                         && b.reserved_34 == 0
                         && self.buffers.iter().all(|other| {
                             other.region_offset + other.length <= b.region_offset
@@ -165,6 +167,7 @@ impl Table {
     pub fn release(&mut self, id: u64) -> Result<bool> {
         if self.pipeline == Some(id) {
             self.pipeline = None;
+            self.runtime_format = None;
             return Ok(false);
         }
         if self.library == Some(id) {
@@ -200,20 +203,27 @@ impl Table {
         let (lib, bytes) = RgfxLibraryCreate::read_from_prefix(data)
             .map_err(|_| Error::other("着色器库头截断"))?;
         self.unique(lib.obj_id)?;
+        let length =
+            usize::try_from(lib.byte_length).map_err(|_| Error::other("着色器长度溢出"))?;
+        let (file, pad) = bytes
+            .split_at_checked(length)
+            .ok_or_else(|| Error::other("着色器数据截断"))?;
+        let fixed = file == PAINT;
         require(
             self.library.is_none()
                 && lib.header.r#type == RGFX_CMD_LIBRARY_CREATE
-                && data.len() == LIBRARY_BYTES
+                && data.len() <= 16384
                 && lib.header.size as usize == data.len()
-                && lib.byte_length == PAINT.len() as u64
+                && bytes.len() == length.next_multiple_of(8)
                 && lib.flags == 0
                 && lib.reserved_24 == 0
                 && lib.key == [0; 32]
-                && bytes.starts_with(PAINT)
-                && bytes[PAINT.len()..].iter().all(|&b| b == 0),
-            "着色器库与固定版本的绘制样例不一致",
+                && pad.iter().all(|&b| b == 0)
+                && (fixed || (self.live && valid_metallib(file))),
+            "着色器库类型、长度或填充不一致",
         )?;
         self.library = Some(lib.obj_id);
+        self.runtime_library = !fixed;
         self.note_id(lib.obj_id);
         Ok(())
     }
@@ -226,14 +236,37 @@ impl Table {
         require(
             self.pipeline.is_none()
                 && p.header.r#type == RGFX_CMD_RENDER_PIPELINE_CREATE
-                && data.len() == PIPELINE_BYTES
-                && p.header.size as usize == data.len()
-                && names == b"coverpaint\0\0\0\0\0\0",
+                && p.header.size as usize == data.len(),
             "管线类型、入口或长度不符",
         )?;
-        let expected = paint_descriptor(p.header, p.obj_id, lib);
+        let expected = if self.runtime_library && self.live {
+            let (v, f) = (p.vertex_name_len, p.fragment_name_len);
+            require(
+                (1..=255).contains(&v)
+                    && (1..=255).contains(&f)
+                    && matches!(p.colors[0].pixel_format, 80 | 81),
+                "管线入口长度或颜色格式无效",
+            )?;
+            let end = (v + f) as usize;
+            require(
+                names.len() == end.next_multiple_of(8)
+                    && names[..end]
+                        .iter()
+                        .all(|c| c.is_ascii_alphanumeric() || *c == b'_')
+                    && names[end..].iter().all(|&b| b == 0),
+                "管线入口名称或填充无效",
+            )?;
+            pipeline_descriptor(p.header, p.obj_id, lib, v, f, p.colors[0].pixel_format)
+        } else {
+            require(
+                data.len() == PIPELINE_BYTES && names == b"coverpaint\0\0\0\0\0\0",
+                "固定管线入口错误",
+            )?;
+            paint_descriptor(p.header, p.obj_id, lib)
+        };
         require(p == expected, "绘制管线描述不符")?;
         self.pipeline = Some(p.obj_id);
+        self.runtime_format = self.runtime_library.then_some(p.colors[0].pixel_format);
         self.note_id(p.obj_id);
         Ok(p.obj_id)
     }
@@ -466,7 +499,38 @@ impl Table {
         Ok((body, span))
     }
 
-    fn render<'a>(&self, ops: &'a [u8], encoder: u64) -> Result<(&'a [u8], Option<Span>, u64)> {
+    fn draw_managed<'a>(&self, body: &'a [u8]) -> Result<&'a [u8]> {
+        let ([state], mut tail) = args(body, RGFX_OP_RENDER_SET_RENDER_PIPELINE_STATE)?;
+        require(Some(state) == self.pipeline, "绘制管线已释放")?;
+        let mut slots = 0u32;
+        while tail.starts_with(&RGFX_OP_RENDER_SET_VERTEX_BUFFER.to_le_bytes()) {
+            let ([id, offset, slot], rest) = args(tail, RGFX_OP_RENDER_SET_VERTEX_BUFFER)?;
+            require(
+                slot < 8
+                    && slots & (1 << slot) == 0
+                    && self
+                        .buffers
+                        .iter()
+                        .any(|b| b.obj_id == id && b.options == 16),
+                "托管顶点缓冲或槽位错误",
+            )?;
+            self.span(id, offset, 4)?;
+            slots |= 1 << slot;
+            tail = rest;
+        }
+        let ([primitive, first, count], tail) = args(tail, RGFX_OP_RENDER_DRAW_PRIMITIVES)?;
+        require(
+            primitive == 3 && first == 0 && (3..=65535).contains(&count) && count.is_multiple_of(3),
+            "只支持从起点开始的完整三角形",
+        )?;
+        Ok(tail)
+    }
+
+    fn render<'a>(
+        &self,
+        ops: &'a [u8],
+        encoder: u64,
+    ) -> Result<(&'a [u8], Option<Span>, u64, u64)> {
         let slot = (encoder % 8) as usize;
         let pass = op(ops, ops::RGFX_OP_ENCODER_BEGIN_RENDER, 248)?;
         let (desc, pass) = ops::RgfxRenderPassDesc::read_from_prefix(pass)
@@ -511,6 +575,7 @@ impl Table {
             "颜色附件、清除值或保留动作错误",
         )?;
         let mut uniforms = None;
+        let mut draws = 0;
         for tag in [
             ops::render::RGFX_OP_RENDER_WAIT_FOR_FENCE,
             ops::render::RGFX_OP_RENDER_UPDATE_FENCE,
@@ -522,16 +587,22 @@ impl Table {
                 && tail.starts_with(&RGFX_OP_RENDER_SET_RENDER_PIPELINE_STATE.to_le_bytes())
             {
                 require(
-                    texture.create.desc.pixel_format == 80,
+                    texture.create.desc.pixel_format == self.runtime_format.unwrap_or(80),
                     "绘制管线与颜色附件格式不同",
                 )?;
-                let (rest, span) = self.draw(
-                    tail,
-                    texture.create.desc.width.into(),
-                    texture.create.desc.height.into(),
-                )?;
-                uniforms = Some(span);
-                tail = rest;
+                if self.runtime_format.is_some() {
+                    tail = self.draw_managed(tail)?;
+                    draws = 1;
+                } else {
+                    let (rest, span) = self.draw(
+                        tail,
+                        texture.create.desc.width.into(),
+                        texture.create.desc.height.into(),
+                    )?;
+                    uniforms = Some(span);
+                    tail = rest;
+                    draws = 4;
+                }
             }
             let data = op(tail, tag, 24)?;
             require(
@@ -541,7 +612,7 @@ impl Table {
             )?;
             tail = &data[16..];
         }
-        Ok((op(tail, ops::RGFX_OP_ENCODER_END, 8)?, uniforms, tex))
+        Ok((op(tail, ops::RGFX_OP_ENCODER_END, 8)?, uniforms, tex, draws))
     }
 
     pub fn decode(&mut self, seq: u64, cmd: &[u8]) -> Result<Submission> {
@@ -561,18 +632,18 @@ impl Table {
         // 队列按编码器而非命令缓冲轮转八个栅栏。清屏和后续读回分别消耗一槽。
         let index = seq - 1 + self.extra_encoders;
         let render = ops.starts_with(&ops::RGFX_OP_ENCODER_BEGIN_RENDER.to_le_bytes());
-        let (ops, uniforms, target) = if render {
-            let (next, constants, id) = self.render(ops, index)?;
-            (next, constants, Some(id))
+        let (ops, uniforms, target, draws) = if render {
+            let (next, constants, id, n) = self.render(ops, index)?;
+            (next, constants, Some(id), n)
         } else {
-            (ops, None, None)
+            (ops, None, None, 0)
         };
         if let Some(id) = target
             && ops.is_empty()
         {
             self.note_id(head.cb_obj_id);
             self.clears += 1;
-            self.draws += 4 * u64::from(uniforms.is_some());
+            self.draws += draws;
             self.initialized(id);
             return Ok(Submission {
                 id: head.cb_obj_id,
@@ -644,7 +715,7 @@ impl Table {
         self.note_id(head.cb_obj_id);
         self.extra_encoders += u64::from(render);
         self.clears += u64::from(render);
-        self.draws += 4 * u64::from(uniforms.is_some());
+        self.draws += draws;
         if let Some(id) = initialized {
             self.initialized(id);
         }
@@ -663,18 +734,45 @@ impl Table {
     }
 }
 
+fn valid_metallib(file: &[u8]) -> bool {
+    if file.len() < 88 || !file.starts_with(b"MTLB") {
+        return false;
+    }
+    let word = |pos| u64::from_le_bytes(file[pos..pos + 8].try_into().unwrap());
+    let size = file.len() as u64;
+    word(16) == size
+        && (24..88).step_by(16).all(|at| {
+            let offset = word(at);
+            let length = word(at + 8);
+            (offset >= 88 || length == 0)
+                && offset.checked_add(length).is_some_and(|end| end <= size)
+        })
+        && word(80) > 0
+}
+
 fn paint_descriptor(header: RgfxMsgHeader, obj_id: u64, library: u64) -> RgfxRenderPipelineCreate {
+    pipeline_descriptor(header, obj_id, library, 5, 5, 80)
+}
+
+fn pipeline_descriptor(
+    header: RgfxMsgHeader,
+    obj_id: u64,
+    library: u64,
+    v: u32,
+    f: u32,
+    format: u32,
+) -> RgfxRenderPipelineCreate {
     let start = size_of::<RgfxRenderPipelineCreate>() as u32;
-    let end = start + 10;
+    let end = start + v + f;
     let mut p = RgfxRenderPipelineCreate {
         header,
         obj_id,
         vertex_library_obj_id: library,
         fragment_library_obj_id: library,
         vertex_name_offset: start,
-        vertex_name_len: 5,
-        fragment_name_offset: start + 5,
-        fragment_name_len: 5,
+        vertex_name_len: v,
+        fragment_name_offset: start + v,
+        fragment_name_len: f,
         label_offset: end,
         vertex_constants_offset: end,
         fragment_constants_offset: end,
@@ -692,7 +790,7 @@ fn paint_descriptor(header: RgfxMsgHeader, obj_id: u64, library: u64) -> RgfxRen
         ..Default::default()
     };
     p.colors[0] = RgfxColorAttachmentDesc {
-        pixel_format: 80,
+        pixel_format: format,
         write_mask: 15,
         source_rgb_blend_factor: 1,
         source_alpha_blend_factor: 1,
@@ -1018,6 +1116,113 @@ pub(crate) mod tests {
         }
         assert!(!t.release(QUEUE + 11)?);
         assert!(t.texture_pass(&full, None).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn runtime_metallib_requires_bounded_sections_and_matching_length() {
+        assert!(valid_metallib(PAINT));
+        for end in [0, 23, 87, PAINT.len() - 1] {
+            assert!(!valid_metallib(&PAINT[..end]));
+        }
+        let mut bad = PAINT.to_vec();
+        bad[0] = 0;
+        assert!(!valid_metallib(&bad));
+        for at in (16..88).step_by(8) {
+            let mut bad = PAINT.to_vec();
+            bad[at..at + 8].copy_from_slice(&u64::MAX.to_le_bytes());
+            assert!(!valid_metallib(&bad), "字段 {at}");
+        }
+        let mut bad = PAINT.to_vec();
+        bad[80..88].fill(0);
+        assert!(!valid_metallib(&bad));
+    }
+
+    #[test]
+    fn runtime_pipeline_checks_entry_offsets_padding_and_managed_bindings() -> Result<()> {
+        let mut table = texture_table()?;
+        table.live = true;
+        table.runtime_library = true;
+        table.library = Some(QUEUE + 12);
+        let id = QUEUE + 13;
+        let names = b"geometryMaincolorMain";
+        let len = (size_of::<RgfxRenderPipelineCreate>() + names.len()).next_multiple_of(8);
+        let make = |v, f, format| {
+            let p = pipeline_descriptor(
+                RgfxMsgHeader {
+                    r#type: RGFX_CMD_RENDER_PIPELINE_CREATE,
+                    size: len as u32,
+                    ..Default::default()
+                },
+                id,
+                QUEUE + 12,
+                v,
+                f,
+                format,
+            );
+            let mut msg = p.as_bytes().to_vec();
+            msg.extend(names);
+            msg.resize(len, 0);
+            msg
+        };
+        for msg in [
+            make(0, 21, 81),
+            make(12, 9, 82),
+            make(12, 11, 81),
+            make(12, 1, 81),
+        ] {
+            assert!(table.create_pipeline(&msg).is_err());
+        }
+        let msg = make(12, 9, 81);
+        for at in [32, 40, 48, len - 1] {
+            let mut bad = msg.clone();
+            bad[at] ^= 1;
+            assert!(table.create_pipeline(&bad).is_err());
+        }
+        table.create_pipeline(&msg)?;
+        assert_eq!(table.runtime_format, Some(81));
+        let draw = |offset: u64, slot: u64, count: u64| {
+            let mut body = Vec::new();
+            append(
+                &mut body,
+                RGFX_OP_RENDER_SET_RENDER_PIPELINE_STATE,
+                id.as_bytes(),
+            );
+            append(
+                &mut body,
+                RGFX_OP_RENDER_SET_VERTEX_BUFFER,
+                [QUEUE + 9, 0, 0].as_bytes(),
+            );
+            append(
+                &mut body,
+                RGFX_OP_RENDER_SET_VERTEX_BUFFER,
+                [QUEUE + 10, offset, slot].as_bytes(),
+            );
+            append(
+                &mut body,
+                RGFX_OP_RENDER_DRAW_PRIMITIVES,
+                [3, 0, count].as_bytes(),
+            );
+            body
+        };
+        let data = draw(0, 1, 3);
+        assert!(table.draw_managed(&data).is_err());
+        for b in &mut table.buffers {
+            b.options = 16;
+        }
+        assert!(table.draw_managed(&data)?.is_empty());
+        for body in [
+            draw(0, 0, 3),
+            draw(0, 8, 3),
+            draw(LIMIT, 1, 3),
+            draw(1, 1, 3),
+            draw(0, 1, 2),
+            draw(0, 1, 0),
+        ] {
+            assert!(table.draw_managed(&body).is_err());
+        }
+        table.release(QUEUE + 10)?;
+        assert!(table.draw_managed(&data).is_err());
         Ok(())
     }
 
