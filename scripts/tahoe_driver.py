@@ -638,8 +638,15 @@ def main():
                                 and not owners(ssh),
                                 "旧目录驱动状态不一致或仍有活动设备",
                             )
-                            guest.read("/usr/bin/kmutil", "unload", "-b", bundle, admin=True)
+                            rc, out, err = guest.execute(
+                                ["/usr/bin/kmutil", "unload", "-b", bundle],
+                                admin=True,
+                                allow_failure=True,
+                            )
+                            report["unload"] = {"code": rc, "detail": (out + err)[:1200]}
                             state, obs = snapshot(last)
+                            write(folder / "progress.json", report)
+                            check(rc == 0, f"目录驱动仍在使用，未替换磁盘包，见 {folder}")
                             check(not obs["loaded"] and obs["package"] == known, "目录驱动尚未停用")
                     install(guest, sftp, source, name, bundle, target, obs)
                     state, obs = snapshot(last)
