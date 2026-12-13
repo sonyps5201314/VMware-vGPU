@@ -25,6 +25,20 @@ IORegistry 同时标明该节点为 `!registered, !matched, active`。现有应�
 
 [驱动运行记录](evidence/2026-12-13/accelerator/driver.json) · [IORegistry 父子关系及快照链](evidence/2026-12-13/accelerator/attached.json) · [加速器客户端](evidence/2026-12-13/accelerator/accelerator.txt) · [独立应用](evidence/2026-12-13/accelerator/desktop.txt) · [完整回读和性能记录](evidence/2026-12-13/accelerator/metal.json) · [系统枚举及图形回归](evidence/2026-12-13/accelerator/graphics.json)
 
+### 原版 Reims 插件与新节点的兼容性
+
+使用上一次验收取回的 Reims.bundle，在独立进程中对同一个加速器端口运行[初始化检查](guest-metal/PortCheck.m)。两次均得到相同结果，详见[首次日志](evidence/2026-12-13/accelerator/port-first.json)和[重复验证](evidence/2026-12-13/accelerator/port-repeat.json)。
+
+- `RgfxMetalDevice` 可以加载，调用 `initWithAcceleratorPort:` 返回 nil。对应进程的日志记录了 IOGPU 基类拒绝该节点，位置在上游 `guest/bundle/src/RgfxMetalDevice.mm` 的父类初始化分支。此时尚未执行 Reims 自己的特性和上下文协商。现有证据没有定位基类内部拒绝的具体条件。
+- 独立测试上游客户端类型 `0x52474658`，IOServiceOpen 返回 `0xe00002c7`（kIOReturnUnsupported）。当前驱动仅支持项目专用类型 `0x4a4b0001`，该类型在原版插件初始化尝试之前和之后都打开、关闭成功。只调整客户端类型无法解释更早的父类初始化失败。
+- 仍未发布系统插件，系统枚举结果为 0。本测试没有修改系统图形服务或安装原版插件。下一步需把系统设备的初始化条件和插件实际依赖的连接接口分开验证。
+
+复测脚本使用已安装的加速器和本机保存的匹配插件。路径指向包含 Reims.bundle 的构建目录。[脚本](scripts/tahoe_port.py)检查插件与已验证的基准 SHA-256 一致后，才在临时目录进行测试。程序退出码为 0 表示诊断运行完毕，实际创建结果见 `result.initialized`。
+
+```powershell
+& ".\artifacts\ssh-env\Scripts\python.exe" -X utf8 -u scripts/tahoe_port.py --user "$GuestUser" --host-key "$ExpectedHostKey" --metal-build ".\artifacts\tahoe-metal-20261213-195844-848732"
+```
+
 ## 纹理按需回读、绘制批处理与四图层核对
 
 在 `51c2ef3` 的干净构建上，Metal 应用可以连续对同一张私有纹理绘制和局部上传，直到应用显式拷贝到缓冲区时才把像素传回客体。完成事件仍按每条命令回传。[客体传输](guest-metal/WindowTransport.hpp)与 [Windows 后端](src/native/guest/buffers/batch.rs)都检查纹理编号和缓冲区范围。即使两次访问的缓冲区没有相交，只要访问同一纹理就要分开提交。
