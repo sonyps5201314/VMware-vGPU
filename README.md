@@ -4,6 +4,35 @@
 
 **Intel macOS Tahoe 26.7.3（25G342）已向 Windows Reims 后端提交图形命令，回传的 309 帧均与宿主 GPU 回读逐字节一致。** 当前是应用层调用。SSH 进程与本地 Aqua 图形会话均未发现默认 Metal 设备。WindowServer 加速尚未实现。
 
+## 驱动安装与重启后验收
+
+[驱动脚本](scripts/tahoe_driver.py)仅操作指定的 Tahoe 测试机。项目中有两个独立的扩展，`JKLoadProbe` 用于核对原生审批和加载，`JKVgpuBridge` 用于实际测试 IOKit 连接和数据映射。系统批准由本机管理员在 macOS 界面完成。脚本不操作安全提示，不编辑 OpenCore，不自动重启。主机指纹取自预先核实的记录，测试机本地密码由终端无回显读取，仅在本次运行中用于 SSH 和 sudo。
+
+在已有宿主程序和 SSH 环境的检出中，以下命令分别构建、部署及恢复桥接驱动。它们是独立入口。已提交过的版本在人工批准并重启后直接用 resume。只有发生新部署时才需要 deploy。
+
+```powershell
+$python = ".\artifacts\ssh-env\Scripts\python.exe"
+$driver = @("-X", "utf8", "-u", "scripts/tahoe_driver.py", "--user", "$GuestUser", "--host-key", "$ExpectedHostKey", "--driver", "bridge")
+& $python @driver build
+& $python @driver deploy
+& $python @driver resume --regress --wait 600
+```
+
+- `build` 在客体临时目录构建，下载并校验产物，桥接驱动还运行普通内存对照。
+- `status` 核对已安装文件、AuxKC 和已加载列表，不发出加载请求。
+- `deploy` 校验项目清单，按需安装，向系统申请一次加载。已在运行的同一构建仅做核验。不会自动卸载旧驱动或覆盖不同版本的桥接驱动。
+- `resume` 不重新安装。启动会话改变且目标已进入 AuxKC 后，如果驱动尚未运行，才会恢复之前被阻止的加载。遇到审批时退出等待或按 `--wait` 指定秒数重新连接。退出等待后可以再次运行，任务记录在 `artifacts/tahoe-driver`。不保存密码。
+- `--regress` 在运行身份核对通过后执行原生 Metal 和图形回读验收。测试结束后再次核对启动会话、磁盘链和驱动身份。脚本退出码 0 表示所选动作通过，2 表示尚未到达运行状态，需看 progress.json 中的具体原因。
+
+[驱动状态判断](scripts/driver_state.py)使用 UUID 判定，文件名或版本号相同不足以通过。观测记录中 disk 为安装文件，aux 为辅助内核集合，loaded 为运行中的内核模块。连接中断后保留已提交记录，等待同一会话期间不会自动重复请求。每次新的启动都重新核验测试机身份和目标文件。开机后 SSH 地址由 VMware 的当前租约解析。
+
+### 已验证的范围
+
+- [已批准的探针 1.0.1 自动恢复](evidence/2026-12-13/driver/probe-resume.json)及[同一构建再次部署](evidence/2026-12-13/driver/probe-same.json)均已通过。第二次没有执行安装或发出加载请求。自动回归包括[原生 Metal 命令和回调](evidence/2026-12-13/driver/probe-resume-metal.json)以及[跨机图像和 Aqua 会话](evidence/2026-12-13/driver/probe-resume-graphics.json)。这些图形测试沿用现有用户态链路。
+- [JKVgpuBridge](guest-macos/kernel/JKVgpuBridge/Bridge.cpp)作为独立 IOService 在 IOResources 上匹配，提供 IOUserClient 和每次连接独立清零的 384 KiB 窗口。只允许一个连接占用服务，不替换 VMware 的显示驱动。窗口划分为提交区、完成区、上传区和读回区。内核不解析 GPU 命令，客户端通过已有 RGFX05 接口发送，Windows 后端实际执行。
+- [客户端](guest-macos/kernel/JKVgpuBridge/WindowCheck.cpp)将普通内存对照和真实 IOKit 映射分开。真实测试必须成功打开服务、映射指定长度的内存、验证初始数据、执行 [96 条 GPU 操作](guest-macos/kernel/JKVgpuBridge/WindowGPU.cpp)、核对 3 MiB 回读并解除映射。缺少服务或映射失败会直接报错，不切换到对照模式。
+- [桥接组件构建和对照结果](evidence/2026-12-13/driver/bridge-build.json)、[首次部署](evidence/2026-12-13/driver/bridge-deploy.json)和[等待阶段记录](evidence/2026-12-13/driver/bridge-wait.json)分别记录了构建检查、系统批准请求和再次连接的状态。[Windows 回归](evidence/2026-12-13/driver/windows.json)已通过。普通内存对照成功不能证明真实映射通过，桥接服务也不等同于系统 Metal 设备。
+
 ## 原生 Metal 对象与设备服务
 
 `0c0e78f` 使用客体自己的 Apple Clang 和系统框架，分别构建两个 macOS 程序和一个插件。两个程序运行在不同进程中。

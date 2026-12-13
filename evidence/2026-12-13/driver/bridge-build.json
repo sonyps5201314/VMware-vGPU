@@ -1,0 +1,15 @@
+{
+  "sha256": "3fa0770b1741a4169ac73b959009a1ffbe8b76bd7840b3c32bb2e70d81f82d52",
+  "iokit": 278,
+  "libkern": 55,
+  "layout": [
+    "layout ABI=1 bytes=393216"
+  ],
+  "client": [
+    "WINDOW mode=ram commands=96 checked=3145728 gpu_ns=899520",
+    "RGFXPASS"
+  ],
+  "host": [
+    "RGFX05 created=2 slots=2 submits=96 upload=65536 readback=3145728"
+  ]
+}

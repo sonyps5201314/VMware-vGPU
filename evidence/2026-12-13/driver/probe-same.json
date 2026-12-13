@@ -1,0 +1,56 @@
+{
+  "revision": "4f1b8b8806c6039ed0933dd5beadbbd9d0bdaffa",
+  "action": "deploy",
+  "clean_checkout": true,
+  "observations": [
+    {
+      "state": "running",
+      "boot": "C5083167-F162-4164-9955-83257A9344D4",
+      "disk": "E012970E-BAAC-3EF5-8B97-D003FB49E0A6",
+      "package": {
+        "version": "1.0.1",
+        "uuid": "E012970E-BAAC-3EF5-8B97-D003FB49E0A6",
+        "sha256": {
+          "Contents/Info.plist": "a5ca3a2cf3ab8d82a8b15e3584fb53f004fd16430a24cc877c74d8c04a45a5c6",
+          "Contents/MacOS/JKLoadProbe": "ac0a28549b71eee43696e0b2a5dd86f1fdc1d2a60605b1ae608281c2ab269008"
+        }
+      },
+      "aux": "E012970E-BAAC-3EF5-8B97-D003FB49E0A6",
+      "loaded": "E012970E-BAAC-3EF5-8B97-D003FB49E0A6"
+    }
+  ],
+  "bundle": "local.jk.JKLoadProbe",
+  "target": {
+    "version": "1.0.1",
+    "uuid": "E012970E-BAAC-3EF5-8B97-D003FB49E0A6",
+    "sha256": {
+      "Contents/Info.plist": "a5ca3a2cf3ab8d82a8b15e3584fb53f004fd16430a24cc877c74d8c04a45a5c6",
+      "Contents/MacOS/JKLoadProbe": "ac0a28549b71eee43696e0b2a5dd86f1fdc1d2a60605b1ae608281c2ab269008"
+    }
+  },
+  "sources": {
+    "Makefile": "22f8a96c8ce83d7daafa4deb7abb7517d2c68c46010309aa15988ce5bfd72c22",
+    "JKLoadProbe.c": "0b53f27bec17283d048166b1099a44ecaf31d4a6a0b5e3fbe7dcbda445c774fe",
+    "Info.plist": "a5ca3a2cf3ab8d82a8b15e3584fb53f004fd16430a24cc877c74d8c04a45a5c6"
+  },
+  "guest": {
+    "ProductName": "macOS",
+    "ProductVersion": "26.7.3",
+    "BuildVersion": "25G342",
+    "arch": "x86_64"
+  },
+  "build": {
+    "version": "1.0.1",
+    "uuid": "E012970E-BAAC-3EF5-8B97-D003FB49E0A6",
+    "sha256": {
+      "Contents/Info.plist": "a5ca3a2cf3ab8d82a8b15e3584fb53f004fd16430a24cc877c74d8c04a45a5c6",
+      "Contents/MacOS/JKLoadProbe": "ac0a28549b71eee43696e0b2a5dd86f1fdc1d2a60605b1ae608281c2ab269008"
+    }
+  },
+  "kernel": [
+    "Timestamp               Ty Process[PID:TID]",
+    "2026-12-13 00:25:16.719 Df kernel[0:1d6e] KextLog: AuxKC bundle local.jk.JKLoadProbe marked as loadable",
+    "2026-12-13 00:25:16.720 Df kernel[0:1d6e] (JKLoadProbe) JKLoadProbe revision 2 start",
+    "2026-12-13 00:25:16.720 Df kernel[0:1d6e] (JKLoadProbe) JKLoadProbe revision 2 ready"
+  ]
+}

@@ -1,0 +1,76 @@
+{
+  "revision": "4f1b8b8806c6039ed0933dd5beadbbd9d0bdaffa",
+  "clean_checkout": true,
+  "reims_revision": "d06718de7bf23fa45668bd84c056a1ec6045c893",
+  "guest": {
+    "ProductName": "macOS",
+    "ProductVersion": "26.7.3",
+    "BuildVersion": "25G342",
+    "arch": "x86_64"
+  },
+  "sdk": "26.5",
+  "host_sha256": "59622e5b69d1e2f686a20d8ac730a26e62bdef33acfc1bfcc9fb297c183d640c",
+  "sources": {
+    "Queue.mm": "891de26e2e888507aceb43f8f85114ab5ef64784dbc3eb17e2f7d208674485ae",
+    "BundleCheck.m": "8df385819ea1ca045199d05722185c257830e243dc6b3a316cde29a66fe9369e",
+    "Makefile": "25f430e90ee31308557d072b4634282df6cc6347469b7cd2838eed7dbf215562"
+  },
+  "binaries": {
+    "metal-queue": "503824c3cd631c0f1de4cd606e78600227a2863b00582d2e34ff953a6530a23d",
+    "bundle-check": "cd32307712c2a45e52748a9be39758312b662dd55a8c9353b25e7efd515b44c1",
+    "Reims.bundle/Contents/Info.plist": "573c1f2fca18f70c3311818493247c3a6843cee92554a6ceffce042e476c1a97",
+    "Reims.bundle/Contents/MacOS/reims-graphics": "8d6df167df4a35b780352979b075a53380b844841cf6e7a700529e72d58eecd3",
+    "vgpu-guest": "08f957100082532388af9018bcc7216341589c01a446224d6ac8fba577653d0a"
+  },
+  "plugin": {
+    "bundle": "ai.aneesiqbal.reims-graphics",
+    "superclass": "IOGPUMetalDevice",
+    "system_default": 0,
+    "metal_protocol": true,
+    "class": "RgfxMetalDevice",
+    "devices_before": 0,
+    "accelerator": 0,
+    "devices_after": 0
+  },
+  "build_log_sha256": "d75c469b268d5ea7970c54a2fe0de80615f3105080ea3d94b36f46969ec404c9",
+  "transport": {
+    "seed": 30,
+    "guest_to_host": 337199,
+    "host_to_guest": 12871518,
+    "elapsed_sec": 4.01487,
+    "client_log_sha256": "e0f540e95c1c5f3f98d08e5bfe4204ba3200cf5b61904320b556c723b2bbec7d",
+    "host_log_sha256": "c45d333981c28439d8fffdb2f5ad6b94dadfc4572248b3165f7f886fe6223e10"
+  },
+  "queue": {
+    "application": {
+      "rounds": 192,
+      "scheduled": 384,
+      "completed": 384,
+      "checked": 12582912,
+      "gpu_ns": 3614880
+    },
+    "interrupts": {
+      "received": 192
+    },
+    "device": {
+      "commands": 384,
+      "created": 10,
+      "released": 10,
+      "upload": 269952,
+      "readback": 12852864,
+      "bells": 384,
+      "interrupts": 192,
+      "submit_bytes": 50592,
+      "complete_bytes": 18448,
+      "gpu_ns": 3614880
+    },
+    "host": {
+      "buffers": 2,
+      "fences": 8,
+      "submits": 384,
+      "upload": 269952,
+      "readback": 12852864,
+      "gpu_ns": 3614880
+    }
+  }
+}
