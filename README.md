@@ -4,6 +4,45 @@
 
 **Intel macOS Tahoe 26.7.3（25G342）上的测试应用已经能把原生 Metal 绘制命令发送到 Windows Reims 后端，并在客体桌面显示结果。** 从 VMware 实际屏幕输出核对的四幅 256×256 画面逐像素相符。系统仍未枚举出默认 Metal 设备，WindowServer 自身的 GPU 合成加速仍待实现。
 
+## 四进程并行绘制与独立回收
+
+在 `0172967` 的干净检出上，四个 Tahoe 应用能同时持有工作队列，并通过同一条 VMnet8 连接向 Windows 的 RTX 4060 Laptop GPU 提交工作。四个进程运行同一测试程序，各自使用不同的图像数据。测试在当前已批准的三个内核扩展上完成，未更新驱动。客体当时已锁屏，验证的是离屏绘制和读回。系统仍由 VMwareFramebuffer 显示，Metal 没有自动发现设备。
+
+### 同一连接上的四条队列
+
+[客体服务](guest-metal/Multiplex.hpp)持有一个 384 KiB 的 IOKit 映射，分成四段，每段 96 KiB。应用各自保有进程内的私有提交和完成环，驱动窗口只映射到服务进程。服务按本地连接选择分段，Windows 侧通过队列号和序号分派给四个独立的 Reims 工作线程。各线程独立创建和释放上下文。测试中客体服务 PID 为 6159，Windows 后端 PID 为 24380。四个应用激活前后均观察到同一驱动客户端，峰值有四个未收回应答的请求。
+
+| 队列 | 应用 PID | 种子 | 分段起点（字节） | 与其他活动队列重叠的提交包 | GPU 回读 SHA-256 前 12 位 |
+|---|---:|---:|---:|---:|---|
+| 1 | 6162 | 36 | 0 | 699 | `462ed3790725` |
+| 2 | 6164 | 53 | 98,304 | 712 | `bff877d31791` |
+| 3 | 6166 | 70 | 196,608 | 708 | `bca80b3684f8` |
+| 4 | 6168 | 87 | 294,912 | 673 | `108e77496640` |
+
+每个提交包可含多条命令。每个进程都完成 1,327 条命令和 512 次绘制，创建并释放 31 个资源。四个种子分别在新的独立上下文中逐条执行对照。展开批次后的请求、缓冲回读、纹理和 IOSurface、绘制、驻留图像、去除时间的完成事件均与各自的对照一致。四个管线标识唯一，并核对了应用和宿主收到的值。分段尾部的检查字节没有变化。
+
+本轮完整并行组耗时 9.294 秒，计时从发起第一个应用到所有应用退出并取回日志，不含事前构建设备和能力查询。根据 6,710 个应答及各队列记录，算得 TCP 应用层上行 10,220,491 字节、下行 104,777,784 字节，包含协议帧头。详见[传输实现及计数口径](VMware-vGPU-transport.md#6-tahoe-2673-上的实际并行传输)。这组核验包含大量回读，未测桌面帧率或物理 GPU 上的并行执行占比。
+
+### 中途退出
+
+另起四个应用，让第四个应用完成 32 轮填充和复制后直接退出，留下存活资源并跳过退出回调。Windows 核对了前 64 条命令的回读，销毁对应设备后单独确认取消。其余三条队列在取消确认后依次又发出 591、623、634 个提交包，各自完整完成 1,327 条命令和 512 次绘制。故障组的退出顺序为 4、1、2、3。服务结束后 JKVgpuClient、JKMetalInfoClient 和本地套接字均已清理。
+
+首次开发测试为每个应用另开了 SFTP 通道，四个应用就绪后，额外的 IORegistry 检查遇到 SSH `ChannelException(2, 'Connect failed')`，验收脚本随即关闭了该组连接。改为共用一个 SFTP 通道并只锁定日志文件操作，SSH 服务配置保持原样。正式运行的 GPU 数据经 VMnet 传送。
+
+### 复测
+
+在下面的多进程环境准备完成后，运行以下命令可依次测串行兼容、四路并发、每个种子的独立对照和单个客户端中途退出。
+
+```powershell
+& ".\artifacts\ssh-env\Scripts\python.exe" -X utf8 -u scripts/tahoe_provider.py --user "$GuestUser" --host-key "$ExpectedHostKey" --sessions 4 --parallel
+```
+
+旧端口应用、配置端点的 IOGPU 应用、内存窗口、桥接窗口和旧加速器窗口均用本轮二进制复测通过。详见[五条兼容路径报告](evidence/2026-12-13/multiplex/regression.json)。
+
+当前一组支持两到四个应用，每个应用一个工作队列，队列数在握手时确定。未实现长期运行时的队列复用、后端整体失联后的恢复和系统级 Metal 插件发现。原有的单队列路径仍保留用于对照。
+
+[完整报告](evidence/2026-12-13/multiplex/multiplex.json) · [客体分派记录](evidence/2026-12-13/multiplex/normal-provider.txt) · [Windows 线程记录](evidence/2026-12-13/multiplex/normal-host.txt) · [取消与继续提交](evidence/2026-12-13/multiplex/abandon-provider.txt) · [提前退出的应用](evidence/2026-12-13/multiplex/abandon-app-4.txt) · [显示与驱动状态](evidence/2026-12-13/multiplex/topology.json) · [Windows 构建](evidence/2026-12-13/multiplex/windows.json)
+
 ## 多进程查询设备和连续绘制
 
 在 `0a85656` 的干净检出上，Tahoe 26.7.3 的四个独立绘制进程先后复用了同一条 VMnet8 连接。另有两个进程分别在首个绘制进程启动前和其队列工作期间取得了 Metal 设备，均持有到四个绘制进程退出。应用包及插件的文件摘要在测试前后相同，无 `JKEndpoint.plist`。应用仍显式加载自己的插件。这轮在锁屏状态进行离屏验收，桌面实拍结果见下方早期版本记录。
@@ -11,7 +50,7 @@
 ### 创建和释放
 
 1. [Windows 后端](src/vmnet.rs)在一个进程内逐次创建 Reims 图形上下文。[客体服务](guest-metal/Provider.cpp)核对 JKVgpuMetal 节点，从 Windows 预取 11,688 字节的真实 GPU 能力页，校验后才在当前用户的临时目录开放本地连接。应用无需知道 VMnet 地址。SSH 负责部署、启动和收集验收记录。Windows 主动连接到已核对租约的客体，图形数据走 VMnet8 TCP，未加密，仅用于这台测试机的私有网络。
-2. [JKIOGPUDevice](guest-metal/Device.mm)先调用 Apple 的 `initWithAcceleratorPort:`。只读查询取得设备名、线程组上限和其他能力，不占用 384 KiB 的独占窗口。第一次创建命令队列时才映射窗口，重新核对后端能力页。当前并发范围是只读查询和一个工作队列。多个绘图进程仍需依次使用队列。
+2. [JKIOGPUDevice](guest-metal/Device.mm)先调用 Apple 的 `initWithAcceleratorPort:`。只读查询取得设备名、线程组上限和其他能力，不占用 384 KiB 的独占窗口。第一次创建命令队列时才映射窗口，重新核对后端能力页。在这个早期版本中，仅只读查询可以和一个工作队列并发，多个绘图进程需依次使用队列。
 3. 每次应用退出时，插件完成队列清理，服务核对结束回执，Windows 释放当前图形上下文。测试服务随最后一次会话退出，未添加开机启动项。传输仍有逐次应答、拷贝和验收采集开销。命令运行期间的后端故障恢复和长时间空闲尚未覆盖。
 
 ### 实机结果
@@ -35,7 +74,7 @@ Windows 后端 PID 为 44384，客体服务 PID 为 4525，首个应用开始提
 
 ### 系统集成边界
 
-本次启动中，IORegistry 树能找到 `IOResources → JKVgpuBridge → JKVgpuMetal`，该节点处于活动状态，未注册。VMwareFramebuffer 位于另一条 `IOPCIDevice → VMwareGfx → VMwareFramebuffer` 分支。按 AppleGraphicsDeviceControl 查询只找到 IOResources 下的 AppleGPUWrangler。46 个 PCI 节点中显示设备为 `15ad:0405`，未找到上游 Reims 所匹配的 `1234:5247`。独立进程在测试前、每次就绪时和结束后共六次调用系统接口，`IOServiceGetMatchingServices` 对 IOAccelerator、IOGPU、JKVgpuMetal 的返回数量均为 0，`MTLCopyAllDevices` 为空，默认设备为空。仍需解决系统发现、显示设备关联、并发提交和实际桌面合成。
+本次启动中，IORegistry 树能找到 `IOResources → JKVgpuBridge → JKVgpuMetal`，该节点处于活动状态，未注册。VMwareFramebuffer 位于另一条 `IOPCIDevice → VMwareGfx → VMwareFramebuffer` 分支。按 AppleGraphicsDeviceControl 查询只找到 IOResources 下的 AppleGPUWrangler。46 个 PCI 节点中显示设备为 `15ad:0405`，未找到上游 Reims 所匹配的 `1234:5247`。独立进程在测试前、每次就绪时和结束后共六次调用系统接口，`IOServiceGetMatchingServices` 对 IOAccelerator、IOGPU、JKVgpuMetal 的返回数量均为 0，`MTLCopyAllDevices` 为空，默认设备为空。后续的四进程版本已支持并发提交，系统发现、显示设备关联和实际桌面合成仍待解决。
 
 ### 复测多进程
 
