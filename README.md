@@ -4,6 +4,37 @@
 
 **Intel macOS Tahoe 26.7.3（25G342）上的测试应用已经能把原生 Metal 绘制命令发送到 Windows Reims 后端，并在客体桌面显示结果。** 从 VMware 实际屏幕输出核对的四幅 256×256 画面逐像素相符。系统仍未枚举出默认 Metal 设备，WindowServer 自身的 GPU 合成加速仍待实现。
 
+## 桌面应用通过 VMnet8 直连
+
+在 `b8481d1` 的干净构建上，Tahoe 的 Launch Services 通过 `open` 启动独立 .app，程序将标准输入和输出指向 /dev/null，从应用的 PlugIns 目录加载 JKWindow.bundle。插件返回可在调用者侧持有的 Metal 设备对象，设备负责映射驱动窗口、管理工作线程和传输连接。应用完成资源回收后显式结束会话。连续两次结束会话时，第一次返回实际提交数，第二次返回 0。
+
+首次由客体连接宿主临时端口的测试未收到任何回复，原因未确定。已验证的方向为 Windows 主动连接 Tahoe。客体在 VMnet8 租约对应的私有地址上临时监听，仅接收指定宿主地址的一次连接，随后关闭监听端口。Windows 核对所选本机地址、对端地址和 RGFX07 握手。命令和回读经 TCP 传送，SSH 只在这条独立应用路径上负责准备、启动、采集诊断和清理。旧的标准流路径保留作为对照。该直连仅适用于受控测试网络，未增加加密或对端身份认证。测试未更改 Windows 防火墙。
+
+| 正式验收，种子 64 | IOKit + SSH | IOKit + 独立应用直连 |
+|---|---:|---:|
+| 发送 / 回传字节 | 1,040,139 / 23,376,869 | 1,040,139 / 23,376,869 |
+| 命令完成 / 三角形绘制 | 544 / 256 | 544 / 256 |
+| 纹理及 IOSurface 逐帧核对 | 160 帧 | 160 帧 |
+| VIX 屏幕核对 | 4 帧全部相符 | 4 帧全部相符 |
+| 包含窗口驻留、取样及启动的单次耗时 | 10.044 秒 | 9.171 秒 |
+
+发送字节流、设备能力、管线信息、去时间戳事件和 GPU 回读的摘要分别跨路径一致。第 96、117、138、159 帧各 256×256，独立应用四次均首次取样通过，两个进程的屏幕区域 RGB 摘要也逐帧一致。另有 309 帧独立回归通过。两种启动方式的计时范围不同，单次用时不能用于推断链路带宽或帧率。
+
+早期种子 87 测试在屏幕中央复现了四帧同样的差异，每帧 10,992 个像素集中在顶部 44 行。GPU 回读一致，具体遮挡来源未确定。测试窗口已改在可见桌面左侧，仍逐像素检查完整窗口。直连验收在报告屏幕差异前先保存独立的传输验证结果。宿主还报告了 `metal2vulkan-degrade-device-color-conversion` 精度提示，当前样例像素相符，其他格式与着色器未作等价性保证。
+
+### 复测独立应用
+
+先按下方流程构建 Windows 和 SSH 客体程序，准备好 Pillow、已批准的桥接驱动和已解锁的桌面。
+
+```powershell
+$python = ".\artifacts\ssh-env\Scripts\python.exe"
+& $python -X utf8 -u scripts/tahoe_driver.py --user "$GuestUser" --host-key "$ExpectedHostKey" resume --driver bridge --regress --standalone
+```
+
+测试脚本在完成时清理临时 .app，不在系统中安装图形插件。独立应用还需测试脚本交换临时端点，后端每次接收一个应用会话。当前设备由程序主动加载。加速器驱动获批且加载后，用 `--driver accelerator` 要求独立应用和标准流对照都从加速器端口进入。此次实测新扩展仍待系统批准，只有普通桥接路径计入验收。
+
+[桌面应用验收](evidence/2026-12-13/standalone/metal.json) · [应用日志](evidence/2026-12-13/standalone/desktop.txt) · [Windows 后端日志](evidence/2026-12-13/standalone/desktop-host.txt) · [IOKit 对照](evidence/2026-12-13/standalone/iokit.txt) · [Windows 构建](evidence/2026-12-13/standalone/windows.json) · [桥接驱动](evidence/2026-12-13/standalone/driver.json) · [系统图形回归](evidence/2026-12-13/standalone/graphics.json) · [加速器状态](evidence/2026-12-13/standalone/accelerator-status.json)
+
 ## 独立设备插件与加速器连接
 
 在 `589b339` 的干净构建上，[测试程序](guest-metal/Queue.mm)单独链接系统框架，开发会话显式加载 [JKWindow.bundle](guest-metal/Device.mm)。程序只从同一个 `id<MTLDevice>` 创建队列、两个缓冲区、私有纹理、着色器库和渲染管线。应用检查队列、缓冲区、命令缓冲、纹理、库、着色器、管线和编码器所属设备。构建脚本用 `nm` 核对应用没有 Reims 或 IOServiceOpen 符号，并检查实现位于插件中。上游未修改的 Reims.bundle 在单独的进程中测试加载，未安装至系统。
@@ -16,7 +47,7 @@
 
 ### 加速器驱动及验收
 
-[JKVgpuAccelerator](guest-macos/kernel/JKVgpuAccelerator/Accelerator.cpp) 使用 SDK 的 IOAccelerator 基类，父节点指定既有的 JKVgpuBridge，保留原显示服务。它只转交专用连接类型，并由桥接驱动对原调用者执行权限检查及窗口管理。当前构建只附加到父节点，不调用 registerService，也不发布系统 Metal 插件键。上游 `guest/kext/src/RgfxAccelerator.cpp` 的启动记录指出，在配套系统插件就绪之前发布加速器曾导致 WindowServer 反复退出。系统发布和 WindowServer 合成需要后续单独实现、验收。
+[JKVgpuAccelerator](guest-macos/kernel/JKVgpuAccelerator/Accelerator.cpp) 使用 SDK 的 IOAccelerator 基类，父节点指定既有的 JKVgpuBridge，保留原显示服务。它只转交专用连接类型，并由桥接驱动对原调用者执行权限检查及窗口管理。当前版本设计为加载后附加到父节点，不调用 registerService，也不发布系统 Metal 插件键。上游 `guest/kext/src/RgfxAccelerator.cpp` 的启动记录指出，在配套系统插件就绪之前发布加速器曾导致 WindowServer 反复退出。系统发布和 WindowServer 合成需要后续单独实现、验收。
 
 当前测试客户端从桥接服务的子节点查找加速器。`initWithAcceleratorPort:` 检查 IOAccelerator 继承关系、父节点、注册表编号和窗口 ABI，然后用专用类型打开连接。安装前实测加速器缺失时返回 3，向 Windows 发送 0 字节。若要求加速器路径，脚本不会用普通桥接窗口替代。
 
