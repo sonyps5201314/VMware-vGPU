@@ -4,6 +4,51 @@
 
 **Intel macOS Tahoe 26.7.3（25G342）上的测试应用已经能把原生 Metal 绘制命令发送到 Windows Reims 后端，并在客体桌面显示结果。** 从 VMware 实际屏幕输出核对的四幅 256×256 画面逐像素相符。系统仍未枚举出默认 Metal 设备，WindowServer 自身的 GPU 合成加速仍待实现。
 
+## 多进程查询设备和连续绘制
+
+在 `0a85656` 的干净检出上，Tahoe 26.7.3 的四个独立绘制进程先后复用了同一条 VMnet8 连接。另有两个进程分别在首个绘制进程启动前和其队列工作期间取得了 Metal 设备，均持有到四个绘制进程退出。应用包及插件的文件摘要在测试前后相同，无 `JKEndpoint.plist`。应用仍显式加载自己的插件。这轮在锁屏状态进行离屏验收，桌面实拍结果见下方早期版本记录。
+
+### 创建和释放
+
+1. [Windows 后端](src/vmnet.rs)在一个进程内逐次创建 Reims 图形上下文。[客体服务](guest-metal/Provider.cpp)核对 JKVgpuMetal 节点，从 Windows 预取 11,688 字节的真实 GPU 能力页，校验后才在当前用户的临时目录开放本地连接。应用无需知道 VMnet 地址。SSH 负责部署、启动和收集验收记录。Windows 主动连接到已核对租约的客体，图形数据走 VMnet8 TCP，未加密，仅用于这台测试机的私有网络。
+2. [JKIOGPUDevice](guest-metal/Device.mm)先调用 Apple 的 `initWithAcceleratorPort:`。只读查询取得设备名、线程组上限和其他能力，不占用 384 KiB 的独占窗口。第一次创建命令队列时才映射窗口，重新核对后端能力页。当前并发范围是只读查询和一个工作队列。多个绘图进程仍需依次使用队列。
+3. 每次应用退出时，插件完成队列清理，服务核对结束回执，Windows 释放当前图形上下文。测试服务随最后一次会话退出，未添加开机启动项。传输仍有逐次应答、拷贝和验收采集开销。命令运行期间的后端故障恢复和长时间空闲尚未覆盖。
+
+### 实机结果
+
+Windows 后端 PID 为 44384，客体服务 PID 为 4525，首个应用开始提交后服务仍完成了一次并行查询。各次绘制的线程组上限为 1024×1024×64，设备名为 NVIDIA GeForce RTX 4060 Laptop GPU。下表计时只覆盖应用中设备初始化的调用。
+
+| 客体进程 | 用途 | 设备初始化 | 提交 | 绘制 | 创建和释放的资源 |
+|---|---|---:|---:|---:|---:|
+| 4527 | 队列空闲时查询 | 3.502 ms | 0 | 0 | 0 |
+| 4530 | 队列工作时查询 | 3.730 ms | 0 | 0 | 0 |
+| 4529 | 第一次绘制 | 6.888 ms | 1,327 | 512 | 31 |
+| 4533 | 第二次绘制 | 8.179 ms | 1,327 | 512 | 31 |
+| 4536 | 第三次绘制 | 9.218 ms | 1,327 | 512 | 31 |
+| 4539 | 第四次绘制 | 10.137 ms | 1,327 | 512 | 31 |
+
+四次共提交 5,308 条命令、绘制 2,048 次。每次回传 26,174,316 字节，展开批次的请求、CPU 重建的像素、IOSurface 逐行摘要及 GPU 读回均与同版逐条对照一致。读回 SHA-256 为 `462ed37907251f87bb9f2be1d1c69a8947c4eb783ad054abf6078200812ea507`。旧端口应用、带配置的 IOGPU 应用、内存窗口、桥接窗口和旧加速器窗口也逐一复测。宿主日志仍有颜色转换精度提示，当前样例未观察到像素差异。
+
+开发时两次事件摘要不相同。[首次逐字段对比](evidence/2026-12-13/provider/first-difference.json)显示，去掉各次完成事件的时间戳后，1,327 次完成记录相同。唯一差异在独立的 80 字节管线反射中，偏移 32 的 `unique_identifier` 从 1 变为 2。验收保留原始事件摘要，单独检查宿主标识与插件接收值相等且依次为 1、2、3、4。只有跨会话验证时才将此字段换为首个标识来复算第二份摘要。既有的单会话比较保持原规则。
+
+能力页缺末字节时服务未开放本地连接。完整能力页就绪后断开测试连接，服务也撤销了监听。观测到两次退出分别耗时 1.99 和 2.13 ms，依据为有无就绪记录、退出码及随后的实际设备调用。两次断开均发生在创建工作队列之前。早先持有设备的两个查询进程在四次绘制结束后尝试创建队列，分别在 508 和 493 µs 内返回 nil。退出后本地套接字、窗口客户端和信息客户端均已清理。
+
+### 系统集成边界
+
+本次启动中，IORegistry 树能找到 `IOResources → JKVgpuBridge → JKVgpuMetal`，该节点处于活动状态，未注册。VMwareFramebuffer 位于另一条 `IOPCIDevice → VMwareGfx → VMwareFramebuffer` 分支。按 AppleGraphicsDeviceControl 查询只找到 IOResources 下的 AppleGPUWrangler。46 个 PCI 节点中显示设备为 `15ad:0405`，未找到上游 Reims 所匹配的 `1234:5247`。独立进程在测试前、每次就绪时和结束后共六次调用系统接口，`IOServiceGetMatchingServices` 对 IOAccelerator、IOGPU、JKVgpuMetal 的返回数量均为 0，`MTLCopyAllDevices` 为空，默认设备为空。仍需解决系统发现、显示设备关联、并发提交和实际桌面合成。
+
+### 复测多进程
+
+已安装并批准三个驱动的 Tahoe 测试机需要保持登录和 SSH 可用。以下步骤不更改内核扩展。命令行从终端读取测试机本地账号的密码。
+
+```powershell
+& ".\scripts\build-guest.ps1" -Ssh
+& ".\scripts\verify.ps1" -CheckRunningTahoe -CheckDisplay
+& ".\artifacts\ssh-env\Scripts\python.exe" -X utf8 -u scripts/tahoe_provider.py --user "$GuestUser" --host-key "$ExpectedHostKey" --sessions 4
+```
+
+[多进程验收](evidence/2026-12-13/provider/provider.json) · [客体服务](evidence/2026-12-13/provider/provider.txt) · [宿主原始日志](evidence/2026-12-13/provider/host.txt) · [绘制中查询](evidence/2026-12-13/provider/busy.txt) · [首次应用](evidence/2026-12-13/provider/app-1.txt) · [兼容性回归](evidence/2026-12-13/provider/regression.json) · [注册表与显示设备](evidence/2026-12-13/provider/topology.json) · [Windows 构建](evidence/2026-12-13/provider/windows.json)
+
 ## Apple 设备基类初始化与新节点实机验收
 
 在 `21ccfa4` 的干净检出上，独立应用通过已批准的 JKVgpuMetal 节点创建了继承自 Apple `IOGPUMetalDevice` 的 `JKIOGPUDevice`。插件通过 `[super initWithAcceleratorPort:port]` 获取父类初始化结果。新旧两个加速器均处于活动状态，未调用 `registerService` 或向系统发布图形插件。开发应用仍需显式加载自己的 bundle 和临时端点配置。Aqua 中的 `MTLCopyAllDevices()` 仍返回 0，显示由 VMwareFramebuffer 驱动，系统默认设备和 WindowServer 加速仍待实现。

@@ -1,0 +1,47 @@
+{
+  "development_run": true,
+  "events_with_reflection": 1328,
+  "different_records": [
+    {
+      "index": 384,
+      "first": [
+        1026,
+        80,
+        22,
+        2199023255950,
+        0,
+        1,
+        0,
+        0,
+        0,
+        4,
+        0,
+        0,
+        0,
+        0
+      ],
+      "second": [
+        1026,
+        80,
+        22,
+        2199023255950,
+        0,
+        2,
+        0,
+        0,
+        0,
+        4,
+        0,
+        0,
+        0,
+        0
+      ]
+    }
+  ],
+  "different_field": "RgfxPipelineReflection.unique_identifier",
+  "wire_offset": 32,
+  "trace_sha256": [
+    "4e1b68a6f5b6505a2f30bd344836995478976353a621258f3f2b15b0423d5801",
+    "9220847024f1b015d900b3a196e81289ba6ea08b2f229ffc8027fe6ce0138e1a"
+  ]
+}

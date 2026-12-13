@@ -1,0 +1,9 @@
+METAL_APP pid=4527 detached=0
+METAL_CLASS name=JKIOGPUDevice base=IOGPUMetalDevice
+METAL_IOGPU entry=4294968514 initialized=1
+METAL_DISCOVER entry=4294968514 parent=4294968476 mapped=0
+METAL_OPEN entry=4294968514 elapsed_us=3502 ready=1
+METAL_PORT entry=4294968514 api=4294968514
+METAL_NAME NVIDIA GeForce RTX 4060 Laptop GPU
+METAL_INSPECT max_buffer=65536 threads_x=1024 threads_y=1024 threads_z=64
+METAL_RECHECK elapsed_us=508 ready=0

@@ -1,0 +1,14 @@
+VMNET_READY address=192.168.31.139 port=49179 host=192.168.31.1
+PROVIDER_START pid=4525 sessions=4 entry=4294968514
+PROVIDER_READY index=1 entry=4294968514 seed=36
+PROVIDER_ACTIVE index=1 client=4529
+PROVIDER_DONE index=1 client=4529 up=2535031 down=26174316 frames=1689 queries=3 active_queries=1
+PROVIDER_READY index=2 entry=4294968514 seed=36
+PROVIDER_ACTIVE index=2 client=4533
+PROVIDER_DONE index=2 client=4533 up=2535023 down=26174316 frames=1681 queries=1 active_queries=0
+PROVIDER_READY index=3 entry=4294968514 seed=36
+PROVIDER_ACTIVE index=3 client=4536
+PROVIDER_DONE index=3 client=4536 up=2535047 down=26174316 frames=1693 queries=1 active_queries=0
+PROVIDER_READY index=4 entry=4294968514 seed=36
+PROVIDER_ACTIVE index=4 client=4539
+PROVIDER_DONE index=4 client=4539 up=2535047 down=26174316 frames=1694 queries=1 active_queries=0
