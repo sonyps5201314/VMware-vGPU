@@ -1,0 +1,162 @@
+{
+  "mode": "macOS Reims Device shared queue (display and stream), SSH stdio to Windows Reims",
+  "guest": {
+    "ProductName": "macOS",
+    "ProductVersion": "26.7.3",
+    "BuildVersion": "25G342",
+    "arch": "x86_64"
+  },
+  "host_sha256": "df3125a3d84c86f184b1d64a8be1d13424aaf43e128775511b104669bb32835c",
+  "started": "2026-12-13T18:23:47.162747+08:00",
+  "revision": "17cdf4c83e07a2834112d30895a6e27343e0e558",
+  "clean_checkout": true,
+  "reims_revision": "d06718de7bf23fa45668bd84c056a1ec6045c893",
+  "guest_hashes": {
+    "vgpu-guest": "bdadb0b418c23d2d93065c14a5f63cab08307e71a936ed1bd04a46686f23e7ef",
+    "buffer-guest": "c3e324909feadeadda7cff306edea9fd1623fb86adf1175ae734e041add3b948",
+    "queue-guest": "d28b138965615d19949b270094c953822ca6de646e940f8e50faa6ed900f528e"
+  },
+  "native_metal": "MTLCopyAllDevices 枚举到 0 个设备，未发现系统默认 Metal 设备",
+  "graphics_inventory": {
+    "displays": [
+      {
+        "_name": "spdisplays_display",
+        "spdisplays_vram": "128 MB",
+        "spdisplays_device-id": "0x0405"
+      }
+    ],
+    "classes": {
+      "IOFramebuffer": [
+        "VMwareFramebuffer"
+      ],
+      "IOAccelerator": [],
+      "IOGPU": []
+    },
+    "display_pci": [
+      {
+        "id": "15ad:0405",
+        "class_code": "030000"
+      }
+    ],
+    "pci_nodes_checked": 46,
+    "upstream_device": "1234:5247",
+    "matching_pci_device": false
+  },
+  "display": {
+    "transport": {
+      "seed": 14,
+      "guest_to_host": 73853,
+      "guest_to_host_sha256": "bef78ad2434253bcc7f0c8537ba5adad0f67970cd70fc05fd0b923d322ab2c48",
+      "host_to_guest": 266157,
+      "elapsed_sec": 0.88503,
+      "client_log_sha256": "55c6786a619cbdc27fba2a53bccc546f2787f26dc2de126892260eafd0d9a579",
+      "host_log_sha256": "7e5d2a458133a1a9896c80c9fa9a63e94027442b1cd57487ef551f76f89f8e02",
+      "device": {
+        "processes": 2,
+        "commands": 7,
+        "submit_bytes": 4752,
+        "complete_bytes": 504,
+        "submit_wraps": 0,
+        "complete_wraps": 0,
+        "queues_left": 0
+      }
+    },
+    "pixels": {
+      "seed": 14,
+      "frames": 6,
+      "pixel_bytes": 265548,
+      "rect_bytes": 48,
+      "full_bytes": 393216,
+      "zero_updates": 1,
+      "texture_bytes": 68940,
+      "original_texture_sha256": null,
+      "returned_texture_sha256": "ef2be3d47a433d9518356762f5e67a5e4a97b693cd783e569d0e56e33d7846e9",
+      "gpu_sha256": "215144eece7a7f506bf385d0abe46915953329b12bc742878dcfaa42caa905dc",
+      "received_sha256": "215144eece7a7f506bf385d0abe46915953329b12bc742878dcfaa42caa905dc",
+      "preview_sha256": "bc1c30ea888a62af2c8750e64b0ec1c018fe7db9c27bb49f4521e8b4f97382df"
+    }
+  },
+  "buffers": {
+    "seed": 125,
+    "guest_to_host": 97175,
+    "guest_to_host_sha256": "ad9928b2d1c05056871ccd0480b9456091ef9f62ba4e4b6dff6442b1cc0005ce",
+    "host_to_guest": 8468628,
+    "elapsed_sec": 2.30087,
+    "client_log_sha256": "0aa0d5a90f9c0fc7c0ddf29e817ea8534cfaf6fe46d903f25f8afa8b1c29aa04",
+    "host_log_sha256": "cf8f3f5ddc9c047ae772d795283a3f1e2ef8f399842c7f78daded350e451a2c1",
+    "created": 65,
+    "slots": 2,
+    "submits": 192,
+    "upload_bytes": 68928,
+    "readback_bytes": 8454144
+  },
+  "queues-1": {
+    "seed": 92,
+    "guest_to_host": 13845,
+    "guest_to_host_sha256": "a0d64184ff36229cba88f7d700e6b11efa1d8212c49491d9743c9d9da6da31e2",
+    "host_to_guest": 10762,
+    "elapsed_sec": 1.47533,
+    "client_log_sha256": "54c3bbc545c8cb2fa10d8fbcc19354735dac9f3f515d75aacc069ac522285933",
+    "host_log_sha256": "4cebdec6643b5025975151be579a7aa3b47d98f0b00bc7f4d104a9fb170bf297",
+    "rounds": 128,
+    "gpu_ns": [
+      1509120,
+      0
+    ],
+    "round_p50_us": 854.2195
+  },
+  "queues-2": {
+    "seed": 64,
+    "guest_to_host": 13589,
+    "guest_to_host_sha256": "29b20fb2eae7ada86a9b69b0a3fb9ad2e22379af2c3f46e53e30ac9d32cab176",
+    "host_to_guest": 10762,
+    "elapsed_sec": 0.68677,
+    "client_log_sha256": "fefaf0e2dd84d4b9217f031cf8dcb8751bd8a2b6da702dd70ba756652f9eb510",
+    "host_log_sha256": "e0d3c100aad33be8b0fc52879d05d4c73e46cec9965ff1944ff7b60c3117e519",
+    "rounds": 64,
+    "gpu_ns": [
+      757024,
+      759200
+    ],
+    "round_p50_us": 3053.92
+  },
+  "stream": {
+    "transport": {
+      "seed": 42,
+      "guest_to_host": 1835732,
+      "guest_to_host_sha256": "9f944e49504721cc347c9a7c7f019e81df1f2f949b3e867e74b7717c2d0a887b",
+      "host_to_guest": 1849241,
+      "elapsed_sec": 3.17845,
+      "client_log_sha256": "e80ef2ff16388ba19de84550155a0ef41bd66cc62cce8e823077a4765b6841f8",
+      "host_log_sha256": "9ace5a4e923925e3ac8338311be244816fca7191f01ae81be55e28e8e50d5190",
+      "device": {
+        "processes": 2,
+        "commands": 304,
+        "submit_bytes": 207360,
+        "complete_bytes": 21904,
+        "submit_wraps": 6,
+        "complete_wraps": 1,
+        "queues_left": 0
+      }
+    },
+    "pixels": {
+      "seed": 42,
+      "frames": 303,
+      "pixel_bytes": 1822496,
+      "rect_bytes": 2424,
+      "full_bytes": 19857408,
+      "zero_updates": 59,
+      "texture_bytes": 1625888,
+      "original_texture_sha256": "513cdc06bfd89bffa5db7b9247b73616bcca7d4b12815c83d73fe4f323ab3051",
+      "returned_texture_sha256": "513cdc06bfd89bffa5db7b9247b73616bcca7d4b12815c83d73fe4f323ab3051",
+      "gpu_sha256": "5e663b7dc767dcf7f9cdc98d29bfce68a42f881809fa354207a5f740c6e37ae5",
+      "received_sha256": "5e663b7dc767dcf7f9cdc98d29bfce68a42f881809fa354207a5f740c6e37ae5",
+      "preview_sha256": "4e6ecefd699ca15fce1da314fc407979be8c9c0c516c155d7a51d7edb139b414"
+    }
+  },
+  "aqua": {
+    "manager": "Aqua",
+    "metal": "MTLCopyAllDevices 枚举到 0 个设备，未发现系统默认 Metal 设备",
+    "preview": "AppKit 384x256"
+  }
+}

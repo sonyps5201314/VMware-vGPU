@@ -1,0 +1,46 @@
+{
+  "reims_revision": "d06718de7bf23fa45668bd84c056a1ec6045c893",
+  "guest": {
+    "ProductName": "macOS",
+    "ProductVersion": "26.7.3",
+    "BuildVersion": "25G342",
+    "arch": "x86_64"
+  },
+  "sdk": "26.5",
+  "arch": "x86_64",
+  "paths": [
+    "guest/kext/Makefile",
+    "guest/kext/src",
+    "guest/graft/sdk/consumer.mk",
+    "crates/reims-vgpu-graphics/include"
+  ],
+  "source_sha256": "3bb33b74c61abf656ca6fffd529f22de4172c166303a6eb0e1983a37b768458b",
+  "targets": [
+    "build/obj/RgfxAccelerator.o",
+    "build/obj/RgfxAcceleratorContexts.o",
+    "build/obj/RgfxAcceleratorSurfaces.o",
+    "build/obj/RgfxAcceleratorLocks.o",
+    "build/obj/RgfxAcceleratorUserClient.o",
+    "build/obj/RgfxAcceleratorUserClientContexts.o",
+    "build/obj/RgfxAcceleratorUserClientWindow.o",
+    "build/obj/RgfxSurfaceUserClient.o",
+    "build/obj/RgfxSharedEventUserClient.o",
+    "build/obj/RgfxSharedTextures.o",
+    "build/obj/ReimsGraphics.o"
+  ],
+  "objects": {
+    "RgfxAccelerator.o": "5b425c0b65997baed4900f418816b093c65f3c8b0360317c577c95eaeb9883f3",
+    "RgfxAcceleratorContexts.o": "a95dd2ffd040ce481074b310c0bb5fab48393113c669efc7d18bfac6b521f6b9",
+    "RgfxAcceleratorSurfaces.o": "488c2e7960428af48553fd321ae8cb028c09497660a0e0e32ee78d6d7df701ae",
+    "RgfxAcceleratorLocks.o": "e204a805073dddef7887e27c95069d3ae59e27382a31a11e6284fa609e8882d9",
+    "RgfxAcceleratorUserClient.o": "2023e80dc6a47b0524c72df833040a76cd1744cfcef931d63d77d698693d94e3",
+    "RgfxAcceleratorUserClientContexts.o": "25901f724c0002c2663afc28509813f85faf1e8bd53ffc7fcfb45b0f87b2b3c3",
+    "RgfxAcceleratorUserClientWindow.o": "e034c26afc07e8bea9f01e14699ba3c580454327191851e07b1436ece145e256",
+    "RgfxSurfaceUserClient.o": "68a6fe28a1afb585bb08d7b1eba5845602d1f0e22c10cd56b5b03140cfa660a2",
+    "RgfxSharedEventUserClient.o": "6485477927b6abd35def733a550de481523c87ece0af52b7967c002fa13370dc",
+    "RgfxSharedTextures.o": "a1d7fb3de427b6979d6ed10576fff9c14b8ddaf7161e4053a4f4702c7980adb8",
+    "ReimsGraphics.o": "8571d621dc34eabc66f6d7168e7450c160984591c4cb14abd40d0cf3ee3ce9b4"
+  },
+  "compile_exit": 0,
+  "log_sha256": "334c13f799f1c79468b978ca65889f3da9f28bd7e7f626b8ac39472c76241076"
+}

@@ -1,0 +1,337 @@
+{
+  "revision": "17cdf4c83e07a2834112d30895a6e27343e0e558",
+  "clean_checkout": true,
+  "reims_revision": "d06718de7bf23fa45668bd84c056a1ec6045c893",
+  "guest": {
+    "ProductName": "macOS",
+    "ProductVersion": "26.7.3",
+    "BuildVersion": "25G342",
+    "arch": "x86_64"
+  },
+  "sdk": "26.5",
+  "host_sha256": "df3125a3d84c86f184b1d64a8be1d13424aaf43e128775511b104669bb32835c",
+  "sources": {
+    "Queue.mm": "19bbc232197a8e1d5b8511311faaca86792e3235b690817b17b62f9a6280e40d",
+    "BundleCheck.m": "8df385819ea1ca045199d05722185c257830e243dc6b3a316cde29a66fe9369e",
+    "Makefile": "b849572a3d15b35e967e58477c2b4de124782b8847c0cfd02edfc310fd6e4123",
+    "WindowTransport.hpp": "9d3009d7eab3a0e95211e634eefe70eeef6ceef16f46bf61fa0ffd62595d6a12"
+  },
+  "window_headers": {
+    "Window.h": "7864f29161a63e1d0d6e77b265db22c5624e808695acc6e639735a7f7f630d45",
+    "MappedWindow.h": "65266fe590dbabc59c027d783cd6434db397d4fa3fc6e85bb05e5f9901ad392f"
+  },
+  "binaries": {
+    "metal-queue": "bc01bcf0b3fe31cae3530016471d1462aed442d549a5a7870ebd3ce9da3c2aa0",
+    "bundle-check": "cd32307712c2a45e52748a9be39758312b662dd55a8c9353b25e7efd515b44c1",
+    "Reims.bundle/Contents/Info.plist": "573c1f2fca18f70c3311818493247c3a6843cee92554a6ceffce042e476c1a97",
+    "Reims.bundle/Contents/MacOS/reims-graphics": "8d6df167df4a35b780352979b075a53380b844841cf6e7a700529e72d58eecd3",
+    "vgpu-guest": "bdadb0b418c23d2d93065c14a5f63cab08307e71a936ed1bd04a46686f23e7ef"
+  },
+  "plugin": {
+    "bundle": "ai.aneesiqbal.reims-graphics",
+    "superclass": "IOGPUMetalDevice",
+    "system_default": 0,
+    "metal_protocol": true,
+    "class": "RgfxMetalDevice",
+    "devices_before": 0,
+    "accelerator": 0,
+    "devices_after": 0
+  },
+  "build_log_sha256": "8409bd5f572045e14ff87cbae70a1377be1fb1d016fceb8373292c42d7e73e25",
+  "transport": {
+    "seed": 16,
+    "guest_to_host": 1040131,
+    "guest_to_host_sha256": "0266d812141a672c5e6f719c2ca64c623a69be8ec6b5748255ac60431b494af2",
+    "host_to_guest": 23365181,
+    "elapsed_sec": 6.01694,
+    "client_log_sha256": "c39b5c6bd13a8200fa68e5f6ec544bfd03599878a50012baa504628b58776e2b",
+    "host_log_sha256": "0007f50a5f29364bdb8d4676d50daa5293c52e9b447f29b06961b12eaf3789f3",
+    "pipeline": {
+      "object": 2199023255950,
+      "resource": 0,
+      "threads": 0,
+      "seq": 22
+    },
+    "draw_sha256": "72fc2fe268caa94ead1d3a09606894ecdc262063ea4f1575660d83d928d24fde",
+    "texture_sha256": "4410d9dc9f2a58d5a2ca6c41442c6355bcb3416203f79324d74a7d265bcd69ac",
+    "readback_sha256": "cd149c6daed2a3675f053ea48799f1027158a70c9a0346975abd221bd6bfeb23",
+    "events_without_times_sha256": "6204f15e26ead4785bb30bb1081e7b8c1980ea1d9780a847e582bedeb187ce64",
+    "gpu_ns": 6670624
+  },
+  "queue": {
+    "application": {
+      "rounds": 192,
+      "scheduled": 544,
+      "completed": 544,
+      "checked": 23068672,
+      "gpu_ns": 6670624
+    },
+    "interrupts": {
+      "received": 352
+    },
+    "device": {
+      "commands": 544,
+      "created": 13,
+      "released": 13,
+      "upload": 865408,
+      "readback": 23338624,
+      "bells": 544,
+      "interrupts": 352,
+      "submit_bytes": 143656,
+      "complete_bytes": 26128,
+      "gpu_ns": 6670624
+    },
+    "host": {
+      "buffers": 2,
+      "fences": 8,
+      "submits": 544,
+      "upload": 865408,
+      "readback": 23338624,
+      "gpu_ns": 6670624,
+      "textures": 1,
+      "clears": 72,
+      "libraries": 1,
+      "pipelines": 1,
+      "draws": 256
+    },
+    "texture": {
+      "frames": 160,
+      "unchanged": 15,
+      "upload": 528896,
+      "checked": 10485760,
+      "surface_reads": 160,
+      "clears": 72
+    },
+    "pipeline": {
+      "object": 2199023255950,
+      "resource": 0,
+      "threads": 0,
+      "seq": 22
+    },
+    "iosurface_sha256": "4410d9dc9f2a58d5a2ca6c41442c6355bcb3416203f79324d74a7d265bcd69ac"
+  },
+  "windows": {
+    "ram": {
+      "queue": {
+        "application": {
+          "rounds": 192,
+          "scheduled": 544,
+          "completed": 544,
+          "checked": 23068672,
+          "gpu_ns": 13116928
+        },
+        "interrupts": {
+          "received": 544
+        },
+        "device": {
+          "commands": 544,
+          "created": 13,
+          "released": 13,
+          "upload": 865408,
+          "readback": 23338624,
+          "bells": 544,
+          "interrupts": 544,
+          "submit_bytes": 143656,
+          "complete_bytes": 26128,
+          "gpu_ns": 13116928
+        },
+        "host": {
+          "buffers": 2,
+          "fences": 8,
+          "submits": 544,
+          "upload": 865408,
+          "readback": 23338624,
+          "gpu_ns": 13116928,
+          "textures": 1,
+          "clears": 72,
+          "libraries": 1,
+          "pipelines": 1,
+          "draws": 256
+        },
+        "texture": {
+          "frames": 160,
+          "unchanged": 15,
+          "upload": 528896,
+          "checked": 10485760,
+          "surface_reads": 160,
+          "clears": 72
+        },
+        "pipeline": {
+          "object": 2199023255950,
+          "resource": 0,
+          "threads": 0,
+          "seq": 22
+        },
+        "iosurface_sha256": "4410d9dc9f2a58d5a2ca6c41442c6355bcb3416203f79324d74a7d265bcd69ac"
+      },
+      "transport": {
+        "seed": 16,
+        "guest_to_host": 1040131,
+        "guest_to_host_sha256": "0266d812141a672c5e6f719c2ca64c623a69be8ec6b5748255ac60431b494af2",
+        "host_to_guest": 23365181,
+        "elapsed_sec": 13.01634,
+        "client_log_sha256": "f069b7109169e7a4a55128ad20806a8e8a29251a03874301b2d96d5c2dacebfe",
+        "host_log_sha256": "27d84538a400e2c35d0302125124090359c554d861b92e064071d45c9742170b",
+        "pipeline": {
+          "object": 2199023255950,
+          "resource": 0,
+          "threads": 0,
+          "seq": 22
+        },
+        "draw_sha256": "72fc2fe268caa94ead1d3a09606894ecdc262063ea4f1575660d83d928d24fde",
+        "texture_sha256": "4410d9dc9f2a58d5a2ca6c41442c6355bcb3416203f79324d74a7d265bcd69ac",
+        "readback_sha256": "cd149c6daed2a3675f053ea48799f1027158a70c9a0346975abd221bd6bfeb23",
+        "events_without_times_sha256": "6204f15e26ead4785bb30bb1081e7b8c1980ea1d9780a847e582bedeb187ce64",
+        "gpu_ns": 13116928
+      }
+    },
+    "iokit": {
+      "queue": {
+        "application": {
+          "rounds": 192,
+          "scheduled": 544,
+          "completed": 544,
+          "checked": 23068672,
+          "gpu_ns": 7457440
+        },
+        "interrupts": {
+          "received": 544
+        },
+        "device": {
+          "commands": 544,
+          "created": 13,
+          "released": 13,
+          "upload": 865408,
+          "readback": 23338624,
+          "bells": 544,
+          "interrupts": 544,
+          "submit_bytes": 143656,
+          "complete_bytes": 26128,
+          "gpu_ns": 7457440
+        },
+        "host": {
+          "buffers": 2,
+          "fences": 8,
+          "submits": 544,
+          "upload": 865408,
+          "readback": 23338624,
+          "gpu_ns": 7457440,
+          "textures": 1,
+          "clears": 72,
+          "libraries": 1,
+          "pipelines": 1,
+          "draws": 256
+        },
+        "texture": {
+          "frames": 160,
+          "unchanged": 15,
+          "upload": 528896,
+          "checked": 10485760,
+          "surface_reads": 160,
+          "clears": 72
+        },
+        "pipeline": {
+          "object": 2199023255950,
+          "resource": 0,
+          "threads": 0,
+          "seq": 22
+        },
+        "iosurface_sha256": "4410d9dc9f2a58d5a2ca6c41442c6355bcb3416203f79324d74a7d265bcd69ac"
+      },
+      "transport": {
+        "seed": 16,
+        "guest_to_host": 1040131,
+        "guest_to_host_sha256": "0266d812141a672c5e6f719c2ca64c623a69be8ec6b5748255ac60431b494af2",
+        "host_to_guest": 23365181,
+        "elapsed_sec": 13.8213,
+        "client_log_sha256": "f2fa5c738e2c2a4783f1a2a46c91ce8d25c834ab3d96094e05d4dd1df253da9b",
+        "host_log_sha256": "4d1146d5d20ef324e985db5058ce5e680258c89ed81b0a9382dc67be5f08dd56",
+        "pipeline": {
+          "object": 2199023255950,
+          "resource": 0,
+          "threads": 0,
+          "seq": 22
+        },
+        "draw_sha256": "72fc2fe268caa94ead1d3a09606894ecdc262063ea4f1575660d83d928d24fde",
+        "texture_sha256": "4410d9dc9f2a58d5a2ca6c41442c6355bcb3416203f79324d74a7d265bcd69ac",
+        "readback_sha256": "cd149c6daed2a3675f053ea48799f1027158a70c9a0346975abd221bd6bfeb23",
+        "events_without_times_sha256": "6204f15e26ead4785bb30bb1081e7b8c1980ea1d9780a847e582bedeb187ce64",
+        "gpu_ns": 7457440
+      }
+    }
+  },
+  "driver_preflight": {
+    "registered": true,
+    "tested": false
+  },
+  "presentation": [
+    {
+      "frame": 96,
+      "surface": 13,
+      "screen": [
+        2063,
+        1334
+      ],
+      "rect": [
+        903,
+        539,
+        256,
+        256
+      ],
+      "attempts": 1,
+      "pixels": 65536,
+      "rgb_sha256": "5235f0283297df105f7bcd16beacd6c1af169e07f99a8129e45ea89e09a82d54"
+    },
+    {
+      "frame": 117,
+      "surface": 13,
+      "screen": [
+        2063,
+        1334
+      ],
+      "rect": [
+        903,
+        539,
+        256,
+        256
+      ],
+      "attempts": 1,
+      "pixels": 65536,
+      "rgb_sha256": "d84df8011a0f8a8feec078556650d31a1e69509da65ca299a075cda8b7967573"
+    },
+    {
+      "frame": 138,
+      "surface": 13,
+      "screen": [
+        2063,
+        1334
+      ],
+      "rect": [
+        903,
+        539,
+        256,
+        256
+      ],
+      "attempts": 1,
+      "pixels": 65536,
+      "rgb_sha256": "a334d1fc4678df63af55de5f52104ae617df52665bf7a37882d5ae869876255d"
+    },
+    {
+      "frame": 159,
+      "surface": 13,
+      "screen": [
+        2063,
+        1334
+      ],
+      "rect": [
+        903,
+        539,
+        256,
+        256
+      ],
+      "attempts": 1,
+      "pixels": 65536,
+      "rgb_sha256": "47595ea07fa2eb54ee0cb9f210cc07c7a851e7eeecea0ceead21aa1acc4ec217"
+    }
+  ]
+}

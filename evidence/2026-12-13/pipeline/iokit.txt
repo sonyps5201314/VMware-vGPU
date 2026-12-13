@@ -1,0 +1,13 @@
+METAL_PIPELINE library_bytes=7094 object=2199023255950 resource=0 threads=0
+METAL_PRESENT frame=96 x=903 y=539 size=256 surface=13
+METAL_PRESENT frame=117 x=903 y=539 size=256 surface=13
+METAL_PRESENT frame=138 x=903 y=539 size=256 surface=13
+METAL_PRESENT frame=159 x=903 y=539 size=256 surface=13
+METAL_IOSURFACE sha256=4410d9dc9f2a58d5a2ca6c41442c6355bcb3416203f79324d74a7d265bcd69ac
+METAL_TEXTURE frames=160 unchanged=15 upload=528896 checked=10485760 surface_reads=160 clears=72
+METAL_QUEUE rounds=192 scheduled=544 completed=544 checked=23068672 gpu_ns=7457440
+METAL_IRQ received=544
+METAL_SERVICE commands=544 created=13 released=13 upload=865408 readback=23338624 bells=544 interrupts=544 submit_bytes=143656 complete_bytes=26128 gpu_ns=7457440
+METAL_WINDOW mode=iokit bytes=393216
+IOKit ABI=1 bytes=393216
+RGFXPASS

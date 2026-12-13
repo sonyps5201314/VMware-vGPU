@@ -2,9 +2,54 @@
 
 在 Windows Workstation 上验证 macOS 26 客体向独立 Reims 后端提交 Metal 工作的可行性。
 
-**Intel macOS Tahoe 26.7.3（25G342）已通过 JKVgpuBridge 的 384 KiB IOKit 映射完成 480 条命令，包括私有纹理的局部更新、清屏渲染和 GPU 回读。** 客体应用使用上游 Reims 的 Metal 对象，系统尚未枚举到默认 Metal 设备，WindowServer 加速仍待实现。
+**Intel macOS Tahoe 26.7.3（25G342）上的测试应用已经能把原生 Metal 绘制命令发送到 Windows Reims 后端，并在客体桌面显示结果。** 从 VMware 实际屏幕输出核对的四幅 256×256 画面逐像素相符。系统仍未枚举出默认 Metal 设备，WindowServer 自身的 GPU 合成加速仍待实现。
 
-## 纹理及 IOSurface 实机核对
+## 图形管线、绘制和桌面显示
+
+在 `17cdf4c` 的干净构建上，客体[队列客户端](guest-metal/Queue.mm)使用上游 `RgfxLibrary` 加载 7,094 字节的 `depth_denormals.metallib`。它通过 `newFunctionWithName:` 取得 `cover` 和 `paint`，以 `MTLRenderPipelineDescriptor` 建立 BGRA8 渲染管线。[宿主](src/native/guest/buffers.rs)收到创建请求后送给 Reims，将实际的 80 字节管线反射结果返回客体。客体按本地控制请求序号交给 `RgfxReplyReader`。这条管线的创建状态成功，宿主返回的 `gpu_resource_id` 和 `max_total_threads_per_threadgroup` 均为 0。绘制绑定使用有效的 Reims 对象编号。当前[协议校验](guest-wire/metal.rs)仅接受这份着色器库、指定的两段着色器和已验证的绑定布局。
+
+本轮种子为 16。双进程、普通内存和驱动映射三条路径各运行一次完整测试，三个方向的核对分别覆盖客体发出的字节流、去掉时间戳的完成事件及管线反射、GPU 回读。各项摘要均跨路径一致。
+
+| 每条路径的检查 | 实机结果 |
+|---|---|
+| 命令缓冲 | 192 轮填充和拷贝共 384 条，加上 96 帧纹理测试和 64 帧绘制，共 544 条。调度、完成回调各 544 次 |
+| 着色器绘制 | 每帧绑定 1 份顶点参数和 4 份片元颜色，移动裁剪分界，绘制 4 次三角形。共 256 次绘制，上传 66,560 字节常量 |
+| 纹理和 IOSurface | 160 帧逐像素比较，共 10,485,760 字节。回读及 IOSurface 行摘要均为 `4410d9dc9f2a58d5a2ca6c41442c6355bcb3416203f79324d74a7d265bcd69ac` |
+| 对象生命周期 | 2 个缓冲区、8 个栅栏、1 张纹理、1 个库和 1 条管线均已释放 |
+| 其他回归 | 独立 IOKit 96 条命令、3 MiB 比对通过。另一路图像回传 309 帧与宿主 GPU 输出相符 |
+
+在 IOKit 路径中，客体从 GPU 回读区用 CPU 复制到 IOSurface，把同一张表面交给 AppKit 窗口内的 CALayer。Windows [通过 VIX 读取屏幕](scripts/vm_screen.py)，以种子、帧号和缩放比例独立重建 RGB。四次均首次读取即完全匹配。屏幕分辨率为 2063×1334，测试区域左上角为 (903, 539)，累计检查 262,144 个像素。帧号从 0 开始。整屏与裁剪图均未落盘，报告只记录位置、像素数、采样次数和测试区域 SHA-256。显示时会驻留一段时间供采样，运行耗时不代表帧率。
+
+| 帧号 | 实际屏幕测试区域 RGB 的 SHA-256 |
+|---:|---|
+| 96 | `5235f0283297df105f7bcd16beacd6c1af169e07f99a8129e45ea89e09a82d54` |
+| 117 | `d84df8011a0f8a8feec078556650d31a1e69509da65ca299a075cda8b7967573` |
+| 138 | `a334d1fc4678df63af55de5f52104ae617df52665bf7a37882d5ae869876255d` |
+| 159 | `47595ea07fa2eb54ee0cb9f210cc07c7a851e7eeecea0ceead21aa1acc4ec217` |
+
+### 复测
+
+沿用下方驱动验收流程的 `$GuestUser` 和已核对的 `$ExpectedHostKey`。运行中的测试机需要一个已登录、未锁屏的图形会话和已加载的 JKVgpuBridge。仅 `--present` 需要 Pillow 及宿主 Workstation 的 VIX 库。该选项在屏幕中央短暂显示测试窗口。登录口令通过终端读取。
+
+```powershell
+& .\scripts\build-guest.ps1 -Ssh
+& .\scripts\verify.ps1 -CheckRunningTahoe -CheckDisplay
+$python = ".\artifacts\ssh-env\Scripts\python.exe"
+& $python -m pip install --only-binary=:all: "Pillow==13.0.0"
+& $python -X utf8 -u scripts/tahoe_driver.py --user "$GuestUser" --host-key "$ExpectedHostKey" resume --driver bridge --regress --present
+```
+
+[桌面核对与三条路径报告](evidence/2026-12-13/pipeline/metal.json) · [IOKit 原始输出](evidence/2026-12-13/pipeline/iokit.txt) · [驱动状态](evidence/2026-12-13/pipeline/driver.json) · [图形设备与回归](evidence/2026-12-13/pipeline/graphics.json) · [Windows 构建及摘要](evidence/2026-12-13/pipeline/windows.json)
+
+### 系统设备接入
+
+应用直接创建 Reims 对象，传入的设备仍为 `nil`。驱动映射窗口是客体内的 384 KiB 区域，跨机数据仍走 SSH。Aqua 会话和插件加载前后均枚举到 0 个 Metal 设备，IORegistry 中仅有 VMwareFramebuffer，未出现 IOAccelerator 或 IOGPU。此次显示证明窗口能够呈现图像，合成器使用的渲染设备还未改变。
+
+另外在同一台测试机用 macOS 26.5 SDK 对上游 `d06718d` 的 [11 个目标文件](evidence/2026-12-13/pipeline/accelerator-objects.json)做了试编译。在上游 `guest/kext` 目录执行 `make -j 4 -k ARCH_NAME=x86_64` 并逐项传入记录中的 `targets`，核对每个产物是 x86_64 的 Mach-O 目标文件及其跨机 SHA-256。仅编译到 .o，未做 KDK 布局和导入检查、最终链接、安装或加载。
+
+接入的下一处差异是上游 `guest/kext/src/RgfxAccelerator.cpp` 中的 `RgfxAccelerator::start`。它依赖 IOPCIDevice、BAR0 寄存器、设备标识与协议版本、BAR2 区域。当前测试机显示设备为 `15ad:0405`，上游所需的 `1234:5247` 不存在。下一步需把加速器对设备的依赖与命令队列分开验证，保留原 VMware 显示链路，独立检查系统能否发现和打开加速器。
+
+## 早期纹理及 IOSurface 实机核对
 
 在 `72894ea` 的干净构建上，原来的已批准驱动直接通过验收，没有再次申请加载。每条路径用相同的种子 58，先跑 192 轮缓冲区填充与局部拷贝，再创建一张 128×128 的 BGRA8 私有纹理并连续执行 96 帧。驱动、普通内存和双进程三条路径分别收到 480 次调度和 480 次完成，使用的两个缓冲区、八个栅栏、一张纹理均已释放。
 
@@ -15,7 +60,7 @@
 | 不上传直接读回 | 15 | 改写客体暂存区后，GPU 纹理仍保留上一帧 |
 | MTLRenderCommandEncoder 清屏 | 8 | 使用清除和保存动作写入颜色附件，随后局部更新必须保留未变区域 |
 
-每条路径的纹理上传量为 528,896 字节，回读量为 6,291,456 字节。Windows 按种子和帧号独立计算期望像素。客体在完成回调里比对 GPU 回读，再由 CPU 逐行复制到同一张 IOSurface 并在只读锁下重新计算 SHA-256。三个 IOSurface 摘要均与对应的 GPU 纹理回读一致。当前清屏没有执行顶点或片元着色器，IOSurface 也尚未交给 WindowServer 合成。
+每条路径的纹理上传量为 528,896 字节，回读量为 6,291,456 字节。Windows 按种子和帧号独立计算期望像素。客体在完成回调里比对 GPU 回读，再由 CPU 逐行复制到同一张 IOSurface 并在只读锁下重新计算 SHA-256。三个 IOSurface 摘要均与对应的 GPU 纹理回读一致。该版本只验证了清屏，后续绘制和显示见上方记录。
 
 使用下方 `resume --driver bridge --regress` 流程复测。独立的 309 帧图像回传测试也通过，未把它计入上述 96 帧。
 
