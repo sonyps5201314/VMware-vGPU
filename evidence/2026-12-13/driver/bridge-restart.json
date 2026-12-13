@@ -1,0 +1,57 @@
+{
+  "recorded": "2026-12-13T17:07:49.975698+08:00",
+  "before": {
+    "state": "awaiting_approval",
+    "boot": "C5083167-F162-4164-9955-83257A9344D4",
+    "disk": "30935E6C-1B61-324B-ACD0-93D9FE4E4BD1",
+    "package": {
+      "version": "1.0.0",
+      "uuid": "30935E6C-1B61-324B-ACD0-93D9FE4E4BD1",
+      "sha256": {
+        "Contents/Info.plist": "c2992725c7d42b93eb1d1ddc143bd17ea9054f2d42391d5b200513bed4cf9629",
+        "Contents/MacOS/JKVgpuBridge": "89cd790eeaf489a0945a87a6595e63e1aad9e363b1438a7ae23c8722a6f80916"
+      }
+    },
+    "aux": "30935E6C-1B61-324B-ACD0-93D9FE4E4BD1",
+    "loaded": null
+  },
+  "reboots": [
+    {
+      "efi": "2026-12-13T07:00:57.845Z",
+      "firmware": "2026-12-13T07:01:07.400Z",
+      "lost": "2026-12-13T07:01:38.859Z",
+      "tools_seen_again": "2026-12-13T07:01:58.859Z",
+      "seconds_to_tools": 61.014
+    },
+    {
+      "efi": "2026-12-13T07:31:11.179Z",
+      "firmware": "2026-12-13T07:31:20.701Z",
+      "lost": "2026-12-13T07:31:51.858Z",
+      "tools_seen_again": "2026-12-13T07:32:11.859Z",
+      "seconds_to_tools": 60.68
+    },
+    {
+      "efi": "2026-12-13T08:04:52.028Z",
+      "firmware": "2026-12-13T08:05:01.577Z",
+      "lost": "2026-12-13T08:05:30.858Z",
+      "tools_seen_again": "2026-12-13T08:05:52.858Z",
+      "seconds_to_tools": 60.83
+    },
+    {
+      "efi": "2026-12-13T09:00:43.658Z",
+      "firmware": "2026-12-13T09:00:53.209Z",
+      "lost": "2026-12-13T09:01:14.857Z"
+    }
+  ],
+  "classification_after_fix": "awaiting_restart",
+  "request": "vmrun reset soft",
+  "guest_initiated_utc": "2026-12-13T09:00:34.728Z",
+  "subsequent_connection_checks": {
+    "state": "guest_unreachable",
+    "reason": "TimeoutError",
+    "failed_checks": 2,
+    "last_check": "2026-12-13T17:07:50.767513+08:00"
+  },
+  "reboot_time_zone": "UTC",
+  "loaded_after_reboot": null
+}

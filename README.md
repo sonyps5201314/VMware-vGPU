@@ -33,6 +33,8 @@ $driver = @("-X", "utf8", "-u", "scripts/tahoe_driver.py", "--user", "$GuestUser
 - [客户端](guest-macos/kernel/JKVgpuBridge/WindowCheck.cpp)将普通内存对照和真实 IOKit 映射分开。真实测试必须成功打开服务、映射指定长度的内存、验证初始数据、执行 [96 条 GPU 操作](guest-macos/kernel/JKVgpuBridge/WindowGPU.cpp)、核对 3 MiB 回读并解除映射。缺少服务或映射失败会直接报错，不切换到对照模式。
 - [桥接组件构建和对照结果](evidence/2026-12-13/driver/bridge-build.json)、[首次部署](evidence/2026-12-13/driver/bridge-deploy.json)和[等待阶段记录](evidence/2026-12-13/driver/bridge-wait.json)分别记录了构建检查、系统批准请求和再次连接的状态。[Windows 回归](evidence/2026-12-13/driver/windows.json)已通过。普通内存对照成功不能证明真实映射通过，桥接服务也不等同于系统 Metal 设备。
 
+用户批准桥接驱动后，[重启前后的记录](evidence/2026-12-13/driver/bridge-restart.json)显示磁盘和 AuxKC 的 UUID 同为 `30935E6C-1B61-324B-ACD0-93D9FE4E4BD1`，原启动会话中尚未运行。旧脚本把这种情况标为 awaiting_approval，修正后的分类是 awaiting_restart。在 17:00 的正常重启中，VMware 日志记录了进入 OpenCore 和固件交接，随后 Tools 心跳超时。到该记录的采集时点为止，SSH 仍未恢复。记录中 loaded_after_reboot 为空表示无法观测，不能判断驱动是否运行或是否引发启动异常。恢复程序对连接超时单独记录 guest_unreachable，不会因此再次发起加载或重启。
+
 ## 原生 Metal 队列与 384 KiB 窗口
 
 在 `92c9e92` 上，应用和后台工作线程可以在同一个 384 KiB 窗口中交换命令。客户端直接把上游 RgfxRingWriter、RgfxReplyReader 和两个 MTLBuffer 的内容放进窗口。后台线程从提交环读取命令，将命令和源数据传给 Windows，在目标数据写回后再发布完成记录。完成线程只在完成环已请求通知时接收唤醒。窗口索引沿用 [Window.h](guest-macos/kernel/JKVgpuBridge/Window.h)，跨机的对象编号和逻辑偏移沿用 RGFX07。

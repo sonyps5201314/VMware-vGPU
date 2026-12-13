@@ -364,6 +364,19 @@ def main():
     login = getpass.getpass("Tahoe local account: ")
     deadline = time.monotonic() + opts.wait
     first = True
+    failures = 0
+
+    def disconnected(reason):
+        nonlocal failures
+        failures += 1
+        report["connectivity"] = {
+            "state": "guest_unreachable",
+            "reason": reason,
+            "failed_checks": failures,
+            "last_check": datetime.now().astimezone().isoformat(),
+        }
+        write(folder / "progress.json", report)
+
     while True:
         connecting = True
         try:
@@ -386,6 +399,9 @@ def main():
                 guest = Guest(ssh, login)
                 facts = guest_info(ssh)
                 report["guest"] = facts
+                if report.get("connectivity", {}).get("state") == "guest_unreachable":
+                    report["connectivity"] = {"state": "reconnected", "failed_checks": failures}
+                    write(folder / "progress.json", report)
                 connecting = False
                 if compiling:
                     source, built = build(guest, sftp, base, name, bundle, files, folder)
@@ -482,11 +498,24 @@ def main():
                 isinstance(exc, paramiko.AuthenticationException)
                 or (first and not connecting)
                 or isinstance(exc, (PermissionError, FileNotFoundError))
-                or time.monotonic() >= deadline
             ):
                 raise
+            previous = report["observations"][-1]["state"] if report["observations"] else None
+            if not connecting and (
+                not isinstance(
+                    exc, (ConnectionError, EOFError, paramiko.SSHException, TimeoutError)
+                )
+                or previous == "running"
+            ):
+                raise
+            disconnected(type(exc).__name__)
+            if time.monotonic() >= deadline:
+                print("测试机连接未恢复，已保留进度", folder, flush=True)
+                return 2
             print("等待测试机连接恢复", type(exc).__name__, flush=True)
         time.sleep(max(0, min(20, deadline - time.monotonic())))
+        if time.monotonic() >= deadline:
+            return 2
 
 
 if __name__ == "__main__":
