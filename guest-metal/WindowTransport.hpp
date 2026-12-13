@@ -33,6 +33,7 @@ class WindowTransport {
     bool pending = false, closing = false, drained = false, opened = false;
     uint64_t serial = 2, uploads = 0, readbacks = 0, commands = 0, cpuBells = 0;
     uint64_t signals = 0, created = 0, released = 0, gpuNs = 0, src = 0, dst = 0;
+    uint64_t texture = 0;
     uint64_t taken = 0, posted = 0;
     std::thread worker;
 
@@ -108,6 +109,18 @@ class WindowTransport {
                "读写范围");
     }
 
+    void upload(uint64_t from, uint64_t n) {
+        checkRange(from, n);
+        const uint32_t header[] = {3, static_cast<uint32_t>(12 + n)};
+        const auto offset = static_cast<uint32_t>(from);
+        sendBytes(header, sizeof(header));
+        sendBytes(&src, sizeof(src));
+        sendBytes(&offset, sizeof(offset));
+        sendBytes(window + JK_UPLOAD + offset, n);
+        ack(3);
+        uploads += n;
+    }
+
     void submit(const uint8_t *data, uint32_t length) {
         std::lock_guard<std::mutex> guard(wire);
         RgfxCommandBuffer cmd{};
@@ -119,11 +132,21 @@ class WindowTransport {
                    cmd.op_bytes == length - sizeof(cmd),
                "命令头");
         // 每个 blit 编码器占一个栅栏槽，复用前多一条等待指令。
-        const size_t opAt = sizeof(cmd) + sizeof(RgfxOpHeader) + (seq > 8 ? 16 : 0);
+        uint16_t first = 0;
+        ensure(length >= sizeof(cmd) + sizeof(first), "编码器标记截断");
+        std::memcpy(&first, data + sizeof(cmd), sizeof(first));
+        const bool render = first == RGFX_OP_ENCODER_BEGIN_RENDER;
+        ensure(!render || (texture && length == 504), "渲染通道长度");
+        const size_t opAt =
+            sizeof(cmd) + (render ? 304 : 0) + sizeof(RgfxOpHeader) + (seq > 8 ? 16 : 0);
         RgfxOpHeader op{};
         ensure(length >= opAt + sizeof(op), "操作截断");
         std::memcpy(&op, data + opAt, sizeof(op));
-        ensure(op.len >= sizeof(op) && opAt + op.len + 24 == length && !op.flags, "操作长度");
+        const bool textureWrite = op.tag == RGFX_OP_BLIT_COPY_BUFFER_TO_TEXTURE;
+        const auto trailing =
+            textureWrite ? sizeof(RgfxOpHeader) + sizeof(RgfxBlitOpCopyTextureToBuffer) : 0;
+        ensure(op.len >= sizeof(op) && opAt + op.len + trailing + 24 == length && !op.flags,
+               "操作长度");
         const auto *body = data + opAt + sizeof(op);
         uint64_t offset = 0, n = 0;
         if (op.tag == RGFX_OP_BLIT_COPY_BUFFER_TO_BUFFER) {
@@ -134,16 +157,31 @@ class WindowTransport {
                    "拷贝对象");
             offset = copy.destination_offset;
             n = copy.size;
-            checkRange(copy.source_offset, n);
             checkRange(offset, n);
-            const uint32_t header[] = {3, static_cast<uint32_t>(12 + n)};
-            const auto from = static_cast<uint32_t>(copy.source_offset);
-            sendBytes(header, sizeof(header));
-            sendBytes(&src, sizeof(src));
-            sendBytes(&from, sizeof(from));
-            sendBytes(window + JK_UPLOAD + from, n);
-            ack(3);
-            uploads += n;
+            upload(copy.source_offset, n);
+        } else if (textureWrite || op.tag == RGFX_OP_BLIT_COPY_TEXTURE_TO_BUFFER) {
+            ensure(texture != 0, "纹理未注册");
+            if (textureWrite) {
+                RgfxBlitOpCopyBufferToTexture update{};
+                ensure(op.len == sizeof(op) + sizeof(update), "纹理写入长度");
+                std::memcpy(&update, body, sizeof(update));
+                ensure(update.source_buffer_obj_id == src &&
+                           update.destination_texture_obj_id == texture,
+                       "纹理写入对象");
+                upload(update.source_offset, update.source_bytes_per_image);
+                body += sizeof(update);
+                std::memcpy(&op, body, sizeof(op));
+                body += sizeof(op);
+            }
+            RgfxBlitOpCopyTextureToBuffer read{};
+            ensure(op.tag == RGFX_OP_BLIT_COPY_TEXTURE_TO_BUFFER &&
+                       op.len == sizeof(op) + sizeof(read) && !op.flags,
+                   "纹理回读长度");
+            std::memcpy(&read, body, sizeof(read));
+            ensure(read.source_texture_obj_id == texture && read.destination_buffer_obj_id == dst &&
+                       read.destination_offset == 0 && read.destination_bytes_per_image == bufferBytes,
+                   "纹理回读对象");
+            n = bufferBytes;
         } else {
             RgfxBlitOpFillBuffer fill{};
             ensure(op.tag == RGFX_OP_BLIT_FILL_BUFFER && op.len == sizeof(op) + sizeof(fill),
@@ -288,11 +326,14 @@ class WindowTransport {
             } else {
                 request(2, &d.obj_id, sizeof(d.obj_id));
                 ack(2);
+                if (d.obj_id == texture)
+                    texture = 0;
                 ++released;
             }
         } else {
-            ensure(opened && (header.type == RGFX_CMD_BUFFER_OVER_HOST_MEMORY ||
-                              header.type == RGFX_CMD_FENCE_CREATE),
+            ensure(opened &&
+                       (header.type == RGFX_CMD_BUFFER_OVER_HOST_MEMORY ||
+                        header.type == RGFX_CMD_FENCE_CREATE || header.type == RGFX_CMD_TEXTURE_CREATE),
                    "非预期对象");
             if (header.type == RGFX_CMD_BUFFER_OVER_HOST_MEMORY) {
                 RgfxBufferOverHostMemory b{};
@@ -304,6 +345,14 @@ class WindowTransport {
                 auto &id = b.region_offset == base + JK_UPLOAD ? src : dst;
                 ensure(!id && b.obj_id, "重复绑定");
                 id = b.obj_id;
+            } else if (header.type == RGFX_CMD_TEXTURE_CREATE) {
+                RgfxTextureCreate t{};
+                ensure(n == sizeof(t) && !texture, "纹理创建长度");
+                std::memcpy(&t, data, sizeof(t));
+                ensure(t.obj_id && t.desc.width == 128 && t.desc.height == 128 &&
+                           t.desc.pixel_format == 80,
+                       "纹理描述");
+                texture = t.obj_id;
             }
             request(1, data, n);
             ack(1);

@@ -11,7 +11,7 @@ from datetime import datetime
 
 from client_test import HOST
 from guest_iso import verify_macho
-from metal_readback import compare, verify_reply
+from metal_readback import ROUNDS, TEXTURE_FRAMES, clears, compare, rect, verify_reply
 from prepare_tahoe import CACHE, ROOT, check, digest
 from ssh_graphics import BIN, exchange
 from tahoe_probe import preflight
@@ -115,29 +115,42 @@ def validate(run, mode="process"):
     irq = counters(log, "METAL_IRQ")
     service = counters(log, "METAL_SERVICE")
     remote = counters(run / "host.log", "RGFX07")
-    rounds = 192
-    submitted = rounds * 2
+    rounds = ROUNDS
+    textures = counters(log, "METAL_TEXTURE")
+    regions = [rect(i) for i in range(TEXTURE_FRAMES)]
+    uploads = [((w * 4 + 255) // 256) * 256 * h for _, _, w, h in regions]
+    submitted = rounds * 2 + TEXTURE_FRAMES
     copied = sum(1024 + i * 4 for i in range(rounds))
-    readback = copied + 65536 * rounds
+    readback = copied + 65536 * (rounds + TEXTURE_FRAMES)
+    clear_count = sum(clears(i) for i in range(TEXTURE_FRAMES))
+    check(
+        textures["frames"] == textures["surface_reads"] == TEXTURE_FRAMES
+        and textures["unchanged"] == uploads.count(0) - clear_count
+        and textures["clears"] == remote["clears"] == clear_count
+        and textures["upload"] == sum(uploads)
+        and textures["checked"] == 65536 * TEXTURE_FRAMES,
+        "纹理或 IOSurface 计数不符",
+    )
     check(
         app["rounds"] == rounds
-        and app["checked"] == rounds * 65536
+        and app["checked"] == (rounds + TEXTURE_FRAMES) * 65536
         and app["scheduled"] == app["completed"] == submitted,
         "Metal 回调或读回计数不符",
     )
     check(
         remote["buffers"] == 2
         and remote["fences"] == 8
+        and remote["textures"] == 1
         and remote["submits"] == service["commands"] == submitted,
         "宿主对象或提交计数不符",
     )
     check(
-        service["created"] == service["released"] == 10 and service["bells"] > 0,
+        service["created"] == service["released"] == 11 and service["bells"] > 0,
         "对象未清空或未收到门铃",
     )
     check(0 < service["interrupts"] == irq["received"], "完成线程接收的中断计数不符")
     check(
-        remote["upload"] == service["upload"] == copied
+        remote["upload"] == service["upload"] == copied + sum(uploads)
         and remote["readback"] == service["readback"] == readback,
         "跨机数据量不符",
     )
@@ -146,13 +159,20 @@ def validate(run, mode="process"):
         and abs(remote["gpu_ns"] - app["gpu_ns"]) <= submitted,
         "Metal 完成时间与宿主 GPU 不符",
     )
-    commands = [(112 if i % 2 == 0 else 120) + (16 if i >= 8 else 0) for i in range(submitted)]
+    commands = [(112 if i % 2 == 0 else 120) + (16 if i >= 8 else 0) for i in range(2 * rounds)]
+    commands.extend(504 if clears(i) else 312 if n else 200 for i, n in enumerate(uploads))
     check(
         service["submit_bytes"] == ring_bytes(32768, commands)
         and service["complete_bytes"] == ring_bytes(16384, [48] * submitted),
         "共享队列累计字节不符",
     )
-    return {"application": app, "interrupts": irq, "device": service, "host": remote}
+    return {
+        "application": app,
+        "interrupts": irq,
+        "device": service,
+        "host": remote,
+        "texture": textures,
+    }
 
 
 def build(ssh, sftp, base, folder):
@@ -207,8 +227,15 @@ def run_queue(ssh, folder, exe, mode, seed=None):
     command_mode = "--metal-queue" if mode == "process" else f"--{mode}-window"
     reply = bytearray()
     stats = exchange(ssh, folder, exe, [], mode=command_mode, seed=seed, reply=reply)
-    stats.update(verify_reply(reply, stats["seed"]))
+    stats.update(verify_reply(reply, stats["seed"], textures=TEXTURE_FRAMES))
     queue = validate(folder, mode)
+    hashes = re.findall(
+        r"^METAL_IOSURFACE sha256=([0-9a-f]{64})$",
+        (folder / "client.log").read_text(encoding="utf8"),
+        re.MULTILINE,
+    )
+    check(hashes == [stats["texture_sha256"]], "IOSurface 逐行摘要与 Windows GPU 纹理读回不同")
+    queue["iosurface_sha256"] = hashes[0]
     check(stats["gpu_ns"] == queue["host"]["gpu_ns"], "从逐条完成事件重算的 GPU 时间不同")
     return stats, queue
 

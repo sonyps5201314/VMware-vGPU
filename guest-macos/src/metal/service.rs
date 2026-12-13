@@ -206,8 +206,16 @@ pub fn serve(
             Event::Control(data) => {
                 let tag = u32::from_le_bytes(data[..4].try_into().unwrap());
                 match tag {
-                    RGFX_CMD_BUFFER_OVER_HOST_MEMORY | RGFX_CMD_FENCE_CREATE if !closed => {
-                        table.create(&data)?;
+                    RGFX_CMD_BUFFER_OVER_HOST_MEMORY
+                    | RGFX_CMD_FENCE_CREATE
+                    | RGFX_CMD_TEXTURE_CREATE
+                        if !closed =>
+                    {
+                        if tag == RGFX_CMD_TEXTURE_CREATE {
+                            table.create_texture(&data)?;
+                        } else {
+                            table.create(&data)?;
+                        }
                         let mut reply = [0];
                         request(&mut host, 1, &data, &mut reply)?;
                         require(reply == [1], "创建对象未确认")?;

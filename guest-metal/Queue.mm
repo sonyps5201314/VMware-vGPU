@@ -1,6 +1,9 @@
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
+#import <IOSurface/IOSurface.h>
+#include <CommonCrypto/CommonDigest.h>
 #import "RgfxBuffer.h"
+#import "RgfxTexture.h"
 #import "RgfxCommandObjects.h"
 #include "RgfxObjectModel.hpp"
 #include "RgfxCompletionThread.hpp"
@@ -25,6 +28,8 @@
 namespace {
 constexpr size_t capacity = 65536;
 constexpr unsigned rounds = 192;
+constexpr unsigned textureFrames = 96;
+constexpr unsigned clearPhase = 80;
 
 void require(bool success, const char *where) {
     if (!success) {
@@ -131,7 +136,176 @@ void track(id<MTLCommandBuffer> command, Counters *counts, unsigned index, const
     }];
 }
 
-void exercise(id<MTLCommandQueue> queue, id<MTLBuffer> src, id<MTLBuffer> dst, uint8_t seed) {
+struct Rect {
+    unsigned x, y, width, height;
+};
+
+Rect updateRect(unsigned i) {
+    if (i >= clearPhase && i % 2 == 0)
+        return {};
+    if (i < clearPhase && i % 29 == 0)
+        return {0, 0, 128, 128};
+    if (i < clearPhase && i % 5 == 0)
+        return {};
+    if (i == 1)
+        return {127, 127, 1, 1};
+    if (i == 2)
+        return {0, 17, 128, 1};
+    if (i == 3)
+        return {22, 0, 1, 128};
+    unsigned w = 1 + i * 5 % 63, h = 1 + i * 11 % 37;
+    return {i * 31 % (129 - w), i * 53 % (129 - h), w, h};
+}
+
+void checkSurface(IOSurfaceRef surface, const void *pixels, const void *expected, CC_SHA256_CTX &sha) {
+    const auto stride = IOSurfaceGetBytesPerRow(surface);
+    require(stride >= 512 && stride <= IOSurfaceGetAllocSize(surface) / 128, "IOSurface 行距");
+    require(IOSurfaceLock(surface, 0, nullptr) == 0, "IOSurface 写锁");
+    auto *dst = static_cast<uint8_t *>(IOSurfaceGetBaseAddress(surface));
+    require(dst != nullptr, "IOSurface 写入基址");
+    for (unsigned row = 0; row < 128; ++row)
+        std::memcpy(dst + stride * row, static_cast<const uint8_t *>(pixels) + 512 * row, 512);
+    require(IOSurfaceUnlock(surface, 0, nullptr) == 0, "IOSurface 写解锁");
+    require(IOSurfaceLock(surface, kIOSurfaceLockReadOnly, nullptr) == 0, "IOSurface 读锁");
+    auto *src = static_cast<const uint8_t *>(IOSurfaceGetBaseAddress(surface));
+    require(src != nullptr, "IOSurface 读取基址");
+    for (unsigned row = 0; row < 128; ++row) {
+        require(std::memcmp(src + stride * row, static_cast<const uint8_t *>(expected) + 512 * row,
+                            512) == 0,
+                "IOSurface 像素差异");
+        require(CC_SHA256_Update(&sha, src + stride * row, 512) == 1, "IOSurface 摘要更新");
+    }
+    require(IOSurfaceUnlock(surface, kIOSurfaceLockReadOnly, nullptr) == 0, "IOSurface 读解锁");
+}
+
+void exerciseTexture(id<MTLCommandQueue> queue, id<MTLBuffer> src, id<MTLBuffer> dst,
+                     RgfxSerializer &serializer, uint8_t seed, Counters &counts) {
+    MTLTextureDescriptor *desc =
+        [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
+                                                           width:128
+                                                          height:128
+                                                       mipmapped:NO];
+    desc.storageMode = MTLStorageModePrivate;
+    desc.usage = MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget;
+    id<MTLTexture> tex = [RgfxTexture textureWithDescriptor:desc
+                                                       heap:0
+                                                 heapOffset:0
+                                                     device:nil
+                                                 serializer:&serializer];
+    require(tex && tex.width == 128 && tex.height == 128 && tex.storageMode == MTLStorageModePrivate &&
+                tex.pixelFormat == MTLPixelFormatBGRA8Unorm,
+            "BGRA8 纹理创建");
+    NSDictionary *attrs = @{
+        (__bridge NSString *)kIOSurfaceWidth : @128,
+        (__bridge NSString *)kIOSurfaceHeight : @128,
+        (__bridge NSString *)kIOSurfaceBytesPerElement : @4,
+        (__bridge NSString *)kIOSurfaceBytesPerRow : @512,
+        (__bridge NSString *)kIOSurfacePixelFormat : @(0x42475241)
+    };
+    IOSurfaceRef surface = IOSurfaceCreate((__bridge CFDictionaryRef)attrs);
+    require(surface && IOSurfaceGetWidth(surface) == 128 && IOSurfaceGetHeight(surface) == 128 &&
+                IOSurfaceGetPixelFormat(surface) == 0x42475241,
+            "IOSurface 创建");
+    std::array<uint8_t, capacity> expected{};
+    auto *input = static_cast<uint8_t *>(src.contents);
+    unsigned uploaded = 0, unchanged = 0, clears = 0, surfaceReads = 0;
+    CC_SHA256_CTX sha{};
+    require(CC_SHA256_Init(&sha) == 1, "IOSurface 摘要初始化");
+    for (unsigned i = 0; i < textureFrames; ++i)
+        @autoreleasepool {
+            const auto r = updateRect(i);
+            unsigned stride = (r.width * 4 + 255) & ~255u;
+            // 以非零值填满行尾，下次不上传时也覆盖输入区，检查私有纹理能否保留未变内容。
+            std::memset(input, 0xa5 ^ i, capacity);
+            std::memset(dst.contents, 0xcc, capacity);
+            for (unsigned y = 0; y < r.height; ++y)
+                for (unsigned x = 0; x < r.width; ++x) {
+                    const unsigned u = r.x + x, v = r.y + y;
+                    auto *pixel = input + y * stride + x * 4;
+                    pixel[0] = seed + u * 3 + i * 17;
+                    pixel[1] = v * 5 + i * 31;
+                    pixel[2] = (u ^ v ^ seed) + i * 7;
+                    pixel[3] = 255 - ((u + v + i) % 64);
+                    std::memcpy(expected.data() + v * 512 + u * 4, pixel, 4);
+                }
+            id<MTLCommandBuffer> cmd = [queue commandBuffer];
+            const bool clear = i >= clearPhase && i % 2 == 0;
+            if (clear) {
+                const auto red = static_cast<uint8_t>(seed + i * 17);
+                const auto green = static_cast<uint8_t>(seed * 3 + i * 5);
+                const auto blue = static_cast<uint8_t>(seed ^ i);
+                MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
+                pass.renderTargetWidth = 128;
+                pass.renderTargetHeight = 128;
+                pass.renderTargetArrayLength = 1;
+                pass.defaultRasterSampleCount = 1;
+                auto *color = pass.colorAttachments[0];
+                color.texture = tex;
+                color.loadAction = MTLLoadActionClear;
+                color.storeAction = MTLStoreActionStore;
+                color.clearColor = MTLClearColorMake(red / 255.0, green / 255.0, blue / 255.0, 1);
+                id<MTLRenderCommandEncoder> render = [cmd renderCommandEncoderWithDescriptor:pass];
+                require(render != nil, "创建颜色附件渲染通道");
+                [render endEncoding];
+                for (size_t j = 0; j < capacity; j += 4) {
+                    expected[j] = blue;
+                    expected[j + 1] = green;
+                    expected[j + 2] = red;
+                    expected[j + 3] = 255;
+                }
+                ++clears;
+            }
+            id<MTLBlitCommandEncoder> blit = [cmd blitCommandEncoder];
+            require(blit != nil, "纹理拷贝编码器");
+            if (r.width) {
+                [blit copyFromBuffer:src
+                           sourceOffset:0
+                      sourceBytesPerRow:stride
+                    sourceBytesPerImage:stride * r.height
+                             sourceSize:MTLSizeMake(r.width, r.height, 1)
+                              toTexture:tex
+                       destinationSlice:0
+                       destinationLevel:0
+                      destinationOrigin:MTLOriginMake(r.x, r.y, 0)];
+                uploaded += stride * r.height;
+            } else if (!clear)
+                ++unchanged;
+            [blit copyFromTexture:tex
+                             sourceSlice:0
+                             sourceLevel:0
+                            sourceOrigin:MTLOriginMake(0, 0, 0)
+                              sourceSize:MTLSizeMake(128, 128, 1)
+                                toBuffer:dst
+                       destinationOffset:0
+                  destinationBytesPerRow:512
+                destinationBytesPerImage:capacity];
+            [blit endEncoding];
+            const unsigned index = 2 * rounds + i;
+            track(cmd, &counts, index, dst.contents, expected.data());
+            [cmd commit];
+            require(dispatch_semaphore_wait(counts.pairReady,
+                                            dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) == 0,
+                    "纹理回调超时");
+            [cmd waitUntilCompleted];
+            require(!counts.errors && counts.completed == index + 1 && counts.scheduled == index + 1,
+                    "纹理回读或回调错误");
+            checkSurface(surface, dst.contents, expected.data(), sha);
+            ++surfaceReads;
+        }
+    CFRelease(surface);
+    unsigned char hash[CC_SHA256_DIGEST_LENGTH]{};
+    require(CC_SHA256_Final(hash, &sha) == 1, "IOSurface 摘要计算");
+    char hex[2 * CC_SHA256_DIGEST_LENGTH + 1] = {};
+    for (size_t j = 0; j < sizeof(hash); ++j)
+        std::snprintf(hex + 2 * j, 3, "%02x", hash[j]);
+    std::fprintf(stderr, "METAL_IOSURFACE sha256=%s\n", hex);
+    std::fprintf(stderr,
+                 "METAL_TEXTURE frames=%u unchanged=%u upload=%u checked=%zu surface_reads=%u clears=%u\n",
+                 textureFrames, unchanged, uploaded, capacity * textureFrames, surfaceReads, clears);
+}
+
+void exercise(id<MTLCommandQueue> queue, id<MTLBuffer> src, id<MTLBuffer> dst,
+              RgfxSerializer &serializer, uint8_t seed) {
     require(queue && src && dst && src.contents && dst.contents, "Metal 对象创建");
     require(dst.length == capacity && src.length == capacity, "资源大小");
     std::array<uint8_t, capacity> expected;
@@ -175,9 +349,10 @@ void exercise(id<MTLCommandQueue> queue, id<MTLBuffer> src, id<MTLBuffer> dst, u
                     "回调顺序或状态");
             require(std::memcmp(expected.data(), dst.contents, capacity) == 0, "共享缓冲区数据不一致");
         }
+    exerciseTexture(queue, src, dst, serializer, seed, counts);
     std::fprintf(stderr, "METAL_QUEUE rounds=%u scheduled=%u completed=%u checked=%zu gpu_ns=%llu\n",
-                 rounds, counts.scheduled.load(), counts.completed.load(), rounds * capacity,
-                 counts.gpuNs.load());
+                 rounds, counts.scheduled.load(), counts.completed.load(),
+                 (rounds + textureFrames) * capacity, counts.gpuNs.load());
 }
 }
 
@@ -216,7 +391,7 @@ static void runQueue(Connection &connection, Notifications &notifications, uint8
                                                          device:nil
                                                      serializer:&serializer];
         };
-        exercise(queue, buffer(input), buffer(output), static_cast<uint8_t>(seed));
+        exercise(queue, buffer(input), buffer(output), serializer, static_cast<uint8_t>(seed));
         const auto raised = connection.request(1);
         while (completions.running())
             usleep(100);
@@ -226,7 +401,7 @@ static void runQueue(Connection &connection, Notifications &notifications, uint8
             close(notifications.fd);
     }
     require(serializer.postWaitingDestroys() && lifecycle.flushLater(), "资源释放");
-    require(connection.request(UINT32_MAX) == rounds * 2, "命令总数");
+    require(connection.request(UINT32_MAX) == rounds * 2 + textureFrames, "命令总数");
 }
 
 static bool runWindow(uint8_t *p, const char *mode) {

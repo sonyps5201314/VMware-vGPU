@@ -7,9 +7,49 @@ from prepare_tahoe import check
 
 ROUNDS = 192
 FRAME = 65536
+TEXTURE_FRAMES = 96
 
 
-def verify_reply(data, seed, rounds=ROUNDS):
+def clears(index):
+    return index >= 80 and index % 2 == 0
+
+
+def rect(index):
+    if clears(index):
+        return (0, 0, 0, 0)
+    if index < 80 and index % 29 == 0:
+        return (0, 0, 128, 128)
+    if index < 80 and index % 5 == 0:
+        return (0, 0, 0, 0)
+    fixed = {1: (127, 127, 1, 1), 2: (0, 17, 128, 1), 3: (22, 0, 1, 128)}
+    if index in fixed:
+        return fixed[index]
+    w, h = 1 + index * 5 % 63, 1 + index * 11 % 37
+    return index * 31 % (129 - w), index * 53 % (129 - h), w, h
+
+
+def paint(image, seed, index):
+    if clears(index):
+        image[:] = bytes(
+            (seed ^ index, (3 * seed + 5 * index) % 256, (seed + 17 * index) % 256, 255)
+        ) * (128 * 128)
+        return 0
+    x, y, w, h = rect(index)
+    for row in range(y, y + h):
+        for col in range(x, x + w):
+            at = 4 * (row * 128 + col)
+            image[at : at + 4] = bytes(
+                (
+                    (seed + col * 3 + index * 17) % 256,
+                    (row * 5 + index * 31) % 256,
+                    ((col ^ row ^ seed) + index * 7) % 256,
+                    255 - (row + col + index) % 64,
+                )
+            )
+    return ((w * 4 + 255) // 256) * 256 * h
+
+
+def verify_reply(data, seed, rounds=ROUNDS, textures=0):
     pos = 0
     total = 0
     previous = 0
@@ -52,11 +92,25 @@ def verify_reply(data, seed, rounds=ROUNDS):
         check(copy == source[at : at + n], f"第 {i + 1} 轮局部复制数据不符")
         pixels.update(fill)
         pixels.update(copy)
+    texture_bytes = hashlib.sha256()
+    if textures:
+        check(take(1) == b"\x01", "纹理创建未确认")
+        image = bytearray(FRAME)
+        for i in range(textures):
+            if paint(image, seed, i):
+                check(take(1) == b"\x03", "纹理上传未确认")
+            completion(2 * rounds + i + 1)
+            frame = take(FRAME)
+            check(frame == image, f"纹理第 {i + 1} 帧的 BGRA 或保留区域不匹配")
+            pixels.update(frame)
+            texture_bytes.update(frame)
+        check(take(1) == b"\x02", "纹理未释放")
     check(
         take(10) == b"\x02" * 10 and take(9) == b"RGFXPASS\n" and pos == len(data),
         "资源释放、结束回执或总长度错误",
     )
     return {
+        "texture_sha256": texture_bytes.hexdigest() if textures else None,
         "readback_sha256": pixels.hexdigest(),
         "events_without_times_sha256": events.hexdigest(),
         "gpu_ns": total,
@@ -70,6 +124,7 @@ def compare(reference, candidate):
         "guest_to_host_sha256",
         "host_to_guest",
         "readback_sha256",
+        "texture_sha256",
         "events_without_times_sha256",
     ):
         check(reference[field] == candidate[field], f"两条传输路径的 {field} 不一致")

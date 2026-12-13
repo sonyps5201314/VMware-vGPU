@@ -185,6 +185,7 @@ impl Native {
         let mut pool = Pool::default();
         let mut objects = metal_wire::Table::default();
         let mut fences = 0;
+        let mut textures = 0;
         let mut gpu_ns = 0;
         let mut ring = self.setup_queue(0)?;
         out.write_all(&[seed])?;
@@ -207,6 +208,20 @@ impl Native {
                     let (id, offset, fresh) = pool.allocate(u64::from(size))?;
                     self.register_buffer(id, offset, fresh)?;
                     out.write_all(&id.to_le_bytes())?;
+                }
+                (1, 104) if metal => {
+                    objects.create_texture(&data)?;
+                    if textures == 0 {
+                        let claim = RgfxResourceIdChunk {
+                            context: 2,
+                            chunk: 0,
+                            ..Default::default()
+                        };
+                        self.control_post(RGFX_CMD_RESOURCE_ID_CHUNK, &claim.as_bytes()[16..])?;
+                    }
+                    self.control_post(RGFX_CMD_TEXTURE_CREATE, &data[16..])?;
+                    textures += 1;
+                    out.write_all(&[1])?;
                 }
                 (1, 24 | 56) if metal => {
                     if let Some(b) = objects.create(&data)? {
@@ -259,7 +274,7 @@ impl Native {
                     validate_blit(&pool, ring.seq + 1, &data)?;
                     self.submit_blit(&mut ring, &data, out, None)?;
                 }
-                (5, 112 | 120 | 128 | 136) if metal => {
+                (5, 112 | 120 | 128 | 136 | 184 | 200 | 296 | 312 | 504) if metal => {
                     let (id, src, dst) = objects.blit(ring.seq + 1, &data)?;
                     for span in src.iter().chain([&dst]) {
                         if !matches!(span.base, metal_wire::INPUT | metal_wire::OUTPUT) {
@@ -277,8 +292,8 @@ impl Native {
                 (6, 0) if pool.slots.iter().all(Option::is_none) && objects.empty() => {
                     if metal {
                         eprintln!(
-                            "RGFX07 buffers={} fences={fences} submits={} upload={uploaded} readback={downloaded} gpu_ns={gpu_ns}",
-                            pool.serial, ring.seq
+                            "RGFX07 buffers={} fences={fences} submits={} upload={uploaded} readback={downloaded} gpu_ns={gpu_ns} textures={textures} clears={}",
+                            pool.serial, ring.seq, objects.clears
                         );
                     } else {
                         eprintln!(
