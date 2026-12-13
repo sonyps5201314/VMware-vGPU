@@ -1,0 +1,33 @@
+{
+  "observed_at": "2026-12-13T19:34:19.241364+08:00",
+  "observation": {
+    "boot": "1CFA9E7E-F650-4417-A3F2-6BD0CF383C47",
+    "disk": "233243CB-BD7F-361C-8591-D74F189482E5",
+    "package": {
+      "version": "1.0.0",
+      "uuid": "233243CB-BD7F-361C-8591-D74F189482E5",
+      "sha256": {
+        "Contents/Info.plist": "a2b48d98b7fd129323f49b0871c7d24f11fa4979feb8c304c70f1a915ad7ad99",
+        "Contents/MacOS/JKVgpuAccelerator": "2a2ed89821baa3bd79b63b7fc3c3989848758291b0af328d12d09ad8bccb3a03"
+      }
+    },
+    "aux": null,
+    "loaded": null
+  },
+  "state": "awaiting_approval",
+  "target": {
+    "version": "1.0.0",
+    "uuid": "233243CB-BD7F-361C-8591-D74F189482E5",
+    "sha256": {
+      "Contents/Info.plist": "a2b48d98b7fd129323f49b0871c7d24f11fa4979feb8c304c70f1a915ad7ad99",
+      "Contents/MacOS/JKVgpuAccelerator": "2a2ed89821baa3bd79b63b7fc3c3989848758291b0af328d12d09ad8bccb3a03"
+    }
+  },
+  "request": {
+    "boot": "99678B9A-1F2B-44EE-B1A0-6FD5823AF342",
+    "target": "233243CB-BD7F-361C-8591-D74F189482E5",
+    "state": "awaiting_approval",
+    "code": 27,
+    "detail": "Extension with identifiers local.jk.JKVgpuAccelerator not approved to load. Please approve using System Settings.\n"
+  }
+}

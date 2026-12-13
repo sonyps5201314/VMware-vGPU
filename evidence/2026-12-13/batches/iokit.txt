@@ -1,0 +1,22 @@
+METAL_CAPS version=3 info=3 name_bytes=34 formats=151 families=21 features=3864250907893397508
+METAL_PROFILE sha256=c3c356d4fce44889a8f6fda8a566f111f47df99fd5c9e6005ec9628f91f1a329
+METAL_DEVICE id=3223371144025329175 threads_x=1024 threads_y=1024 threads_z=64 max_buffer=65536 unified=0 mac2=1 sample1=1
+METAL_NAME NVIDIA GeForce RTX 4060 Laptop GPU
+METAL_PIPELINE library_bytes=7094 object=2199023255950 resource=0 threads=0
+METAL_PRESENT frame=96 x=180 y=510 size=256 surface=37
+METAL_PRESENT frame=117 x=180 y=510 size=256 surface=37
+METAL_PRESENT frame=138 x=180 y=510 size=256 surface=37
+METAL_PRESENT frame=159 x=180 y=510 size=256 surface=37
+METAL_IOSURFACE sha256=ebb32d84c968a26f184d5cd018a953a5c4a59d705cffaf785dc976b14017d435
+METAL_TEXTURE frames=160 unchanged=15 upload=528896 checked=10485760 surface_reads=160 clears=72
+METAL_BUFFERS peak=8 reused=6144 copied=8192
+METAL_IMAGES peak=4 replaced=1 writes=5 reads=12
+METAL_RESOURCES commands=15 checked=225280
+METAL_ASYNC bursts=48 lanes=8 upload=482168 checked=961260 elapsed_us=191362
+METAL_QUEUE rounds=192 scheduled=943 completed=943 checked=24255212 gpu_ns=9353664
+METAL_IRQ received=648
+METAL_SERVICE commands=943 created=27 released=27 upload=1433592 readback=24525164 bells=943 interrupts=648 submit_bytes=197800 complete_bytes=45296 gpu_ns=9353664
+METAL_BATCH groups=52 commands=379 peak=8
+METAL_WINDOW mode=iokit bytes=393216
+IOKit ABI=1 bytes=393216
+RGFXPASS
