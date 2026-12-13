@@ -1,0 +1,149 @@
+{
+  "vm": "VMware-vGPU-Tahoe26",
+  "release": "https://github.com/trycua/cua/releases/tag/cua-driver-rs-v0.73.7",
+  "installed": {
+    "guest": {
+      "ProductName": "macOS",
+      "ProductVersion": "26.7.3",
+      "BuildVersion": "25G342",
+      "arch": "x86_64"
+    },
+    "boot": "E6EA9301-498F-4CEC-A4B6-DF651120BC70",
+    "app": "/Applications/CuaDriver.app",
+    "signature": [
+      "Identifier=com.trycua.driver",
+      "Format=app bundle with Mach-O universal (x86_64 arm64)",
+      "Authority=Developer ID Application: Cua AI, Inc. (YCK386LBJ7)",
+      "Authority=Developer ID Certification Authority",
+      "Authority=Apple Root CA",
+      "TeamIdentifier=YCK386LBJ7"
+    ],
+    "release_sha256": "fddbfc2f633e6d9309bc75ef7fd4211368f4ca732cf0dcaccd5c4d5e49b0551c",
+    "binary_sha256": "95adb77a094b5bf58ef9b544945b91629b2b5b62809ae90266f1023659669b56",
+    "version": "cua-driver 0.73.7"
+  },
+  "permissions": {
+    "accessibility": true,
+    "screen_recording": true,
+    "daemon_running": true,
+    "direct_capture_verification": {
+      "bundle_id": "com.trycua.driver",
+      "source": "permissions_grant",
+      "verified_at": "2026-12-13T15:55:47Z"
+    }
+  },
+  "permission_actions": [
+    {
+      "host": "VMware-vGPU-Tahoe26",
+      "at": "2026-12-13T23:53:51+08:00",
+      "action": "CuaDriver — 确认辅助功能"
+    },
+    {
+      "host": "VMware-vGPU-Tahoe26",
+      "at": "2026-12-13T23:54:56+08:00",
+      "action": "CuaDriver — 将向导的应用图标拖到屏幕录制列表",
+      "mode": "foreground"
+    },
+    {
+      "host": "VMware-vGPU-Tahoe26",
+      "at": "2026-12-13T23:55:05+08:00",
+      "action": "CuaDriver — 屏幕与系统录音，退出并重新打开"
+    },
+    {
+      "host": "VMware-vGPU-Tahoe26",
+      "at": "2026-12-13T23:56:18+08:00",
+      "action": "CuaDriver — 直接屏幕捕获确认"
+    }
+  ],
+  "health": {
+    "version": {
+      "name": "cua-driver",
+      "version": "0.73.7"
+    },
+    "checks": {
+      "binary_version": "pass",
+      "platform_supported": "pass",
+      "session_active": "pass",
+      "bundle_identity": "pass",
+      "tcc_accessibility": "pass",
+      "tcc_screen_recording": "pass",
+      "ax_capability": "pass",
+      "screen_capture_capability": "skip",
+      "windowserver_connection": "pass"
+    },
+    "overall": "ok"
+  },
+  "console_checks": [
+    {
+      "route": "mcp",
+      "app": "计算器",
+      "steps": 4,
+      "include_screenshot": false,
+      "observed": [
+        "+ AXStaticText = \"6×7\"",
+        "~ AXStaticText = \"42\""
+      ]
+    },
+    {
+      "route": "cli",
+      "app": "计算器",
+      "steps": 4,
+      "include_screenshot": false,
+      "observed": [
+        "+ AXStaticText = \"7×8\"",
+        "~ AXStaticText = \"56\""
+      ]
+    }
+  ],
+  "timing": {
+    "app": "com.apple.calculator",
+    "protocol": {
+      "name": "cua-driver",
+      "version": "0.73.7"
+    },
+    "mcp_init_ms": 50.1,
+    "images": 0,
+    "reads": {
+      "cli": {
+        "full_tree_chars": 2379,
+        "targeted_tree_chars": 228,
+        "unchanged_diff_chars": 117,
+        "milliseconds": [
+          65.1,
+          72.3,
+          69.8,
+          65.2,
+          64.2
+        ],
+        "diff_modes": [
+          "no_change",
+          "no_change",
+          "no_change",
+          "no_change",
+          "no_change"
+        ],
+        "median_ms": 65.2
+      },
+      "mcp": {
+        "full_tree_chars": 2379,
+        "targeted_tree_chars": 228,
+        "unchanged_diff_chars": 117,
+        "milliseconds": [
+          34.1,
+          31.3,
+          35.1,
+          31.2,
+          34.0
+        ],
+        "diff_modes": [
+          "no_change",
+          "no_change",
+          "no_change",
+          "no_change",
+          "no_change"
+        ],
+        "median_ms": 34.0
+      }
+    }
+  }
+}
