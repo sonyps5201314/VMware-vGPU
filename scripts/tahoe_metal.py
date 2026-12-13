@@ -57,6 +57,7 @@ WRAPPERS = (
 MAPPING = ROOT / "guest-macos/kernel/JKVgpuBridge"
 ACCEL_HEADER = MAPPING.parent / "JKVgpuAccelerator/Accelerator.h"
 METAL_HEADER = MAPPING.parent / "JKVgpuMetal/MetalNode.h"
+CATALOG_HEADER = MAPPING.parent / "JKVgpuCatalog/Catalog.h"
 MAPPED_HEADERS = ("Window.h", "MappedWindow.h")
 HEADERS = (
     "UserClientABI",
@@ -97,6 +98,7 @@ def archive(path):
             tar.add(MAPPING / name, "guest/bundle/" + name, recursive=False)
         tar.add(ACCEL_HEADER, "guest/bundle/Accelerator.h", recursive=False)
         tar.add(METAL_HEADER, "guest/bundle/MetalNode.h", recursive=False)
+        tar.add(CATALOG_HEADER, "guest/bundle/Catalog.h", recursive=False)
         check(all(m.isfile() or m.isdir() for m in tar.getmembers()), "构建包中出现意外文件类型")
 
 

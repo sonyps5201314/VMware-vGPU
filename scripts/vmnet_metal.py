@@ -91,6 +91,8 @@ def package(
     stop_after_copies=False,
     hold_after_copies=False,
     long_copies=False,
+    publication=0,
+    check_limits=False,
 ):
     from tahoe_ssh import command
 
@@ -128,6 +130,12 @@ def package(
         sftp.mkdir(app + part, 0o700)
     if provider:
         info["TestSeed"] = seed
+    if check_limits:
+        check(provider and native_base, "设备限制初始化需要 Apple 设备基类")
+        info["TestLimits"] = True
+    if publication:
+        check(provider and publication in (0x4A4B1000, 0x4A4B1001), "未知的临时发布模式")
+        info["TestPublication"] = publication
     if stop_after_copies:
         check(provider and offscreen, "中途退出只用于离屏并发测试")
         info["TestStopAfterCopies"] = True

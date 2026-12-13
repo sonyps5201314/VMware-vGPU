@@ -17,8 +17,11 @@
 #include "MappedWindow.h"
 #include "Accelerator.h"
 #include "MetalNode.h"
+#include "Catalog.h"
 #if JK_IOGPU_BASE
 #import "RgfxMetalPrivate.h"
+#include "RgfxFeatureProfile.hpp"
+#include <objc/runtime.h>
 #endif
 #include "WindowTransport.hpp"
 #include "VMnet.hpp"
@@ -177,6 +180,7 @@ struct alignas(64) PrivateRings {
 
 struct Discovery {
     io_service_t port = IO_OBJECT_NULL;
+    uint64_t endpoint = 0;
     bool pooled = false;
     Profile profile{};
     RgfxCaps caps;
@@ -192,6 +196,7 @@ struct Discovery {
             !caps.load(profile.info) || IOObjectRetain(service) != KERN_SUCCESS)
             return false;
         port = service;
+        endpoint = entry;
         return true;
     }
 };
@@ -283,7 +288,8 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
     if (_remote || !window)
         return NO;
     auto session = std::make_unique<RemoteSession>();
-    if (!session->start(window, address, host, _entryID, _discovery.get()) ||
+    if (!session->start(window, address, host, _discovery ? _discovery->endpoint : _entryID,
+                        _discovery.get()) ||
         ![self bindContext:session->context.get()])
         return NO;
     _remote = std::move(session);
@@ -378,8 +384,10 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
 - (instancetype)initAccelerator:(mach_port_t)port deferred:(BOOL)deferred {
     if (!port || !IOObjectConformsTo(port, "IOAccelerator"))
         return nil;
+    const bool published = IOObjectConformsTo(port, JK_PUBLISHED);
 #if JK_IOGPU_BASE
-    if (!IOObjectConformsTo(port, JK_METAL_SERVICE) && !IOObjectConformsTo(port, JK_ACCELERATOR))
+    if (published ? !deferred :
+        (!IOObjectConformsTo(port, JK_METAL_SERVICE) && !IOObjectConformsTo(port, JK_ACCELERATOR)))
         return nil;
 #else
     if (!IOObjectConformsTo(port, JK_ACCELERATOR))
@@ -389,7 +397,7 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
     if (IORegistryEntryGetParentEntry(port, kIOServicePlane, &parent) != KERN_SUCCESS)
         return nil;
     uint64_t parentID = 0, entryID = 0;
-    const bool valid = IOObjectConformsTo(parent, JK_SERVICE) &&
+    const bool valid = IOObjectConformsTo(parent, published ? JK_METAL_SERVICE : JK_SERVICE) &&
                        IORegistryEntryGetRegistryEntryID(parent, &parentID) == KERN_SUCCESS &&
                        IORegistryEntryGetRegistryEntryID(port, &entryID) == KERN_SUCCESS;
     IOObjectRelease(parent);
@@ -405,10 +413,12 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
         return nil;
     _entryID = entryID;
     if (deferred) {
-        if (!IOObjectConformsTo(port, JK_METAL_SERVICE))
+        if (!published && !IOObjectConformsTo(port, JK_METAL_SERVICE))
             return nil;
         _discovery = std::make_unique<Discovery>();
-        if (!_discovery->inspect(port, entryID))
+        // 对外保留系统发布的编号，通信使用其父节点的长期端点。
+        if (!_discovery->inspect(port, published ? parentID : entryID) ||
+            (published && !_discovery->pooled))
             return nil;
         _caps = &_discovery->caps;
         _name = [NSString stringWithUTF8String:_caps->name()];
@@ -447,6 +457,17 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
 
 - (NSString *)name { return _name; }
 #if JK_IOGPU_BASE
+- (NSUInteger)featureProfile {
+    static const auto value = rgfx_profile::forGuest(objc_getClass("MTLArchitecture") != Nil);
+    std::fprintf(stderr, "METAL_FEATURE_PROFILE value=%llu\n", static_cast<unsigned long long>(value));
+    return value;
+}
+
+- (void)doesNotRecognizeSelector:(SEL)selector {
+    std::fprintf(stderr, "METAL_MISSING %s\n", sel_getName(selector));
+    [super doesNotRecognizeSelector:selector];
+}
+
 // 基类在设备能力页可用前也可能查询限制。此时沿用上游为 x86 设备选用的初始化值。
 - (NSUInteger)maxVertexSamplers { return _caps ? _caps->limit(kRgfxLimitMaxVertexSamplers) : 16; }
 - (NSUInteger)maxFragmentTextures { return _caps ? _caps->limit(kRgfxLimitMaxFragmentTextures) : 128; }
@@ -519,8 +540,10 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
             if (IORegistryEntryGetParentEntry(_discovery->port, kIOServicePlane, &parent) != KERN_SUCCESS)
                 return nil;
             uint64_t parentID = 0;
-            const bool valid = IOObjectConformsTo(parent, JK_SERVICE) &&
-                IORegistryEntryGetRegistryEntryID(parent, &parentID) == KERN_SUCCESS;
+            const bool published = _entryID != _discovery->endpoint;
+            const bool valid = IOObjectConformsTo(parent, published ? JK_METAL_SERVICE : JK_SERVICE) &&
+                IORegistryEntryGetRegistryEntryID(parent, &parentID) == KERN_SUCCESS &&
+                (!published || parentID == _discovery->endpoint);
             IOObjectRelease(parent);
             if (!valid)
                 return nil;

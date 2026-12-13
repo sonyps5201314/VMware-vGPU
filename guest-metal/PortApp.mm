@@ -2,6 +2,7 @@
 #import <IOKit/IOKitLib.h>
 #include "Accelerator.h"
 #include "MetalNode.h"
+#include "Catalog.h"
 #include "Window.h"
 #include <cstdio>
 #include <chrono>
@@ -39,6 +40,56 @@ static io_service_t acceleratorPort(bool metal) {
     return found;
 }
 
+static io_service_t publishedPort(unsigned mode) {
+    io_iterator_t iter = IO_OBJECT_NULL;
+    if (mode == JK_ATTACH_ONLY) {
+        auto parent = acceleratorPort(true);
+        if (!parent)
+            return IO_OBJECT_NULL;
+        const auto rc = IORegistryEntryGetChildIterator(parent, kIOServicePlane, &iter);
+        IOObjectRelease(parent);
+        if (rc != KERN_SUCCESS)
+            return IO_OBJECT_NULL;
+    } else if (IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOAccelerator"),
+                                             &iter) != KERN_SUCCESS) {
+        return IO_OBJECT_NULL;
+    }
+    io_service_t result = IO_OBJECT_NULL;
+    while (auto child = IOIteratorNext(iter)) {
+        if (IOObjectConformsTo(child, JK_PUBLISHED)) {
+            if (result) {
+                IOObjectRelease(result);
+                IOObjectRelease(child);
+                result = IO_OBJECT_NULL;
+                break;
+            }
+            result = child;
+        } else {
+            IOObjectRelease(child);
+        }
+    }
+    IOObjectRelease(iter);
+    return result;
+}
+
+static bool checkDeviceLimits(id device) {
+    SEL name = NSSelectorFromString(@"initLimits");
+    NSMethodSignature *signature = [device methodSignatureForSelector:name];
+    if (!signature || signature.numberOfArguments != 2 || std::strcmp(signature.methodReturnType, "v"))
+        return false;
+    std::fprintf(stderr, "METAL_LIMITS_BEGIN result=%s\n", signature.methodReturnType);
+    @try {
+        NSInvocation *call = [NSInvocation invocationWithMethodSignature:signature];
+        call.selector = name;
+        [call invokeWithTarget:device];
+    } @catch (NSException *exception) {
+        std::fprintf(stderr, "METAL_LIMITS_ERROR %s\n", exception.reason.UTF8String);
+        return false;
+    }
+    std::fprintf(stderr, "METAL_LIMITS_OK\n");
+    return true;
+}
+
 int main(int argc, char **argv) {
     alarm(90);
     @autoreleasepool {
@@ -74,7 +125,8 @@ int main(int argc, char **argv) {
         __weak id<MTLDevice> released = nil;
         uint64_t commands = 0;
         @autoreleasepool {
-            io_service_t port = acceleratorPort(metal);
+            unsigned mode = [[app objectForInfoDictionaryKey:@"TestPublication"] unsignedIntValue];
+            io_service_t port = mode ? publishedPort(mode) : acceleratorPort(metal);
             uint64_t entry = 0;
             if (!port || IORegistryEntryGetRegistryEntryID(port, &entry) != KERN_SUCCESS || !entry)
                 return 5;
@@ -95,6 +147,8 @@ int main(int argc, char **argv) {
             if (!device || !device.name.length || device.registryID != entry)
                 return 6;
             std::fprintf(stderr, "METAL_PORT entry=%llu api=%llu\n", entry, device.registryID);
+            if ([[app objectForInfoDictionaryKey:@"TestLimits"] boolValue] && !checkDeviceLimits(device))
+                return 12;
             if (inspect) {
                 auto threads = device.maxThreadsPerThreadgroup;
                 NSString *name = device.name;

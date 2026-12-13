@@ -18,7 +18,7 @@ build/metal-queue: build/workload.o QueueMain.mm Workload.h JKMetalSession.h
 		-framework Metal -framework Foundation -framework IOSurface -framework AppKit \
 		-framework QuartzCore -o $@
 
-build/port-app: build/workload.o PortApp.mm Workload.h Accelerator.h MetalNode.h Window.h
+build/port-app: build/workload.o PortApp.mm Workload.h Accelerator.h MetalNode.h Catalog.h Window.h
 	$(CXX) -arch $(ARCH) $(CXXFLAGS) $(OBJCXXFLAGS) PortApp.mm build/workload.o \
 		-framework Metal -framework Foundation -framework IOSurface -framework AppKit \
 		-framework QuartzCore -framework IOKit -o $@
@@ -28,7 +28,7 @@ build/gpu-provider: Provider.cpp ProviderLink.hpp Multiplex.hpp Profile.hpp Meta
 	$(CXX) -arch $(ARCH) $(filter-out -mmacosx-version-min=%,$(CXXFLAGS)) \
 		-mmacosx-version-min=13.0 Provider.cpp -framework IOKit -framework CoreFoundation -o $@
 
-DEVICE_INPUTS = $(CORE_OBJ_ARCH) $(WRAP_OBJ_ARCH) Device.mm JKMetalSession.h VMnet.hpp Profile.hpp ProviderLink.hpp \
+DEVICE_INPUTS = $(CORE_OBJ_ARCH) $(WRAP_OBJ_ARCH) Device.mm Catalog.h JKMetalSession.h VMnet.hpp Profile.hpp ProviderLink.hpp \
 		WindowTransport.hpp WindowResources.hpp Window.h Accelerator.h MetalNode.h MappedWindow.h build/Paint.inc
 
 build/JKWindow.bundle/Contents/MacOS/JKWindow: $(DEVICE_INPUTS) JKWindow.plist

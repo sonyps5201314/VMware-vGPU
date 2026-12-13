@@ -1,0 +1,474 @@
+"""单独测量临时加速器的附加、系统匹配、Metal 枚举和窗口回收。"""
+
+import argparse
+import getpass
+import json
+import plistlib
+import re
+import shlex
+import subprocess
+import time
+from contextlib import contextmanager
+from datetime import datetime
+
+from client_test import HOST
+from prepare_tahoe import CACHE, ROOT, check, digest
+from tahoe_driver import Guest, driver_config, staging, write
+from tahoe_metal import (
+    CATALOG_HEADER,
+    REV,
+    WRAPPERS,
+    build,
+    counters,
+    validate,
+)
+from tahoe_multiplex import fields, owners
+from tahoe_probe import preflight
+from tahoe_provider import app_run
+from tahoe_ssh import command, guest_info, session
+from vmnet_metal import package, select_peer
+
+MODES = {"attach": 0x4A4B1000, "iokit": 0x4A4B1001}
+PUBLIC = "JKVgpuPublished"
+
+
+def build_probes(g, s, base, folder):
+    src = ROOT / "guest-metal"
+    for path in (src / "CatalogControl.c", CATALOG_HEADER, src / "Discovery.m"):
+        name = base + "/" + path.name
+        s.put(str(path), name)
+        check(
+            g.read("/usr/bin/shasum", "-a", "256", name).split()[0] == digest(path),
+            "控制或枚举源码传输失败",
+        )
+    result = {}
+    for source, output, extra in [
+        ("CatalogControl.c", "catalog-control", []),
+        (
+            "Discovery.m",
+            "metal-discovery",
+            [
+                "-fobjc-arc",
+                "-framework",
+                "Foundation",
+                "-framework",
+                "Metal",
+                "-framework",
+                "CoreGraphics",
+            ],
+        ),
+    ]:
+        exe = base + "/" + output
+        g.read(
+            "/usr/bin/xcrun",
+            "clang",
+            "-arch",
+            "x86_64",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-Wno-deprecated-declarations",
+            base + "/" + source,
+            "-framework",
+            "IOKit",
+            *extra,
+            "-o",
+            exe,
+        )
+        s.get(exe, str(folder / output))
+        result[output] = digest(folder / output)
+        check(
+            result[output] == g.read("/usr/bin/shasum", "-a", "256", exe).split()[0],
+            "控制程序摘要不同",
+        )
+    symbols = g.read("/usr/bin/xcrun", "nm", "-u", base + "/metal-discovery")
+    check(
+        all(
+            name in symbols
+            for name in (
+                "_MTLCopyAllDevices",
+                "_MTLCreateSystemDefaultDevice",
+                "_MTLCopyAllDevicesWithObserver",
+                "_CGDirectDisplayCopyCurrentMetalDevice",
+            )
+        )
+        and not any(x in symbols for x in ("_IOServiceOpen", "_dlopen", "_dlsym", "_socket")),
+        "枚举对照程序应独立于自研插件和传输",
+    )
+    return result
+
+
+def exposed(g):
+    data = command(g.ssh, ["/usr/sbin/ioreg", "-a", "-r", "-c", PUBLIC, "-d", "1"])
+    rows = plistlib.loads(data) if data.strip() else []
+    return [
+        {
+            k: row.get(k)
+            for k in (
+                "IOObjectClass",
+                "IORegistryEntryID",
+                "IOProviderClass",
+                "JKPublicationMode",
+                "IOMatchCategory",
+                "MetalPluginName",
+                "MetalPluginClassName",
+                "JKWindowABI",
+                "JKWindowSize",
+            )
+        }
+        for row in rows
+    ]
+
+
+def wait_node(g, mode):
+    limit = time.monotonic() + 6
+    while True:
+        present = exposed(g)
+        if not present and not mode:
+            return None
+        if present and mode:
+            check(len(present) == 1 and present[0]["IOObjectClass"] == PUBLIC, "临时设备不唯一")
+            item = present[0]
+            check(
+                item["JKPublicationMode"] == MODES[mode]
+                and item["IOProviderClass"] == "JKVgpuMetal"
+                and item["JKWindowABI"] == 1
+                and item["JKWindowSize"] == 393216
+                and item["IOMatchCategory"] == "IOAccelerator",
+                "临时设备属性错误",
+            )
+            keys = (item["MetalPluginName"], item["MetalPluginClassName"])
+            check(keys == (None, None), "系统插件配置不符合模式")
+            return item
+        check(time.monotonic() < limit, "临时节点未出现或未回收")
+        time.sleep(0.1)
+
+
+@contextmanager
+def publication(g, base, mode, state):
+    check(not exposed(g), "已有其他进程持有临时节点")
+    args = ["/usr/bin/sudo", "-k", "-S", "-p", "", base + "/catalog-control", mode]
+    src, out, err = g.ssh.exec_command(shlex.join(args), timeout=18)
+    try:
+        src.write(g.login + "\n")
+        src.flush()
+        first = out.readline().strip()
+        if not first:
+            raise RuntimeError("控制连接未开启 " + err.read(384).decode(errors="replace"))
+        state["lease"] = fields(first.encode(), b"CATALOG_OPEN")
+        check(state["lease"]["mode"] == MODES[mode], "控制连接模式错误")
+        state["node"] = wait_node(g, mode)
+        print(mode, state["node"], flush=True)
+        yield state["node"]["IORegistryEntryID"]
+        src.write(b"Q\n")
+        src.flush()
+        check(
+            out.readline().strip() == "CATALOG_CLOSED status=0"
+            and out.channel.recv_exit_status() == 0,
+            "关闭临时设备失败",
+        )
+        wait_node(g, None)
+        state["withdrawn"] = True
+    finally:
+        src.close()
+        out.channel.close()
+
+
+@contextmanager
+def observer(g, base):
+    src, out, _err = g.ssh.exec_command(
+        shlex.join([base + "/metal-discovery", "--watch"]), timeout=15
+    )
+
+    def read():
+        line = out.readline()
+        check(line, "系统设备观察程序提前退出")
+        return json.loads(line)
+
+    def sample():
+        src.write(b"S")
+        src.flush()
+        return read()
+
+    try:
+        yield read(), sample
+        src.write(b"Q")
+        src.flush()
+        check(out.channel.recv_exit_status() == 0, "设备观察程序未正常关闭")
+    finally:
+        src.close()
+        out.channel.close()
+
+
+def aqua(g, s, base, label):
+    app = base + f"/{label}.app"
+    for d in [app, app + "/Contents", app + "/Contents/MacOS"]:
+        s.mkdir(d, 0o700)
+    info = {
+        "CFBundleIdentifier": "local.jk.Discovery",
+        "CFBundleExecutable": "metal-discovery",
+        "CFBundleName": "GPU Discovery",
+        "CFBundleVersion": "1",
+        "CFBundlePackageType": "APPL",
+        "LSUIElement": True,
+    }
+    with s.open(app + "/Contents/Info.plist", "wx") as stream:
+        stream.write(plistlib.dumps(info))
+    g.read("/bin/ln", base + "/metal-discovery", app + "/Contents/MacOS/metal-discovery")
+    log = base + "/" + label + ".json"
+    with s.open(log, "wx"):
+        pass
+    g.read("/usr/bin/open", "-W", "-g", "-n", "--stdout", log, app)
+    with s.open(log, "rb") as f:
+        result = json.loads(f.read(65536))
+    return result
+
+
+@contextmanager
+def backend(g, cfg, root, node, folder, state):
+    check(not owners(g.ssh), "已有窗口客户端")
+    args = [root + "/gpu-provider", cfg["peer"], cfg["host_ip"], "2", "--live"]
+    src, out, err = g.ssh.exec_command(shlex.join(args), timeout=55)
+    proc = None
+    with (folder / "host.log").open("xb") as diag, (folder / "provider.log").open("xb") as log:
+        try:
+            hello = err.readline().encode()
+            log.write(hello)
+            peer = select_peer(hello.strip(), cfg)
+            proc = subprocess.Popen(
+                [HOST, "36", "--vmnet-live", "2", cfg["host_ip"], peer],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=diag,
+            )
+            line = err.readline().encode()
+            log.write(line)
+            ready = fields(line, b"MUX_READY")
+            check(
+                ready["entry"] == node["entry"] and len(owners(g.ssh)) == 1, "后端窗口没有正确建立"
+            )
+            state.update(ready=ready, windows_pid=proc.pid)
+            yield
+            src.write(b"Q")
+            src.flush()
+            log.write(err.read())
+            check(
+                not out.read()
+                and out.channel.recv_exit_status() == 0
+                and proc.wait(timeout=15) == 0,
+                "退出服务失败",
+            )
+        finally:
+            src.close()
+            out.channel.close()
+            if proc and proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+    check(not owners(g.ssh), "服务退出后仍有驱动客户端")
+    state["host_sha256"] = digest(folder / "host.log")
+    state["provider_sha256"] = digest(folder / "provider.log")
+    state["stop"] = counters(folder / "provider.log", "LIVE_STOP")
+    check(state["stop"] == counters(folder / "host.log", "LIVE_STOP"), "结束计数不同")
+
+
+def check_drawing(folder, entry, parent):
+    client = folder / "client.log"
+    provider = folder / "provider.log"
+    proc = counters(client, "METAL_APP")
+    text = client.read_bytes()
+    check(
+        b"METAL_MISSING " not in text
+        and b"METAL_LIMITS_ERROR" not in text
+        and text.count(b"METAL_LIMITS_OK\n") == 1
+        and b"METAL_FEATURE_PROFILE value=10002\n" in text
+        and text.index(b"METAL_LIMITS_BEGIN ")
+        < text.index(b"METAL_LIMITS_OK\n")
+        < text.index(b"METAL_DEVICE ")
+        and text.count(b"METAL_WORK_DONE\n") == 1
+        and re.findall(rb"^METAL_(?:AUTOCLOSE|EXIT_CLOSE) commands=(\d+)$", text, re.MULTILINE)
+        == [b"1327"],
+        "设备限制或收尾校验未通过",
+    )
+    check(
+        counters(client, "METAL_PORT") == {"entry": entry, "api": entry}
+        and counters(client, "METAL_IOGPU") == {"entry": entry, "initialized": 1}
+        and counters(client, "METAL_POOLED") == {"entry": entry, "parent": parent}
+        and counters(client, "METAL_PROVIDER") == {"entry": parent},
+        "系统端口与后端不匹配",
+    )
+    begin = counters(provider, "MUX_ACTIVE")
+    end = counters(provider, "MUX_DONE")
+    check(begin["client"] == end["client"] == proc["pid"] and begin["seed"] == 36, "应用会话不一致")
+    raw = (folder / "host.log").read_bytes().splitlines()
+    trace = [l.split(b" ", 2)[2] for l in raw if l.startswith(b"MUX_TRACE slot=1 ")]
+    check(len(trace) == 5, "宿主计数缺失")
+    drawing = folder / "draw"
+    drawing.mkdir()
+    (drawing / "host.log").write_bytes(b"\n".join(trace) + b"\n")
+    (drawing / "client.log").write_bytes(client.read_bytes())
+    q = validate(drawing, "pooled")
+    baseline = json.loads((ROOT / "evidence/2026-12-13/multiplex/multiplex.json").read_bytes())[
+        "reference"
+    ]["transport"]
+    check(
+        f"METAL_IOSURFACE sha256={baseline['texture_sha256']}".encode() in client.read_bytes()
+        and any(
+            l.startswith(b"LIVE_STREAM token=1 ")
+            and baseline["batch"]["expanded_sha256"].encode() in l
+            for l in raw
+        )
+        and q["host"]["submits"] == 1327
+        and q["host"]["draws"] == 512
+        and q["metal_device"]["device"]["id"] == entry,
+        "图形输出或设备身份变化",
+    )
+    return {
+        "queue": q,
+        "start": begin,
+        "end": end,
+        "client_sha256": digest(client),
+        "init_limits": True,
+        "feature_profile": 10002,
+        "expanded_sha256": baseline["batch"]["expanded_sha256"],
+        "iosurface_sha256": baseline["texture_sha256"],
+    }
+
+
+def trial(g, s, cfg, root, binaries, base, folder, node, mode):
+    folder.mkdir()
+    state = {"mode": mode, "ws_before": g.read("/usr/bin/pgrep", "-x", "WindowServer")}
+    check(mode in MODES, "只验收附加或 IOKit 注册模式")
+    app = package(
+        g.ssh,
+        s,
+        root,
+        binaries,
+        provider=True,
+        native_base=True,
+        seed=36,
+        offscreen=True,
+        publication=MODES[mode],
+        check_limits=True,
+    )
+    with backend(g, cfg, root, node, folder, state), observer(g, base) as (before, sample):
+        state["before"] = before
+        with publication(g, base, mode, state) as entry:
+            time.sleep(0.4)
+            state["during"] = sample()
+            state["aqua"] = aqua(g, s, base, "aqua-" + mode)
+            print("桌面枚举", state["aqua"], flush=True)
+            write(folder / "progress.json", state)
+            app_run(g.ssh, s, app, 1, folder, lambda: None)
+        time.sleep(0.5)
+        state["after"] = sample()
+    state["ws_after"] = g.read("/usr/bin/pgrep", "-x", "WindowServer")
+    write(folder / "progress.json", state)
+    check(state["ws_before"] == state["ws_after"], "WindowServer 已重启")
+    check(
+        state["aqua"]["display_status"] == 0
+        and state["aqua"]["displays"]
+        and state["before"]["pid"] == state["after"]["pid"] != state["aqua"]["pid"],
+        "系统枚举需覆盖独立桌面应用和长期观察者",
+    )
+    for key in ("before", "during", "aqua", "after"):
+        snapshot = state[key]
+        found = [item for item in snapshot["accelerators"] if item["class"] == PUBLIC]
+        if mode != "attach" and key in ("during", "aqua"):
+            check(
+                len(found) == 1 and found[0]["id"] == entry and found[0]["parent"] == node["entry"],
+                "公开匹配没有找到正确的节点",
+            )
+        else:
+            check(not found, "不应有已发布节点")
+    history = [e["event"] for e in state["after"]["events"] if e["id"] == entry]
+    check(("match" in history) == (mode != "attach") and "terminated" in history, "设备通知不完整")
+    state["drawing"] = check_drawing(folder, entry, node["entry"])
+    write(folder / "passed.json", state)
+    return state
+
+
+def verify(g, s, cfg, folder, report):
+    name, bundle, _, target, _ = driver_config("catalog")
+    status = g.observe(s, name, bundle, target)
+    check(
+        status["loaded"] == status["aux"] == target["uuid"] and status["package"] == target,
+        "请先核对 JKVgpuCatalog 的安装与启动状态",
+    )
+    node = g.registry("JKVgpuMetal")
+    catalog = g.registry(name)
+    check(
+        node["parent"] == catalog["parent"] and not exposed(g) and not owners(g.ssh),
+        "控制器与已有设备状态不符",
+    )
+    report.update(driver=status, backend=node, catalog=catalog)
+    with staging(g.ssh, s) as base:
+        report["checker"] = build_probes(g, s, base, folder)
+        rc, _, err = g.execute([base + "/catalog-control", "attach"], allow_failure=True)
+        check(rc == 4 and "privileged=1" in err and not exposed(g), "非管理员控制连接未被拒绝")
+        report["unprivileged"] = err.strip()
+        rc, _, _ = g.execute([base + "/catalog-control", "metal"], allow_failure=True)
+        check(rc == 2 and not exposed(g), "验收工具不应暴露全局插件安装入口")
+        report["initial"] = aqua(g, s, base, "initial")
+        with staging(g.ssh, s) as build_root:
+            # 构建辅助函数只写入自己的目录，退出时由 staging 清理。
+            exe, binaries, plugin = build(g.ssh, s, build_root, folder)
+            report.update(
+                binaries=binaries, plugin=plugin, build_log_sha256=digest(folder / "make.log")
+            )
+            root = exe.rsplit("/", 1)[0]
+            for mode in MODES:
+                report[mode] = trial(g, s, cfg, root, binaries, base, folder / mode, node, mode)
+                check(
+                    not exposed(g) and not owners(g.ssh) and g.boot() == status["boot"],
+                    "临时设备未回收或系统启动会话发生变化",
+                )
+                write(folder / "progress.json", report)
+        report["final"] = aqua(g, s, base, "final")
+    check(
+        report["attach"]["node"]["IORegistryEntryID"]
+        != report["iokit"]["node"]["IORegistryEntryID"]
+        and report["initial"]["framebuffers"] == report["final"]["framebuffers"]
+        and report["initial"]["displays"] == report["final"]["displays"]
+        and report["initial"]["devices"] == report["final"]["devices"]
+        and g.registry(name) == catalog
+        and g.registry("JKVgpuMetal") == node,
+        "临时设备退出后的状态变化",
+    )
+    check(g.observe(s, name, bundle, target) == status, "内核扩展状态发生变化")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--user", required=True)
+    parser.add_argument("--host-key", required=True)
+    args = parser.parse_args()
+    cfg = preflight(require_media=False)
+    folder = CACHE / datetime.now().strftime("tahoe-catalog-%Y%m%d-%H%M%S-%f")
+    folder.mkdir()
+    print(folder, flush=True)
+    login = getpass.getpass("Tahoe local account: ")
+    with session(cfg, args.user, args.host_key, login=login) as ssh, ssh.open_sftp() as s:
+        report = {
+            "revision": subprocess.check_output(
+                ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
+            ).strip(),
+            "clean_checkout": not subprocess.check_output(
+                ["git", "status", "--porcelain"], cwd=ROOT
+            ).strip(),
+            "reims_revision": REV,
+            "guest": guest_info(ssh),
+            "host_sha256": digest(HOST),
+            "vmx_pids": cfg["vmx_pids"],
+            "sources": {
+                name: digest(ROOT / "guest-metal" / name)
+                for name in (*WRAPPERS, "Discovery.m", "CatalogControl.c")
+            },
+            "catalog_header": digest(CATALOG_HEADER),
+        }
+        verify(Guest(ssh, login), s, cfg, folder, report)
+    check(
+        preflight(require_media=False) == cfg and digest(HOST) == report["host_sha256"],
+        "网卡、进程、磁盘链或后端程序改变",
+    )
+    write(folder / "passed.json", report)
+    print("IOKit 匹配、设备能力初始化、端口绘制与撤销验收通过", folder)
