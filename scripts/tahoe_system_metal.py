@@ -2,7 +2,9 @@
 
 import argparse
 import getpass
+import hashlib
 import json
+import plistlib
 import stat
 import subprocess
 import time
@@ -12,11 +14,13 @@ from datetime import datetime
 from client_test import HOST
 from prepare_tahoe import CACHE, ROOT, check, digest
 from tahoe_catalog import backend, exposed, publication, wait_node
+from tahoe_drawable import playback, verify_pixels
 from tahoe_driver import Guest, driver_config, exclusive, staging, write
-from tahoe_metal import CATALOG_HEADER, console_ready, counters
-from tahoe_multiplex import owners
+from tahoe_metal import CATALOG_HEADER, REV, UPSTREAM, console_ready, counters
+from tahoe_multiplex import fields, owners
 from tahoe_probe import preflight
 from tahoe_ssh import guest_info, session
+from vm_screen import screen
 
 PARENT = "/Library/GPUBundles"
 BUNDLE = PARENT + "/JKIOGPU.bundle"
@@ -48,6 +52,9 @@ def prepare(g, s, base, source, state):
     state["sources"] = {}
     for p in (
         ROOT / "guest-metal/SystemClient.m",
+        ROOT / "guest-metal/SystemLayer.mm",
+        ROOT / "guest-metal/Queue.mm",
+        ROOT / "guest-metal/Workload.h",
         ROOT / "guest-metal/CatalogControl.c",
         CATALOG_HEADER,
     ):
@@ -107,6 +114,112 @@ def prepare(g, s, base, source, state):
         for name in (PLIST, EXE, SEAL)
     }
     return client
+
+
+def layer_app(g, s, base, state):
+    data = subprocess.check_output(
+        ["git", "show", REV + ":crates/reims-vgpu-vulkan/metallibs/depth_denormals.metallib"],
+        cwd=UPSTREAM,
+    )
+    state["metallib_sha256"] = hashlib.sha256(data).hexdigest()
+    app = base + "/SystemLayer.app"
+    for directory in (base + "/build", app, app + "/Contents", app + "/Contents/MacOS"):
+        s.mkdir(directory, 0o700)
+    with s.open(base + "/build/Paint.inc", "wx") as f:
+        f.write(",".join(str(x) for x in data).encode())
+    info = {
+        "CFBundleExecutable": "SystemLayer",
+        "CFBundleIdentifier": "local.jk.SystemLayer",
+        "CFBundleName": "SystemLayer",
+        "CFBundleVersion": "1",
+        "CFBundlePackageType": "APPL",
+        "LSUIElement": True,
+        "TestPixelWidth": 1920,
+        "TestPixelHeight": 1080,
+        "TestFramebufferOnly": True,
+    }
+    with s.open(app + "/Contents/Info.plist", "wx") as f:
+        f.write(plistlib.dumps(info))
+    exe = app + "/Contents/MacOS/SystemLayer"
+    frameworks = [
+        x
+        for name in ("AppKit", "Foundation", "Metal", "QuartzCore", "CoreGraphics", "IOSurface")
+        for x in ("-framework", name)
+    ]
+    g.read(
+        "/usr/bin/xcrun",
+        "clang++",
+        "-std=c++17",
+        "-arch",
+        "x86_64",
+        "-Os",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-Wno-deprecated-declarations",
+        "-Wno-unused-parameter",
+        "-fobjc-arc",
+        "-Wl,-dead_strip",
+        base + "/Queue.mm",
+        base + "/SystemLayer.mm",
+        *frameworks,
+        "-o",
+        exe,
+    )
+    symbols = g.read("/usr/bin/xcrun", "nm", "-u", exe)
+    check(
+        "_MTLCreateSystemDefaultDevice" in symbols
+        and "_CGDirectDisplayCopyCurrentMetalDevice" in symbols
+        and not any(
+            t in symbols
+            for t in (
+                "_IOService",
+                "_IORegistry",
+                "_dlopen",
+                "_dlsym",
+                "_socket",
+                "Rgfx",
+                "JKIOGPU",
+            )
+        ),
+        "图层应用含项目设备加载或传输入口",
+    )
+    state["layer_dependencies"] = g.read("/usr/bin/xcrun", "otool", "-L", exe).splitlines()[1:]
+    state["layer_sha256"] = g.read("/usr/bin/shasum", "-a", "256", exe).split()[0]
+    return app
+
+
+def check_session(folder, log, entry, token, count, draws, upload, readback):
+    text = log.read_bytes()
+    service = counters(log, "METAL_SERVICE")
+    pid = counters(log, "METAL_APP" if draws else "SYSTEM_CLIENT")["pid"]
+
+    def one(path, prefix, match):
+        rows = [
+            line
+            for line in (folder / path).read_bytes().splitlines()
+            if line.startswith(prefix + match)
+        ]
+        check(len(rows) == 1, "找不到唯一的服务或宿主回执")
+        return fields(rows[0][len(prefix) :], match.rstrip())
+
+    stats = one("host.log", f"MUX_TRACE slot={token} ".encode(), b"RGFX07 ")
+    done = one("provider.log", b"", f"MUX_DONE slot={token} ".encode())
+    check(
+        done["client"] == pid
+        and counters(log, "METAL_POOLED")["entry"] == entry
+        and stats["submits"] == service["commands"] == count
+        and stats["draws"] == draws
+        and stats["upload"] == service["upload"] == upload
+        and stats["readback"] == service["readback"] == readback
+        and service["created"] == service["released"] == (15 if draws else 10)
+        and stats["gpu_ns"] == service["gpu_ns"] > 0
+        and b"METAL_MISSING " not in text
+        and b"METAL_UNRELEASED " not in text
+        and text.count(f"CLOSE commands={count}\n".encode()) == 1,
+        "系统客户端、服务进程和 GPU 记录不同",
+    )
+    return {"pid": pid, "host": stats, "completion": done, "service": service}
 
 
 @contextmanager
@@ -183,7 +296,7 @@ def run(g, s, cfg, folder, source):
     ws = ["/usr/bin/pgrep", "-x", "WindowServer"]
     state = {
         "driver": driver,
-        "host_sha256": digest(HOST),
+        "host_binary_sha256": digest(HOST),
         "guest": guest_info(g.ssh),
         "boot": g.boot(),
         "revision": subprocess.check_output(
@@ -198,17 +311,26 @@ def run(g, s, cfg, folder, source):
     try:
         with staging(g.ssh, s) as base:
             client = prepare(g, s, base, source, state)
+            app = layer_app(g, s, base, state)
+            layer = folder / "layer"
+            layer.mkdir()
             state["control"] = client_run(g, client, folder, "control")
             check(
                 state["control"]["exit"] == 2
                 and counters(folder / "control.txt", "SYSTEM_COUNT") == {"devices": 0},
                 "已存在其他系统设备或枚举程序异常",
             )
-            with installed(g, s, base, state), backend(g, cfg, base, node, folder, state):
+            with (
+                screen(g.ssh.get_transport().get_username(), g.login) as capture,
+                installed(g, s, base, state),
+                backend(g, cfg, base, node, folder, state),
+            ):
                 write(folder / "progress.json", state)
                 start = time.monotonic()
                 with publication(g, base, "trial", state) as entry:
                     state["active"] = client_run(g, client, folder, "active")
+                    if state["active"]["exit"] == 0:
+                        state["screen"] = playback(g, s, app, layer, capture, 87, (1920, 1080))
                 state["lease_seconds"] = round(time.monotonic() - start, 4)
             state["after_control"] = client_run(g, client, folder, "after")
     finally:
@@ -239,16 +361,19 @@ def run(g, s, cfg, folder, source):
         and counters(path, "SYSTEM_COPY") == {"bytes": 49152, "commands": 3},
         "系统设备枚举、默认设备或标准复制操作未通过",
     )
-    complete = counters(path, "METAL_SERVICE")
-    peer = counters(folder / "provider.log", "MUX_DONE")
+    state["copy"] = check_session(folder, path, entry, 1, 3, 0, 49152, 49152)
+    log = folder / "layer/client.log"
+    state["primary"] = counters(log, "SYSTEM_SCREEN")
+    state["pixels"] = verify_pixels(log, 87, True, (1920, 1080), frames=3)
+    state["drawing"] = check_session(folder, log, entry, 5, 3, 12, 3120, 24883200)
     check(
-        complete["commands"] == 3
-        and complete["created"] == complete["released"]
-        and complete["readback"] == complete["upload"] == 49152
-        and complete["gpu_ns"] > 0
-        and peer["client"] == counters(path, "SYSTEM_CLIENT")["pid"]
-        and state["stop"]["sessions"] == 1,
-        "用户进程与服务回执不一致",
+        state["primary"]["primary"] == entry
+        and state["stop"]["sessions"] == 2
+        and not state["screen"]["failures"]
+        and [x["frame"] for x in state["screen"]["frames"]] == [0, 1, 2]
+        and state["copy"]["pid"] != state["drawing"]["pid"]
+        and digest(HOST) == state["host_binary_sha256"],
+        "默认设备、图层显示或回收不符",
     )
     write(folder / "client-verified.json", state)
     check(state["ws_after"] == state["ws_before"], "WindowServer 会话发生变化")

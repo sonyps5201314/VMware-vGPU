@@ -227,7 +227,7 @@ struct PaintObjects {
     id<MTLRenderPipelineState> pipeline;
 };
 
-uint64_t drawableWork(id<MTLCommandQueue> queue, uint8_t seed) {
+uint64_t drawableWork(id<MTLCommandQueue> queue, uint8_t seed, unsigned frames = 6) {
     const unsigned w = [[NSBundle.mainBundle objectForInfoDictionaryKey:@"TestPixelWidth"] unsignedIntValue];
     const unsigned h = [[NSBundle.mainBundle objectForInfoDictionaryKey:@"TestPixelHeight"] unsignedIntValue];
     require((!w && !h) || (w > 128 && h > 128 && w <= 4096 && h <= 4096), "图层尺寸无效");
@@ -258,7 +258,7 @@ uint64_t drawableWork(id<MTLCommandQueue> queue, uint8_t seed) {
         require(uniforms && library && !error, "图层渲染的顶点数据或着色器库");
         auto pipeline = makePaint(library);
         const bool compare = [[NSBundle.mainBundle objectForInfoDictionaryKey:@"TestCompareReads"] boolValue];
-        for (unsigned i = 0; i < (compare ? 28u : 6u); ++i)
+        for (unsigned i = 0; i < (compare ? 28u : frames); ++i)
             @autoreleasepool {
                 id<CAMetalDrawable> drawable = [layer nextDrawable];
                 require(drawable && drawable.layer == layer, "未获取图层绘制对象");
@@ -961,6 +961,10 @@ void exercise(id<MTLCommandQueue> queue, id<MTLBuffer> src, id<MTLBuffer> dst,
                  (rounds + textureFrames) * capacity + test.checked + asyncChecked + imageChecked, counts.gpuNs.load());
 }
 
+}
+
+uint64_t drawLayer(id<MTLCommandQueue> queue, uint8_t seed, unsigned frames) {
+    return drawableWork(queue, seed, frames);
 }
 
 uint64_t drawSession(id<MTLDevice> device, NSBundle *bundle, uint8_t seed, bool present) {

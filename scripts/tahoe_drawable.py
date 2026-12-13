@@ -194,11 +194,11 @@ def comparison(rows):
     }
 
 
-def verify_pixels(log, seed, framebuffer_only, dimensions=DEFAULT, *, compare=False):
+def verify_pixels(log, seed, framebuffer_only, dimensions=DEFAULT, *, compare=False, frames=FRAMES):
     w, h = dimensions
     metrics = layout(dimensions)
     text = log.read_bytes()
-    count = PAIRS * 2 if compare else FRAMES
+    count = PAIRS * 2 if compare else frames
     check(not compare or metrics["blocks"] > 1, "同图对照需要跨块回读")
     reads = transfers(text, metrics, count, compare)
     bound = counters(log, "LAYER_BOUND")
