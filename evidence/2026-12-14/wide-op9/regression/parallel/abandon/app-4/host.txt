@@ -1,0 +1,1 @@
+RGFX07_DEVICE version=3 info=3 name_bytes=34 formats=151 families=21 features=3864250907893397508

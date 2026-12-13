@@ -1,0 +1,5 @@
+METAL_APP pid=5576 detached=1
+METAL_CLASS name=JKIOGPUDevice base=IOGPUMetalDevice
+METAL_IOGPU entry=4294968495 initialized=1
+METAL_OPEN entry=4294968495 elapsed_us=2287 ready=0
+METAL_DECLINE entry=4294968495

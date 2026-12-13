@@ -1,0 +1,79 @@
+{
+  "revision": "23ddaded5458991f42b3c69499ae90505bfec767",
+  "worktree": [],
+  "gpu": [
+    "NVIDIA",
+    "Intel"
+  ],
+  "loops": 100,
+  "wire": false,
+  "tahoeInitial": false,
+  "tahoeRunning": true,
+  "displayIso": true,
+  "hashes": [
+    {
+      "Path": "F:\\MyCppProjects\\VMware-vGPU\\target\\release\\guest-host.exe",
+      "Hash": "0AD747CEF4F5A7A6DE65DDBC3F0F11FA6846A797BE22FA90441F877EDA48AF53"
+    },
+    {
+      "Path": "F:\\MyCppProjects\\VMware-vGPU\\target\\release\\bridge.exe",
+      "Hash": "F9896F8D31B55466BD7DDADC0EA8821FCD8D54E0B2E9404023D08E45BD2EF932"
+    },
+    {
+      "Path": "F:\\MyCppProjects\\VMware-vGPU\\target\\release\\offscreen.exe",
+      "Hash": "907286FB83FE90776838DA00D34035DDC967BD6D80368BDCD70DAA3F3008E1AC"
+    },
+    {
+      "Path": "F:\\MyCppProjects\\VMware-vGPU\\target\\release\\ring.exe",
+      "Hash": "8DE079698EA5CF06A34E504B5D92A752FF98921DC5ACA70788A66939B6511425"
+    },
+    {
+      "Path": "F:\\MyCppProjects\\VMware-vGPU\\target\\reims\\release\\reims_vgpu_c.dll",
+      "Hash": "FF2A0A9F509DEC10ABF3CE74558375376797720153203FBEC6A46B8E56618552"
+    },
+    {
+      "Path": "F:\\MyCppProjects\\VMware-vGPU\\target\\guest\\release\\vgpu-guest.exe",
+      "Hash": "7E5FB3A03B1BF23DABC4DCD503B113184BBC91C160B98D6B7C6A34B5A8A587DA"
+    },
+    {
+      "Path": "F:\\MyCppProjects\\VMware-vGPU\\target\\encoder\\windows\\vgpu_encoder.lib",
+      "Hash": "F587AAF47D512871CF0DA99E68FD7C9CED6BD8A2F2F4DB2ED16E96474E6535B3"
+    },
+    {
+      "Path": "F:\\MyCppProjects\\VMware-vGPU\\reims-vgpu\\guest\\bundle\\src\\RgfxEncoder.cpp",
+      "Hash": "F01A76C64968A1FAEE2A9E3ACFD139B71A19D11B6DADB7F885767D1689D512E0"
+    },
+    {
+      "Path": "F:\\MyCppProjects\\VMware-vGPU\\reims-vgpu\\crates\\reims-vgpu-vulkan\\metallibs\\depth_denormals.metallib",
+      "Hash": "7A722DC6D2AE4C1EE01751D1B6F5AFDD804AB1AD3BBB8727C30FDF0092CC552E"
+    },
+    {
+      "Path": "F:\\MyCppProjects\\VMware-vGPU\\target\\guest\\release\\queue-guest.exe",
+      "Hash": "49CC9D774341ADDFE12A75C010D67B6084C40119083C3B8000C7FE9722598580"
+    },
+    {
+      "Path": "F:\\MyCppProjects\\VMware-vGPU\\target\\guest\\release\\buffer-guest.exe",
+      "Hash": "5D520B2E8E738CCF50D2CC58C642E604D2D14FB44461AF28A2861E8E876E5432"
+    },
+    {
+      "Path": "F:\\MyCppProjects\\VMware-vGPU\\target\\encoder\\darwin\\libvgpu_encoder.a",
+      "Hash": "EAB68DD4F43E142E7BA9A683AD38939E6A3DE8C4104EF03AF14A66D3E7940AA9"
+    },
+    {
+      "Path": "F:\\MyCppProjects\\VMware-vGPU\\artifacts\\Tahoe-Probe.iso",
+      "Hash": "4A9C83404A28682506EB0AC3606FF78C5CB62DCAD125BBFB6D0631348D6446A3"
+    },
+    {
+      "Path": "F:\\MyCppProjects\\VMware-vGPU\\target\\guest\\x86_64-apple-darwin\\release\\vgpu-guest",
+      "Hash": "5BE1203570937EBF94579D84271999D5E621EF6F2436B537EC19D992E40F37AC"
+    },
+    {
+      "Path": "F:\\MyCppProjects\\VMware-vGPU\\artifacts\\Tahoe-Display.iso",
+      "Hash": "63B7EED2E306F791815FC54C57DB8F0187DEC04654045E35C375E210379889A8"
+    },
+    {
+      "Path": "F:\\MyCppProjects\\VMware-vGPU\\target\\display\\x86_64-apple-darwin\\release\\vgpu-guest",
+      "Hash": "5A8AC6F27D8C58A63B81B0DEBDD70EC9844F9935F99631FA69B300069CAEF05D"
+    }
+  ]
+}

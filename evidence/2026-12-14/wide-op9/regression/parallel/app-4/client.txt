@@ -1,0 +1,30 @@
+METAL_APP pid=5529 detached=1
+METAL_CLASS name=JKIOGPUDevice base=IOGPUMetalDevice
+METAL_IOGPU entry=4294968495 initialized=1
+METAL_DISCOVER entry=4294968495 parent=4294968478 mapped=0
+METAL_OPEN entry=4294968495 elapsed_us=16207 ready=1
+METAL_PORT entry=4294968495 api=4294968495
+METAL_DEVICE id=4294968495 threads_x=1024 threads_y=1024 threads_z=64 max_buffer=65536 unified=0 mac2=1 sample1=1
+METAL_NAME NVIDIA GeForce RTX 4060 Laptop GPU
+METAL_PROVIDER entry=4294968495
+METAL_CAPS version=3 info=3 name_bytes=34 formats=151 families=21 features=3864250907893397508
+METAL_PROFILE sha256=c3c356d4fce44889a8f6fda8a566f111f47df99fd5c9e6005ec9628f91f1a329
+METAL_WINDOW mode=pooled bytes=393216
+METAL_POOLED entry=4294968495 parent=4294968478
+METAL_PIPELINE library_bytes=7094 object=2199023255950 resource=0 threads=0
+METAL_REFLECTION identifier=4
+METAL_IOSURFACE sha256=9e9e53f817599d2461351843600c7bff1d54b996c42740fac72155bf921fd79f
+METAL_TEXTURE frames=160 unchanged=15 upload=528896 checked=10485760 surface_reads=160 clears=72
+METAL_BUFFERS peak=8 reused=6144 copied=8192
+METAL_IMAGES peak=4 replaced=1 writes=5 reads=12
+METAL_RESOURCES commands=15 checked=225280
+METAL_ASYNC bursts=48 lanes=8 upload=482168 checked=961260 elapsed_us=153254
+METAL_RESIDENT rounds=32 writes=256 reads=128 checked=1572864 elapsed_us=226049
+METAL_QUEUE rounds=192 scheduled=1327 completed=1327 checked=25828076 gpu_ns=13124704
+METAL_RELEASE commands=1327 released=0
+METAL_WORK_DONE
+METAL_IRQ received=795
+METAL_SERVICE commands=1327 created=31 released=31 upload=2155512 readback=26098028 bells=1327 interrupts=795 submit_bytes=318672 complete_bytes=63744 gpu_ns=13124704
+METAL_BATCH groups=150 commands=761 peak=8
+METAL_PRIVATE_CLOSE bytes=393216
+METAL_EXIT_CLOSE commands=1327

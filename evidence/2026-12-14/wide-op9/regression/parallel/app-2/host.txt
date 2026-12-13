@@ -1,0 +1,5 @@
+RGFX07_DEVICE version=3 info=3 name_bytes=34 formats=151 families=21 features=3864250907893397508
+RGFX07_PIPELINE object=2199023255950 resource=0 threads=0 seq=22
+RGFX07_IMAGE_BATCH textures=380 renders=96 writes_only=254
+RGFX07_BATCH groups=147 commands=757 peak=8 bells=147 upload=1189992 readback=2492784
+RGFX07 buffers=11 fences=8 submits=1327 upload=2155512 readback=26098028 gpu_ns=13105536 textures=10 clears=168 libraries=1 pipelines=1 draws=512

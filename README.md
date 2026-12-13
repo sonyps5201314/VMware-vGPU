@@ -2,7 +2,23 @@
 
 在 Windows Workstation 上验证 macOS 26 客体向独立 Reims 后端提交 Metal 工作的可行性。
 
-**Intel macOS Tahoe 26.7.3（25G342）上的测试应用已经能把原生 Metal 绘制命令发送到 Windows Reims 后端，并在客体桌面显示结果。** 从 VMware 实际屏幕输出核对的四幅 256×256 画面逐像素相符。系统仍未枚举出默认 Metal 设备，WindowServer 自身的 GPU 合成加速仍待实现。
+**Intel macOS Tahoe 26.7.3（25G342）上的测试应用已通过 Windows Reims 后端在 RTX 4060 Laptop GPU 绘制并呈现 1080p 图层。** 系统默认 Metal 设备、主显示器的 Metal 设备关联及 WindowServer GPU 合成仍待实现。
+
+## 2026-12-14 大图层和单请求回读
+
+源码 `23ddade` 的[显示及计时记录](evidence/2026-12-14/wide-op9/display.json)、[兼容性回归](evidence/2026-12-14/wide-op9/regression.json)和[宿主检查](evidence/2026-12-14/wide-op9/windows.json)均来自干净工作区。两次在 Mac 上独立构建的同名二进制摘要一致，WindowServer PID 保持 203。VIX 实际桌面区域的 24 幅画面共 16,329,438 像素，每帧都与 CPU 参考图相符。屏幕 RGB 和回读 BGRA 摘要也分别匹配[旧 op4 的全部 24 幅结果](evidence/2026-12-14/wide-op4/display.json)。
+
+| 纹理 | 屏幕区域 | 帧数 | 每帧回读字节，含行填充 | 请求与回复 |
+|---|---|---:|---:|---|
+| 128×128 | 256×256 | 两组各 6 | 65,536 | op4 一次，1 块 |
+| 959×539 | 959×539 | 6 | 2,069,760 | op9 一次，4 块，尾块 496,896 字节 |
+| 1920×1080 | 1920×1080 | 6 | 8,294,400 | op9 一次，16 块，尾块 430,080 字节 |
+
+大图层在应用私有映射中最多占四个 16 MiB 槽，普通缓冲仍限 64 KiB。持续服务通过 `JKWIDE` 版本 2 协商，384 KiB 驱动窗口保持原分段。op9 仅允许从零偏移读取完整大图层，按 512 KiB 划分回复，各块独立检查序号和长度。[中途断连](evidence/2026-12-14/wide-op9/display/drain/provider.txt)实测在首块后退出，服务排空 16 块并取消本队列，下一代编号 5 在同一位置完成非整块回读。
+
+[同图计时](evidence/2026-12-14/wide-op9/display/comparison/client.txt)每四帧依次采用 op4、op9、op9、op4，两帧一图。28 帧分别校验像素摘要，共 112 次绘制、238 个请求、448 个回复块。去掉开头两对预热后，12 对的回读中位数为 op4 48.349 ms、op9 33.087 ms，降低 31.6%，12 对均由 op9 更快完成。计时仅涵盖发起回读到收齐数据。此组不做 VIX 采样，不由此推算帧率。[25 ms 间隔的早期失败](evidence/2026-12-14/wide-op9/failed-25ms/comparison/client.txt)出现第三张 IOSurface。保留严格的双缓冲检查，改为每帧在计时范围外处理窗口事件 250 ms，尚未证明高频呈现时始终只有两张表面。
+
+复测使用 `scripts/tahoe_drawable.py` 和 `scripts/tahoe_provider.py --sessions 2 --parallel-sessions 4`，均按交接文档传入测试账号和主机指纹。两次串行、四路并发和[第 4 路在第 64 次完成后退出](evidence/2026-12-14/wide-op9/regression/parallel/abandon/provider.txt)通过，余下三路均继续提交并独立回收。
 
 ## 设备发现与系统插件实测
 

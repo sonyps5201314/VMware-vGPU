@@ -1,0 +1,8 @@
+PROVIDER_BEGIN index=2
+Reims 已就绪，设备区域 1073741824 字节，显示模式 RgfxModeEntry { width: 128, height: 96, refresh_mhz: 60000 }
+RGFX07_DEVICE version=3 info=3 name_bytes=34 formats=151 families=21 features=3864250907893397508
+RGFX07_PIPELINE object=2199023255950 resource=0 threads=0 seq=22
+RGFX07_IMAGE_BATCH textures=376 renders=96 writes_only=251
+RGFX07_BATCH groups=150 commands=751 peak=8 bells=150 upload=1184544 readback=2478392
+RGFX07 buffers=11 fences=8 submits=1327 upload=2155512 readback=26098028 gpu_ns=13215488 textures=10 clears=168 libraries=1 pipelines=1 draws=512
+PROVIDER_END index=2 frames=1707 up=2535055 down=26174316

@@ -1,0 +1,10 @@
+PROVIDER_BEGIN index=1
+Reims 已就绪，设备区域 1073741824 字节，显示模式 RgfxModeEntry { width: 128, height: 96, refresh_mhz: 60000 }
+RGFX07_DEVICE version=3 info=3 name_bytes=34 formats=151 families=21 features=3864250907893397508
+reims-vgpu: newRenderPipelineStateWithDescriptor:error:: metal2vulkan-runtime made it with a precision note (metal2vulkan-degrade-device-color-conversion): its answers there can differ from Metal's on this device; the first of its kind, each make that carries it counted
+reims-vgpu: rt-diag imageblock first: formats [80, 0, 0, 0, 0, 0, 0, 0] samples 1: 4 bytes
+RGFX07_PIPELINE object=2199023255950 resource=0 threads=0 seq=22
+RGFX07_IMAGE_BATCH textures=372 renders=96 writes_only=248
+RGFX07_BATCH groups=146 commands=751 peak=8 bells=146 upload=1177856 readback=2472212
+RGFX07 buffers=11 fences=8 submits=1327 upload=2155512 readback=26098028 gpu_ns=13232128 textures=10 clears=168 libraries=1 pipelines=1 draws=512
+PROVIDER_END index=1 frames=1703 up=2535023 down=26174316
