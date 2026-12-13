@@ -51,6 +51,7 @@ WRAPPERS = (
     "VMnet.hpp",
     "Provider.cpp",
     "ProviderLink.hpp",
+    "Multiplex.hpp",
     "Profile.hpp",
 )
 MAPPING = ROOT / "guest-macos/kernel/JKVgpuBridge"
@@ -145,16 +146,25 @@ def validate(run, mode="process"):
     else:
         lines = log.read_text(encoding="utf8").splitlines()
         check(
-            mode in ("ram", "iokit", "accelerator")
+            mode in ("ram", "iokit", "accelerator", "pooled")
             and lines.count(f"METAL_WINDOW mode={mode} bytes=393216") == 1,
             "所用窗口不符",
         )
-        check(("IOKit ABI=1 bytes=393216" in lines) == (mode != "ram"), "IOKit 映射释放状态不符")
-    accelerator = None
-    if mode == "accelerator":
-        accelerator = counters(log, "METAL_ACCELERATOR")
         check(
-            accelerator["type"] == 0x4A4B0001
+            ("IOKit ABI=1 bytes=393216" in lines) == (mode in ("iokit", "accelerator")),
+            "IOKit 映射释放状态不符",
+        )
+        if mode == "pooled":
+            check(
+                lines.count("METAL_PRIVATE_CLOSE bytes=393216") == 1
+                and not any(line.startswith("METAL_ACCELERATOR ") for line in lines),
+                "独立进程重复占用驱动窗口或未释放本地队列",
+            )
+    accelerator = None
+    if mode in ("accelerator", "pooled"):
+        accelerator = counters(log, "METAL_POOLED" if mode == "pooled" else "METAL_ACCELERATOR")
+        check(
+            (mode == "pooled" or accelerator["type"] == 0x4A4B0001)
             and accelerator["entry"] != accelerator["parent"]
             and min(accelerator["entry"], accelerator["parent"]) > 0,
             "加速器端口来源错误",

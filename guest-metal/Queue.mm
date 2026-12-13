@@ -784,6 +784,13 @@ void exercise(id<MTLCommandQueue> queue, id<MTLBuffer> src, id<MTLBuffer> dst,
                         counts.scheduled == 2 * i + 2,
                     "回调顺序或状态");
             require(std::memcmp(expected.data(), dst.contents, capacity) == 0, "共享缓冲区数据不一致");
+            if (i == 31 && [NSBundle.mainBundle.bundleIdentifier isEqualToString:@"local.jk.PortTest"] &&
+                [[NSBundle.mainBundle objectForInfoDictionaryKey:@"TestStopAfterCopies"] boolValue]) {
+                // 仅在故障验收应用中跳过正常析构，以验证另一条队列可以继续执行。
+                std::fprintf(stderr, "METAL_ABANDON completed=64 seed=%u\n", seed);
+                std::fflush(stderr);
+                _exit(70);
+            }
         }
     PaintObjects paint{};
     @autoreleasepool {

@@ -51,6 +51,7 @@ pub struct Native {
     read_display: ReadDisplay,
     control: Ring,
     queue_tested: bool,
+    trace_slot: Option<u32>,
     width: u32,
     height: u32,
 }
@@ -121,6 +122,7 @@ impl Native {
                 ..Ring::default()
             },
             queue_tested: false,
+            trace_slot: None,
             width: width.into(),
             height: height.into(),
         };

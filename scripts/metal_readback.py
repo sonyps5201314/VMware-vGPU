@@ -178,6 +178,7 @@ def verify_reply(
     resources=False,
     bursts=False,
     resident=False,
+    abandoned=False,
 ):
     pos = 0
     total = 0
@@ -226,6 +227,22 @@ def verify_reply(
         check(copy == source[at : at + n], f"第 {i + 1} 轮局部复制数据不符")
         pixels.update(fill)
         pixels.update(copy)
+    if abandoned:
+        check(
+            rounds == 32
+            and with_device
+            and not (textures or resources or bursts or resident)
+            and pos == len(data)
+            and total > 0,
+            "提前结束的队列应恰好完成 32 轮填充和复制",
+        )
+        return {
+            "completed": rounds * 2,
+            "profile": profile,
+            "gpu_ns": total,
+            "readback_sha256": pixels.hexdigest(),
+            "events_without_times_sha256": events.hexdigest(),
+        }
     texture_bytes = hashlib.sha256()
     drawing = hashlib.sha256()
     pipeline = None

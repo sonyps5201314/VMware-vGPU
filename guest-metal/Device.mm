@@ -171,8 +171,13 @@ struct Context {
     }
 };
 
+struct alignas(64) PrivateRings {
+    uint8_t bytes[JK_WINDOW_SIZE]{};
+};
+
 struct Discovery {
     io_service_t port = IO_OBJECT_NULL;
+    bool pooled = false;
     Profile profile{};
     RgfxCaps caps;
 
@@ -183,7 +188,7 @@ struct Discovery {
 
     bool inspect(io_service_t service, uint64_t entry) {
         jk::ProviderLink local;
-        if (!local.inspect(entry, &profile, sizeof(profile)) || !profile.valid() ||
+        if (!local.inspect(entry, &profile, sizeof(profile), pooled) || !profile.valid() ||
             !caps.load(profile.info) || IOObjectRetain(service) != KERN_SUCCESS)
             return false;
         port = service;
@@ -209,7 +214,7 @@ struct RemoteSession {
         transport = std::make_unique<jk::WindowTransport>(window, socket, socket);
         connection.local = notifications.local = transport.get();
         Profile profile{};
-        seed = transport->start(&profile, sizeof(profile));
+        seed = transport->start(&profile, sizeof(profile), discovery && discovery->pooled);
         if (!seed || !profile.valid() || (local && !jk::localChannel(socket, 15000)))
             return false;
         if (discovery && std::memcmp(&profile, &discovery->profile, sizeof(profile))) {
@@ -246,6 +251,7 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
 
 @implementation JKWindowDevice {
     jk::WindowMapping _mapping;
+    std::unique_ptr<PrivateRings> _rings;
     std::unique_ptr<RemoteSession> _remote;
     std::unique_ptr<Discovery> _discovery;
     const RgfxCaps *_caps;
@@ -273,10 +279,11 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
 }
 
 - (BOOL)connectAddress:(const char *)address host:(const char *)host {
-    if (_remote || !_mapping.data())
+    auto *window = _rings ? _rings->bytes : _mapping.data();
+    if (_remote || !window)
         return NO;
     auto session = std::make_unique<RemoteSession>();
-    if (!session->start(_mapping.data(), address, host, _entryID, _discovery.get()) ||
+    if (!session->start(window, address, host, _entryID, _discovery.get()) ||
         ![self bindContext:session->context.get()])
         return NO;
     _remote = std::move(session);
@@ -297,7 +304,8 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
         return NO;
     }
 #endif
-    std::fprintf(stderr, "METAL_WINDOW mode=%s bytes=%d\n", _entryID ? "accelerator" : "iokit", JK_WINDOW_SIZE);
+    std::fprintf(stderr, "METAL_WINDOW mode=%s bytes=%d\n",
+                 _rings ? "pooled" : (_entryID ? "accelerator" : "iokit"), JK_WINDOW_SIZE);
     return YES;
 }
 
@@ -326,8 +334,13 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
     require(ctx.serializer.postWaitingDestroys() && ctx.lifecycle.flushLater(), "远程设备资源释放");
     const auto count = ctx.connection.request(UINT32_MAX);
     _remote.reset();
-    require([self closeWindow], "释放远程设备映射");
-    std::fprintf(stderr, "IOKit ABI=%d bytes=%d\n", JK_ABI, JK_WINDOW_SIZE);
+    if (_rings) {
+        _rings.reset();
+        std::fprintf(stderr, "METAL_PRIVATE_CLOSE bytes=%d\n", JK_WINDOW_SIZE);
+    } else {
+        require([self closeWindow], "释放远程设备映射");
+        std::fprintf(stderr, "IOKit ABI=%d bytes=%d\n", JK_ABI, JK_WINDOW_SIZE);
+    }
     return count;
 }
 
@@ -509,14 +522,22 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
             const bool valid = IOObjectConformsTo(parent, JK_SERVICE) &&
                 IORegistryEntryGetRegistryEntryID(parent, &parentID) == KERN_SUCCESS;
             IOObjectRelease(parent);
-            if (!valid || !_mapping.open(_discovery->port, JK_ACCEL_CONNECTION))
+            if (!valid)
+                return nil;
+            if (_discovery->pooled)
+                _rings = std::make_unique<PrivateRings>();
+            else if (!_mapping.open(_discovery->port, JK_ACCEL_CONNECTION))
                 return nil;
             if (![self connectAddress:nullptr host:nullptr]) {
+                _rings.reset();
                 _mapping.close();
                 return nil;
             }
-            std::fprintf(stderr, "METAL_ACCELERATOR entry=%llu parent=%llu type=%u\n",
-                         _entryID, parentID, JK_ACCEL_CONNECTION);
+            if (_rings)
+                std::fprintf(stderr, "METAL_POOLED entry=%llu parent=%llu\n", _entryID, parentID);
+            else
+                std::fprintf(stderr, "METAL_ACCELERATOR entry=%llu parent=%llu type=%u\n",
+                             _entryID, parentID, JK_ACCEL_CONNECTION);
         }
         return [self buildQueue:count];
     }

@@ -386,10 +386,10 @@ class WindowTransport {
             requestLocal(1, nullptr, nullptr);
     }
 
-    uint8_t start(void *profile, size_t size) {
+    uint8_t start(void *profile, size_t size, bool pooled = false) {
         uint8_t seed = 0;
         const uint32_t query[] = {7, 0};
-        if (!trySend("RGFX07\n", 7) || !tryReceive(&seed, 1) || !seed ||
+        if (!trySend(pooled ? "JKMUX1\n" : "RGFX07\n", 7) || !tryReceive(&seed, 1) || !seed ||
             !trySend(query, sizeof(query)) || !tryReceive(profile, size))
             return 0;
         return seed;

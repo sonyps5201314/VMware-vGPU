@@ -11,7 +11,7 @@ import struct
 import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
 from datetime import datetime
 
 from client_test import HOST
@@ -234,9 +234,10 @@ def hold_device(ssh, root, path, node):
         out.channel.close()
 
 
-def app_run(ssh, sftp, app, index, folder, on_active):
+def app_run(ssh, sftp, app, index, folder, on_active, *, files=None):
     log = app + f".{index}.log"
-    with sftp.open(log, "wx"):
+    access = files if files is not None else nullcontext()
+    with access, sftp.open(log, "wx"):
         pass
     start = time.monotonic()
     argv = ["/usr/bin/open", "-n", "-g", "-W", "--stderr", log, app]
@@ -249,7 +250,7 @@ def app_run(ssh, sftp, app, index, folder, on_active):
     finally:
         out.channel.close()
     elapsed = round(time.monotonic() - start, 5)
-    with sftp.open(log, "rb") as f:
+    with access, sftp.open(log, "rb") as f:
         lines = f.read(65536)
     (folder / "client.log").write_bytes(lines)
     check(
@@ -259,7 +260,7 @@ def app_run(ssh, sftp, app, index, folder, on_active):
     return elapsed, active
 
 
-def report_session(folder, stats, up, reply, node, seed):
+def report_session(folder, stats, up, reply, node, seed, *, pooled=False):
     log = folder / "client.log"
     check_close(log.read_bytes().splitlines(), reply, True)
     pid = counters(log, "METAL_APP")
@@ -277,7 +278,7 @@ def report_session(folder, stats, up, reply, node, seed):
         < data.index(b"METAL_OPEN ")
         < data.index(b"METAL_DEVICE ")
         < data.index(b"METAL_PROVIDER ")
-        < data.index(b"METAL_ACCELERATOR "),
+        < data.index(b"METAL_POOLED " if pooled else b"METAL_ACCELERATOR "),
         "创建设备时提前占用了提交窗口",
     )
     check(
@@ -297,15 +298,17 @@ def report_session(folder, stats, up, reply, node, seed):
         "client_log_sha256": digest(log),
         "host_log_sha256": digest(folder / "host.log"),
     }
-    transport, queue = validate_exchange(folder, "accelerator", evidence, reply)
+    transport, queue = validate_exchange(
+        folder, "pooled" if pooled else "accelerator", evidence, reply
+    )
     check(
         counters(log, "METAL_REFLECTION")["identifier"] == transport["pipeline_wire_identifier"],
         "插件收到的管线标识与宿主不同",
     )
-    check(
-        queue["accelerator"] == {"entry": expected, "parent": node["parent"], "type": 0x4A4B0001},
-        "应用没有连接指定加速器",
-    )
+    expected_port = {"entry": expected, "parent": node["parent"]}
+    if not pooled:
+        expected_port["type"] = 0x4A4B0001
+    check(queue["accelerator"] == expected_port, "应用没有连接指定加速器")
     close = "METAL_EXIT_CLOSE" if b"METAL_EXIT_CLOSE " in log.read_bytes() else "METAL_AUTOCLOSE"
     check(counters(log, close)["commands"] == queue["host"]["submits"], "应用会话收尾命令数不同")
     return {
@@ -448,7 +451,7 @@ def provider_sessions(ssh, sftp, cfg, root, app, folder, node, seed, count):
     }
 
 
-def exercise(ssh, cfg, count):
+def exercise(ssh, cfg, count, *, parallel=False):
     folder = CACHE / datetime.now().strftime("tahoe-provider-%Y%m%d-%H%M%S-%f")
     folder.mkdir()
     print(folder, flush=True)
@@ -512,6 +515,12 @@ def exercise(ssh, cfg, count):
                 app_identity(sftp, app, binaries, seed) == report["app_files"],
                 "多次启动的应用内容不一致",
             )
+            if parallel:
+                from tahoe_multiplex import verify_parallel
+
+                report["parallel"] = verify_parallel(
+                    ssh, sftp, cfg, exe, binaries, folder / "parallel", node, reference, count
+                )
             report["after"] = inventory(ssh, root)
             report["closed"] = offline(ssh, root, node["entry"], folder / "closed.log")
             check(
@@ -539,9 +548,12 @@ if __name__ == "__main__":
     parser.add_argument("--user", required=True)
     parser.add_argument("--host-key", required=True)
     parser.add_argument(
+        "--parallel", action="store_true", help="追加并行绘制以及每个种子的逐条对照"
+    )
+    parser.add_argument(
         "--sessions", type=int, choices=range(2, 5), default=2, help="连续绘制的独立应用数"
     )
     options = parser.parse_args()
     config = preflight(require_media=False)
     with session(config, options.user, options.host_key) as client:
-        exercise(client, config, options.sessions)
+        exercise(client, config, options.sessions, parallel=options.parallel)

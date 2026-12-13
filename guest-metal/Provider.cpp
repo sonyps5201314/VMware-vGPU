@@ -3,7 +3,11 @@
 #include "ProviderLink.hpp"
 #include "VMnet.hpp"
 #include "Window.h"
+#include "MappedWindow.h"
+#include "Accelerator.h"
 #include <IOKit/IOKitLib.h>
+#include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdlib>
 #include <vector>
@@ -37,25 +41,34 @@ bool receive(int fd, void *data, size_t length) {
     return true;
 }
 
-uint64_t deviceID() {
+uint64_t deviceID(io_service_t *retained = nullptr) {
     const auto service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching(JK_SERVICE));
     if (!service)
         return 0;
     io_iterator_t iter = IO_OBJECT_NULL;
     uint64_t entry = 0;
     unsigned count = 0;
+    io_service_t selected = IO_OBJECT_NULL;
     if (IORegistryEntryGetChildIterator(service, kIOServicePlane, &iter) == KERN_SUCCESS) {
         while (auto child = IOIteratorNext(iter)) {
             if (IOObjectConformsTo(child, JK_METAL_SERVICE) && IOObjectConformsTo(child, "IOAccelerator")) {
                 ++count;
                 if (IORegistryEntryGetRegistryEntryID(child, &entry) != KERN_SUCCESS)
                     entry = 0;
+                if (retained && count == 1 && IOObjectRetain(child) == KERN_SUCCESS)
+                    selected = child;
             }
             IOObjectRelease(child);
         }
         IOObjectRelease(iter);
     }
     IOObjectRelease(service);
+    if (selected) {
+        if (count == 1 && entry)
+            *retained = selected;
+        else
+            IOObjectRelease(selected);
+    }
     return count == 1 ? entry : 0;
 }
 
@@ -106,8 +119,11 @@ struct Listener {
                 char request[7];
                 if (peer.fd() >= 0 && jk::localChannel(peer.fd(), 400) &&
                     receive(peer.fd(), request, sizeof(request))) {
-                    if (!std::memcmp(request, "JKINFO\n", 7)) {
-                        if (sendAll(peer.fd(), &profile, sizeof(profile))) {
+                    const bool mode = !std::memcmp(request, "JKMODE\n", 7);
+                    if (mode || !std::memcmp(request, "JKINFO\n", 7)) {
+                        const uint8_t direct = 1;
+                        if ((!mode || sendAll(peer.fd(), &direct, 1)) &&
+                            sendAll(peer.fd(), &profile, sizeof(profile))) {
                             ++queries;
                             if (active >= 0)
                                 ++duringWork;
@@ -208,21 +224,28 @@ bool serve(int host, uint64_t entry, unsigned index) {
     }
     return false;
 }
+
+#include "Multiplex.hpp"
 }
 
 int main(int argc, char **argv) {
-    if (argc != 4)
+    const bool multiplex = argc == 5 && !std::strcmp(argv[4], "--mux");
+    if (argc != 4 && !multiplex)
         return 2;
     char *end = nullptr;
     const long sessions = std::strtol(argv[3], &end, 10);
     const auto entry = deviceID();
     if (*end || sessions < 1 || sessions > 16 || !entry)
         return 3;
+    if (multiplex && (sessions < 2 || sessions > 4))
+        return 3;
     umask(0077);
     jk::VMnet network;
     const int host = network.acceptHost(argv[1], argv[2]);
     if (host < 0)
         return 4;
+    if (multiplex)
+        return Multiplex().run(host, entry, static_cast<unsigned>(sessions)) ? 0 : 6;
     std::fprintf(stderr, "PROVIDER_START pid=%d sessions=%ld entry=%llu\n", getpid(), sessions, entry);
     for (unsigned i = 1; i <= static_cast<unsigned>(sessions); ++i) {
         if (!serve(host, entry, i)) {

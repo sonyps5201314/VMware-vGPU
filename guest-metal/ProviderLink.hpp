@@ -66,10 +66,13 @@ class ProviderLink {
     Descriptor connection;
 
 public:
-    bool inspect(uint64_t entry, void *profile, size_t length) {
+    bool inspect(uint64_t entry, void *profile, size_t length, bool &pooled) {
         const int fd = open(entry);
-        if (fd < 0 || write(fd, "JKINFO\n", 7) != 7)
+        uint8_t mode = 0;
+        if (fd < 0 || write(fd, "JKMODE\n", 7) != 7 || read(fd, &mode, 1) != 1 ||
+            (mode != 1 && mode != 2))
             return false;
+        pooled = mode == 2;
         return recv(fd, profile, length, MSG_WAITALL) == static_cast<ssize_t>(length);
     }
 

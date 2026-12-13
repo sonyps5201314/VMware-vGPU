@@ -12,6 +12,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
     let seed = args.next().ok_or("需要种子")?.parse::<u8>()?;
     let mode = args.next();
+    if mode.as_deref() == Some("--vmnet-mux") {
+        return vmnet::multiplex::run(seed, args);
+    }
     if mode.as_deref() == Some("--vmnet-provider") {
         return vmnet::provider(seed, args);
     }

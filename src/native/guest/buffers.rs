@@ -111,6 +111,18 @@ fn validate_blit(pool: &Pool, seq: u64, data: &[u8]) -> Result<()> {
 }
 
 impl Native {
+    pub fn set_trace_slot(&mut self, slot: u32) {
+        self.trace_slot = Some(slot);
+    }
+
+    fn trace(&self, message: std::fmt::Arguments<'_>) {
+        if let Some(slot) = self.trace_slot {
+            eprintln!("MUX_TRACE slot={slot} {message}");
+        } else {
+            eprintln!("{message}");
+        }
+    }
+
     fn write_device_info(&self, out: &mut impl Write) -> Result<()> {
         // 设备创建时写入的只读能力页，位于完成环末端和第一个分配区之间。
         const _: () = assert!(
@@ -141,10 +153,10 @@ impl Native {
             )
             .into());
         }
-        eprintln!(
+        self.trace(format_args!(
             "RGFX07_DEVICE version={version} info={} name_bytes={} formats={} families={} features={features}",
             info.version, info.name_len, info.format_count, info.family_count
-        );
+        ));
         out.write_all(&RGFX_MAGIC.to_le_bytes())?;
         out.write_all(&version.to_le_bytes())?;
         out.write_all(&features.to_le_bytes())?;
@@ -288,12 +300,12 @@ impl Native {
                         return Err(format!("客体绘制管线创建失败 {info:?}").into());
                     }
                     pipelines += 1;
-                    eprintln!(
+                    self.trace(format_args!(
                         "RGFX07_PIPELINE object={id} resource={} threads={} seq={}",
                         info.gpu_resource_id,
                         info.max_total_threads_per_threadgroup,
-                        info.header.seqno
-                    );
+                        info.header.seqno,
+                    ));
                     out.write_all(&[1])?;
                     out.write_all(&reply)?;
                 }
@@ -388,11 +400,11 @@ impl Native {
                         uploaded += grouped.upload;
                         downloaded += grouped.readback;
                         gpu_ns += grouped.gpu_ns;
-                        eprintln!(
+                        self.trace(format_args!(
                             "RGFX07_IMAGE_BATCH textures={} renders={} writes_only={}",
-                            grouped.texture_jobs, grouped.render_jobs, grouped.writes_only
-                        );
-                        eprintln!(
+                            grouped.texture_jobs, grouped.render_jobs, grouped.writes_only,
+                        ));
+                        self.trace(format_args!(
                             "RGFX07_BATCH groups={} commands={} peak={} bells={} upload={} readback={}",
                             grouped.groups,
                             grouped.commands,
@@ -400,11 +412,11 @@ impl Native {
                             grouped.bells,
                             grouped.upload,
                             grouped.readback
-                        );
-                        eprintln!(
+                        ));
+                        self.trace(format_args!(
                             "RGFX07 buffers={} fences={fences} submits={} upload={uploaded} readback={downloaded} gpu_ns={gpu_ns} textures={textures} clears={} libraries={libraries} pipelines={pipelines} draws={}",
                             pool.serial, ring.seq, objects.clears, objects.draws
-                        );
+                        ));
                     } else {
                         eprintln!(
                             "RGFX05 created={} slots={} submits={} upload={uploaded} readback={downloaded}",

@@ -23,7 +23,7 @@ build/port-app: build/workload.o PortApp.mm Workload.h Accelerator.h MetalNode.h
 		-framework Metal -framework Foundation -framework IOSurface -framework AppKit \
 		-framework QuartzCore -framework IOKit -o $@
 
-build/gpu-provider: Provider.cpp ProviderLink.hpp Profile.hpp MetalNode.h VMnet.hpp Window.h
+build/gpu-provider: Provider.cpp ProviderLink.hpp Multiplex.hpp Profile.hpp MetalNode.h VMnet.hpp Window.h MappedWindow.h Accelerator.h
 	@mkdir -p $(@D)
 	$(CXX) -arch $(ARCH) $(filter-out -mmacosx-version-min=%,$(CXXFLAGS)) \
 		-mmacosx-version-min=13.0 Provider.cpp -framework IOKit -framework CoreFoundation -o $@

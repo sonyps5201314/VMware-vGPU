@@ -6,6 +6,8 @@ use std::{
     time::Duration,
 };
 use vmware_vgpu::native::Native;
+#[path = "multiplex.rs"]
+pub mod multiplex;
 
 const LIMIT: usize = 32 * 1024 * 1024;
 
@@ -117,7 +119,19 @@ struct Frames<T> {
     count: u64,
 }
 
-impl<T: Write> Write for Frames<T> {
+trait FrameSink {
+    fn send(&mut self, data: &[u8]) -> io::Result<()>;
+}
+
+impl<T: Write> FrameSink for T {
+    fn send(&mut self, data: &[u8]) -> io::Result<()> {
+        self.write_all(&(data.len() as u32).to_le_bytes())?;
+        self.write_all(data)?;
+        self.flush()
+    }
+}
+
+impl<T: FrameSink> Write for Frames<T> {
     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
         if data.len() > 8 * (65536 + 49) - self.pending.len() {
             return Err(io::Error::other("图形服务应答超限"));
@@ -128,13 +142,11 @@ impl<T: Write> Write for Frames<T> {
 
     fn flush(&mut self) -> io::Result<()> {
         if !self.pending.is_empty() {
-            self.link
-                .write_all(&(self.pending.len() as u32).to_le_bytes())?;
-            self.link.write_all(&self.pending)?;
+            self.link.send(&self.pending)?;
             self.pending.clear();
             self.count += 1;
         }
-        self.link.flush()
+        Ok(())
     }
 }
 

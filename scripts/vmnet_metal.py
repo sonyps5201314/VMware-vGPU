@@ -88,6 +88,7 @@ def package(
     native_base=False,
     provider=False,
     offscreen=False,
+    stop_after_copies=False,
 ):
     from tahoe_ssh import command
 
@@ -125,6 +126,9 @@ def package(
         sftp.mkdir(app + part, 0o700)
     if provider:
         info["TestSeed"] = seed
+    if stop_after_copies:
+        check(provider and offscreen, "中途退出只用于离屏并发测试")
+        info["TestStopAfterCopies"] = True
     if endpoint:
         info["TestSeed"] = seed
         resources = contents + f"/PlugIns/{plugin}.bundle/Contents/Resources"
