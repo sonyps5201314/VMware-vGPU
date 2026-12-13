@@ -125,6 +125,11 @@ class Multiplex {
             sendAll(fd, &enabled, 1);
             return true;
         }
+        if (!std::memcmp(request, "JKIOS1\n", 7)) {
+            const uint8_t enabled = live ? 1 : 0;
+            sendAll(fd, &enabled, 1);
+            return true;
+        }
         if (std::memcmp(request, "JKMUX1\n", 7))
             return true;
         unsigned i = live ? 0 : started;
@@ -178,9 +183,9 @@ class Multiplex {
         if (!receive(lane.peer.fd(), &h, sizeof(h)) || h.length > usable - sizeof(Frame) - sizeof(h))
             return cancel(i);
         const bool stream = live && h.op == 9 && h.length == 16;
-        const bool control = live && h.op == 1 && h.length >= sizeof(RgfxLibraryCreate) + 88 &&
-                             h.length <= 16384 && !(h.length % 8);
-        if (!h.allowed() && !stream && !control)
+        const bool surface = h.length == sizeof(RgfxTextureFromIOSurface) + sizeof(RgfxSurfaceFacts);
+        const bool shader = h.length >= sizeof(RgfxLibraryCreate) + 88 && h.length <= 16384 && !(h.length % 8);
+        if (!h.allowed() && !stream && !(live && h.op == 1 && (surface || shader)))
             return cancel(i);
         const Frame f{lane.token, lane.next, static_cast<uint32_t>(sizeof(h) + h.length)};
         std::memcpy(buffer, &f, sizeof(f));

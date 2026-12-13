@@ -90,6 +90,7 @@ fn execute(
         let mut ok = [0; 1];
         request(host, 3, &upload, &mut ok)?;
         require(ok == [3], "上传失败")?;
+        table.note_upload(src.id, u64::from(src.offset), u64::from(src.len))?;
         stats.uploaded += u64::from(src.len);
     }
     let mut events = [0; 48];

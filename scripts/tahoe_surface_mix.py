@@ -1,0 +1,451 @@
+"""通过系统默认设备合成 XPC 生产者的两张 IOSurface，核对 VIX、GPU 回读和输入更新。"""
+
+import argparse
+import getpass
+import hashlib
+import json
+import plistlib
+import re
+import shlex
+import subprocess
+import time
+from datetime import datetime
+from pathlib import Path
+
+from client_test import HOST
+from PIL import Image
+from prepare_tahoe import CACHE, ROOT, check, digest
+from tahoe_catalog import backend, exposed, publication
+from tahoe_driver import Guest, driver_config, exclusive, staging, write
+from tahoe_launchd import activation, verify_process
+from tahoe_metal import console_ready, counters
+from tahoe_multiplex import fields, owners
+from tahoe_probe import preflight
+from tahoe_ssh import guest_info, session
+from tahoe_system_metal import installed, prepare
+from vm_screen import screen
+
+W, H = 511, 317
+PITCH = 2048
+SIZE = PITCH * H
+FRAMES = 5
+
+
+def compile_app(g, s, root, folder):
+    app = root + "/SurfaceMix.app"
+    helper = app + "/Contents/XPCServices/SurfaceProducer.xpc"
+    record = {}
+    for name, dst in [("SurfaceMix", app), ("SurfaceProducer", helper)]:
+        if name == "SurfaceProducer":
+            s.mkdir(app + "/Contents/XPCServices", 0o700)
+        for path in [dst, dst + "/Contents", dst + "/Contents/MacOS"]:
+            s.mkdir(path, 0o700)
+        info = {
+            "CFBundleIdentifier": "local.jk." + name,
+            "CFBundleName": name,
+            "CFBundleExecutable": name,
+            "CFBundleVersion": "1",
+            "CFBundlePackageType": "APPL",
+        }
+        if name == "SurfaceProducer":
+            info.update(
+                CFBundlePackageType="XPC!",
+                XPCService={"ServiceType": "Application", "RunLoopType": "dispatch_main"},
+            )
+        else:
+            info.update(LSUIElement=True)
+        with s.open(dst + "/Contents/Info.plist", "wx") as fh:
+            fh.write(plistlib.dumps(info))
+        src = ROOT / "guest-metal" / (name + ".mm")
+        remote = root + "/" + src.name
+        s.put(str(src), remote)
+        check(
+            digest(src) == g.read("/usr/bin/shasum", "-a", "256", remote).split()[0],
+            "客体源码摘要不同",
+        )
+        exe = dst + "/Contents/MacOS/" + name
+        frameworks = ["Foundation", "IOSurface"]
+        if name == "SurfaceMix":
+            frameworks += ["AppKit", "Metal", "QuartzCore"]
+        args = [
+            "/usr/bin/xcrun",
+            "clang++",
+            "-std=c++17",
+            "-arch",
+            "x86_64",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-fobjc-arc",
+            remote,
+            "-o",
+            exe,
+        ]
+        for fw in frameworks:
+            args += ["-framework", fw]
+        rc, out, err = g.execute(args, allow_failure=True)
+        (folder / (name + "-build.txt")).write_text(out + err, encoding="utf8")
+        check(rc == 0, f"{name} 编译失败 {err[:400]}")
+        s.get(exe, str(folder / name))
+        imports = g.read("/usr/bin/xcrun", "nm", "-u", exe)
+        check(
+            ("_MTLCreateSystemDefaultDevice" in imports) == (name == "SurfaceMix")
+            and (
+                "_IOSurfaceLookupFromXPCObject"
+                if name == "SurfaceMix"
+                else "_IOSurfaceCreateXPCObject"
+            )
+            in imports
+            and not any(
+                t in imports for t in ("_IOServiceOpen", "_dlopen", "_dlsym", "Rgfx", "JKIOGPU")
+            ),
+            "应用必须走系统图形及表面共享 API",
+        )
+        record[name] = {
+            "src": digest(src),
+            "exe": digest(folder / name),
+            "dependencies": g.read("/usr/bin/xcrun", "otool", "-L", exe).splitlines()[1:],
+        }
+    return app, record
+
+
+def reference(index):
+    w, h = W, H
+    center = (110, 254, 254, 254, 396)[index]
+    swapped = index >= 3
+    image = bytearray()
+    for y in range(h):
+        for x in range(w):
+            tile = (x // 39 + y // 31 + int(swapped)) % 2
+            below = (66 if swapped else 18, 105 if tile else 39, 141 if tile else 87)
+            distance = (x - center) ** 2 + (y - 158) ** 2
+            level = sum(distance < radius * radius for radius in (52, 76, 98))
+            image.extend(
+                (a * (3 - level) + b * level) // 3
+                for a, b in zip(below, (252, 177, 39), strict=True)
+            )
+    return bytes(image)
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def inspect_pixels(folder, rows, text):
+    copies = re.findall(
+        rb"^LAYER_COPY surface=(\d+) bytes=(\d+) sha256=([0-9a-f]{64})$", text, re.MULTILINE
+    )
+    regions = re.findall(
+        rb"^MIX_FRAME index=(\d+) x=(\d+) y=(\d+) width=(\d+) height=(\d+)$", text, re.MULTILINE
+    )
+    check(len(rows) == len(regions) == len(copies) == FRAMES, "图层回读、显示或屏幕采样数量不符")
+    expected = []
+    for i, (meta, region, copy) in enumerate(zip(rows, regions, copies, strict=True)):
+        check(
+            list(map(int, region)) == [i, *meta["position"]]
+            and i == meta["index"]
+            and meta["position"][2:] == [W, H],
+            "显示和取样区域不同",
+        )
+        rgb = reference(i)
+        bgra = Image.frombytes("RGB", (W, H), rgb).convert("RGBA").tobytes("raw", "BGRA")
+        with Image.open(folder / f"{i}.png") as im:
+            check(
+                im.size == (W, H)
+                and im.mode == "RGB"
+                and im.tobytes() == rgb
+                and meta["sha256"] == sha(rgb),
+                f"第 {i} 帧 VIX 与独立 RGB 参考不同",
+            )
+        check(
+            int(copy[1]) == len(bgra) and copy[2].decode() == sha(bgra),
+            f"第 {i} 帧回读与独立 BGRA 参考不同",
+        )
+        expected.append({"index": i, "rgb": sha(rgb), "bgra": sha(bgra), "drawable": int(copy[0])})
+    check(
+        len({r["rgb"] for r in expected}) == 4 and expected[1]["rgb"] == expected[2]["rgb"],
+        "动态内容或复用结果不同",
+    )
+    return expected
+
+
+def verify_inputs(text, host_lines, client):
+    def records(tag):
+        return [fields(row, tag) for row in text.splitlines() if row.startswith(tag + b" ")]
+
+    inputs = records(b"MIX_INPUT")
+    producers = {item["producer"] for item in inputs}
+    check(
+        len(inputs) == 2
+        and len(producers) == 1
+        and client not in producers
+        and min(producers) > 0
+        and [item["slot"] for item in inputs] == [0, 1]
+        and all(item["valid"] for item in inputs),
+        "XPC 生产者和渲染应用未独立运行",
+    )
+    surfaces = records(b"INPUT_SURFACE")
+    ids = [v["surface"] for v in inputs]
+    check(
+        len(set(ids)) == 2
+        and min(ids) > 0
+        and [v["id"] for v in surfaces] == ids
+        and all(
+            v["width"] == W
+            and v["height"] == H
+            and v["format"] == 80
+            and v["stride"] == 2112
+            and v["planes"] == v["plane"] == 0
+            and v["tex_usage"] == 1
+            for v in surfaces
+        ),
+        "两张表面的属性不符",
+    )
+    check(sorted(r["surface"] for r in records(b"INPUT_RELEASE")) == sorted(ids), "输入表面未释放")
+    native = [
+        fields(row, b"SURFACE_INPUT") for row in host_lines if row.startswith(b"SURFACE_INPUT ")
+    ]
+    check(
+        [v["surface"] for v in native] == ids
+        and len({v["texture"] for v in native}) == 2
+        and len({v["buffer"] for v in native}) == 2
+        and all((v["width"], v["height"], v["pitch"]) == (W, H, PITCH) for v in native),
+        "宿主原生表面纹理与生产者不同",
+    )
+    seeds = records(b"MIX_SEED")
+    updates = records(b"INPUT_SYNC")
+    check(len(seeds) == FRAMES and len(updates) == 2 * FRAMES, "缺少修改序号或上传记录")
+    expected = [(True, True), (False, True), (False, False), (True, False), (False, True)]
+    for i, seed in enumerate(seeds):
+        for slot, key in enumerate(("background", "overlay")):
+            v = updates[i * 2 + slot]
+            check(
+                i == seed["index"] == v["index"]
+                and v["id"] == ids[slot]
+                and v["texture"] == native[slot]["texture"]
+                and v["seed"] == seed[key]
+                and (i == 0 or (seed[key] != seeds[i - 1][key]) == expected[i][slot])
+                and v["upload"] == SIZE * int(expected[i][slot]),
+                "表面修改序号或传输字节不符",
+            )
+    return {
+        "producer": min(producers),
+        "inputs": native,
+        "upload_bytes": [
+            sum(v["upload"] for v in updates if v["index"] == i) for i in range(FRAMES)
+        ],
+    }
+
+
+def verify(folder):
+    run = json.loads((folder / "observed.json").read_bytes())
+    host = folder / "host.txt"
+    provider = folder / "provider.txt"
+    log = folder / "client.txt"
+    text = log.read_bytes()
+    check(
+        run["clean_checkout"]
+        and run["rc"] == 0
+        and run["boot"] == run["boot_after"]
+        and run["ws"] == run["ws_after"]
+        and not run["clients"]
+        and not run["nodes"]
+        and run["withdrawn"]
+        and run["removed"]
+        and run["launchd"]["removed"]
+        and digest(host) == run["host_sha256"]
+        and digest(provider) == run["provider_sha256"]
+        and digest(log) == run["client_sha256"]
+        and run["stop"]["sessions"] == 1,
+        "构建、退出或日志不符",
+    )
+    app = counters(log, "MIX_CLIENT")
+    done = counters(provider, "MUX_DONE")
+    peer = counters(provider, "SYSTEM_QUEUE")
+    job = run["launchd"]
+    check(
+        peer["slot"] == done["slot"] == 1
+        and peer["client"] == done["client"] == app["pid"]
+        and peer["uid"] == job["owner"]
+        and job["verified"]["parent"] == 1
+        and app["entry"]
+        == run["node"]["IORegistryEntryID"]
+        == counters(log, "METAL_POOLED")["entry"]
+        and counters(log, "MIX_FINISH") == {"success": 1}
+        and counters(log, "METAL_EXIT_CLOSE")["commands"] == FRAMES
+        and not any(x in text for x in (b"MIX_ERROR", b"METAL_MISSING", b"LAYER_PRESENT_FAILED")),
+        "客户端身份、设备或完成记录不符",
+    )
+    rows = [
+        x.split(b" ", 2)[2]
+        for x in host.read_bytes().splitlines()
+        if x.startswith(b"MUX_TRACE slot=1 ")
+    ]
+    result = verify_inputs(text, rows, app["pid"])
+    result["pixels"] = inspect_pixels(folder, run["frames"], text)
+    result["total_pixels"] = W * H * FRAMES
+    (stats,) = [fields(row, b"RGFX07") for row in rows if row.startswith(b"RGFX07 ")]
+    svc = counters(log, "METAL_SERVICE")
+    release = counters(host, "LIVE_RELEASE")
+    check(
+        stats["draws"] == stats["clears"] == stats["submits"] == svc["commands"] == FRAMES
+        and stats["pipelines"] == stats["libraries"] == 1
+        and stats["textures"] == stats["buffers"] == 4
+        and stats["upload"] == svc["upload"] == sum(result["upload_bytes"]) == SIZE * 5
+        and stats["readback"] == svc["readback"] == SIZE * FRAMES
+        and stats["gpu_ns"] == svc["gpu_ns"] > 0
+        and svc["created"] == svc["released"] == 18
+        and release["cancelled"] == 0
+        and release["frames"] == done["frames"]
+        and release["down"] == done["down"]
+        and counters(log, "LAYER_READS")
+        == {"blocks": 2 * FRAMES, "bytes": SIZE * FRAMES, "chunk": 524288},
+        "GPU 提交、回读或资源回收不符",
+    )
+    result.update(app=app, host=stats, service=svc)
+    return result
+
+
+def playback(g, s, app, folder, info, capture, renew, monitor):
+    log = app + ".log"
+    with s.open(log, "wx"):
+        pass
+    src, out, err = g.ssh.exec_command(
+        shlex.join(["/usr/bin/open", "-n", "-g", "-W", "--stderr", log, app]), timeout=48
+    )
+    src.close()
+    record = folder / "client.txt"
+    info["frames"] = []
+    start = last = time.monotonic()
+    try:
+        while time.monotonic() - start < 40:
+            if time.monotonic() - last > 3:
+                renew()
+                monitor()
+                last = time.monotonic()
+            with s.open(log, "rb") as f:
+                data = f.read(65536)
+            frames = re.findall(
+                rb"^MIX_FRAME index=(\d+) x=(\d+) y=(\d+) width=(\d+) height=(\d+)\n", data, re.MULTILINE
+            )
+            check(
+                len(frames) <= FRAMES and len(frames) <= len(info["frames"]) + 1, "错过屏幕采样窗口"
+            )
+            if len(frames) > len(info["frames"]):
+                i, x, y, w, h = map(int, frames[-1])
+                check(i == len(info["frames"]) and (w, h) == (W, H), "应用画面编号或尺寸不符")
+                with capture() as im:
+                    check(x + w <= im.width and y + h <= im.height, "采样窗口越过屏幕边界")
+                    region = im.crop((x, y, x + w, y + h))
+                    region.save(folder / f"{i}.png")
+                    info["frames"].append(
+                        {
+                            "index": i,
+                            "position": [x, y, w, h],
+                            "screen": im.size,
+                            "sha256": sha(region.tobytes()),
+                        }
+                    )
+                    print(f"VIX 已取样第 {i} 幅图层", flush=True)
+            if out.channel.exit_status_ready():
+                info["rc"] = out.channel.recv_exit_status()
+                info["error"] = err.read(480).decode(errors="replace")
+                if info["rc"] or b"MIX_ERROR" in data or b"METAL_EXIT_CLOSE" in data:
+                    break
+                if time.monotonic() - start > 14:
+                    break
+            time.sleep(0.04)
+    finally:
+        out.channel.close()
+        s.get(log, str(record))
+        info["client_sha256"] = digest(record)
+    check(info.get("rc") == 0 and len(info["frames"]) == FRAMES, "合成应用未完成")
+
+
+def run(g, s, cfg, folder, source):
+    _, bundle, _, target, _ = driver_config("catalog")
+    driver = g.observe(s, "JKVgpuCatalog", bundle, target)
+    node = g.registry("JKVgpuMetal")
+    check(
+        driver["loaded"] == driver["aux"] == target["uuid"]
+        and driver["package"] == target
+        and not owners(g.ssh)
+        and not exposed(g),
+        "目录驱动或设备状态不符",
+    )
+    info = {
+        "boot": g.boot(),
+        "ws": g.read("/usr/bin/pgrep", "-x", "WindowServer"),
+        "guest": guest_info(g.ssh),
+        "console": console_ready(g.ssh),
+        "vmx": cfg["vmx_pids"],
+        "driver": driver,
+        "backend": node,
+        "host_binary_sha256": digest(HOST),
+        "revision": subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
+        ).strip(),
+        "clean_checkout": not subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT),
+    }
+    try:
+        with staging(g.ssh, s) as root:
+            prepare(g, s, root, source, info, service=True, folder=folder)
+            app, info["applications"] = compile_app(g, s, root, folder)
+            with (
+                screen(g.ssh.get_transport().get_username(), g.login) as capture,
+                activation(g, s, root, cfg, node, info, 4) as control,
+                installed(g, s, root, info),
+                backend(
+                    g, cfg, root, node, folder, info, slots=4, foreground=True, control=control
+                ) as monitor,
+                publication(g, root, "serve-display", info) as (_, renew),
+            ):
+                verify_process(g, info)
+                playback(g, s, app, folder, info, capture, renew, monitor)
+    finally:
+        for key in ("host", "provider"):
+            original = folder / (key + ".log")
+            if original.exists():
+                (folder / (key + ".txt")).write_bytes(original.read_bytes())
+        write(folder / "progress.json", info)
+        info.update(
+            ws_after=g.read("/usr/bin/pgrep", "-x", "WindowServer"),
+            boot_after=g.boot(),
+            nodes=exposed(g),
+            clients=owners(g.ssh),
+        )
+        write(folder / "observed.json", info)
+    check(
+        digest(HOST) == info["host_binary_sha256"] and preflight(require_media=False) == cfg,
+        "宿主或测试机状态变化",
+    )
+    return verify(folder)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--verify", type=Path, help="只核验已归档的同一轮记录")
+    parser.add_argument("--user")
+    parser.add_argument("--host-key")
+    parser.add_argument("--build", help="复用 artifacts 下已验证的系统服务构建")
+    args = parser.parse_args()
+    if args.verify:
+        result = verify(args.verify)
+    else:
+        check(args.user and args.host_key, "实机运行需要账号和已确认的主机公钥指纹")
+        cfg = preflight(require_media=False)
+        folder = CACHE / datetime.now().strftime("surface-mix-%Y%m%d-%H%M%S-%f")
+        folder.mkdir()
+        print(folder, flush=True)
+        source = (CACHE / args.build).resolve() if args.build else None
+        if source is not None:
+            check(source.parent == CACHE.resolve() and source.is_dir(), "构建目录错误")
+        login = getpass.getpass("Tahoe local account: ")
+        with (
+            exclusive(),
+            session(cfg, args.user, args.host_key, login=login) as ssh,
+            ssh.open_sftp() as s,
+        ):
+            result = run(Guest(ssh, login), s, cfg, folder, source)
+        write(folder / "verified.json", result)
+    print(json.dumps(result, ensure_ascii=False, indent=2))

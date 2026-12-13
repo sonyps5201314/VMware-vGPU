@@ -51,6 +51,7 @@ static size_t readbackPitch(NSUInteger width) {
 
 @interface JKSurfaceTexture : RgfxTexture
 @property(nonatomic,strong) id<MTLBuffer> readback;
+@property(nonatomic,strong) id<MTLBuffer> sourceCopy;
 - (void)attachSurface:(IOSurfaceRef)surface;
 - (BOOL)copyToSurface;
 @end
@@ -92,7 +93,8 @@ static size_t readbackPitch(NSUInteger width) {
 }
 - (void)dealloc {
     if (_backing) {
-        std::fprintf(stderr, "LAYER_RELEASE surface=%u\n", IOSurfaceGetID(_backing));
+        std::fprintf(stderr, "%s surface=%u\n", _sourceCopy ? "INPUT_RELEASE" : "LAYER_RELEASE",
+                     IOSurfaceGetID(_backing));
         CFRelease(_backing);
         _backing = nullptr;
     }
@@ -756,15 +758,21 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
 
 - (id<MTLTexture>)newTextureWithDescriptor:(MTLTextureDescriptor *)desc
                                 iosurface:(IOSurfaceRef)surface plane:(NSUInteger)plane {
-    if (!_queue || !surface || !desc || ![desc respondsToSelector:@selector(isDrawable)] ||
-        ![(id<RgfxMetalTextureDescriptor>)desc isDrawable])
+    if (!_queue || !surface || !desc)
+        return nil;
+    const bool drawable = [desc respondsToSelector:@selector(isDrawable)] &&
+                          [(id<RgfxMetalTextureDescriptor>)desc isDrawable];
+    if (!drawable && (desc.usage != MTLTextureUsageShaderRead ||
+                      (desc.storageMode != MTLStorageModeShared && desc.storageMode != MTLStorageModeManaged) ||
+                      !_rings || !_discovery || !jk::ProviderLink().supportsInput(_discovery->endpoint)))
         return nil;
     const size_t w = desc.width, h = desc.height;
     const size_t stride = IOSurfaceGetBytesPerRow(surface);
     const bool srgb = desc.pixelFormat == MTLPixelFormatBGRA8Unorm_sRGB;
-    std::fprintf(stderr, "LAYER_SURFACE id=%u width=%zu height=%zu format=%zu stride=%zu plane=%zu "
+    std::fprintf(stderr, "%s id=%u width=%zu height=%zu format=%zu stride=%zu plane=%zu "
                  "tex_usage=%zu options=%zu mode=%zu type=%zu fourcc=%u bpe=%zu planes=%zu bytes=%zu\n",
-                 IOSurfaceGetID(surface), w,h,size_t(desc.pixelFormat),stride,size_t(plane),
+                 drawable ? "LAYER_SURFACE" : "INPUT_SURFACE", IOSurfaceGetID(surface),
+                 w,h,size_t(desc.pixelFormat),stride,size_t(plane),
                  size_t(desc.usage),size_t(desc.resourceOptions),size_t(desc.storageMode),
                  size_t(desc.textureType),IOSurfaceGetPixelFormat(surface),IOSurfaceGetBytesPerElement(surface),
                  IOSurfaceGetPlaneCount(surface),IOSurfaceGetAllocSize(surface));
@@ -781,19 +789,28 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
         (!_rings || !_discovery || !jk::ProviderLink().supportsWide(_discovery->endpoint)))
         return nil;
     @synchronized(self) {
-        if (!_ctx->connection.resources().canCreateTexture())
+        auto *transport = _ctx->connection.local;
+        if (drawable ? !transport->resources.canCreateTexture() : !transport->canImport())
             return nil;
         auto *host = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:desc.pixelFormat
                                                                        width:w height:h mipmapped:NO];
-        host.storageMode = MTLStorageModePrivate;
-        host.usage = MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget;
-        id<MTLBuffer> buffer = [self newLayerReadback:readbackPitch(w) * h];
+        host.storageMode = drawable ? MTLStorageModePrivate : MTLStorageModeShared;
+        host.usage = drawable ? (MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget) : MTLTextureUsageShaderRead;
+        const size_t pitch = readbackPitch(w);
+        id<MTLBuffer> buffer = [self newLayerReadback:pitch * h];
         if (!buffer)
             return nil;
         const auto wire = rgfxTextureDescriptorFromMTL(host);
         auto &serializer = _ctx->serializer;
-        const auto created = serializer.createTexture(wire, 0, 0, RgfxSerializer::kDefaultAddressAlign,
-                                                       w * h * 4);
+        RgfxSurfaceFacts facts{};
+        facts.surface_pixel_format = IOSurfaceGetPixelFormat(surface);
+        facts.width = w;
+        facts.height = h;
+        const auto bufferId = [(RgfxBuffer *)buffer rgfxObjId];
+        const auto created = drawable
+            ? serializer.createTexture(wire, 0, 0, RgfxSerializer::kDefaultAddressAlign, w * h * 4)
+            : serializer.createTextureFromIOSurface(bufferId, 0, pitch, IOSurfaceGetID(surface),
+                                                     0, wire, RGFX_SURFACE_NO_WRITERS, facts);
         if (!created.resource_id || serializer.refused(created))
             return nil;
         auto *texture = [[JKSurfaceTexture alloc] initWithObjId:created.obj_id
@@ -803,7 +820,12 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
                                                         device:self serializer:&serializer];
         [texture rgfxTakeDescriptor:desc];
         [texture attachSurface:surface];
-        texture.readback = buffer;
+        if (drawable)
+            texture.readback = buffer;
+        else if (texture) {
+            texture.sourceCopy = buffer;
+            transport->importSurface(surface, created.obj_id, bufferId, pitch);
+        }
         return texture;
     }
 }

@@ -81,19 +81,15 @@ public:
         return localChannel(connection.fd(), milliseconds, owner);
     }
 
-    bool supportsDraw(uint64_t entry) {
+    bool supports(uint64_t entry, const char (&query)[8], uint8_t version) {
         const int fd = open(entry);
         uint8_t enabled = 0;
-        return fd >= 0 && write(fd, "JKDRAW\n", 7) == 7 &&
-               read(fd, &enabled, 1) == 1 && enabled == 1;
+        return fd >= 0 && write(fd, query, 7) == 7 && read(fd, &enabled, 1) == 1 && enabled == version;
     }
 
-    bool supportsWide(uint64_t entry) {
-        const int fd = open(entry);
-        uint8_t enabled = 0;
-        return fd >= 0 && write(fd, "JKWIDE\n", 7) == 7 &&
-               read(fd, &enabled, 1) == 1 && enabled == 2;
-    }
+    bool supportsDraw(uint64_t entry) { return supports(entry, "JKDRAW\n", 1); }
+    bool supportsWide(uint64_t entry) { return supports(entry, "JKWIDE\n", 2); }
+    bool supportsInput(uint64_t entry) { return supports(entry, "JKIOS1\n", 1); }
 
     bool inspect(uint64_t entry, void *profile, size_t length, bool &pooled) {
         const int fd = open(entry);

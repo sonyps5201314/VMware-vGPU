@@ -30,6 +30,14 @@ struct Texture {
     initialized: bool,
 }
 
+struct SurfaceInput {
+    texture: u64,
+    resource: u64,
+    buffer: u64,
+    size: u64,
+    received: u64,
+}
+
 pub fn window_range(base: u64, length: u64) -> bool {
     (1..=LIMIT).contains(&length)
         && (INPUT..=END - length).contains(&base)
@@ -50,6 +58,7 @@ pub struct Table {
     last: u64,
     pending_commands: u64,
     textures: Vec<Texture>,
+    inputs: Vec<SurfaceInput>,
     library: Option<u64>,
     runtime_library: bool,
     pipeline: Option<u64>,
@@ -178,7 +187,15 @@ impl Table {
             self.textures.swap_remove(i);
             return Ok(false);
         }
+        if let Some(i) = self.inputs.iter().position(|t| t.texture == id) {
+            self.inputs.swap_remove(i);
+            return Ok(false);
+        }
         if let Some(i) = self.buffers.iter().position(|b| b.obj_id == id) {
+            require(
+                !self.inputs.iter().any(|t| t.buffer == id),
+                "表面输入仍占用缓冲区",
+            )?;
             self.buffers.swap_remove(i);
             return Ok(true);
         }
@@ -195,6 +212,7 @@ impl Table {
         self.fences.is_empty()
             && self.buffers.is_empty()
             && self.textures.is_empty()
+            && self.inputs.is_empty()
             && self.library.is_none()
             && self.pipeline.is_none()
     }
@@ -272,6 +290,9 @@ impl Table {
     }
 
     pub fn create_texture(&mut self, data: &[u8]) -> Result<()> {
+        if self.live && data.starts_with(&RGFX_CMD_TEXTURE_FROM_IOSURFACE.to_le_bytes()) {
+            return self.import_surface(data);
+        }
         let t =
             RgfxTextureCreate::read_from_bytes(data).map_err(|_| Error::other("纹理描述截断"))?;
         self.unique(t.obj_id)?;
@@ -292,6 +313,7 @@ impl Table {
             t.header.r#type == RGFX_CMD_TEXTURE_CREATE
                 && t.header.size as usize == data.len()
                 && self.textures.len() < MAX_TEXTURES
+                && !self.inputs.iter().any(|i| i.resource == t.resource_id)
                 && self.textures.iter().all(|tex| {
                     let prev = tex.create;
                     let prev_end = prev.gpu_address
@@ -335,6 +357,95 @@ impl Table {
             create: t,
             initialized: false,
         });
+        Ok(())
+    }
+
+    fn import_surface(&mut self, data: &[u8]) -> Result<()> {
+        let (m, tail) = RgfxTextureFromIOSurface::read_from_prefix(data)
+            .map_err(|_| Error::other("表面输入头截断"))?;
+        let facts = RgfxSurfaceFacts::read_from_bytes(tail)
+            .map_err(|_| Error::other("表面输入属性尺寸不符"))?;
+        self.unique(m.obj_id)?;
+        let (width, height) = (m.desc.width, m.desc.height);
+        require(
+            (1..=4096).contains(&width) && (1..=4096).contains(&height),
+            "表面输入尺寸无效",
+        )?;
+        let pitch = (u64::from(width) * 4).next_multiple_of(256);
+        let size = pitch * u64::from(height);
+        require(
+            self.live
+                && m.header.r#type == RGFX_CMD_TEXTURE_FROM_IOSURFACE
+                && m.header.size as usize == data.len()
+                && m.iosurface_id != 0
+                && m.plane == 0
+                && m.offset == 0
+                && m.bytes_per_row == pitch
+                && size <= SURFACE_BYTES
+                && m.writers_offset == RGFX_SURFACE_NO_WRITERS
+                && self.fences.len() == 8
+                && self.inputs.len() < MAX_TEXTURES
+                && (1..=RGFX_RESOURCE_ID_CHUNK).contains(&m.resource_id)
+                && !self
+                    .textures
+                    .iter()
+                    .any(|t| t.create.resource_id == m.resource_id)
+                && !self
+                    .inputs
+                    .iter()
+                    .any(|t| t.resource == m.resource_id || t.buffer == m.buffer_obj_id)
+                && self
+                    .buffers
+                    .iter()
+                    .any(|b| b.obj_id == m.buffer_obj_id && b.length == size && b.options == 0),
+            "只读表面输入的对象、跨度或缓冲区不符",
+        )?;
+        let expected = RgfxTextureDescriptor {
+            pixel_format: m.desc.pixel_format,
+            texture_type: 2,
+            width,
+            height,
+            depth: 1,
+            mipmap_level_count: 1,
+            array_length: 1,
+            sample_count: 1,
+            usage: 1,
+            options: 0,
+            swizzle: 0x05040302,
+            reserved_2c: 0,
+        };
+        require(
+            matches!(m.desc.pixel_format, 80 | 81)
+                && m.desc == expected
+                && facts
+                    == RgfxSurfaceFacts {
+                        surface_pixel_format: 0x42475241,
+                        width,
+                        height,
+                        ..Default::default()
+                    },
+            "只读表面要求单平面 BGRA8 和单个着色器读取视图",
+        )?;
+        self.note_id(m.obj_id);
+        self.inputs.push(SurfaceInput {
+            texture: m.obj_id,
+            resource: m.resource_id,
+            buffer: m.buffer_obj_id,
+            size,
+            received: 0,
+        });
+        Ok(())
+    }
+
+    pub fn note_upload(&mut self, buffer: u64, pos: u64, n: u64) -> Result<()> {
+        if let Some(t) = self.inputs.iter_mut().find(|t| t.buffer == buffer) {
+            let next = if t.received == t.size { 0 } else { t.received };
+            require(
+                pos == next && n > 0 && n <= t.size - next,
+                "表面输入上传不连续或越界",
+            )?;
+            t.received = next + n;
+        }
         Ok(())
     }
 
@@ -441,6 +552,10 @@ impl Table {
     }
 
     fn span(&self, id: u64, offset: u64, len: u64) -> Result<Span> {
+        require(
+            !self.inputs.iter().any(|t| t.buffer == id),
+            "只读表面副本不能用作通用命令缓冲区",
+        )?;
         let b = self
             .buffers
             .iter()
@@ -503,7 +618,26 @@ impl Table {
         let ([state], mut tail) = args(body, RGFX_OP_RENDER_SET_RENDER_PIPELINE_STATE)?;
         require(Some(state) == self.pipeline, "绘制管线已释放")?;
         let mut slots = 0u32;
-        while tail.starts_with(&RGFX_OP_RENDER_SET_VERTEX_BUFFER.to_le_bytes()) {
+        let mut sampled = 0u32;
+        loop {
+            if tail.starts_with(&RGFX_OP_RENDER_SET_FRAGMENT_TEXTURE.to_le_bytes()) {
+                let ([id, slot], rest) = args(tail, RGFX_OP_RENDER_SET_FRAGMENT_TEXTURE)?;
+                require(
+                    slot < MAX_TEXTURES as u64
+                        && sampled & (1 << slot) == 0
+                        && self
+                            .inputs
+                            .iter()
+                            .any(|t| t.texture == id && t.received == t.size),
+                    "片元输入表面尚未上传、已释放或绑定重复",
+                )?;
+                sampled |= 1 << slot;
+                tail = rest;
+                continue;
+            }
+            if !tail.starts_with(&RGFX_OP_RENDER_SET_VERTEX_BUFFER.to_le_bytes()) {
+                break;
+            }
             let ([id, offset, slot], rest) = args(tail, RGFX_OP_RENDER_SET_VERTEX_BUFFER)?;
             require(
                 slot < 8
@@ -1116,6 +1250,157 @@ pub(crate) mod tests {
         }
         assert!(!t.release(QUEUE + 11)?);
         assert!(t.texture_pass(&full, None).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn imported_surface_requires_matching_plane_and_contiguous_updates() -> Result<()> {
+        let mut table = texture_table()?;
+        let (buffer, texture, pipeline) = (QUEUE + 12, QUEUE + 13, QUEUE + 14);
+        let pitch = 2048u64;
+        let n = pitch * 317;
+        let mut input = RgfxTextureFromIOSurface {
+            header: header::<RgfxTextureFromIOSurface>(RGFX_CMD_TEXTURE_FROM_IOSURFACE, 0),
+            obj_id: texture,
+            resource_id: 2,
+            buffer_obj_id: buffer,
+            bytes_per_row: pitch,
+            iosurface_id: 43,
+            writers_offset: RGFX_SURFACE_NO_WRITERS,
+            desc: RgfxTextureDescriptor {
+                pixel_format: 80,
+                texture_type: 2,
+                width: 511,
+                height: 317,
+                depth: 1,
+                mipmap_level_count: 1,
+                array_length: 1,
+                sample_count: 1,
+                usage: 1,
+                swizzle: 0x05040302,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let facts = RgfxSurfaceFacts {
+            surface_pixel_format: 0x42475241,
+            width: 511,
+            height: 317,
+            ..Default::default()
+        };
+        input.header.size += size_of::<RgfxSurfaceFacts>() as u32;
+        let wire = |m: RgfxTextureFromIOSurface, f: RgfxSurfaceFacts| {
+            [m.as_bytes(), f.as_bytes()].concat()
+        };
+        let msg = wire(input, facts);
+        assert!(table.create_texture(&msg).is_err());
+        table.live = true;
+        assert!(table.create_texture(&msg).is_err());
+        table.create(
+            RgfxBufferOverHostMemory {
+                header: header::<RgfxBufferOverHostMemory>(RGFX_CMD_BUFFER_OVER_HOST_MEMORY, 0),
+                obj_id: buffer,
+                length: n,
+                region_offset: END,
+                ..Default::default()
+            }
+            .as_bytes(),
+        )?;
+        for bad in [
+            RgfxTextureFromIOSurface {
+                resource_id: 1,
+                ..input
+            },
+            RgfxTextureFromIOSurface { plane: 1, ..input },
+            RgfxTextureFromIOSurface { offset: 4, ..input },
+            RgfxTextureFromIOSurface {
+                writers_offset: 0,
+                ..input
+            },
+            RgfxTextureFromIOSurface {
+                bytes_per_row: 2112,
+                ..input
+            },
+            RgfxTextureFromIOSurface {
+                iosurface_id: 0,
+                ..input
+            },
+            RgfxTextureFromIOSurface {
+                desc: RgfxTextureDescriptor {
+                    usage: 5,
+                    ..input.desc
+                },
+                ..input
+            },
+        ] {
+            assert!(table.create_texture(&wire(bad, facts)).is_err());
+        }
+        for bad in [
+            RgfxSurfaceFacts {
+                width: 512,
+                ..facts
+            },
+            RgfxSurfaceFacts {
+                plane_count: 2,
+                ..facts
+            },
+            RgfxSurfaceFacts {
+                surface_pixel_format: 0,
+                ..facts
+            },
+        ] {
+            assert!(table.create_texture(&wire(input, bad)).is_err());
+        }
+        assert!(table.create_texture(&msg[..msg.len() - 1]).is_err());
+        table.create_texture(&msg)?;
+        assert!(table.release(buffer).is_err());
+        assert!(table.span(buffer, 0, 4).is_err());
+        let other = RgfxTextureFromIOSurface {
+            obj_id: texture + 1,
+            resource_id: 3,
+            ..input
+        };
+        assert!(table.create_texture(&wire(other, facts)).is_err());
+        table.pipeline = Some(pipeline);
+        let sample = |slot: u64, repeat: bool| {
+            let mut body = Vec::new();
+            append(
+                &mut body,
+                RGFX_OP_RENDER_SET_RENDER_PIPELINE_STATE,
+                pipeline.as_bytes(),
+            );
+            for _ in 0..=u8::from(repeat) {
+                append(
+                    &mut body,
+                    RGFX_OP_RENDER_SET_FRAGMENT_TEXTURE,
+                    [texture, slot].as_bytes(),
+                );
+            }
+            append(
+                &mut body,
+                RGFX_OP_RENDER_DRAW_PRIMITIVES,
+                [3u64, 0, 3].as_bytes(),
+            );
+            body
+        };
+        let render = sample(0, false);
+        assert!(table.draw_managed(&render).is_err());
+        table.note_upload(buffer, 0, 65536)?;
+        assert!(table.draw_managed(&render).is_err());
+        for (offset, length) in [(0, 4), (65537, 4), (65536, 0), (65536, n), (u64::MAX, 32)] {
+            assert!(table.note_upload(buffer, offset, length).is_err());
+        }
+        table.note_upload(buffer, 65536, n - 65536)?;
+        assert!(table.draw_managed(&render)?.is_empty());
+        assert!(table.draw_managed(&sample(0, true)).is_err());
+        assert!(table.draw_managed(&sample(4, false)).is_err());
+        table.note_upload(buffer, 0, 4)?;
+        assert!(table.draw_managed(&render).is_err());
+        table.note_upload(buffer, 4, n - 4)?;
+        assert!(table.draw_managed(&render)?.is_empty());
+        table.release(texture)?;
+        assert!(table.draw_managed(&render).is_err());
+        assert!(table.release(buffer)?);
         Ok(())
     }
 

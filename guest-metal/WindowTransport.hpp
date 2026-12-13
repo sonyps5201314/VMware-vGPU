@@ -3,7 +3,9 @@
 #include "Window.h"
 #include "WindowResources.hpp"
 #include "reims_graphics_wire.h"
+#include <IOSurface/IOSurface.h>
 #include <algorithm>
+#include <array>
 #include <vector>
 #include <atomic>
 #include <cerrno>
@@ -37,6 +39,19 @@ class WindowTransport {
     const bool compareReads;
     const bool pooled;
     std::vector<uint64_t> objects;
+    struct Input {
+        IOSurfaceRef surface = nullptr;
+        uint64_t texture = 0, buffer = 0;
+        uint32_t pitch = 0, seed = 0;
+        bool current = false;
+
+        void reset() {
+            if (surface)
+                CFRelease(surface);
+            *this = {};
+        }
+    };
+    std::array<Input, 4> inputs{};
     bool retired = false;
     bool runtimeLibrary = false;
     RgfxRingHeader *sq, *cq;
@@ -137,6 +152,7 @@ class WindowTransport {
         RgfxCommandBuffer cmd{};
         Region src, dst;
         bool managed = false;
+        std::array<uint64_t, 4> sampled{};
         uint64_t texture = 0;
 
         bool overlaps(const Job &other) const {
@@ -154,6 +170,56 @@ class WindowTransport {
                length <= WindowResources::surfaceBytes)), "缓冲区范围无效");
         return {id, static_cast<uint32_t>(offset), static_cast<uint32_t>(at),
                 static_cast<uint32_t>(length)};
+    }
+
+    void sendUpload(uint64_t id, uint32_t offset, const uint8_t *bytes, uint32_t length) {
+        ensure(length && length <= bufferBytes, "单次上传越界");
+        const uint32_t header[] = {3, length + 12};
+        sendBytes(header, sizeof(header));
+        sendBytes(&id, sizeof(id));
+        sendBytes(&offset, sizeof(offset));
+        sendBytes(bytes, length);
+        ack(3);
+    }
+
+    // 仅在表面修改序号变化时复制一次。解除 IOSurface 读锁后才开始网络传输。
+    void syncInput(uint64_t texture) {
+        const auto it = std::find_if(inputs.begin(), inputs.end(),
+            [texture](const Input &i) { return i.texture == texture; });
+        ensure(it != inputs.end() && it->surface, "未登记的片元表面");
+        auto &input = *it;
+        const auto surface = input.surface;
+        const auto height = IOSurfaceGetHeight(surface);
+        const auto row = 4 * IOSurfaceGetWidth(surface);
+        const auto stride = IOSurfaceGetBytesPerRow(surface);
+        ensure(height && height <= 4096 && row && row <= input.pitch && stride >= row &&
+               stride <= IOSurfaceGetAllocSize(surface) / height, "输入表面行距或范围无效");
+        const auto dst = locate(input.buffer, 0, input.pitch * height, true);
+        uint32_t seed = 0;
+        ensure(IOSurfaceLock(surface, kIOSurfaceLockReadOnly, &seed) == kIOReturnSuccess, "输入表面加锁失败");
+        const auto *src = static_cast<const uint8_t *>(IOSurfaceGetBaseAddress(surface));
+        const bool copy = !input.current || seed != input.seed;
+        if (copy && src) {
+            for (size_t y = 0; y < height; ++y) {
+                auto *line = window + dst.pos + y * input.pitch;
+                std::memcpy(line, src + y * stride, row);
+                std::memset(line + row, 0, input.pitch - row);
+            }
+        }
+        ensure(IOSurfaceUnlock(surface, kIOSurfaceLockReadOnly, nullptr) == kIOReturnSuccess && src,
+               "输入表面解锁或读取失败");
+        if (copy) {
+            for (uint32_t at = 0; at < dst.length;) {
+                const auto n = std::min<uint32_t>(bufferBytes, dst.length - at);
+                sendUpload(input.buffer, at, window + dst.pos + at, n);
+                at += n;
+            }
+            uploads += dst.length;
+            input.seed = seed;
+            input.current = true;
+        }
+        std::fprintf(stderr, "INPUT_SYNC index=%llu texture=%llu id=%u seed=%u upload=%u\n",
+                     commands, texture, IOSurfaceGetID(surface), seed, copy ? dst.length : 0);
     }
 
     template<class T> static T field(const Job &job, size_t offset) {
@@ -186,8 +252,19 @@ class WindowTransport {
                 ensure(bind.len == 16 && !bind.flags, "绘制管线绑定错误");
                 end += bind.len;
                 uint32_t slots = 0;
-                while (field<RgfxOpHeader>(job, end).tag == RGFX_OP_RENDER_SET_VERTEX_BUFFER) {
+                for (;;) {
                     const auto op = field<RgfxOpHeader>(job, end);
+                    if (op.tag == RGFX_OP_RENDER_SET_FRAGMENT_TEXTURE) {
+                        const auto texture = field<uint64_t>(job, end + 8);
+                        const auto slot = field<uint64_t>(job, end + 16);
+                        ensure(!op.flags && op.len == 24 && slot < job.sampled.size() &&
+                               texture && !job.sampled[slot], "片元表面绑定错误");
+                        job.sampled[slot] = texture;
+                        end += op.len;
+                        continue;
+                    }
+                    if (op.tag != RGFX_OP_RENDER_SET_VERTEX_BUFFER)
+                        break;
                     const auto id = field<uint64_t>(job, end + 8);
                     const auto offset = field<uint64_t>(job, end + 16);
                     const auto slot = field<uint64_t>(job, end + 24);
@@ -318,14 +395,11 @@ class WindowTransport {
     void submit(const uint8_t *data, uint32_t length) {
         std::lock_guard<std::mutex> guard(wire);
         const auto job = decode(data, length, commands + 1);
-        if (job.src.id) {
-            const uint32_t header[] = {3, 12 + job.src.length};
-            sendBytes(header, sizeof(header));
-            sendBytes(&job.src.id, 8);
-            sendBytes(&job.src.offset, 4);
-            sendBytes(window + job.src.pos, job.src.length);
-            ack(3);
-        }
+        for (auto texture : job.sampled)
+            if (texture)
+                syncInput(texture);
+        if (job.src.id)
+            sendUpload(job.src.id, job.src.offset, window + job.src.pos, job.src.length);
         request(5, data, length);
         complete(job, false);
     }
@@ -440,6 +514,17 @@ class WindowTransport {
 
   public:
     WindowResources resources;
+    bool canImport() {
+        std::lock_guard<std::mutex> guard(wire);
+        return pooled && std::any_of(inputs.begin(), inputs.end(), [](const Input &i) { return !i.surface; });
+    }
+    void importSurface(IOSurfaceRef surface, uint64_t texture, uint64_t buffer, size_t pitch) {
+        std::lock_guard<std::mutex> guard(wire);
+        auto it = std::find_if(inputs.begin(), inputs.end(), [](const Input &i) { return !i.surface; });
+        ensure(it != inputs.end() && surface && texture && buffer && pitch >= IOSurfaceGetWidth(surface)*4 &&
+               pitch <= 16384, "表面输入登记失败");
+        *it = {(IOSurfaceRef)CFRetain(surface), texture, buffer, static_cast<uint32_t>(pitch), 0, false};
+    }
     void useRuntimeLibrary() {
         std::lock_guard<std::mutex> guard(wire);
         runtimeLibrary = true;
@@ -459,6 +544,8 @@ class WindowTransport {
     ~WindowTransport() {
         if (worker.joinable())
             requestLocal(1, nullptr, nullptr);
+        for (auto &input : inputs)
+            input.reset();
     }
 
     uint8_t start(void *profile, size_t size, bool pooled = false) {
@@ -558,13 +645,8 @@ class WindowTransport {
             std::memcpy(&change, data, sizeof(change));
             const auto pos = resources.managedOffset(change.obj_id, change.location, change.length);
             ensure(pos && change.length <= bufferBytes, "托管缓冲更新越界");
-            const uint32_t fields[] = {3, 12 + static_cast<uint32_t>(change.length)};
-            const uint32_t offset = static_cast<uint32_t>(change.location);
-            sendBytes(fields, sizeof(fields));
-            sendBytes(&change.obj_id, sizeof(change.obj_id));
-            sendBytes(&offset, sizeof(offset));
-            sendBytes(window + pos, change.length);
-            ack(3);
+            sendUpload(change.obj_id, static_cast<uint32_t>(change.location), window + pos,
+                       static_cast<uint32_t>(change.length));
             uploads += change.length;
         } else if (header.type == RGFX_CMD_OBJECT_DESTROY) {
             RgfxObjectDestroy d{};
@@ -575,6 +657,9 @@ class WindowTransport {
                 opened = false;
             } else {
                 if (pooled) {
+                    for (auto &input : inputs)
+                        if (input.texture == d.obj_id)
+                            input.reset();
                     const auto it = std::find(objects.begin(), objects.end(), d.obj_id);
                     ensure(it != objects.end(), "未知或重复释放的对象");
                     objects.erase(it);
@@ -589,6 +674,8 @@ class WindowTransport {
             ensure(opened &&
                        (header.type == RGFX_CMD_BUFFER_OVER_HOST_MEMORY ||
                         header.type == RGFX_CMD_FENCE_CREATE || header.type == RGFX_CMD_TEXTURE_CREATE ||
+                        (pooled && header.type == RGFX_CMD_TEXTURE_FROM_IOSURFACE &&
+                         n == sizeof(RgfxTextureFromIOSurface) + sizeof(RgfxSurfaceFacts)) ||
                         (header.type == RGFX_CMD_LIBRARY_CREATE && n <= (pooled ? 16384u : 8192u)) ||
                         (header.type == RGFX_CMD_RENDER_PIPELINE_CREATE && reflection &&
                          (n == 512 || (pooled && n <= 1024)))),
@@ -601,6 +688,7 @@ class WindowTransport {
                 static_assert(offsetof(RgfxBufferOverHostMemory, obj_id) == sizeof(header) &&
                               offsetof(RgfxObjectCreate, obj_id) == sizeof(header) &&
                               offsetof(RgfxTextureCreate, obj_id) == sizeof(header) &&
+                              offsetof(RgfxTextureFromIOSurface, obj_id) == sizeof(header) &&
                               offsetof(RgfxLibraryCreate, obj_id) == sizeof(header) &&
                               offsetof(RgfxRenderPipelineCreate, obj_id) == sizeof(header));
                 uint64_t id = 0;

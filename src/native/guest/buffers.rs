@@ -368,8 +368,13 @@ impl Native {
                     out.write_all(&[1])?;
                     out.write_all(&reply)?;
                 }
-                (1, 104) if metal => {
+                (1, 104 | 160) if metal && (len == 104 || live) => {
                     objects.create_texture(&data)?;
+                    let kind = if len == 104 {
+                        RGFX_CMD_TEXTURE_CREATE
+                    } else {
+                        RGFX_CMD_TEXTURE_FROM_IOSURFACE
+                    };
                     if textures == 0 {
                         let claim = RgfxResourceIdChunk {
                             context: 2,
@@ -378,7 +383,14 @@ impl Native {
                         };
                         self.control_post(RGFX_CMD_RESOURCE_ID_CHUNK, &claim.as_bytes()[16..])?;
                     }
-                    self.control_post(RGFX_CMD_TEXTURE_CREATE, &data[16..])?;
+                    self.control_post(kind, &data[16..])?;
+                    if kind == RGFX_CMD_TEXTURE_FROM_IOSURFACE {
+                        let (m, _) = RgfxTextureFromIOSurface::read_from_prefix(&data)
+                            .map_err(|_| "表面属性截断")?;
+                        self.trace(format_args!(
+                            "SURFACE_INPUT texture={} buffer={} surface={} width={} height={} pitch={}",
+                            m.obj_id,m.buffer_obj_id,m.iosurface_id,m.desc.width,m.desc.height,m.bytes_per_row));
+                    }
                     textures += 1;
                     out.write_all(&[1])?;
                 }
@@ -429,6 +441,7 @@ impl Native {
                     };
                     // 当前连接只在没有在途命令时读写设备共享区，地址由本地槽表解析。
                     if op == 3 {
+                        objects.note_upload(id, u64::from(pos), n as u64)?;
                         unsafe {
                             ptr::copy_nonoverlapping(data[12..].as_ptr(), self.base.add(at), n)
                         }
