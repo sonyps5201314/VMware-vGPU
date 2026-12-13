@@ -361,6 +361,7 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
     const RgfxCaps *_caps;
     Context *_ctx;
     RgfxCommandQueue *_queue;
+    bool _atExit;
     NSUInteger _libraryBytes;
     bool _pipeline;
     NSString *_name;
@@ -399,6 +400,7 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
         @autoreleasepool {
             JKWindowDevice *device = weakDevice;
             if (device && device->_remote) {
+                device->_atExit = true;
                 const uint64_t count = [device endSession];
                 std::fprintf(stderr, "METAL_EXIT_CLOSE commands=%llu\n", count);
             }
@@ -415,7 +417,7 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
 }
 
 - (void)dealloc {
-    if (_remote) {
+    if (_remote && !_atExit) {
         const uint64_t completed = [self endSession];
         std::fprintf(stderr, "METAL_AUTOCLOSE commands=%llu\n", completed);
     }
@@ -437,7 +439,10 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
         _caps = _discovery ? &_discovery->caps : nullptr;
     }
     require(ctx.serializer.postWaitingDestroys() && ctx.lifecycle.flushLater(), "远程设备资源释放");
+    const bool retained = _atExit && _remote->transport->retireAtExit();
     const auto count = ctx.connection.request(UINT32_MAX);
+    if (retained)
+        return count;
     _remote.reset();
     if (_rings) {
         _rings.reset();

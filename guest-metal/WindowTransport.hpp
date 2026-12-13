@@ -8,6 +8,7 @@
 #include <atomic>
 #include <cerrno>
 #include <chrono>
+#include <cstddef>
 #include <condition_variable>
 #include <cstdint>
 #include <cstdio>
@@ -34,6 +35,9 @@ class WindowTransport {
     const int input, output;
     const bool combine;
     const bool compareReads;
+    const bool pooled;
+    std::vector<uint64_t> objects;
+    bool retired = false;
     RgfxRingHeader *sq, *cq;
     std::mutex wire, state;
     std::condition_variable work, replies;
@@ -412,7 +416,8 @@ class WindowTransport {
     WindowResources resources;
     explicit WindowTransport(uint8_t *p, int in = STDIN_FILENO, int out = STDOUT_FILENO,
                              bool batch = true, bool privateSpace = false, bool compare = false)
-        : window(p), input(in), output(out), combine(batch), compareReads(compare), resources(privateSpace) {
+        : window(p), input(in), output(out), combine(batch), compareReads(compare), pooled(privateSpace),
+          resources(privateSpace) {
         for (size_t i = 0; i < JK_WINDOW_SIZE; ++i)
             ensure(!window[i], "窗口未清零");
         sq = new (window + JK_SUBMIT) RgfxRingHeader{};
@@ -442,6 +447,25 @@ class WindowTransport {
         return signals != last;
     }
 
+    // NSApplication 退出时窗口和队列可能仍被框架持有。仅在两个环都排空后，
+    // 按创建顺序的逆序撤销远端对象。随后本地析构仍可使用序列化器，不再重复发送。
+    bool retireAtExit() {
+        std::lock_guard<std::mutex> guard(wire);
+        if (!pooled || (!opened && objects.empty()))
+            return false;
+        ensure(!retired && drained && taken == sq->producer && posted == cq->consumer &&
+               cq->completed_seqno == commands && created == released + objects.size(),
+               "退出时队列未排空或资源账目不符");
+        for (auto it = objects.rbegin(); it != objects.rend(); ++it) {
+            request(2, &*it, sizeof(*it));
+            ack(2);
+            ++released;
+        }
+        retired = true;
+        std::fprintf(stderr, "METAL_EXIT_RETAINED queue=%u objects=%zu\n", unsigned(opened), objects.size());
+        return true;
+    }
+
     uint64_t requestLocal(uint32_t n, const void *data, RgfxPipelineReflection *reflection) {
         if (!n) {
             std::lock_guard<std::mutex> guard(state);
@@ -464,7 +488,7 @@ class WindowTransport {
         }
         std::lock_guard<std::mutex> guard(wire);
         if (n == UINT32_MAX) {
-            ensure(!opened && drained && created == released && taken == sq->producer &&
+            ensure((!opened || retired) && drained && created == released && taken == sq->producer &&
                        posted == cq->consumer && cq->completed_seqno == commands,
                    "未完成清理");
             request(6, nullptr, 0);
@@ -488,6 +512,7 @@ class WindowTransport {
         ensure(data && n >= sizeof(header), "控制消息");
         std::memcpy(&header, data, sizeof(header));
         ensure(header.size == n, "控制消息大小");
+        ensure(!retired || header.type == RGFX_CMD_OBJECT_DESTROY, "退出后不能创建对象");
         if (header.type == RGFX_CMD_QUEUE_CREATE) {
             RgfxQueueCreate q{};
             ensure(n == sizeof(q) && !opened, "创建队列");
@@ -505,9 +530,16 @@ class WindowTransport {
                 ensure(opened && drained, "队列尚未完成");
                 opened = false;
             } else {
-                request(2, &d.obj_id, sizeof(d.obj_id));
-                ack(2);
-                ++released;
+                if (pooled) {
+                    const auto it = std::find(objects.begin(), objects.end(), d.obj_id);
+                    ensure(it != objects.end(), "未知或重复释放的对象");
+                    objects.erase(it);
+                }
+                if (!retired) {
+                    request(2, &d.obj_id, sizeof(d.obj_id));
+                    ack(2);
+                    ++released;
+                }
             }
         } else {
             ensure(opened &&
@@ -520,6 +552,17 @@ class WindowTransport {
             ack(1);
             if (reflection)
                 receive(reflection, sizeof(*reflection));
+            if (pooled) {
+                static_assert(offsetof(RgfxBufferOverHostMemory, obj_id) == sizeof(header) &&
+                              offsetof(RgfxObjectCreate, obj_id) == sizeof(header) &&
+                              offsetof(RgfxTextureCreate, obj_id) == sizeof(header) &&
+                              offsetof(RgfxLibraryCreate, obj_id) == sizeof(header) &&
+                              offsetof(RgfxRenderPipelineCreate, obj_id) == sizeof(header));
+                uint64_t id = 0;
+                ensure(n >= sizeof(header) + sizeof(id), "对象消息截断");
+                std::memcpy(&id, static_cast<const uint8_t *>(data) + sizeof(header), sizeof(id));
+                objects.push_back(id);
+            }
             ++created;
         }
         ensure(resources.track(header.type, data, n), "资源映射登记错误");
