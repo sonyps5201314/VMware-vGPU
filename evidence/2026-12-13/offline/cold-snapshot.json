@@ -1,0 +1,34 @@
+{
+  "vm": "VMware-vGPU-Tahoe26",
+  "observed_about_mac": "macOS Tahoe 26.7.3",
+  "name": "Tahoe-26.7.3-Pre-VMware-Tools-20261213",
+  "created": "2026-12-13T10:47:38.669000+08:00",
+  "shutdown_source": "macOS",
+  "power_off_time": "2026-12-13T10:38:05+08:00",
+  "vmx_exit": 0,
+  "directory_delta_bytes": 66092052,
+  "disks": [
+    {
+      "port": "sata0:0",
+      "parent": "macos.vmdk",
+      "active": "macos-000001.vmdk",
+      "initial_file_bytes": 65732608,
+      "consistent": true
+    },
+    {
+      "port": "usb_xhci:0",
+      "parent": "opencore.vmdk",
+      "active": "opencore-000001.vmdk",
+      "initial_file_bytes": 65536,
+      "consistent": true
+    }
+  ],
+  "memory_file": false,
+  "snapshot_state_bytes": 293377,
+  "guest_memory_mib": 8192,
+  "detached_installer": true,
+  "media_directory": "D:\\系统光盘",
+  "installer_sha256": "a8cd7ed82ec31adcf70b55a201c8bff60934299e83335cc091c1f2e8166a2885",
+  "probe_iso_sha256": "4a9c83404a28682506eb0ac3606ff78c5cb62dcad125bbfb6d0631348d6446a3",
+  "vmx_sha256_after_snapshot": "378aa5361e5e1a2867ebbe5a741df741c7b16211ef5fd7f94025cc0a3e95604e"
+}

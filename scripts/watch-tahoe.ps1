@@ -6,7 +6,6 @@ param(
 $ErrorActionPreference = 'Stop'
 $vm = 'F:\Virtual Machines\VMware-vGPU-Tahoe26'
 $vmx = Join-Path $vm 'macos.vmx'
-$disk = Join-Path $vm 'macos.vmdk'
 $log = Join-Path $vm 'vmware.log'
 $vmrun = 'C:\Program Files\VMware\VMware Workstation\vmrun.exe'
 $folder = New-Item -ItemType Directory -Force -Path (Join-Path (Split-Path -Parent $PSScriptRoot) 'artifacts\tahoe-first-boot')
@@ -16,11 +15,22 @@ $initial = $null
 $previous = $null
 $lastGrowth = [DateTime]::UtcNow
 $failures = 0
-$paths = @{'sata0:0.fileName'='macos.vmdk';'usb_xhci:0.fileName'='opencore.vmdk';'displayName'='VMware-vGPU-Tahoe26'}
-foreach ($item in $paths.GetEnumerator()) {
-    $pattern = '^\s*'+[regex]::Escape($item.Key)+'\s*=\s*"'+[regex]::Escape($item.Value)+'"\s*(?:#.*)?$'
-    if (!(Select-String -LiteralPath $vmx -Pattern $pattern -Quiet)) { throw "虚拟机配置已变化 $($item.Key)" }
+function Get-TahoeActiveDisk {
+    $cfg=Get-Content -LiteralPath $vmx -Raw
+    $patterns=@{
+        'sata0:0.fileName'='macos(?:-[0-9]{6})?\.vmdk'
+        'usb_xhci:0.fileName'='opencore(?:-[0-9]{6})?\.vmdk'
+        'displayName'='VMware-vGPU-Tahoe26'
+    }
+    foreach($item in $patterns.GetEnumerator()){
+        $pattern='(?im)^\s*'+[regex]::Escape($item.Key)+'\s*=\s*"('+ $item.Value +')"\s*(?:#.*)?$'
+        $found=[regex]::Matches($cfg,$pattern)
+        if($found.Count -ne 1){throw "虚拟机配置已变化 $($item.Key)"}
+        if($item.Key -eq 'sata0:0.fileName'){ $name=$found[0].Groups[1].Value }
+    }
+    return Join-Path $vm $name
 }
+$disk=Get-TahoeActiveDisk
 do {
     $now = [DateTime]::UtcNow
     try {
@@ -29,7 +39,7 @@ do {
         $target = @(Get-CimInstance Win32_Process -Filter "Name='vmware-vmx.exe'" | Where-Object {
             $_.CommandLine -and $_.CommandLine.IndexOf($vmx,[StringComparison]::OrdinalIgnoreCase) -ge 0
         })
-        if ($target.Count -ne 1 -or $list -notcontains $vmx) {
+        if ($target.Count -ne 1 -or ($list -notcontains $vmx -and !(Test-Path -LiteralPath "$vmx.lck"))) {
             if ($target.Count -eq 0 -and $list -notcontains $vmx) {
                 Write-Output '指定测试机没有活动进程，需检查其最后一次日志。'
                 break
@@ -37,6 +47,8 @@ do {
             throw 'VMware 列表与当前进程状态暂时不一致'
         }
         $p = $target[0]
+        $active=Get-TahoeActiveDisk
+        if($disk -ne $active){ $previous=$null; $lastGrowth=$now; $disk=$active }
         $vmdk = Get-Item -LiteralPath $disk
         $boots = @(Select-String -LiteralPath $log -Pattern 'Guest: About to do EFI boot:' | ForEach-Object { $_.Line.Split(' ')[0] })
         $bootKey = "$($p.ProcessId)-$($boots[-1])"
@@ -51,6 +63,8 @@ do {
         $record = [ordered]@{
             utc=$now.ToString('o')
             vmxPid=$p.ProcessId
+            vmrunListed=($list -contains $vmx)
+            activeDisk=$vmdk.Name
             bootCount=$boots.Count
             lastEfi=$boots[-1]
             diskMiB=[math]::Round($vmdk.Length/1MB,2)

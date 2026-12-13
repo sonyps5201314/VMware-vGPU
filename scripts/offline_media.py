@@ -167,34 +167,37 @@ def inspect(path, layout):
     return files
 
 
-def main(verify):
+def main(verify, directory=VM):
+    image = directory / IMAGE.name
+    disk = directory / DESCRIPTOR.name
+    report = directory / REPORT.name
     plan = subprocess.check_output([TOOL, "--plan"], text=True)
     size, pkg, dmg = map(int, plan.split()[1:])
-    check(not any(VM.glob(DESCRIPTOR.name+"*.lck")), "离线盘正在使用")
+    check(not any(directory.glob(disk.name+"*.lck")), "离线盘正在使用")
     if not verify:
-        check(not any(x.exists() for x in (IMAGE, DESCRIPTOR, REPORT)), "目标已存在，保留原件")
-        check(shutil.disk_usage(VM).free > size+12*1024**3, "宿主空间不足")
-        result = subprocess.run([TOOL, IMAGE], stdout=subprocess.PIPE, encoding="utf8", check=True)
+        check(not any(x.exists() for x in (image, disk, report)), "目标已存在，保留原件")
+        check(shutil.disk_usage(directory).free > size+12*1024**3, "宿主空间不足")
+        result = subprocess.run([TOOL, image], stdout=subprocess.PIPE, encoding="utf8", check=True)
         print(result.stdout, flush=True)
         pkg_hash = next(line.split()[1] for line in result.stdout.splitlines() if line.startswith("package "))
     else:
-        prior = json.loads(REPORT.read_bytes())
+        prior = json.loads(report.read_bytes())
         pkg_hash = prior["package_sha256"]
-    files = inspect(IMAGE, (size, pkg, dmg))
-    content = descriptor(size//512)
+    files = inspect(image, (size, pkg, dmg))
+    content = descriptor(size//512, image)
     if not verify:
-        with DESCRIPTOR.open("x", encoding="ascii", newline="\n") as f:
+        with disk.open("x", encoding="ascii", newline="\n") as f:
             f.write(content)
-    check(DESCRIPTOR.read_text("ascii") == content, "VMDK 指向有误")
-    subprocess.run([VDISK, "-e", DESCRIPTOR], check=True)
+    check(disk.read_text("ascii") == content, "VMDK 指向有误")
+    subprocess.run([VDISK, "-e", disk], check=True)
     record = dict(version="26.7.3", build="25G342", recovery="26.6.2 (25G83)",
                   package_sha256=pkg_hash, recovery_sha256=DMG_HASH, image_bytes=size,
-                  image_sha256=digest(IMAGE), descriptor_sha256=digest(DESCRIPTOR),
+                  image_sha256=digest(image), descriptor_sha256=digest(disk),
                   paths={k:dict(offset=v[0], bytes=v[1]) for k,v in files.items()})
     if verify:
         check(prior == record, "离线盘与制盘记录不一致")
     else:
-        with REPORT.open("x", encoding="utf8") as f:
+        with report.open("x", encoding="utf8") as f:
             json.dump(record, f, indent=2)
             f.write("\n")
     print(json.dumps(record, indent=2))
@@ -203,4 +206,6 @@ def main(verify):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--verify", action="store_true")
-    main(parser.parse_args().verify)
+    parser.add_argument("--directory", type=Path, default=VM, help="含 IMG、VMDK 和 JSON 的介质目录")
+    args = parser.parse_args()
+    main(args.verify, args.directory)

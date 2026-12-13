@@ -2,7 +2,7 @@
 
 在 Windows Workstation 上验证 macOS 26 客体向独立 Reims 后端提交 Metal 工作的可行性。
 
-**截至 2026-12-13，新 Tahoe 测试机已通过完整离线盘安装并进入中文设置助理。** 还需在新系统核实版本，实跑 macOS 客户端，验证系统 Metal 和桌面加速。独立 UEFI 客体已验证实际绘制、局部纹理上传和跨帧复用，宿主 GPU 的六帧回读均通过逐像素检查。当前没有对 VMX 进程或宿主注册表做改动。
+**新 Tahoe 测试机已进入 Finder，关于本机显示 macOS Tahoe 26.7.3。** 安装 VMware Tools 前的关机快照已核验。macOS 客户端、系统 Metal 和桌面加速仍待实测。独立 UEFI 客体已验证实际绘制、局部纹理上传和跨帧复用，宿主 GPU 的六帧回读均通过逐像素检查。当前没有对 VMX 进程或宿主注册表做改动。
 
 ## Reims 客体编码器
 
@@ -88,6 +88,17 @@ Reims 的 displayPresentVertex 和 displayPresentFragment 经 Vulkan 采样保�
 
 ## Tahoe 测试机
 
+2026-12-13 10:47:38 创建了[关机快照](evidence/2026-12-13/offline/cold-snapshot.json) `Tahoe-26.7.3-Pre-VMware-Tools-20261213`，保存系统盘和 OpenCore 的状态，目录增加 66,092,052 字节。快照后已实际从增量盘引导至本地登录界面。运行检查会核对两条磁盘链的父文件名和 CID。遇到 `vmrun list` 漏报时，还会核实匹配 VMX 路径的进程和活动锁。
+
+已卸下 SATA 0:1 离线安装盘。`D:\系统光盘` 中的同名 IMG、VMDK、JSON 是一组完整介质，原始安装包另存于项目下载缓存。以下两条命令用于复核迁移后的介质。
+
+```powershell
+python -X utf8 scripts\offline_media.py --verify --directory "D:\系统光盘"
+python -X utf8 scripts\check_install_hash.py --directory "D:\系统光盘"
+```
+
+### 首次建机流程
+
 [准备脚本](scripts/prepare_tahoe.py) 使用 [OC4VM 3.0.1](https://github.com/DrDonk/OC4VM/releases/tag/3.0.1) 的 Intel 模板和随包的 recoveryOS 下载工具。它校验发布包、恢复镜像和 92 个分块，展开恢复盘，检查主备 GPT 和 VMware 磁盘链。只对已核验的恢复镜像格式和摘要开放，Apple 更换下载内容时需要重新核实。它没有代替用户接受许可、安装系统或创建账号。
 
 ```powershell
@@ -129,8 +140,8 @@ python -X utf8 scripts\check_install_hash.py
 离线盘内包含原始安装包。下面的第一条命令会从 GPT、HFS+ 目录读取位置并独立核对完整包。若本地已不再保留下载缓存，可在空间充足时用第二条命令还原 `artifacts/offline/InstallAssistant.pkg` 并复核分块及 XAR 目录摘要。已有同名包或下载分段时会退出。
 
 ```powershell
-python -X utf8 scripts\fetch_full.py --check-image "F:\Virtual Machines\VMware-vGPU-Tahoe26\Tahoe-26.7.3-25G342.img"
-python -X utf8 scripts\fetch_full.py --from-image "F:\Virtual Machines\VMware-vGPU-Tahoe26\Tahoe-26.7.3-25G342.img"
+python -X utf8 scripts\fetch_full.py --check-image "D:\系统光盘\Tahoe-26.7.3-25G342.img"
+python -X utf8 scripts\fetch_full.py --from-image "D:\系统光盘\Tahoe-26.7.3-25G342.img"
 ```
 
 安装介质由同目录下的 `Tahoe-26.7.3-25G342.vmdk` 和 `.img` 组成。前者描述磁盘，后者保存 GPT、HFS+ 安装卷和 FAT32 恢复卷。镜像内的安装包与 BaseSystem.dmg 会逐块回读，另用 Python 解析主备 GPT、HFS+ 目录和 FAT32 簇链，用 VMware 检查磁盘链。可选的 `python -X utf8 scripts\boot_check.py` 创建一台单独的、无网卡和系统盘的试引导机，使用相同的恢复环境和小型 HFS+ 卷，不含完整安装包。启动它只能验证引导与挂载。
@@ -178,6 +189,6 @@ Windows 回环验证使用相同客户端源码和临时端口。两端均须报
 | 4 MiB 更新 | 内联数据的往返中位数为 6.538 ms，本地映射为 5.687 ms。两者均包含客户端生成数据及整帧回读。映射路径仍有拷贝，结果不能外推为 VMware 带宽、Backdoor 性能或桌面 FPS。 |
 | 已知差异 | Reims 记录了 sRGB 解码、颜色转换、插值和采样精度提示。当前测试图案精确匹配，其他输入需要独立验证。早期调试版宿主 DLL 链接时有 LNK4098，验收使用的发布版无该警告。 |
 
-下一步在新系统首次登录后核实 Tahoe 版本和默认 Metal 设备，验证用户态跨虚拟机命令收发。其后需要在 macOS 侧实现图形服务绑定、资源创建与更新、队列异步完成、显示接管和清理。最终必须用 Metal 应用和 WindowServer 的实际行为验证加速。当前没有证据表明 VMware Backdoor 已支持自定义 GPU 回调，亦没有 Windows 与 macOS 跨虚拟机共享内存的性能数据。
+下一步核实新系统构建号和默认 Metal 设备，验证用户态跨虚拟机命令收发。其后需要在 macOS 侧实现图形服务绑定、资源创建与更新、队列异步完成、显示接管和清理。最终必须用 Metal 应用和 WindowServer 的实际行为验证加速。当前没有证据表明 VMware Backdoor 已支持自定义 GPU 回调，亦没有 Windows 与 macOS 跨虚拟机共享内存的性能数据。
 
 研究背景见[传输方案比较](VMware-vGPU-transport.md)和[安装器通信的线程分析](VMware-Backdoor-RPC.md)。

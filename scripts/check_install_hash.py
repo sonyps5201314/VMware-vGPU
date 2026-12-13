@@ -1,4 +1,5 @@
 """独立复核 Apple 更新目录、XAR 签名、分块和最终 VMware 安装介质。"""
+import argparse
 import base64
 import gzip
 import hashlib
@@ -107,26 +108,29 @@ def compare(image, location, path, chunklist, list_hash, expected, blocks, entri
     return dict(blocks=blocks, sha256=expected, bytes=length)
 
 
-def main():
-    facts = json.loads(REPORT.read_bytes())
+def main(directory=IMAGE.parent):
+    image = directory / IMAGE.name
+    facts = json.loads((directory / REPORT.name).read_bytes())
     with FINAL.open("rb") as pkg:
         entries = verify_xar(pkg)
-    with IMAGE.open("rb") as src:
-        hfs, fat = partitions(src, IMAGE.stat().st_size//512)
+    with image.open("rb") as src:
+        hfs, fat = partitions(src, image.stat().st_size//512)
         a = installer_files(src,*hfs)
         b = recovery_files(src,*fat)
         package = compare(src, a[FINAL.name], FINAL, LIST, PIN, PKG_HASH, 1754, entries)
         recovery = compare(src, b["BaseSystem.dmg"], DMG, CHUNKS, LIST_HASH, DMG_HASH, 92)
-    sha = digest(IMAGE)
+    sha = digest(image)
     check(sha == facts["image_sha256"], "整盘 SHA-256 不符")
     result = dict(version="26.7.3", build="25G342", package=package, recovery=recovery,
                   product_id="142-54128", catalog_compared=(BASE/"catalog.gz").is_file(),
                   xar_toc_sha1=TOC, xar_rsa_verified=True, apple_root_sha256=ROOT_HASH,
                   signer_sha256=LEAF_HASH, archived_sha1={k:v[2] for k,v in entries.items()},
-                  image_sha256=sha, image_bytes=IMAGE.stat().st_size)
+                  image_sha256=sha, image_bytes=image.stat().st_size)
     (BASE / "hash-check.json").write_text(json.dumps(result, indent=2)+"\n", encoding="utf8")
     print("5 项 XAR 归档内容摘要全部通过，整盘 SHA256",sha)
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--directory", type=Path, default=IMAGE.parent)
+    main(parser.parse_args().directory)

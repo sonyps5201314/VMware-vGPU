@@ -13,7 +13,7 @@ import subprocess
 
 from client_test import HOST, CLIENT
 from prepare_tahoe import CACHE, check, digest
-from tahoe_runtime import VM, settings, status, OFFLINE
+from tahoe_runtime import VM, settings, status, OFFLINE, installed
 from verify_draw import verify_pixels
 
 LEASES = Path(r"C:\ProgramData\VMware\vmnetdhcp.leases")
@@ -46,7 +46,8 @@ def preflight():
     from finder_iso import APP, ISO
 
     info = status()
-    check(info["running"] and info["disks"] == OFFLINE, "目标机或 Finder 测试光盘未就绪")
+    check(info["running"] and (info["disks"] == OFFLINE or installed(info["disks"])),
+          "目标机或 Finder 测试光盘未就绪")
     cfg = settings((VM/"macos.vmx").read_text(encoding="utf-8-sig"))
     check(cfg.get("ethernet0.connectiontype") == "nat" and
           cfg.get("ethernet0.present","").upper() == "TRUE", "测试机的 NAT 网卡未启用")
