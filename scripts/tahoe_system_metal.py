@@ -1,4 +1,4 @@
-"""限时发布经同版主屏回归的 JKIOGPU，用只链接系统框架的客户端测 Metal。"""
+"""限时发布 JKIOGPU，用只链接系统框架的客户端测 Metal。"""
 
 import argparse
 import getpass
@@ -46,6 +46,29 @@ SEAL = "Contents/_CodeSignature/CodeResources"
 BASELINE = ROOT / "evidence/2026-12-14/display-link/catalog.json"
 
 
+def existing_build(source):
+    stopped = source / "stopped.json"
+    if stopped.is_file():
+        state = json.loads(stopped.read_bytes())
+        check(
+            state["clean_checkout"]
+            and state["build"]["reims"] == REV
+            and state["removed"]
+            and state["withdrawn"]
+            and not state["clients"]
+            and not state["nodes"]
+            and state["closed"]["released"] == state["closed"]["guards"] == 1
+            and state["active"]["default"]["id"] == state["route"]["accelerator"]
+            and state["host_binary_sha256"] == digest(HOST),
+            "服务构建与当前宿主不匹配或退出验收不完整",
+        )
+        return state
+    baseline = json.loads(BASELINE.read_bytes())
+    check(baseline["clean_checkout"] and baseline["display"]["withdrawn"], "主屏验收尚未完成")
+    check(baseline["host_sha256"] == digest(HOST), "宿主程序与主屏基线不同")
+    return baseline
+
+
 def prepare(g, s, base, source, state, *, service=False, folder=None):
     if source is None:
         out = make_guest(g.ssh, s, base, folder, service=True)
@@ -55,9 +78,7 @@ def prepare(g, s, base, source, state, *, service=False, folder=None):
             "archive_sha256": digest(folder / "sources.tar"),
         }
     else:
-        baseline = json.loads(BASELINE.read_bytes())
-        check(baseline["clean_checkout"] and baseline["display"]["withdrawn"], "主屏验收尚未完成")
-        check(baseline["host_sha256"] == digest(HOST), "宿主程序与主屏基线不同")
+        baseline = existing_build(source)
         state["baseline"] = baseline["revision"]
     state["binaries"] = {}
     for d in ("JKIOGPU.bundle", "JKIOGPU.bundle/Contents", "JKIOGPU.bundle/Contents/MacOS"):
