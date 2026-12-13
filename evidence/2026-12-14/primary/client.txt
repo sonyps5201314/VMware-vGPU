@@ -1,0 +1,74 @@
+METAL_IOGPU entry=4294968515 initialized=1
+METAL_DISCOVER entry=4294968515 parent=4294967874 mapped=0
+METAL_FEATURE_PROFILE value=10002
+METAL_FEATURE_PROFILE value=10002
+METAL_FEATURE_PROFILE value=10002
+MIX_PRIMARY display=1535231424 entry=4294968515
+MIX_CLIENT pid=908 entry=4294968515
+METAL_FEATURE_PROFILE value=10002
+METAL_FEATURE_PROFILE value=10002
+METAL_FEATURE_PROFILE value=10002
+METAL_FEATURE_PROFILE value=10002
+METAL_PCI entry=4294968515 pci=4294967874 endpoint=4294968507
+METAL_PROVIDER entry=4294968507
+METAL_CAPS version=3 info=3 name_bytes=34 formats=151 families=21 features=3864250907893397508
+METAL_PROFILE sha256=c3c356d4fce44889a8f6fda8a566f111f47df99fd5c9e6005ec9628f91f1a329
+METAL_WINDOW mode=pooled bytes=393216
+METAL_POOLED entry=4294968515 parent=4294967874
+METAL_RESOURCE_FIRST kind=library entry=4294968515
+METAL_PIPELINE library_bytes=8272 object=2199023255563 resource=0 threads=0
+METAL_REFLECTION identifier=1
+METAL_QUEUE_CLAIM entry=4294968515
+MIX_RESOURCES_FIRST producer=910
+INPUT_SURFACE id=7 width=511 height=317 format=80 stride=2112 plane=0 tex_usage=1 options=16 mode=1 type=2 fourcc=1111970369 bpe=4 planes=0 bytes=669504
+MIX_INPUT slot=0 surface=7 producer=910 valid=1
+INPUT_SURFACE id=218 width=511 height=317 format=80 stride=2112 plane=0 tex_usage=1 options=16 mode=1 type=2 fourcc=1111970369 bpe=4 planes=0 bytes=669504
+MIX_INPUT slot=1 surface=218 producer=910 valid=1
+MIX_SEED index=0 background=1 overlay=1
+MIX_PRODUCER index=0 entry=4294968515 gpu_ns=129216
+LAYER_SURFACE id=219 width=511 height=317 format=80 stride=2048 plane=0 tex_usage=4 options=16 mode=1 type=2 fourcc=1111970369 bpe=4 planes=0 bytes=651264
+INPUT_SYNC index=0 texture=2199023255565 id=7 seed=1 upload=649216
+INPUT_SYNC index=0 texture=2199023255567 id=218 seed=1 upload=649216
+LAYER_TRANSFER index=0 op=9 requests=1 bytes=649216 elapsed_us=14264
+LAYER_COPY surface=219 bytes=647948 sha256=d4283d2d64211aea4f7bd3eadd3239279874b216eb09a0fe98afa812b43a64e3
+MIX_FRAME index=0 x=776 y=479 width=511 height=317
+MIX_SEED index=1 background=1 overlay=2
+MIX_PRODUCER index=1 entry=4294968515 gpu_ns=191872
+LAYER_SURFACE id=220 width=511 height=317 format=80 stride=2048 plane=0 tex_usage=4 options=16 mode=1 type=2 fourcc=1111970369 bpe=4 planes=0 bytes=651264
+INPUT_SYNC index=1 texture=2199023255565 id=7 seed=1 upload=0
+INPUT_SYNC index=1 texture=2199023255567 id=218 seed=2 upload=649216
+LAYER_TRANSFER index=1 op=9 requests=1 bytes=649216 elapsed_us=11938
+LAYER_COPY surface=220 bytes=647948 sha256=5823a12904b5f4d75dd9e9129e8025d26627e7d77ce6725087ccaf92d20a3dc9
+MIX_FRAME index=1 x=776 y=479 width=511 height=317
+MIX_SEED index=2 background=1 overlay=2
+MIX_PRODUCER index=2 entry=4294968515 gpu_ns=191872
+INPUT_SYNC index=2 texture=2199023255565 id=7 seed=1 upload=0
+INPUT_SYNC index=2 texture=2199023255567 id=218 seed=2 upload=0
+LAYER_TRANSFER index=2 op=9 requests=1 bytes=649216 elapsed_us=14444
+LAYER_COPY surface=219 bytes=647948 sha256=5823a12904b5f4d75dd9e9129e8025d26627e7d77ce6725087ccaf92d20a3dc9
+MIX_FRAME index=2 x=776 y=479 width=511 height=317
+MIX_SEED index=3 background=2 overlay=2
+MIX_PRODUCER index=3 entry=4294968515 gpu_ns=255360
+INPUT_SYNC index=3 texture=2199023255565 id=7 seed=2 upload=649216
+INPUT_SYNC index=3 texture=2199023255567 id=218 seed=2 upload=0
+LAYER_TRANSFER index=3 op=9 requests=1 bytes=649216 elapsed_us=8278
+LAYER_COPY surface=220 bytes=647948 sha256=78847850a0e60990dce8ee2c423c3b9e99f2ed4c7a19a03d9a2fc8640e94d1f2
+MIX_FRAME index=3 x=776 y=479 width=511 height=317
+MIX_SEED index=4 background=2 overlay=3
+MIX_PRODUCER index=4 entry=4294968515 gpu_ns=317120
+INPUT_SYNC index=4 texture=2199023255565 id=7 seed=2 upload=0
+INPUT_SYNC index=4 texture=2199023255567 id=218 seed=3 upload=649216
+LAYER_TRANSFER index=4 op=9 requests=1 bytes=649216 elapsed_us=3289
+LAYER_COPY surface=219 bytes=647948 sha256=962d9a4cdcbb2892410570470815c2d13a7d162448830237538f68f90ba07818
+MIX_FRAME index=4 x=776 y=479 width=511 height=317
+INPUT_RELEASE surface=218
+INPUT_RELEASE surface=7
+LAYER_RELEASE surface=220
+MIX_FINISH success=1
+LAYER_RELEASE surface=219
+METAL_IRQ received=5
+METAL_SERVICE commands=5 created=18 released=18 upload=3246080 readback=3246080 bells=5 interrupts=5 submit_bytes=2840 complete_bytes=240 gpu_ns=383552
+METAL_BATCH groups=0 commands=0 peak=0
+LAYER_READS blocks=10 bytes=3246080 chunk=524288
+METAL_PRIVATE_CLOSE bytes=393216
+METAL_EXIT_CLOSE commands=5

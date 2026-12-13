@@ -1,0 +1,40 @@
+{
+  "boot": "B939EEA1-11C1-4C7B-B568-6CC972B2E662",
+  "tree": {
+    "id": 4294967874,
+    "class": "IOPCIDevice",
+    "name": "display",
+    "children": [
+      {
+        "id": 4294968491,
+        "class": "VMwareGfx",
+        "name": "VMwareGfx",
+        "children": [
+          {
+            "id": 4294968503,
+            "class": "VMwareFramebuffer",
+            "name": "VMwareFramebuffer",
+            "children": []
+          },
+          {
+            "id": 4294968595,
+            "class": "VMwareGfxUserClient",
+            "name": "VMwareGfxUserClient",
+            "children": []
+          }
+        ]
+      },
+      {
+        "id": 4294968515,
+        "class": "JKVgpuPublished",
+        "name": "JKVgpuPublished",
+        "children": []
+      }
+    ]
+  },
+  "ids": {
+    "vendor-id": "ad150000",
+    "device-id": "05040000",
+    "class-code": "00000300"
+  }
+}

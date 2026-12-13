@@ -2,7 +2,13 @@
 
 在 Windows Workstation 上验证 macOS 26 客体向独立 Reims 后端提交 Metal 工作的可行性。
 
-**Intel macOS Tahoe 26.7.3（25G342）在前台服务运行期间已能用系统 Metal API 发现 RTX 4060 Laptop GPU，独立桌面应用通过默认设备绘制并呈现了 1080p 图层。** 插件临时安装，退出后撤销。主屏 Metal 关联仍失败，WindowServer 拒载插件，尚无桌面 GPU 合成。通用应用兼容性仍有限。
+**Intel macOS Tahoe 26.7.3（25G342）已通过系统默认设备和主屏设备两种入口使用 Windows 的 RTX 4060 Laptop GPU。** 主屏路径要求在开机时将加速器挂到 VMware 显示 PCI 设备下，并保持同一节点直到绘制结束。在线新发布的节点只能保证经过实测的默认设备路径。插件临时安装，退出后撤销。普通应用的兼容范围有限，WindowServer 桌面 GPU 合成尚未实现。
+
+### 主屏关联的实机结果
+
+[主屏应用](evidence/2026-12-14/primary/observed.json)只使用 `CGDirectDisplayCopyCurrentMetalDevice(CGMainDisplayID())` 选取绘图设备。另一进程使用 `MTLCreateSystemDefaultDevice`。两者与独立的 Aqua 和端口查询返回相同的注册表编号 4294968515。诊断进程内 IOKit、SkyLight 和 Metal 的端口均为 9755。两个进程通过独立队列完成[五帧合成和 809,935 像素核验](evidence/2026-12-14/primary/verified.json)。[Windows 宿主记录](evidence/2026-12-14/primary/host.txt)可与[队列归属](evidence/2026-12-14/primary/provider.txt)对应。[启动记录](evidence/2026-12-14/primary/boot/study.json)中 WindowServer 的类型 0 和类型 4 打开均返回不支持，没有自己的 GPU 队列。
+
+[原显示分组](evidence/2026-12-14/boot-display/display-service.txt)把 framebuffer 和项目加速器列在两块设备。改为[同一个 PCI 父设备](evidence/2026-12-14/pci-display/display-service.txt)后，WindowServer 读取了 IOAccelIndex 并实际尝试打开显示管线。[旧节点关闭后再发布](evidence/2026-12-14/pci-display/service/route.json)时，SkyLight 仍持有已撤销的旧编号，主屏查询为空。即使系统默认设备可用，仍应核对主屏 ID 和真实绘图。
 
 ## 运行系统 Metal 前台服务
 
@@ -14,9 +20,9 @@
 
 新构建默认由 macOS 系统域的 [launchd](https://developer.apple.com/documentation/xpc/launch_activate_socket) 管理两个本地套接字，GPU 进程以当前桌面用户身份执行。Windows 端仍控制启动和撤销，不写入开机目录。控制端点仅向测试用户授权，绘图端点另向图形服务账号授权，并在服务器核对对端身份。停服时依次撤销图形节点、排空队列、移除插件、卸载临时任务并核对目录。可用 `--transport private` 运行原来的用户私有端点。指定旧构建时默认保留其原接入方式。
 
-适用于已配置好本仓库四个内核扩展的 Tahoe 测试机，目录驱动版本为 1.3.0。该实验会改变整个客体的设备枚举，可能使图形会话退出。先保存工作并确认测试机快照可用。普通进程可以在服务启动后自行调用系统 API，程序无需携带 JKIOGPU。当前已实测共享缓冲复制和填充、sRGB 图层清屏、运行时 MSL 编译、简单的托管顶点绘制和跨进程 IOSurface 图层合成，仍不宜用作日常桌面驱动。
+适用于已配置好本仓库四个内核扩展的 Tahoe 测试机，目录驱动版本为 1.4.0。该实验会改变整个客体的设备枚举，可能使图形会话退出。先保存工作并确认测试机快照可用。普通进程可以在服务启动后自行调用系统 API，程序无需携带 JKIOGPU。当前已实测共享缓冲复制和填充、sRGB 图层清屏、运行时 MSL 编译、简单的托管顶点绘制和跨进程 IOSurface 图层合成，仍不宜用作日常桌面驱动。
 
-最新[显示管线实测](evidence/2026-12-14/display-pipe/verified.json)中，WindowServer 读取了设备的两个插件属性，随后[系统日志](evidence/2026-12-14/display-pipe/observed.json)记录平台库验证拒载。该进程未打开项目加速器，未建立 GPU 队列。发布、切换分辨率、恢复和双进程合成期间，驱动收到的类型 4 请求均为零。独立程序随后各打开一次类型 4 和 5，成功校准计数。运行 `scripts/tahoe_surface_mix.py --probe-display` 并传入上述测试机参数可复测。离线执行 `scripts/tahoe_surface_mix.py --verify evidence/2026-12-14/display-pipe` 只核对记录和像素，返回成功不表示桌面已经加速。
+1.3.0 版本的[在线显示管线实测](evidence/2026-12-14/display-pipe/verified.json)中，WindowServer 读取了设备的两个插件属性，随后[系统日志](evidence/2026-12-14/display-pipe/observed.json)记录平台库验证拒载。该进程未打开项目加速器，未建立 GPU 队列。发布、切换分辨率、恢复和双进程合成期间，驱动收到的类型 4 请求均为零。独立程序随后各打开一次类型 4 和 5，成功校准计数。运行 `scripts/tahoe_surface_mix.py --probe-display` 并传入上述测试机参数可复测。离线执行 `scripts/tahoe_surface_mix.py --verify evidence/2026-12-14/display-pipe` 只核对记录和像素，返回成功不表示桌面已经加速。
 
 ```powershell
 $python = '.\artifacts\ssh-env\Scripts\python.exe'

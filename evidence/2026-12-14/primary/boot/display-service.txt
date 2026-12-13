@@ -1,0 +1,42 @@
+Timestamp               Ty Process[PID:TID]
+2026-12-13 12:47:11.652 Df WindowServer[203:32d] [com.apple.GPUWrangler:default] (reg) gpu 0xf9ce flags 0x10 (IG) vid.did=15ad.0405 b:d:f=0:15:0
+gpu 0xf9ce        pci 0x100000242 IOService:/AppleACPIPlatformExpert/PCI0@0/AppleACPIPCI/display@F
+gpu 0xf9ce       agdc 0x000000000
+gpu 0xf9ce       gpuc 0x000000000
+gpu 0xf9ce agdpclient 0x000000000
+gpu 0xf9ce      accel 0x1000004c3     /JKVgpuPublished
+gpu 0xf9ce      fb0:0 0x1000004b7     /VMwareGfx/VMwareFramebuffer
+2026-12-13 12:47:21.699 E  WindowServer[203:32d] [com.apple.CoreDisplay:default] [ERROR] -
+	0  	    0x7ff80ed28383	std::__1::pair<std::__1::__hash_iterator<std::__1::__hash_node<std::__1::__hash_value_type<unsigned long long, CoreDisplay::DisplayPipe>, void*>*>, bool> std::__1::__hash_table<std::__1::__hash_value_type<unsigned long long, CoreDisplay::DisplayPipe>, std::__1::__unordered_map_hasher<unsigned long long, std::__1::pair<unsigned long long const, CoreDisplay::DisplayPipe>, std::__1::hash<unsigned long long>, std::__1::equal_to<unsigned long long>, true>, std::__1::__unordered_map_equal<unsigned long long, std::__1::pair<unsigned long long const, CoreDisplay::DisplayPipe>, std::__1::equal_to<unsigned long long>, std::__1::hash<unsigned long long>, true>, std::__1::allocator<std::__1::pair<unsigned long long const, CoreDisplay::DisplayPipe>>>::__emplace_unique_impl<std::__1::piecewise_construct_t const&, std::__1::tuple<unsigned long long&>, std::__1::tuple<unsigned long long&>>(std::__1::piecewise_construct_t const&, std::__1::tuple<unsigned long long&>&&, std::__1::tuple<unsigned long long&>&&) + 3859
+	1  	    0x7ff80ee03ac0	CoreDisplay::Framebuffer::Framebuffer(unsigned int, unsigned long long, unsigned int, unsigned long long) + 3658
+	2  	    0x7ff80ed8ea70	CoreDisplay::GPU::GPU(__GPUWranglerGPU*, dispatch_queue_s*) + 766
+	3  	    0x7ff80eda3564	invocation function for block in CoreDisplay::GPUController::GPUController() + 2621
+	4  	    0x7ff81f375531	GPUWranglerRegisterEventBlock + 1077
+	5  	    0x7ff80edc6f51	CGXMappedDisplayStart + 4408
+	6  	    0x7ff80edf19e4	CGXDisplayDriverInitialize + 972
+	7  	    0x7ff812ed8a49	WS::Displays::CoreDisplayManager::initialize() + 43
+	8  	    0x7ff812fa3fad	WSInitialize + 3956
+	9  	    0x7ff812cb86f9	SLXServer + 1016
+	10 	       0x10c6d06d1	11  WindowServer                        0x000000010c6d06d1 WindowServer + 1745
+	11 	    0x7ff80c47b1d8	start + 3240
+2026-12-13 12:47:21.701 Df WindowServer[203:32d] [com.apple.CoreDisplay:default] [WARN] - GPU: FB: 1 of 1 opened
+Can't get value for key 'AppleIntelFramebuffer'
+Can't get value for key 'AMDFramebuffer'
+Can't get value for key 'AppleParavirtFramebuffer'
+IOFramebufferUserClient = 1
+No property 'FB_Triage', or property isn't a string
+LER:IORegistryEntryCreateCFProperty(...,AAPL,IOGraphics_LER,...) => NULL
+IORegistryEntryCreateCFProperty(...,AAPL,IOGraphics_LER_Busy_2,...) => NULL
+IORegistryEntryCreateCFProperty(...,AAPL,IOGraphics_LER_RegTag_0,...) => NULL
+IORegistryEntryCreateCFProperty(...,AAPL,IOGraphics_LER_RegTag_1,...) => NULL
+
+Can't get value for key 'Triage'
+2026-12-13 12:47:21.804 E  WindowServer[203:32d] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xb703 / 0x1000004b7
+2026-12-13 12:47:22.039 E  WindowServer[203:32d] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xb703 / 0x1000004b7
+2026-12-13 12:47:22.054 E  WindowServer[203:32d] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xb703 / 0x1000004b7
+2026-12-13 12:47:23.805 E  WindowServer[203:32d] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xb703 / 0x1000004b7
+2026-12-13 12:47:23.822 E  WindowServer[203:32d] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xb703 / 0x1000004b7
+2026-12-13 12:47:23.839 E  WindowServer[203:32d] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xb703 / 0x1000004b7
+2026-12-13 12:47:25.188 E  WindowServer[203:32d] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xb703 / 0x1000004b7
+2026-12-13 12:47:26.188 E  WindowServer[203:32d] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xb703 / 0x1000004b7
+2026-12-13 12:47:38.188 E  WindowServer[203:32d] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xb703 / 0x1000004b7
