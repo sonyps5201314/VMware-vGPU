@@ -882,13 +882,17 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
         : [desc.vertexFunction.name isEqualToString:@"cover"] && [desc.fragmentFunction.name isEqualToString:@"paint"];
     bool simple = true;
     if (_runtime) {
-        simple = !desc.label.length && !desc.vertexDescriptor && desc.rasterSampleCount == 1 &&
+        simple = !desc.label.length && desc.rasterSampleCount == 1 &&
                  desc.depthAttachmentPixelFormat == MTLPixelFormatInvalid &&
                  desc.stencilAttachmentPixelFormat == MTLPixelFormatInvalid &&
                  !desc.colorAttachments[0].blendingEnabled &&
                  desc.colorAttachments[0].writeMask == MTLColorWriteMaskAll;
         for (NSUInteger i = 1; i < 8; ++i)
             simple &= desc.colorAttachments[i].pixelFormat == MTLPixelFormatInvalid;
+        // Tahoe 即使未设置顶点布局也会返回描述对象，和 Reims 一样只计实际启用的项目。
+        MTLVertexDescriptor *layout = desc.vertexDescriptor;
+        for (NSUInteger i = 0; layout && simple && i < 31; ++i)
+            simple = !layout.layouts[i].stride && layout.attributes[i].format == MTLVertexFormatInvalid;
     }
     if (!_queue || !_libraryBytes || _pipeline || desc.vertexFunction.device != self ||
         desc.fragmentFunction.device != self || !named || !simple ||

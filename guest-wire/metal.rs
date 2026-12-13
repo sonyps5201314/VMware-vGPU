@@ -208,7 +208,7 @@ impl Table {
         let (file, pad) = bytes
             .split_at_checked(length)
             .ok_or_else(|| Error::other("着色器数据截断"))?;
-        let fixed = file == PAINT;
+        let fixed = data.len() == LIBRARY_BYTES && file == PAINT;
         require(
             self.library.is_none()
                 && lib.header.r#type == RGFX_CMD_LIBRARY_CREATE
