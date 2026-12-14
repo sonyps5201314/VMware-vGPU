@@ -5,27 +5,14 @@ import hashlib
 import json
 import math
 import re
-import struct
 from collections import Counter
 from pathlib import Path
 
+from metal_reference import depth_reference, f32, half, srgb
 from PIL import Image
 from prepare_tahoe import check, digest
 from tahoe_metal import counters
 from tahoe_multiplex import fields
-
-
-def half(x):
-    return struct.unpack("<e", struct.pack("<e", x))[0]
-
-
-def srgb(x):
-    x = half(x)
-    return round(255 * (12.92 * x if x <= 0.0031308 else 1.055 * x ** (1 / 2.4) - 0.055))
-
-
-def f32(x):
-    return struct.unpack("<f", struct.pack("<f", x))[0]
 
 
 def weights(theta, x, y):
@@ -415,6 +402,7 @@ def verify(folder, sample="01-primitive"):
             )
             if depth:
                 pixels = depth_frame(image, copies)
+                pixels.update(depth_reference(image, pixels["rotation_step"], lighting))
             elif instances_used:
                 pixels = instance_sample(image, n)
             else:
