@@ -78,11 +78,24 @@ def capture(g, folder, ws):
         '(process == "WindowServer" AND (eventMessage CONTAINS[c] "display pipe" '
         'OR eventMessage CONTAINS[c] "GPU capabilities" OR eventMessage CONTAINS "JKIOGPU" '
         'OR eventMessage CONTAINS "gpu 0x" OR eventMessage CONTAINS[c] "compositor activated" '
-        'OR eventMessage CONTAINS "AGDC" OR eventMessage CONTAINS "IOPresentment")) '
+        'OR eventMessage CONTAINS "AGDC" OR eventMessage CONTAINS "IOPresentment" '
+        'OR senderImagePath CONTAINS "IOPresentment" '
+        'OR eventMessage CONTAINS "Attempting to get capabilities" '
+        'OR eventMessage CONTAINS "Failed to create MetalDevice")) '
         'OR (process == "kernel" AND eventMessage CONTAINS "WindowServer" AND eventMessage CONTAINS "JKIOGPU")'
     )
     rc, out, _ = g.execute(
-        ["/usr/bin/log", "show", "--last", "boot", "--style", "compact", "--predicate", rule],
+        [
+            "/usr/bin/log",
+            "show",
+            "--last",
+            "boot",
+            "--info",
+            "--style",
+            "compact",
+            "--predicate",
+            rule,
+        ],
         admin=True,
         timeout=40,
         allow_failure=True,
@@ -213,6 +226,8 @@ def verify(folder):
         "plugin_refusals": lines.count("library_validation_failure"),
         "attributes": [r for r in rows if r["kind"] in (17, 18)],
     }
+    if run["driver"]["package"]["version"] in ("1.15.0", "1.15.1"):
+        check("capabilities" in tree, "缺少本次属性协商的注册表证据")
     if "capabilities" in tree:
         events = [row for row in rows if row["pid"] == ws and row["kind"] in (20, 21, 22)]
         reads = calls(22, 1, owner=ws)
@@ -231,5 +246,25 @@ def verify(folder):
             "subscriptions": subscriptions,
             "callbacks": completion_count,
             "events": events,
+        }
+        ws_rows = [r for r in rows if r["pid"] == ws]
+        dims = [
+            {"width": r["key"], "height": r["result"], "count": r["count"]}
+            for r in ws_rows
+            if r["kind"] == 24
+        ]
+        queries = [r for r in ws_rows if r["kind"] == 23]
+        check(
+            sum(d["count"] for d in dims) == calls(17, 0x921, owner=ws)
+            and sum(q["count"] for q in queries if q["result"] == 0) == calls(17, 0x711, owner=ws),
+            "成功的显示能力调用与驱动明细计数不同",
+        )
+        report["presentment"] = {
+            "objects": lines.count("Successfully created presentment object type: 1024"),
+            "capability_errors": lines.count("Unable to acquire capabilities"),
+            "no_devices": lines.count("capabilities with no devices"),
+            "dimensions": dims,
+            "queries": queries,
+            "attributes": [r for r in ws_rows if r["kind"] in (17, 18, 19)],
         }
     return report
