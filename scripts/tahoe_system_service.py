@@ -34,7 +34,9 @@ from tahoe_system_metal import existing_build, installed, prepare, route_diagnos
 
 
 @contextmanager
-def start_session(cfg, user, host_key, login, folder, primary, pipe=False, surfaces=False):
+def start_session(
+    cfg, user, host_key, login, folder, primary, pipe=False, surfaces=False, preload=None
+):
     if not primary:
         with session(cfg, user, host_key, login=login) as ssh, ssh.open_sftp() as s:
             yield Guest(ssh, login), s, cfg, None
@@ -47,7 +49,9 @@ def start_session(cfg, user, host_key, login, folder, primary, pipe=False, surfa
         check(
             g.read("/usr/bin/stat", "-f", "%Su", "/dev/console") == user, "控制台与登录用户不一致"
         )
-        info = startup.arm(g, s, cfg, early, pci=True, metal=True, pipe=pipe, surfaces=surfaces)
+        info = startup.arm(
+            g, s, cfg, early, pci=True, metal=True, pipe=pipe, surfaces=surfaces, preload=preload
+        )
         print("已准备一次性主屏节点，正在重启 Tahoe 测试机", flush=True)
         try:
             rc, _, _ = g.execute(
@@ -100,6 +104,7 @@ def serve(
     if early:
         pci = True
         early_node = startup.published(g, s, early)
+    preload = json.loads((early / "armed.json").read_bytes()).get("preload") if early else None
     check(
         driver["loaded"] == driver["aux"] == target["uuid"]
         and driver["package"] == target
@@ -125,12 +130,19 @@ def serve(
         "duration_limit": seconds,
         "pci": pci,
         "primary": bool(early),
+        "preinstalled": bool(preload),
     }
     stop = threading.Event()
     old = signal.signal(signal.SIGINT, lambda *_: stop.set())
     try:
         with staging(g.ssh, s) as root:
             prepare(g, s, root, source, info, service=True, folder=folder)
+            if preload:
+                check(
+                    preload["signed"] == info["signed"] and preload["binaries"] == info["binaries"],
+                    "启动前后的 GPU 插件摘要不同",
+                )
+                startup.boot_files(g, s, info["signed"])
             support = "_launch_activate_socket" in g.read(
                 "/usr/bin/xcrun", "nm", "-u", root + "/gpu-provider"
             )
@@ -170,7 +182,7 @@ def serve(
                 activation(g, s, root, cfg, node, info, slots)
                 if transport == "launchd"
                 else nullcontext() as control,
-                installed(g, s, root, info, before_remove=close),
+                nullcontext() if preload else installed(g, s, root, info, before_remove=close),
                 backend(
                     g, cfg, root, node, folder, info, slots=slots, foreground=True, control=control
                 ) as monitor,
@@ -239,6 +251,8 @@ def serve(
             info["final"] = aqua(g, s, tools, "after")
         if early:
             info["boot_study"] = startup.collect(g, s, early)
+            if preload:
+                info["removed"] = json.loads((early / "removed.json").read_bytes())["removed"]
             snaps = [
                 json.loads(x)
                 for x in (early / "boot.ndjson").read_bytes().splitlines()
@@ -314,7 +328,15 @@ if __name__ == "__main__":
         action="store_true",
         help="同时开放类型 0 的调用方缓冲区表面，需要主屏模式",
     )
+    parser.add_argument(
+        "--preinstall",
+        action="store_true",
+        help="在重启前临时安装已通过验收的 GPU 插件，需要 --primary 和 --build",
+    )
     args = parser.parse_args()
+    check(
+        not args.preinstall or (args.primary and args.build), "启动前安装需要 --primary 和 --build"
+    )
     check(not (args.display_pipe or args.surface_client) or args.primary, "显示管线需要 --primary")
     check(args.seconds >= 0, "时长不能为负数")
     source = (CACHE / args.build).resolve() if args.build else None
@@ -339,6 +361,7 @@ if __name__ == "__main__":
             args.primary,
             args.display_pipe,
             args.surface_client,
+            source if args.preinstall else None,
         ) as (
             g,
             s,

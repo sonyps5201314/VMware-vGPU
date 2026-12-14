@@ -28,6 +28,8 @@ from tahoe_multiplex import owners
 from tahoe_probe import preflight
 from tahoe_ssh import session
 from tahoe_system_metal import PARENT as PLUGINS
+from tahoe_system_metal import boot_files, prepare
+from tahoe_system_metal import installed as install_plugin
 
 LABEL = "local.jk.JKBootDisplay"
 BASE = PARENT + "/" + LABEL
@@ -84,7 +86,8 @@ def compile_study(g, s, base, folder, pci=False, metal=False, pipe=False, surfac
     return sources
 
 
-def arm(g, s, cfg, folder, *, pci=False, metal=False, pipe=False, surfaces=False):
+def arm(g, s, cfg, folder, *, pci=False, metal=False, pipe=False, surfaces=False, preload=None):
+    check(preload is None or (pci and metal), "启动前安装插件只适用于主屏模式")
     pipe = pipe or surfaces
     check(not pipe or (pci and metal), "管线绑定需要启用 PCI 主屏模式")
     check(not metal or pci, "启动期间的 Metal 节点必须连接同一 PCI 设备")
@@ -171,7 +174,15 @@ def arm(g, s, cfg, folder, *, pci=False, metal=False, pipe=False, surfaces=False
                 )
                 installed.append((dst, h))
                 check_file(g, s, dst, h)
-            write(folder / "armed.json", info)
+            if preload:
+                plugin = base + "/plugin"
+                s.mkdir(plugin, 0o700)
+                info["preload"] = {}
+                prepare(g, s, plugin, preload, info["preload"], service=True, folder=folder)
+                with install_plugin(g, s, plugin, info["preload"], hold=True):
+                    write(folder / "armed.json", info)
+            else:
+                write(folder / "armed.json", info)
         except Exception:
             for dst, h in reversed(installed):
                 check_file(g, s, dst, h)
@@ -306,6 +317,8 @@ def collect(g, s, folder):
         owned(s, LOG, stat.S_ISREG)
         record = g.read("/bin/cat", LOG, admin=True).encode() + b"\n"
         (folder / "boot.ndjson").write_bytes(record)
+    if "preload" in info:
+        boot_files(g, s, info["preload"]["signed"], remove=True)
     if "live" in s.listdir(BASE):
         owned(s, BASE + "/live", stat.S_ISREG)
         g.read("/bin/rm", BASE + "/live", admin=True)
@@ -322,7 +335,9 @@ def collect(g, s, folder):
         "clients": owners(g.ssh),
         "job": bool(inspect(g)),
         "sha256": hashlib.sha256(record).hexdigest(),
-        "removed": LABEL not in s.listdir(PARENT) and LABEL + ".plist" not in s.listdir(DAEMONS),
+        "removed": LABEL not in s.listdir(PARENT)
+        and LABEL + ".plist" not in s.listdir(DAEMONS)
+        and ("preload" not in info or "JKIOGPU.bundle" not in s.listdir(PLUGINS)),
     }
     write(folder / "removed.json", summary)
     result = verify(folder)

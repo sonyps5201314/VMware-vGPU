@@ -359,8 +359,53 @@ def check_session(folder, log, entry, token, count, draws, upload, readback, *, 
     return {"pid": pid, "host": stats, "completion": done, "service": service}
 
 
+PLUGIN_DIRS = ("", "/Contents", "/Contents/MacOS", "/Contents/_CodeSignature")
+
+
+def remove_files(g, s, dirs, files, state):
+    wait_node(g, None)
+    for path, h in files.items():
+        info = s.lstat(path)
+        check(
+            stat.S_ISREG(info.st_mode)
+            and info.st_uid == 0
+            and g.read("/usr/bin/shasum", "-a", "256", path).split()[0] == h,
+            "插件已变化，保留现场",
+        )
+    for path in files:
+        g.read("/bin/unlink", path, admin=True)
+    for path in reversed(dirs):
+        g.read("/bin/rmdir", path, admin=True)
+    state["removed"] = "JKIOGPU.bundle" not in s.listdir(PARENT)
+    check(state["removed"], "临时插件未撤销")
+
+
+def boot_files(g, s, signed, *, remove=False):
+    check(set(signed) == {EXE, PLIST, SEAL}, "插件清单异常")
+    dirs = [BUNDLE + name for name in PLUGIN_DIRS]
+    for directory in [PARENT, *dirs]:
+        info = s.lstat(directory)
+        check(
+            stat.S_ISDIR(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o022,
+            "插件目录类型、权限或所有者变化",
+        )
+    files = {BUNDLE + "/" + name: value for name, value in signed.items()}
+    for path, h in files.items():
+        info = s.lstat(path)
+        check(
+            stat.S_ISREG(info.st_mode)
+            and info.st_uid == 0
+            and not info.st_mode & 0o022
+            and g.read("/usr/bin/shasum", "-a", "256", path).split()[0] == h,
+            "启动插件与预装记录不符",
+        )
+    g.read("/usr/bin/codesign", "--verify", "--strict", BUNDLE)
+    if remove:
+        remove_files(g, s, dirs, files, {})
+
+
 @contextmanager
-def installed(g, s, base, state, *, before_remove=None):
+def installed(g, s, base, state, *, before_remove=None, hold=False):
     parent = s.lstat(PARENT)
     check(
         stat.S_ISDIR(parent.st_mode)
@@ -369,9 +414,10 @@ def installed(g, s, base, state, *, before_remove=None):
         and "JKIOGPU.bundle" not in s.listdir(PARENT),
         "系统插件目录状态不符",
     )
+    kept = False
     dirs, files = [], {}
     try:
-        for name in ("", "/Contents", "/Contents/MacOS", "/Contents/_CodeSignature"):
+        for name in PLUGIN_DIRS:
             path = BUNDLE + name
             g.read("/bin/mkdir", "-m", "755", path, admin=True)
             dirs.append(path)
@@ -393,24 +439,12 @@ def installed(g, s, base, state, *, before_remove=None):
             check(g.read("/usr/bin/shasum", "-a", "256", path).split()[0] == h, "安装内容不一致")
         g.read("/usr/bin/codesign", "--verify", "--strict", BUNDLE)
         yield
+        kept = hold
     finally:
         if before_remove:
             before_remove()
-        wait_node(g, None)
-        for path, h in files.items():
-            info = s.lstat(path)
-            check(
-                stat.S_ISREG(info.st_mode)
-                and info.st_uid == 0
-                and g.read("/usr/bin/shasum", "-a", "256", path).split()[0] == h,
-                "插件已变化，保留现场",
-            )
-        for path in files:
-            g.read("/bin/unlink", path, admin=True)
-        for path in reversed(dirs):
-            g.read("/bin/rmdir", path, admin=True)
-        state["removed"] = "JKIOGPU.bundle" not in s.listdir(PARENT)
-        check(state["removed"], "临时插件未撤销")
+        if not kept:
+            remove_files(g, s, dirs, files, state)
 
 
 def client_run(g, client, folder, key):
