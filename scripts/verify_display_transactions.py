@@ -71,9 +71,12 @@ def verify(path):
     inputs = [r for r in rows if r["kind"] == 11]
     decoded = [r for r in rows if r["kind"] == 12]
     applied = [r for r in rows if r["kind"] == 13]
+    kept = [r for r in rows if r["kind"] == 14]
+    check(all(r["key"] in (0, 1) for r in kept), "非线性颜色表不能直通")
     updated = sum(r["count"] for r in applied if not r["result"])
-    attempts = sum(r["count"] for r in applied)
-    empty = count(4, 8, 0) - updated
+    unchanged = sum(r["count"] for r in kept if not r["result"])
+    attempts = sum(r["count"] for r in applied + kept)
+    empty = count(4, 8, 0) - updated - unchanged
     check(0 <= empty <= count(5, 280, 0) + count(5, 264, 0), "带变化的事务没有显示回执")
     check(
         attempts <= sum(r["count"] for r in tx if r["result"] == 256)
@@ -81,10 +84,10 @@ def verify(path):
         and sum(r["count"] for r in decoded) <= sum(r["count"] for r in inputs),
         "颜色表接收、解析和应用数量不符",
     )
-    for code in {r["result"] for r in applied}:
+    for code in {r["result"] for r in applied + kept}:
         check(
-            sum(r["count"] for r in applied if r["result"] == code) <= count(4, 8, code),
-            "显示事务没有传递 framebuffer 的返回状态",
+            sum(r["count"] for r in applied + kept if r["result"] == code) <= count(4, 8, code),
+            "显示事务没有传递颜色处理的返回状态",
         )
     result = {
         "ws": ws,
@@ -134,6 +137,16 @@ def verify(path):
             ],
             "completed": updated,
         }
+        if kept:
+            result["gamma"]["unchanged"] = unchanged
+            result["gamma"]["passthrough"] = [
+                {
+                    "curve": ("disabled", "identity")[r["key"]],
+                    "status": hex(r["result"]),
+                    "count": r["count"],
+                }
+                for r in kept
+            ]
     return result
 
 

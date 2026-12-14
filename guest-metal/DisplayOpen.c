@@ -13,12 +13,14 @@ static void inspectPipe(io_connect_t pipe) {
     size_t size = sizeof(buffer);
     kern_return_t query = IOConnectCallStructMethod(pipe, 2, NULL, 0, buffer, &size);
     int disabled = 0;
+    int pipeSupported = 0;
     if (query == KERN_SUCCESS && size > 1 && size <= sizeof(buffer) && !buffer[size-1]) {
         CFDataRef data = CFDataCreate(NULL, buffer, (CFIndex)size-1);
         CFPropertyListRef caps = data ? CFPropertyListCreateWithData(NULL, data, 0, NULL, NULL) : NULL;
-        if (caps && CFGetTypeID(caps) == CFDictionaryGetTypeID())
-            disabled = CFDictionaryGetValue(caps, CFSTR("TransactionsSupported")) == kCFBooleanFalse &&
-                       CFDictionaryGetValue(caps, CFSTR("DisplayPipeSupported")) == kCFBooleanFalse;
+        if (caps && CFGetTypeID(caps) == CFDictionaryGetTypeID()) {
+            disabled = CFDictionaryGetValue(caps, CFSTR("TransactionsSupported")) == kCFBooleanFalse;
+            pipeSupported = CFDictionaryGetValue(caps, CFSTR("DisplayPipeSupported")) == kCFBooleanTrue;
+        }
         if (caps)
             CFRelease(caps);
         if (data)
@@ -26,8 +28,8 @@ static void inspectPipe(io_connect_t pipe) {
     }
     count = 1;
     kern_return_t begin = IOConnectCallScalarMethod(pipe, 4, NULL, 0, &output, &count);
-    printf(",\"associate\":%u,\"capabilities\":%u,\"disabled\":%d,\"begin\":%u",
-           (unsigned)bind, (unsigned)query, disabled, (unsigned)begin);
+    printf(",\"associate\":%u,\"capabilities\":%u,\"disabled\":%d,\"pipe_supported\":%d,\"begin\":%u",
+           (unsigned)bind, (unsigned)query, disabled, pipeSupported, (unsigned)begin);
 }
 
 // 仅连接本次发布的项目设备，独立于 Metal 和显示枚举程序。

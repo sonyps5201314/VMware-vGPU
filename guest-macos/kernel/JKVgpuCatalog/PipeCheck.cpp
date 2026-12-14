@@ -61,6 +61,21 @@ static void gammaCheck(uint32_t size) {
     assert(pipe.submit(submit,size,info)==S::ApplyGamma);
     assert(pipe.applied(false)==S::Unsupported && pipe.wait(tx)==S::NotReady);
     assert(pipe.wait(tx-1)==S::Complete);
+    for (unsigned n : {0u, 2u, 256u, 1024u}) {
+        const auto keep = begin();
+        assert(stage(table(keep,n))==D::Stage);
+        assert(pipe.post.unchanged(true) && !pipe.post.unchanged(false));
+        assert(pipe.submit(submit,size,info)==S::ApplyGamma);
+        assert(pipe.unchanged()==S::Complete && pipe.wait(keep)==S::Complete);
+        assert(pipe.unchanged()==S::Invalid);
+    }
+    // 即使 256 个输出采样点没有变化，原始 1024 项中其他点发生变化也不能跳过。
+    auto narrow=table(begin(),1024);
+    narrow[14]=bits(0.6f);
+    assert(stage(narrow)==D::Stage && pipe.post.identity && !pipe.post.sourceLinear);
+    assert(!pipe.post.unchanged(true));
+    assert(pipe.submit(submit,size,info)==S::ApplyGamma && pipe.unchanged()==S::Invalid);
+    assert(pipe.applied(false)==S::Unsupported);
     auto wrong=table(begin(),2);
     wrong[2] = kRgfxGammaMaxEntries+1;
     assert(stage(wrong)==D::Invalid && pipe.submit(submit,size,info)==S::Unsupported);

@@ -12,6 +12,7 @@ public:
     uint16_t values[3][samples]{};
     uint32_t count = 0;
     bool identity = false;
+    bool sourceLinear = false;
 
     static bool unorm16(uint32_t bits, uint16_t &out) {
         if (bits == 0x80000000u)
@@ -43,12 +44,15 @@ public:
             return Decode::Unsupported;
         count = args.count;
         identity = true;
+        sourceLinear = true;
         const uint8_t *entries = input + kRgfxGammaHeaderSize;
         for (uint32_t i = 0; i < count; ++i) {
             for (uint32_t c = 0; c < 3; ++c) {
                 uint16_t checked;
                 if (!unorm16(rgfxColorRead32(entries, i * kRgfxGammaEntrySize + c * 4), checked))
                     return Decode::Unsupported;
+                const uint64_t numerator = static_cast<uint64_t>(i) * 65535 + (count - 1) / 2;
+                sourceLinear &= checked == numerator / (count - 1);
             }
         }
         // 没有表项表示关闭校正。其他长度的曲线按屏幕的 256 个采样点做线性插值。
@@ -72,4 +76,6 @@ public:
         }
         return Decode::Stage;
     }
+
+    bool unchanged(bool passthrough) const { return passthrough && sourceLinear && identity; }
 };

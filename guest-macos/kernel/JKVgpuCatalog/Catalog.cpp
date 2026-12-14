@@ -15,6 +15,8 @@
 class JKCatalogHistory final : public OSObject {
     OSDeclareDefaultStructors(JKCatalogHistory)
     IOLock *lock = nullptr;
+    IOLock *colorLock = nullptr;
+    bool passthrough = true;
     JKAccessSnapshot data{};
     JKAccessSnapshot *frozen = nullptr;
     struct SurfaceId {
@@ -33,7 +35,8 @@ public:
         if (!frozen)
             return false;
         lock = IOLockAlloc();
-        return lock != nullptr;
+        colorLock = IOLockAlloc();
+        return lock && colorLock;
     }
     void bind(UInt64 entry) {
         IOLockLock(lock);
@@ -43,6 +46,8 @@ public:
     void free() override {
         if (frozen)
             IODelete(frozen, JKAccessSnapshot, 1);
+        if (colorLock)
+            IOLockFree(colorLock);
         if (lock)
             IOLockFree(lock);
         OSObject::free();
@@ -53,6 +58,19 @@ public:
         if (type == 4 && data.pipes != UINT32_MAX)
             ++data.pipes;
         IOLockUnlock(lock);
+    }
+    // 同一次发布的所有管线共享校正状态。仅当已有管线为直通且整个输入表和输出表都线性时省略编程。
+    IOReturn setColor(IOFramebuffer *fb, JKPostGamma &table, bool &unchanged) {
+        IOLockLock(colorLock);
+        unchanged = table.unchanged(passthrough);
+        IOReturn status = kIOReturnSuccess;
+        if (!unchanged) {
+            status = fb->setGammaTable(3, JKPostGamma::samples, 16, table.values);
+            if (status == kIOReturnSuccess)
+                passthrough = table.identity && table.sourceLinear;
+        }
+        IOLockUnlock(colorLock);
+        return status;
     }
     void record(UInt32 pid, UInt32 kind, UInt32 key, UInt32 result) {
         IOLockLock(lock);
@@ -650,9 +668,15 @@ class JKDisplayPipe final : public IOUserClient {
         auto &table = transactions.post;
         const UInt32 kind = !table.count ? 0u : table.identity ? 1u : 2u;
         IOReturn status = kIOReturnNotAttached;
+        bool unchanged = false;
         if (fb && !fb->isInactive() && fb->metaCast("VMwareFramebuffer") &&
             current_task() == pipeTask && history->hasPipe(pipeTask))
-            status = fb->setGammaTable(3, JKPostGamma::samples, 16, table.values);
+            status = history->setColor(fb, table, unchanged);
+        if (unchanged) {
+            status = reply(transactions.unchanged());
+            history->record(pid, JK_ACCESS_GAMMA_KEEP, kind, static_cast<UInt32>(status));
+            return status;
+        }
         history->record(pid, JK_ACCESS_GAMMA_APPLY, kind, static_cast<UInt32>(status));
         const auto done = transactions.applied(status == kIOReturnSuccess);
         return status == kIOReturnSuccess ? reply(done) : status;
@@ -720,7 +744,7 @@ class JKDisplayPipe final : public IOUserClient {
         auto *caps = OSDictionary::withCapacity(2);
         auto *serialized = OSSerialize::withCapacity(512);
         const bool ok = caps && serialized &&
-            caps->setObject("DisplayPipeSupported", kOSBooleanFalse) &&
+            caps->setObject("DisplayPipeSupported", kOSBooleanTrue) &&
             caps->setObject("TransactionsSupported", kOSBooleanFalse) && caps->serialize(serialized);
         OSSafeReleaseNULL(caps);
         if (!ok) {
@@ -842,6 +866,20 @@ OSDefineMetaClassAndStructors(JKDisplayPipe, IOUserClient)
 
 bool JKVgpuPublished::bindPipe(IOService *fb, OSString *path) {
     if (!fb || !path || pipeFB || pipePath || !fb->metaCast("VMwareFramebuffer"))
+        return false;
+    auto *pipe = OSDictionary::withCapacity(2);
+    auto *props = OSDictionary::withCapacity(2);
+    auto *category = OSString::withCString("IOAccelerator");
+    const bool ok = pipe && props && category &&
+        pipe->setObject("DisplayPipeSupported", kOSBooleanTrue) &&
+        pipe->setObject("TransactionsSupported", kOSBooleanFalse) &&
+        props->setObject("IOAccelDisplayPipeCapabilities", pipe) &&
+        props->setObject("IOMatchCategory", category) &&
+        setProperty("AcceleratorProperties", props) && setProperty("DisplayPortCount", 1ull, 64);
+    OSSafeReleaseNULL(category);
+    OSSafeReleaseNULL(props);
+    OSSafeReleaseNULL(pipe);
+    if (!ok)
         return false;
     fb->retain();
     pipeFB = fb;

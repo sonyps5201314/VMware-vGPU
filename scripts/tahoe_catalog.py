@@ -191,7 +191,7 @@ def validate_access(report, entry, mode):
             and (
                 row["kind"] in (1, 2)
                 or (
-                    row["kind"] in (3, 4, 5, 6, 11, 12, 13)
+                    row["kind"] in (3, 4, 5, 6, 11, 12, 13, 14)
                     and mode
                     in (
                         SYSTEM_MODES["serve-pipe"],
@@ -213,6 +213,7 @@ def validate_access(report, entry, mode):
             and (row["kind"] != 11 or row["key"] in (5, 6, 7))
             and (row["kind"] != 12 or (row["key"] <= 131072 and row["result"] <= 3))
             and (row["kind"] != 13 or row["key"] in (0, 1, 2))
+            and (row["kind"] != 14 or row["key"] in (0, 1))
             and 0 < row["count"] <= report["events"]
             and row["first"] <= total + 1
             and previous < row["first"] <= report["events"],

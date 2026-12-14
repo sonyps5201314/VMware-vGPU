@@ -67,6 +67,17 @@ public:
         return Status::Complete;
     }
 
+    Status unchanged() {
+        if (!updating || !post.identity || !post.sourceLinear)
+            return Status::Invalid;
+        RgfxPipeTransactions<2>::Completion done{};
+        if (!queue.nothingToShow(updating, 0, false, &done))
+            return Status::NotReady;
+        completed[done.id % 16] = done.id;
+        updating = 0;
+        return Status::Complete;
+    }
+
     Status submit(const uint8_t *data, uint32_t bytes, Description &info) {
         if (!data || (bytes != kRgfxPipeTransactionBytes && bytes != kRgfxPipeTransactionBytesShort))
             return Status::Invalid;
