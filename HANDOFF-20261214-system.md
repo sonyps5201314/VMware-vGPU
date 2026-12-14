@@ -2,6 +2,16 @@
 
 原交接的 15 个文件已核对并继承，大图层与 op9 已完成。不再恢复旧补丁。系统默认 Metal 设备和主显示器设备均已在实机上用于绘图。WindowServer 本身的 GPU 合成仍未通过。后文按阶段保留旧记录，旧 UUID、旧命令和旧结论只适用于当时的条件。
 
+## 12:19 同一设备双队列、主屏合成应用与动态显示
+
+- `f67febc` 把两条队列接入同一系统设备。客体通过 JKDUAL 查询服务支持，复用 Reims 的命令对象、线程安全提交环、完成分发器和资源空间，Windows 为第二个队列编号分配单独的提交与完成环，各有八个栅栏。仍只在同一进程的传输通道内串行执行。应用线程并发发出请求和实际 GPU 同时执行是不同的判据。兼容性边界包括每个设备会话最多创建两条队列、普通缓冲容量及编码器支持范围。没有改第三方仓库。
+- [初次双队列验收](evidence/2026-12-14/device-queues/stopped.json)使用 `--pci --verify-queues --seconds 38`，只保证默认设备。单独应用通过系统 API 取得设备，先建资源后建队列，两个线程共 516 次回调。另将上游 `guest/bundle/tools/cb_probe.m` 的唯一设备类名过滤从 RgfxMetalDevice 改成 JKIOGPUDevice，保留其逐字节检查，[双队列交替 1,024 次和单队列 128 次](evidence/2026-12-14/device-queues/comparison.json)通过。实机目录 `artifacts/system-service-20261214-115242-446522`。
+- [第一次主屏合成](evidence/2026-12-14/primary-queues/verified.json)在 `artifacts/surface-mix-20261214-115420-069051`。默认设备生产者和主屏消费者持有同一个注册表编号 4294968499，两个进程各开两条队列，各完成 5 次绘制。使用 `tahoe_surface_mix.py --primary --dual-queues --build <系统服务构建>` 走一次性开机节点、延后匹配、双进程合成和 VIX 校验。该命令会重启，需使用已核验、与当前宿主二进制匹配的 PCI 服务构建。
+- [延后提交失败](evidence/2026-12-14/device-queues/delayed-failure/README.md)表明第一条队列保留命令时，第二条队列推进超过旧编号窗口会导致宿主退出。`9c23176` 改为在双队列上按总配额保留尚未提交的编号。用[失败时相同的客户端源码](evidence/2026-12-14/device-queues/delayed/queues.txt)在主屏实测 258 和 354 次提交、612 次回调、2,506,752 字节回读，另一进程在收到系统通知后完成三次复制。[停服记录](evidence/2026-12-14/device-queues/delayed/stopped.json)包含同一设备及 Windows 队列回执。最新可复用的构建是 `system-service-20261214-120304-591315`，使用 `--primary --surface-client --verify-hotplug --verify-queues --seconds 30` 生成，宿主 exe 的 SHA-256 为 `fecffb28efeaacaf946d622292df7e428883743c205d2053f1f3484242ad5bd2`。此前 `f67febc` 的宿主二进制不同。使用新版本完成[在线 PCI 双进程四队列复测](evidence/2026-12-14/device-queues/recheck/verified.json)，五次 VIX 核验通过，在线复测使用默认入口。
+- [原版动态窗口实测](evidence/2026-12-14/device-queues/present/README.md)保留重叠、附近窗口阴影影响和移远后六次逐像素对照。六次 616×456 采样各与对应进程的完整 BGRA 纯色回读匹配。原版应用的 145 次零时间戳问题仍未解决，不能据此报告刷新率。测试后恢复系统设置窗口。离线运行 `scripts/verify_present_samples.py evidence/2026-12-14/device-queues/present/clear` 和 `-m unittest discover -s scripts -p test_device_queues.py`。
+- [真实 WindowServer](evidence/2026-12-14/device-queues/delayed/boot/composition.json)仍启用软件合成，仍有[平台库验证拒载](evidence/2026-12-14/device-queues/delayed/boot/display-service.txt)，没有归属于它的 Metal 队列。上述主屏画面来自普通应用，保留系统设置和平台验证。另需处理其他尚未支持的命令使整个后端结束的可能性。当前修正只覆盖实际复现的延后提交。
+- [最终实机状态](evidence/2026-12-14/device-queues/present/clear/after.json)为启动会话 FE6E9170-5023-4791-B07E-01D2EEC5868D、VMX 7612 和 JKVgpuCatalog 1.13.2，驱动未变。没有遗留测试插件、发布节点或服务，[诊断清单](evidence/2026-12-14/device-queues/present/clear/diagnostics.json)无本次启动以来的崩溃报告。`c90eb3b` 的[干净工作树检查](evidence/2026-12-14/device-queues/final/build.json)使用 devenv.com 及 `verify.ps1 -Loops 100 -CheckRunningTahoe`，另有 [Python 86 项](evidence/2026-12-14/device-queues/final/python.txt)。
+
 ## 目录驱动现在由发布脚本完成系统批准
 
 - [脚本用法](scripts/tahoe_cua.md)和[自动批准](scripts/tahoe_approval.py)已接入 `tahoe_driver.py --driver catalog deploy`。命令需要 `--user` 及 `--host-key`，首次终端认证后不再逐个点控件。默认等待 600 秒。无需单独运行 MCP。新版本仍须在客体编译、核对源文件及产物清单、保留上一版 build-版本.json。已知旧目录版本由 `tahoe_driver.py` 检查。

@@ -41,7 +41,11 @@ $cfg = Get-Content -Raw -LiteralPath '.\artifacts\cua-guest\connection.json' | C
 
 1.6.0 开始复用 Reims 的事务队列和通知布局，支持创建事务、核对编号及对无任何变化的空事务查询完成状态。[独立启动实测](evidence/2026-12-14/display-transactions/analysis.json)中 WindowServer 开始五笔事务。选择器 7 传入的颜色请求未支持，随后的 280 字节提交除编号外均为零，五笔都未提交新显示表面，也没有完成回执。类型 0 显示表面仍未打开，窗口服务没有绘图队列。可用 `scripts/verify_display_transactions.py evidence/2026-12-14/display-transactions` 核对原始记录。
 
-当前系统设备支持先建资源再取命令队列。运行时可同时持有多个库和管线，顶点和片元函数可以来自不同的库。实测仍为每个设备一个命令队列，每次库消息最多 16 KiB。[两个独立进程](evidence/2026-12-14/multi-library/verified.json)分别从着色器库和托管缓冲开始，在显式请求队列前完成管线配置。生产者通过两个独立管线分别绘制背景和前景，交由另一队列合成。使用 `scripts/tahoe_surface_mix.py --multiple-pipelines --probe-display` 并传入测试机参数可复测。
+系统服务现在支持在**同一个 Metal 设备上创建两条命令队列**。两个队列共享缓冲、纹理和管线，分别维护在途配额、栅栏和回调。Windows 为每条队列建立独立的 Reims 提交环与完成环。客体与宿主之间仍共用该进程的传输通道，第二条队列启用后逐条处理命令。当前每个设备会话最多创建两条，应用释放队列后还不能在同一设备会话申请第三条。默认在途配额为 8，指定配额支持 1 至 64。参见 [Apple 的命令队列接口](https://developer.apple.com/documentation/metal/mtldevice/makecommandqueue%28maxcommandbuffercount%3A%29)。
+
+系统设备支持先建资源再取命令队列。运行时可同时持有多个库和管线，顶点和片元函数可以来自不同的库，每次库消息最多 16 KiB。[早期双进程实验](evidence/2026-12-14/multi-library/verified.json)分别从着色器库和托管缓冲开始，在显式请求队列前完成管线配置。最新的[主屏实测](evidence/2026-12-14/primary-queues/verified.json)由生产者用两条队列分别画背景和前景，另一进程从主屏取设备，用另外两条队列交替合成。五次 VIX 采样共 809,935 个像素，回读和屏幕均匹配独立参考。
+
+[原版 present_probe 的实测](evidence/2026-12-14/device-queues/present/README.md)另外确认，动态内容在屏幕上发生了变化，但应用收到的呈现时间仍是零。不能使用这些回调推断实际呈现帧率。以上应用提交均未计入 WindowServer 桌面加速。
 
 [同版 1080p 复测](evidence/2026-12-14/multi-library/regression/drawable.json)中 24 幅桌面图像共 16,329,438 像素，与旧版 RGB、BGRA 摘要均一致。两对预热后 12 对同图回读中 op9 更快 11 次，op4 与 op9 中位数分别为 45.849 和 34.269 毫秒。另见[队列提前退出与释放](evidence/2026-12-14/multi-library/regression/queues.json)、[原版 Apple 应用 80 帧](evidence/2026-12-14/multi-library/service/verification.json)和[四进程 7,513 次提交](evidence/2026-12-14/multi-library/service/sessions.json)。
 
@@ -57,6 +61,13 @@ $cfg = Get-Content -Raw -LiteralPath '.\artifacts\cua-guest\connection.json' | C
 $python = '.\artifacts\ssh-env\Scripts\python.exe'
 $config = Get-Content -LiteralPath '.\artifacts\cua-guest\connection.json' -Raw | ConvertFrom-Json
 & $python -X utf8 -u scripts/tahoe_system_service.py --user $config.user --host-key $config.host_key --primary --surface-client
+```
+
+在上述启动命令后加 `--verify-hotplug --verify-queues --seconds 30` 可验证提前订阅、[跨队列延后提交及 612 次回调](evidence/2026-12-14/device-queues/delayed/queues.txt)。已退出且核验通过的系统服务构建可复用于下列绘图验收。第一条会重启测试机，第二条只读取已存结果。
+
+```powershell
+& $python -X utf8 -u scripts/tahoe_surface_mix.py --user $config.user --host-key $config.host_key --primary --dual-queues --build system-service-20261214-120304-591315
+& $python -X utf8 scripts/tahoe_surface_mix.py --verify evidence/2026-12-14/primary-queues
 ```
 
 **上面的 `--primary` 会重启专用 Tahoe 虚拟机。** 启动前先保存工作。服务安装一次性 launchd 任务，重启后等待原用户的桌面，验证 SSH 主机密钥和主屏关联，随后接受普通应用。可追加 `--seconds 65` 定时关闭。省略 `--primary` 可在不重启的情况下只验证应用默认设备。单独传 `--pci` 可验证在线挂接，不保证现有桌面重新分配设备。每次主屏运行需要重新启动，因为已结束的设备端口可能被当前图形会话保留。前台客户端按 Q 后等待正常清理。启动时四分钟内没有续期，或者开始续期后约二十秒未收到新心跳，启动节点会退出。异常中断后先核对启动目录、临时插件和任务状态。
