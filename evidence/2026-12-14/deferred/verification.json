@@ -1,0 +1,36 @@
+{
+  "region": [
+    20,
+    20,
+    472,
+    472
+  ],
+  "triangle_max_channel_error": {
+    "0": 71742,
+    "1": 12308
+  },
+  "background_max_channel_error": {
+    "0": 138734
+  },
+  "center": [
+    237,
+    200,
+    149
+  ],
+  "host": {
+    "buffers": 5,
+    "fences": 8,
+    "submits": 138,
+    "upload": 96,
+    "readback": 144703488,
+    "gpu_ns": 13613664,
+    "textures": 3,
+    "clears": 138,
+    "libraries": 1,
+    "pipelines": 1,
+    "draws": 138
+  },
+  "client_sha256": "17796ddd1a15ba732453a49bb2aa2c7ddddd478c5b49dd7ac9a93a6f582d80a7",
+  "bgra_sha256": "914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388",
+  "rgb_sha256": "1b2dc6bd80c51ba7ee750496c7a9183ce72fab2d46a991c1b2df8bceade6029d"
+}

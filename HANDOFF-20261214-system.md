@@ -2,6 +2,13 @@
 
 原交接的 15 个文件已核对并继承，大图层与 op9 已完成。不再恢复旧补丁。系统默认 Metal 设备和主显示器设备均已在实机上用于绘图。WindowServer 本身的 GPU 合成仍未通过。后文按阶段保留旧记录，旧 UUID、旧命令和旧结论只适用于当时的条件。
 
+## 10:33 延后发布的两次主屏启动已核验
+
+- 先前通过离线能力让应用提前枚举的方案触发了 [6 份 RenderBox 崩溃报告](evidence/2026-12-14/early-discovery-failure/README.md)，已在 `38b6a6b` 撤下。沿用真实后端就绪后的发布和匹配，保留系统加载检查。
+- JKVgpuCatalog 1.11.0 的[部署记录](evidence/2026-12-14/deferred/driver/deploy.json)来自正常的客体系统批准流程。第 20 个冷快照在更新前。1.11.0 之后可追加 `--defer-metal rematch-metal`，从 `8ff2d2d` 起 `--primary --surface-client` 默认选择这一模式，预安装对照除外。仅管理连接可激活，保持原有显示节点编号。两种在线模式均经过同一进程从零设备到 GPU 复制的验证。
+- [首次图像采样](evidence/2026-12-14/deferred-first/README.md)发生在窗口出现动画期间，已保留失败证据。第二轮使用默认入口与 `--verify-hotplug --seconds 78`，窗口稳定后通过客体 CUA 将原版窗口放在距 Dock 较远的位置，VIX 像素核验成功。服务构建位于 `artifacts/system-service-20261214-102007-707754`。[结果](evidence/2026-12-14/deferred/results.json)覆盖订阅、复制、主屏、四进程并发和原版窗口。暂停前的启动会话已确认[正常清理](evidence/2026-12-14/deferred/after.json)，同一启动没有新增崩溃报告。用 `scripts/test_deferred_metal.py` 和 `scripts/verify_deferred_metal.py evidence/2026-12-14/deferred` 离线复核。
+- [WindowServer](evidence/2026-12-14/deferred/boot/study.json) 对直接显示内存的写锁、解锁和刷新各 662 次。新增通知并未解决[平台进程拒载](evidence/2026-12-14/deferred/boot/display-service.txt)。它没有 Metal 连接和 GPU 队列，五笔未能处理的显示事务均有前置颜色请求，仍需分开查证。
+
 ## 09:43 的交接入口
 
 最终源码检查基于干净提交 `26b5849`。[Windows 检查](evidence/2026-12-14/preinstall/final/build.json)使用 `scripts/verify.ps1 -Loops 100 -CheckRunningTahoe`，VS 部分由 devenv.com 重建。另运行全部 62 项 Python 单测，均通过。[最终版独立校准脚本](evidence/2026-12-14/preinstall/final/pages.json)读回 422 行，和之前的 421 行相差一次背景访问，两次独立校准均为 50 个进程各 8 条记录。[最终客体状态](evidence/2026-12-14/preinstall/final/guest.json)四个驱动均就绪，测试插件与临时系统任务已移除。工作树及第三方仓库均已检查，本地 CodeGraph 索引仅在各自仓库的 `.git/info/exclude` 中排除，未改第三方源码。

@@ -1,0 +1,47 @@
+Timestamp               Ty Process[PID:TID]
+2026-12-13 18:21:23.219 Df WindowServer[203:32c] [com.apple.GPUWrangler:default] (reg) gpu 0xf9ce flags 0x10 (IG) vid.did=15ad.0405 b:d:f=0:15:0
+gpu 0xf9ce        pci 0x100000242 IOService:/AppleACPIPlatformExpert/PCI0@0/AppleACPIPCI/display@F
+gpu 0xf9ce       agdc 0x000000000
+gpu 0xf9ce       gpuc 0x000000000
+gpu 0xf9ce agdpclient 0x000000000
+gpu 0xf9ce      accel 0x1000004b0     /JKVgpuPublished
+gpu 0xf9ce      fb0:0 0x100000498     /VMwareGfx/VMwareFramebuffer
+2026-12-13 18:21:33.254 E  WindowServer[203:32c] [com.apple.CoreDisplay:default] [ERROR] -
+	0  	    0x7ff81674d383	std::__1::pair<std::__1::__hash_iterator<std::__1::__hash_node<std::__1::__hash_value_type<unsigned long long, CoreDisplay::DisplayPipe>, void*>*>, bool> std::__1::__hash_table<std::__1::__hash_value_type<unsigned long long, CoreDisplay::DisplayPipe>, std::__1::__unordered_map_hasher<unsigned long long, std::__1::pair<unsigned long long const, CoreDisplay::DisplayPipe>, std::__1::hash<unsigned long long>, std::__1::equal_to<unsigned long long>, true>, std::__1::__unordered_map_equal<unsigned long long, std::__1::pair<unsigned long long const, CoreDisplay::DisplayPipe>, std::__1::equal_to<unsigned long long>, std::__1::hash<unsigned long long>, true>, std::__1::allocator<std::__1::pair<unsigned long long const, CoreDisplay::DisplayPipe>>>::__emplace_unique_impl<std::__1::piecewise_construct_t const&, std::__1::tuple<unsigned long long&>, std::__1::tuple<unsigned long long&>>(std::__1::piecewise_construct_t const&, std::__1::tuple<unsigned long long&>&&, std::__1::tuple<unsigned long long&>&&) + 3859
+	1  	    0x7ff816828ac0	CoreDisplay::Framebuffer::Framebuffer(unsigned int, unsigned long long, unsigned int, unsigned long long) + 3658
+	2  	    0x7ff8167b3a70	CoreDisplay::GPU::GPU(__GPUWranglerGPU*, dispatch_queue_s*) + 766
+	3  	    0x7ff8167c8564	invocation function for block in CoreDisplay::GPUController::GPUController() + 2621
+	4  	    0x7ff826d9a531	GPUWranglerRegisterEventBlock + 1077
+	5  	    0x7ff8167ebf51	CGXMappedDisplayStart + 4408
+	6  	    0x7ff8168169e4	CGXDisplayDriverInitialize + 972
+	7  	    0x7ff81a8fda49	WS::Displays::CoreDisplayManager::initialize() + 43
+	8  	    0x7ff81a9c8fad	WSInitialize + 3956
+	9  	    0x7ff81a6dd6f9	SLXServer + 1016
+	10 	       0x10bca96d1	11  WindowServer                        0x000000010bca96d1 WindowServer + 1745
+	11 	    0x7ff813ea01d8	start + 3240
+2026-12-13 18:21:33.257 Df WindowServer[203:32c] [com.apple.CoreDisplay:default] [WARN] - GPU: FB: 1 of 1 opened
+Can't get value for key 'AppleIntelFramebuffer'
+Can't get value for key 'AMDFramebuffer'
+Can't get value for key 'AppleParavirtFramebuffer'
+IOFramebufferUserClient = 1
+No property 'FB_Triage', or property isn't a string
+LER:IORegistryEntryCreateCFProperty(...,AAPL,IOGraphics_LER,...) => NULL
+IORegistryEntryCreateCFProperty(...,AAPL,IOGraphics_LER_Busy_2,...) => NULL
+IORegistryEntryCreateCFProperty(...,AAPL,IOGraphics_LER_RegTag_0,...) => NULL
+IORegistryEntryCreateCFProperty(...,AAPL,IOGraphics_LER_RegTag_1,...) => NULL
+
+Can't get value for key 'Triage'
+2026-12-13 18:21:33.351 E  WindowServer[203:32c] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xf803 / 0x100000498
+2026-12-13 18:21:33.545 E  WindowServer[203:32c] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xf803 / 0x100000498
+2026-12-13 18:21:33.562 E  WindowServer[203:32c] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xf803 / 0x100000498
+2026-12-13 18:21:34.745 E  WindowServer[203:32c] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xf803 / 0x100000498
+2026-12-13 18:21:36.546 E  WindowServer[203:32c] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xf803 / 0x100000498
+2026-12-13 18:21:37.545 E  WindowServer[203:32c] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xf803 / 0x100000498
+2026-12-13 18:21:44.562 E  WindowServer[203:32c] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xf803 / 0x100000498
+2026-12-13 18:21:44.581 E  WindowServer[203:32c] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xf803 / 0x100000498
+2026-12-13 18:22:35.388 E  kernel[0:1c1f] [com.apple.MobileFileIntegrity:library_validation_failure] Library Validation failed: Rejecting '/Library/GPUBundles/JKIOGPU.bundle/Contents/MacOS/JKIOGPU' (Team ID: none, platform: no) for process 'WindowServer(203)' (Team ID: N/A, platform: yes), reason: mapping process is a platform binary, but mapped file is not
+2026-12-13 18:22:35.393 E  kernel[0:1c1f] [com.apple.MobileFileIntegrity:library_validation_failure] Library Validation failed: Rejecting '/Library/GPUBundles/JKIOGPU.bundle/Contents/MacOS/JKIOGPU' (Team ID: none, platform: no) for process 'WindowServer(203)' (Team ID: N/A, platform: yes), reason: mapping process is a platform binary, but mapped file is not
+2026-12-13 18:22:35.393 E  WindowServer[203:1c1f] [com.apple.CFBundle:loading] Error loading /Library/GPUBundles/JKIOGPU.bundle/Contents/MacOS/JKIOGPU (57):  dlopen(/Library/GPUBundles/JKIOGPU.bundle/Contents/MacOS/JKIOGPU, 0x0109): tried: '/Library/GPUBundles/JKIOGPU.bundle/Contents/MacOS/JKIOGPU' (code signature in <29224FD5-4A5C-3197-95FE-EDDE7EFCE835> '/Library/GPUBundles/JKIOGPU.bundle/Contents/MacOS/JKIOGPU' not valid for use in process: mapping process is a platform binary, but mapped file is not), '/System/Volumes/Preboot/Cryptexes/OS/Library/GPUBundles/JKIOGPU.bundle/Contents/MacOS/JKIOGPU' (no such file), '/Library/GPUBundles/JKIOGPU.bundle/Contents/MacOS/JKIOGPU' (code signature in <29224FD5-4A5C-3197-95FE-EDDE7EFCE835> '/Library/GPUBundles/JKIOGPU.bundle/Contents/MacOS/JKIOGPU' not valid for use in process: mapping process is a platform binary, but mapped file is not)
+2026-12-13 18:22:35.394 E  kernel[0:1c1f] [com.apple.MobileFileIntegrity:library_validation_failure] Library Validation failed: Rejecting '/Library/GPUBundles/JKIOGPU.bundle/Contents/MacOS/JKIOGPU' (Team ID: none, platform: no) for process 'WindowServer(203)' (Team ID: N/A, platform: yes), reason: mapping process is a platform binary, but mapped file is not
+2026-12-13 18:22:35.394 E  kernel[0:1c1f] [com.apple.MobileFileIntegrity:library_validation_failure] Library Validation failed: Rejecting '/Library/GPUBundles/JKIOGPU.bundle/Contents/MacOS/JKIOGPU' (Team ID: none, platform: no) for process 'WindowServer(203)' (Team ID: N/A, platform: yes), reason: mapping process is a platform binary, but mapped file is not
+2026-12-13 18:22:35.394 E  WindowServer[203:1c1f] [com.apple.CFBundle:loading] Error loading /Library/GPUBundles/JKIOGPU.bundle/Contents/MacOS/JKIOGPU (57):  dlopen(/Library/GPUBundles/JKIOGPU.bundle/Contents/MacOS/JKIOGPU, 0x0109): tried: '/Library/GPUBundles/JKIOGPU.bundle/Contents/MacOS/JKIOGPU' (code signature in <29224FD5-4A5C-3197-95FE-EDDE7EFCE835> '/Library/GPUBundles/JKIOGPU.bundle/Contents/MacOS/JKIOGPU' not valid for use in process: mapping process is a platform binary, but mapped file is not), '/System/Volumes/Preboot/Cryptexes/OS/Library/GPUBundles/JKIOGPU.bundle/Contents/MacOS/JKIOGPU' (no such file), '/Library/GPUBundles/JKIOGPU.bundle/Contents/MacOS/JKIOGPU' (code signature in <29224FD5-4A5C-3197-95FE-EDDE7EFCE835> '/Library/GPUBundles/JKIOGPU.bundle/Contents/MacOS/JKIOGPU' not valid for use in process: mapping process is a platform binary, but mapped file is not)

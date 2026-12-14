@@ -1,0 +1,14 @@
+{
+  "boot": "6120FB29-FF8A-430B-82AC-D424D39D79C0",
+  "disk": "37584772-7B74-3D04-B267-6D8EAD35C428",
+  "package": {
+    "version": "1.11.0",
+    "uuid": "37584772-7B74-3D04-B267-6D8EAD35C428",
+    "sha256": {
+      "Contents/Info.plist": "74b22a10db554aaaf46942f197802ec2d2e1a4159b15d866583a9bb0b66e8d67",
+      "Contents/MacOS/JKVgpuCatalog": "84761596f3cb7092cc5091ac2011287632b682e6ff7b19fa18e06e661cdf6884"
+    }
+  },
+  "aux": "37584772-7B74-3D04-B267-6D8EAD35C428",
+  "loaded": null
+}

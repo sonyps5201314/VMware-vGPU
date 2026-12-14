@@ -12,7 +12,11 @@
 
 ## 运行系统 Metal 前台服务
 
-**当前目录驱动为 1.10.0。** 可用 `--primary --surface-client` 启用主屏、管线和表面。应用应等终端报告主屏设备后再启动。完成绘制与停止后请核对 `stopped.json`。1.9.0 实测时 [system_profiler 报告 Metal 支持](evidence/2026-12-14/ioaccel-flush/profiler.json)，[撤销后](evidence/2026-12-14/ioaccel-flush/profiler-after.json)该字段消失。真实 [WindowServer 203](evidence/2026-12-14/ioaccel-flush/surfaces.json) 完成 1,592 次区域设置、777 次写锁、777 次解锁和 777 次刷新。这些是 CPU 对原有显示内存的操作，GPU 合成计数仍为零。
+1.11.0 起，`--primary --surface-client` 默认先建立主屏关联，等真实 GPU 服务就绪后再在同一设备上发布 Metal 插件属性。支持 Metal 设备通知的程序可提前启动。只在启动时查询一次设备的程序仍应等服务就绪。加上 `--verify-hotplug` 可验证在服务启动前订阅的应用会收到设备加入通知，并直接使用该设备完成真实 GPU 提交。可用 `--immediate-metal` 保留原有发布顺序。
+
+[同一观察进程](evidence/2026-12-14/deferred/report.json)最初未发现 GPU，随后收到了 Metal 设备加入和移除通知。另一[独立应用](evidence/2026-12-14/deferred/waiting.txt)收到通知后复制了 49,152 字节，默认和主屏 GPU 都是 4294968496。四路上游程序合计提交 6,418 次，Apple 原版窗口绘制 [138 帧](evidence/2026-12-14/deferred/verification.json)，[VIX 区域](evidence/2026-12-14/deferred/frame.png)通过未改动的像素判据。[这一启动会话](evidence/2026-12-14/deferred/diagnostics.json)未见新增系统和用户崩溃报告。曾尝试提前提供离线设备能力，但 [RenderBox 申请资源时发生崩溃](evidence/2026-12-14/early-discovery-failure/README.md)，该路径已经撤下。
+
+1.9.0 实测时 [system_profiler 报告 Metal 支持](evidence/2026-12-14/ioaccel-flush/profiler.json)，[撤销后](evidence/2026-12-14/ioaccel-flush/profiler-after.json)该字段消失。真实 [WindowServer 203](evidence/2026-12-14/ioaccel-flush/surfaces.json) 完成 1,592 次区域设置、777 次写锁、777 次解锁和 777 次刷新。这些是 CPU 对原有显示内存的操作，GPU 合成计数仍为零。
 
 **WindowServer 的加载阻塞已经在开机前安装插件的条件下复现。** [启动日志](evidence/2026-12-14/preinstall/boot/display-service.txt)显示平台库验证拒绝加载 JKIOGPU。启动程序的签名要求和驱动批准独立，见 [Apple 代码签名说明](https://developer.apple.com/library/archive/documentation/Security/Conceptual/CodeSigningGuide/Procedures/Procedures.html)。该轮[窗口服务](evidence/2026-12-14/preinstall/summary.json)已绑定主屏并能访问显示内存，没有 Metal 设备连接或 GPU 队列。先于服务就绪的[观察程序](evidence/2026-12-14/preinstall/report.json)仍然未能刷新枚举。新进程中的[四路应用](evidence/2026-12-14/preinstall/sessions.json)和[Apple 原版程序](evidence/2026-12-14/preinstall/verification.json)完成真实绘制。
 
