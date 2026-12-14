@@ -1,0 +1,201 @@
+"""核实 JKVgpuDeviceControl、显示控制器和主屏设备的真实归属。"""
+
+import json
+import plistlib
+import re
+
+from prepare_tahoe import check, digest
+from tahoe_catalog import DEFERRED, graphics_controls, validate_access
+from tahoe_driver import write
+from tahoe_ssh import command
+
+
+def parse_tree(roots, control):
+    def children(root, cls):
+        return [r for r in root.get("IORegistryEntryChildren", []) if r.get("IOObjectClass") == cls]
+
+    matches = []
+    for pci in roots:
+        if not all(
+            pci.get(key) == val.to_bytes(4, "little")
+            for key, val in (("vendor-id", 0x15AD), ("device-id", 0x405), ("class-code", 0x30000))
+        ):
+            continue
+        if children(pci, "VMwareGfx"):
+            matches.append(pci)
+    check(len(matches) == 1, "没有唯一的 VMware 显示设备")
+    (pci,) = matches
+    (gfx,) = children(pci, "VMwareGfx")
+    (fb,) = children(gfx, "VMwareFramebuffer")
+    (service,) = children(pci, "JKVgpuDeviceControl")
+    (accel,) = children(pci, "JKVgpuPublished")
+    ids = {
+        k: r["IORegistryEntryID"]
+        for k, r in {
+            "pci": pci,
+            "graphics": gfx,
+            "framebuffer": fb,
+            "control": service,
+            "accelerator": accel,
+        }.items()
+    }
+    check(
+        len(set(ids.values())) == 5
+        and min(ids.values()) > 0
+        and ids["control"] == control["IORegistryEntryID"]
+        and ids["framebuffer"] == service["JKFramebufferID"] == control["JKFramebufferID"]
+        and ids["accelerator"] == service["JKAcceleratorID"] == control["JKAcceleratorID"]
+        and fb["IOAccelIndex"] == accel["IOAccelIndex"] == 0
+        and fb["IOAccelTypes"].endswith("/JKVgpuPublished")
+        and accel["JKPublicationMode"] == DEFERRED["control-metal"],
+        "控制器和加速器的 framebuffer 关联不符",
+    )
+    return {**ids, "path": fb["IOAccelTypes"], "init_flags": service.get("JKInitFlags")}
+
+
+def topology(g):
+    (control,) = graphics_controls(g)
+    agdc = plistlib.loads(
+        command(
+            g.ssh, ["/usr/sbin/ioreg", "-a", "-r", "-c", "AppleGraphicsDeviceControl", "-d", "1"]
+        )
+    )
+    check(
+        any(x["IORegistryEntryID"] == control["IORegistryEntryID"] for x in agdc),
+        "控制节点没有匹配图形设备控制基类",
+    )
+    data = command(g.ssh, ["/usr/sbin/ioreg", "-a", "-r", "-c", "IOPCIDevice", "-d", "4"])
+    return parse_tree(plistlib.loads(data), control)
+
+
+def capture(g, folder, ws):
+    check(g.read("/usr/bin/pgrep", "-x", "WindowServer") == str(ws), "记录前桌面进程已变化")
+    rule = (
+        '(process == "WindowServer" AND (eventMessage CONTAINS[c] "display pipe" '
+        'OR eventMessage CONTAINS[c] "GPU capabilities" OR eventMessage CONTAINS "JKIOGPU" '
+        'OR eventMessage CONTAINS "gpu 0x" OR eventMessage CONTAINS[c] "compositor activated" '
+        'OR eventMessage CONTAINS "AGDC" OR eventMessage CONTAINS "IOPresentment")) '
+        'OR (process == "kernel" AND eventMessage CONTAINS "WindowServer" AND eventMessage CONTAINS "JKIOGPU")'
+    )
+    rc, out, _ = g.execute(
+        ["/usr/bin/log", "show", "--last", "boot", "--style", "compact", "--predicate", rule],
+        admin=True,
+        timeout=40,
+        allow_failure=True,
+    )
+    check(rc == 0, "无法读取本次启动的显示日志")
+    lines = [
+        t.rstrip()
+        for t in out.splitlines()
+        if f"WindowServer[{ws}:" in t
+        or t.startswith("gpu 0x")
+        or ("library_validation_failure" in t and f"WindowServer({ws})" in t)
+    ]
+    check(lines, "缺少窗口服务日志")
+    path = folder / "display-service.txt"
+    path.write_text("\n".join(lines) + "\n", encoding="utf8", newline="\n")
+    write(
+        folder / "composition.json",
+        {
+            "boot": g.boot(),
+            "ws": str(ws),
+            "logs": [
+                t for t in lines if "compositor activated" in t or "display pipe" in t.lower()
+            ],
+        },
+    )
+    return digest(path)
+
+
+def registrations(lines, ws, pci):
+    # 一次注册中只接受紧随该行、同一 GPU 编号的设备。不可拼接多个注册事件。
+    records = []
+    record = None
+    token = None
+    for line in lines.splitlines():
+        header = re.search(rf"WindowServer\[{ws}:\w+\].* \(reg\) gpu (0x[\da-fA-F]+)\b", line)
+        if header:
+            record = {}
+            records.append(record)
+            token = header[1]
+            continue
+        if record is None:
+            continue
+        row = re.match(r"gpu (0x[\da-fA-F]+)\s+(\S+)\s+(0x[\da-fA-F]+)\b", line)
+        if not row or row[1] != token:
+            record = None
+        elif row[2] in ("pci", "fb0:0", "agdc", "accel"):
+            check(row[2] not in record, "GPU 注册记录存在重复字段")
+            record[row[2]] = int(row[3], 16)
+    return [r for r in records if r.get("pci") == pci]
+
+
+def verify(folder):
+    run = json.loads((folder / "stopped.json").read_bytes())
+    early = folder / "boot"
+    path = early / "display-service.txt"
+    ws = int(run["window_server"])
+    tree = run["graphics"]
+    snap = run["access"]["before_close"]
+    lines = path.read_text(encoding="utf8")
+    entry = tree["accelerator"]
+    check(
+        run["clean_checkout"]
+        and run["defer"] == "control-metal"
+        and run["primary"]
+        and run["removed"]
+        and run["withdrawn"]
+        and not run["nodes"]
+        and not run["clients"]
+        and not run["remaining_controls"]
+        and run["boot"] == run["boot_after"]
+        and ws == int(run["ws_after"]) == run["boot_study"]["ws"]["pid"]
+        and entry
+        == run["main_device"]
+        == run["node"]["IORegistryEntryID"]
+        == run["control"]["JKAcceleratorID"]
+        == run["route"]["accelerator"]
+        and tree["framebuffer"] == run["control"]["JKFramebufferID"] == run["route"]["framebuffer"]
+        and tree["control"] == run["control"]["IORegistryEntryID"]
+        and digest(path) == run["display_log"],
+        "控制服务、显示器、日志或清理状态不符",
+    )
+    validate_access(snap, entry, DEFERRED["control-metal"])
+    rows = snap["rows"]
+    check(not snap["dropped"] and not snap["pending"], "显示访问记录不完整")
+
+    def calls(kind, key, *, owner=None):
+        return sum(
+            r["count"]
+            for r in rows
+            if r["kind"] == kind
+            and r["key"] == key
+            and not r["result"]
+            and (owner is None or r["pid"] == owner)
+        )
+
+    check(calls(17, 1) > 0, "未看到系统读取设备控制描述")
+    pairs = registrations(lines, ws, tree["pci"])
+    paired = any(
+        r.get("agdc") == tree["control"]
+        and r.get("accel") == entry
+        and r.get("fb0:0") == tree["framebuffer"]
+        for r in pairs
+    )
+    return {
+        "boot": run["boot"],
+        "ws": ws,
+        "tree": tree,
+        "registrations": pairs,
+        "paired": paired,
+        "description_reads": calls(17, 1),
+        "init_writes": calls(18, 3),
+        "display_reads": calls(17, 0x980),
+        "ws_display_reads": calls(17, 0x980, owner=ws),
+        "ws_associations": calls(4, 0, owner=ws),
+        "ws_device_opens": calls(1, 5, owner=ws),
+        "pipe_lookup_errors": lines.count("Unable to find display pipe for IOFB service"),
+        "software_events": lines.count("Software compositor activated"),
+        "plugin_refusals": lines.count("library_validation_failure"),
+        "attributes": [r for r in rows if r["kind"] in (17, 18)],
+    }

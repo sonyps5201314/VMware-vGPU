@@ -15,6 +15,7 @@ from datetime import datetime
 import tahoe_boot_display as startup
 import tahoe_depth
 import tahoe_device_queues
+import tahoe_graphics_control
 import tahoe_hotplug
 import tahoe_isolation
 from client_test import HOST
@@ -268,6 +269,7 @@ def serve(
                 info["route"] = display_link(info["active"], entry)
                 if defer == "control-metal":
                     (info["control"],) = graphics_controls(g)
+                    info["graphics"] = tahoe_graphics_control.topology(g)
                     check(
                         info["control"]["JKAcceleratorID"] == entry,
                         "系统图形控制服务未关联本次发布",
@@ -366,6 +368,12 @@ def serve(
             info["final"] = aqua(g, s, tools, "after")
         if early:
             info["boot_study"] = startup.collect(g, s, early)
+            if defer == "control-metal":
+                info["remaining_controls"] = graphics_controls(g)
+                check(not info["remaining_controls"], "图形设备控制节点仍存在")
+                info["display_log"] = tahoe_graphics_control.capture(
+                    g, early, info["window_server"]
+                )
             if preload:
                 info["removed"] = json.loads((early / "removed.json").read_bytes())["removed"]
             snaps = [
@@ -419,6 +427,16 @@ def serve(
         if verify_depth:
             info["depth_execution"] = tahoe_depth.verify(folder, info)
         write(folder / "stopped.json", info)
+        if defer == "control-metal":
+            control_result = tahoe_graphics_control.verify(folder)
+            write(folder / "control.json", control_result)
+            print(
+                "主屏控制服务配对",
+                control_result["paired"],
+                "窗口服务读取显示表",
+                control_result["ws_display_reads"],
+                flush=True,
+            )
         if verify_primitive or extra_samples:
             import verify_metalcpp_triangle
 
