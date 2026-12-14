@@ -1,0 +1,18 @@
+{
+  "boot": "D258561E-646E-4FC6-B5C2-89F644181622",
+  "ws": "203",
+  "logs": [
+    "2026-12-14 02:33:46.162 E  WindowServer[203:331] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xb503 / 0x1000004a1",
+    "2026-12-14 02:33:46.164 Df WindowServer[203:331] [com.apple.SkyLight:default] Software compositor activated.",
+    "2026-12-14 02:33:46.164 Df WindowServer[203:331] [com.apple.SkyLight:default] Software compositor activated.",
+    "2026-12-14 02:33:46.419 E  WindowServer[203:331] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xb503 / 0x1000004a1",
+    "2026-12-14 02:33:46.435 E  WindowServer[203:331] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xb503 / 0x1000004a1",
+    "2026-12-14 02:33:49.002 E  WindowServer[203:331] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xb503 / 0x1000004a1",
+    "2026-12-14 02:33:49.035 E  WindowServer[203:331] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xb503 / 0x1000004a1",
+    "2026-12-14 02:33:49.052 E  WindowServer[203:331] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xb503 / 0x1000004a1",
+    "2026-12-14 02:33:49.852 E  WindowServer[203:331] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xb503 / 0x1000004a1",
+    "2026-12-14 02:33:50.852 E  WindowServer[203:331] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xb503 / 0x1000004a1",
+    "2026-12-14 02:34:05.767 E  WindowServer[203:331] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xb503 / 0x1000004a1",
+    "2026-12-14 02:34:06.186 E  WindowServer[203:331] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xb503 / 0x1000004a1"
+  ]
+}

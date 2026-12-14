@@ -432,3 +432,75 @@ class Prelogin(unittest.TestCase):
         self.assertEqual(
             read(folder / "verification.json"), json.loads(json.dumps(pixels(folder)))
         )
+
+    def test_prelogin_full(self):
+        from tahoe_depth import verify_view
+        from tahoe_device_queues import verify as queues
+        from verify_metalcpp_triangle import verify as picture
+        from tahoe_graphics_control import verify as control
+
+        folder = BASE / "primary"
+        run = read(folder / "stopped.json")
+        result = early.verify(folder)
+        self.assertTrue(result["before_login"] and result["before_pipe_open"])
+        self.assertEqual(result, read(folder / "replay.json"))
+        self.assertEqual(verify_view(folder, run), run["view_execution"])
+        self.assertEqual(queues(folder, run), run["queue_execution"])
+        self.assertEqual(
+            run["binaries"], read(BASE / "recheck" / "stopped.json")["binaries"]
+        )
+        self.assertEqual(
+            read(folder / "verification.json"), json.loads(json.dumps(picture(folder)))
+        )
+        self.assertEqual(result["memory"][1]["key"], 1)
+        self.assertEqual(result["ws_device_opens"], 0)
+        self.assertGreater(result["plugin_refusals"], 0)
+        self.assertTrue(control(folder)["paired"])
+        self.assertEqual(read(folder / "controls-after.json")["controls"], [])
+        self.assertNotEqual(run["boot"], read(folder / "after.json")["boot"])
+        self.assertTrue(run["retired_clients"])
+        self.assertTrue(all(r["start"]["pending"] == 0 for r in run["retired_clients"]))
+
+    def test_retire_requires_host_ack(self):
+        from tempfile import TemporaryDirectory
+        import shutil
+
+        folder = BASE / "primary"
+        run = read(folder / "stopped.json")
+        with TemporaryDirectory() as work:
+            d = Path(work)
+            shutil.copyfile(folder / "provider.txt", d / "provider.txt")
+            original = (folder / "host.txt").read_bytes()
+            token = run["retired_clients"][0]["host"]["token"]
+            rows = original.splitlines(keepends=True)
+            changed = b"".join(
+                t.replace(b"cancelled=1", b"cancelled=0")
+                if t.startswith(f"LIVE_RELEASE token={token} ".encode())
+                else t
+                for t in rows
+            )
+            self.assertNotEqual(original, changed)
+            (d / "host.txt").write_bytes(changed)
+            with self.assertRaises(ValueError):
+                early.retired_clients(d, run | {"host_sha256": digest(d / "host.txt")})
+
+    def test_late_requests_occurred_after_release(self):
+        from datetime import datetime, timezone, timedelta
+
+        folder = BASE / "primary"
+        close = json.loads((folder / "boot/boot.ndjson").read_bytes().splitlines()[-1])
+        log = read(folder / "client-events.json")
+        state = read(folder / "stopped.json")
+        self.assertEqual((log["boot"], log["status"]), (state["boot"], 0))
+        self.assertEqual(close["closed"], 0)
+        self.assertEqual(len(log["events"]), 14)
+        retired = {r["start"]["client"] for r in state["retired_clients"]}
+        self.assertIn(888, retired)
+        tz = timezone(timedelta(hours=-8))
+        for line in log["events"]:
+            self.assertIn("Spotlight[888:", line)
+            self.assertIn("JKGPU_BUFFER_DECLINED bytes=65536 options=16", line)
+            stamp = datetime.strptime(line[:23], "%Y-%m-%d %H:%M:%S.%f").replace(
+                tzinfo=tz
+            )
+            self.assertGreater(stamp.timestamp(), close["time_us"] / 1e6)
