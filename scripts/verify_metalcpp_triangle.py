@@ -262,6 +262,48 @@ def depth_frame(image, copies):
     return {"rotation_step": steps[0], "matched_bgra": key}
 
 
+def layer_lifetime(text, service, host):
+    # MTKView 可先创建新图层再归还旧图层。宿主计数是累计创建数，池大小限制的是同时占用数。
+    live = {}
+    closed = []
+    peak = 0
+    retained = None
+    for line in text.splitlines():
+        if line.startswith(b"LAYER_SURFACE "):
+            surface = fields(line, b"LAYER_SURFACE")["id"]
+            check(surface > 0 and surface not in live and retained is None, "图层创建顺序异常")
+            live[surface] = 0
+            peak = max(peak, len(live))
+            check(peak <= 4, "同时占用的图层超过真实回读槽数")
+        elif line.startswith(b"LAYER_COPY "):
+            surface = fields(line, b"LAYER_COPY")["surface"]
+            check(surface in live and retained is None, "回读了未创建或已经释放的图层")
+            live[surface] += 1
+        elif line.startswith(b"LAYER_RELEASE "):
+            surface = fields(line, b"LAYER_RELEASE")["surface"]
+            check(live.get(surface, 0) > 0 and retained is None, "释放了未使用或已经归还的图层")
+            closed.append({"id": surface, "copies": live.pop(surface)})
+        elif line.startswith(b"METAL_EXIT_RETAINED "):
+            check(retained is None, "退出时资源统计重复")
+            retained = fields(line, b"METAL_EXIT_RETAINED")
+    check(
+        2 <= len(live) <= 3
+        and all(live.values())
+        and host["textures"] == len(live) + len(closed) + 1
+        and host["buffers"] == len(live) + len(closed) + 8
+        and service["created"] == service["released"]
+        and retained == {"queue": 1, "objects": service["created"] - 2 * len(closed)}
+        and sum(live.values()) + sum(x["copies"] for x in closed) == service["commands"],
+        "图层、深度纹理和退出释放数量不一致",
+    )
+    return {
+        "peak": peak,
+        "closed": closed,
+        "live_at_exit": len(live),
+        "released_at_exit": retained["objects"],
+    }
+
+
 def depth_stats(rows, host, n, width, lighting):
     def records(tag):
         return [fields(row, tag) for row in rows if row.startswith(tag + b" ")]
@@ -293,8 +335,7 @@ def depth_stats(rows, host, n, width, lighting):
             "instanced": n,
             "instances": (1000 if lighting else 32) * n,
         }
-        and host["buffers"] == host["textures"] + 7
-        and 3 <= host["textures"] <= 4,
+        and host["buffers"] == host["textures"] + 7,
         "深度测试、背面剔除、索引或缓冲数量不符",
     )
     bulk = records(b"METAL_BULK")
@@ -487,6 +528,9 @@ def verify(folder, sample="01-primitive"):
             if row.startswith(prefix)
         ]
         result.update(depth_stats(rows, host, n, width, lighting))
+        lifetime = layer_lifetime(text, service, host)
+        if lifetime["closed"]:
+            result["layer_lifetime"] = lifetime
     elif instances_used:
         (geometry,) = [
             fields(r[len(prefix) :], b"METAL_GEOMETRY")

@@ -308,7 +308,14 @@ def sample(folder):
         args.extend(["-ex", cmd])
     driver = Path(__file__).with_name("tahoe_gdb.py").resolve()
     args.extend(["-x", driver])
-    proc = subprocess.run(args, capture_output=True, timeout=25, check=False)
+    try:
+        proc = subprocess.run(args, capture_output=True, timeout=25, check=False)
+    except subprocess.TimeoutExpired as exc:
+        log = (exc.stdout or b"") + (exc.stderr or b"")
+        output.with_suffix(".txt").write_bytes(log)
+        data.update(raw_sha256=sha(log), timeout_seconds=exc.timeout, detached=False)
+        write(output, data)
+        raise
     log = proc.stdout + proc.stderr
     output.with_suffix(".txt").write_bytes(log)
     data["raw_sha256"] = sha(log)
@@ -345,6 +352,10 @@ def current_console():
     )
     if launches:
         result["efi"] = launches[-1]
+        recent = log.rsplit("Guest: About to do EFI boot: OpenCore", 1)[-1]
+        result["sata_ports"] = len(
+            set(re.findall(r"AHCI-VMM: sata0:(\d+): Moved to COMRESET state", recent))
+        )
     diff = (
         (
             datetime.fromisoformat(result["boot_time"]) - datetime.fromisoformat(launches[-1])
@@ -353,7 +364,11 @@ def current_console():
         else None
     )
     if diff is None or not -2 <= diff <= 180:
-        return {k: v for k, v in result.items() if k in ("bytes", "start", "handoffs", "efi")}
+        return {
+            k: v
+            for k, v in result.items()
+            if k in ("bytes", "start", "handoffs", "efi", "sata_ports")
+        }
     return result
 
 
@@ -463,22 +478,46 @@ class BootWatch:
             boot = info.get("efi")
             if not boot or boot == self.previous:
                 return
-            state = self.tracked.setdefault(boot, {"first": time.monotonic(), "records": []})
+            now = time.monotonic()
+            state = self.tracked.setdefault(boot, {"records": [], "phases": set(), "ports": -1})
             if len(state["records"]) >= 3 or state.get("failed"):
                 return
-            if state["records"] and time.monotonic() - state["last"] < 12:
+            # 新阶段和不同 SATA 端口才算推进。同一端口再次复位、同一条日志刷屏不延后诊断。
+            phases = set(info.get("offsets", {}))
+            ports = info.get("sata_ports", 0)
+            if phases - state["phases"] or ports > state["ports"]:
+                state["phases"].update(phases)
+                state["ports"] = max(ports, state["ports"])
+                state["progress"] = now
                 return
-            if {"root", "graphics", "catalog"} & info.get(
-                "offsets", {}
-            ).keys() and time.monotonic() - state["first"] < 105:
+            if state["records"] and now - state["last"] < 12:
                 return
-            state["last"] = time.monotonic()
+            grace = 105 if {"root", "graphics", "catalog"} & state["phases"] else 45
+            if now - state["progress"] < grace:
+                return
+            state["last"] = now
             path = sample(self.folder)
             state["records"].append(path.name)
             describe(path)
         except (OSError, ValueError, subprocess.SubprocessError, KeyError, IndexError) as exc:
             if boot in self.tracked:
                 self.tracked[boot]["failed"] = True
+            if isinstance(exc, subprocess.TimeoutExpired):
+                command = (
+                    exc.cmd[0] if isinstance(exc.cmd, (list, tuple)) and exc.cmd else "unknown"
+                )
+                try:
+                    self.folder.mkdir(parents=True, exist_ok=True)
+                    write(
+                        self.folder / f"timeout-{time.time_ns()}.json",
+                        {
+                            "efi": boot,
+                            "program": Path(command).name,
+                            "seconds": exc.timeout,
+                        },
+                    )
+                except OSError:
+                    pass
             print("调试通道暂不可用，原连接任务继续", type(exc).__name__, flush=True)
 
 

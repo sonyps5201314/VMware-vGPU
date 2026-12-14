@@ -1,0 +1,10 @@
+{
+  "log": "4989aaddd54b45c37885f3e19c6423cea6fe21b9d33b363c8a95c5dcbeefd0d6",
+  "checks": [
+    "JK_PIPE sizes=264,280 declined=536",
+    "JK_GAMMA sizes=264,280 linear=6 unorm16=65536",
+    "JK_COMPLETION sizes=264,280 words=8,11 checked=12",
+    "__ZN12IOUserClient28sendAsyncResult64WithOptionsEPyiS0_jj in /System/Library/KernelCollections/BootKernelExtensions.kc: com.apple.kpi.iokit (25.6.0)",
+    "__ZN12IOUserClient23releaseAsyncReference64EPy in /System/Library/KernelCollections/BootKernelExtensions.kc: com.apple.kpi.iokit (25.6.0)"
+  ]
+}

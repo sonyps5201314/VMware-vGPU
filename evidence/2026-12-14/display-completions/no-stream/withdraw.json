@@ -1,0 +1,27 @@
+{
+  "boot": "06BD0F39-8966-47DE-BC8D-6BB2DF383EC3",
+  "node": {
+    "IOObjectClass": "JKVgpuPublished",
+    "IORegistryEntryID": 4294968522,
+    "IOProviderClass": "IOPCIDevice",
+    "JKMetalBackend": 4294968516,
+    "JKPublicationMode": 1246433291,
+    "IOMatchCategory": "IOAccelerator",
+    "MetalPluginName": null,
+    "MetalPluginClassName": null,
+    "JKWindowABI": 1,
+    "JKWindowSize": 393216
+  },
+  "controls": [
+    {
+      "IOObjectClass": "JKVgpuDeviceControl",
+      "IOProviderClass": "IOPCIDevice",
+      "IORegistryEntryID": 4294968523,
+      "JKFramebufferID": 4294968462,
+      "JKAcceleratorID": 4294968522,
+      "JKInitFlags": 7,
+      "IOMatchCategory": "JKVgpuDeviceControl"
+    }
+  ],
+  "action": "stop_publication"
+}

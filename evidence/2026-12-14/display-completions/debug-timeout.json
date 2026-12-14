@@ -1,0 +1,24 @@
+{
+  "vmx": 39412,
+  "type": "TimeoutExpired",
+  "seconds": 25,
+  "events": [
+    "2026-12-14T08:47:51.406Z -INFO vmware-vmx.exe 39412 [ws@4413 threadName=\"vcpu-0\"] Guest: Firmware has transitioned to runtime.",
+    "2026-12-14T08:47:52.633Z -WARNING vmware-vmx.exe 39412 [ws@4413 threadName=\"vmx\"] Debug stub: Remote connection accepted from 127.0.0.1",
+    "2026-12-14T08:47:52.633Z -INFO vmware-vmx.exe 39412 [ws@4413 threadName=\"vcpu-0\"] Vix: [vmxCommands.c:4539]: VMAutomation_Pause: pause = TRUE",
+    "2026-12-14T08:47:53.634Z -WARNING vmware-vmx.exe 39412 [ws@4413 threadName=\"vmx\"] Connection to the debugger lost...",
+    "2026-12-14T08:47:54.635Z -WARNING vmware-vmx.exe 39412 [ws@4413 threadName=\"vmx\"] Connection to the debugger lost...",
+    "2026-12-14T08:47:55.635Z -WARNING vmware-vmx.exe 39412 [ws@4413 threadName=\"vmx\"] Connection to the debugger lost...",
+    "2026-12-14T08:47:57.652Z -WARNING vmware-vmx.exe 39412 [ws@4413 threadName=\"vmx\"] Connection to the debugger lost...",
+    "2026-12-14T08:47:58.652Z -WARNING vmware-vmx.exe 39412 [ws@4413 threadName=\"vmx\"] Connection to the debugger lost...",
+    "2026-12-14T08:47:59.653Z -WARNING vmware-vmx.exe 39412 [ws@4413 threadName=\"vmx\"] Connection to the debugger lost...",
+    "2026-12-14T08:48:01.671Z -WARNING vmware-vmx.exe 39412 [ws@4413 threadName=\"vmx\"] Connection to the debugger lost...",
+    "2026-12-14T08:48:02.671Z -WARNING vmware-vmx.exe 39412 [ws@4413 threadName=\"vmx\"] Connection to the debugger lost...",
+    "2026-12-14T08:48:03.671Z -WARNING vmware-vmx.exe 39412 [ws@4413 threadName=\"vmx\"] Connection to the debugger lost...",
+    "2026-12-14T08:48:05.719Z -WARNING vmware-vmx.exe 39412 [ws@4413 threadName=\"vmx\"] Connection to the debugger lost...",
+    "2026-12-14T08:48:06.719Z -WARNING vmware-vmx.exe 39412 [ws@4413 threadName=\"vmx\"] Connection to the debugger lost...",
+    "2026-12-14T08:48:07.719Z -WARNING vmware-vmx.exe 39412 [ws@4413 threadName=\"vmx\"] Connection to the debugger lost...",
+    "2026-12-14T08:48:17.511Z -INFO vmware-vmx.exe 39412 [ws@4413 threadName=\"vmx\"] Vix: [vmxCommands.c:4539]: VMAutomation_Pause: pause = FALSE",
+    "2026-12-14T08:48:20.380Z -INFO vmware-vmx.exe 39412 [ws@4413 threadName=\"vcpu-3\"] AHCI-VMM: sata0:4: Moved to COMRESET state."
+  ]
+}

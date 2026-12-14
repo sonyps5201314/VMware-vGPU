@@ -1,0 +1,4 @@
+Catalog.cpp:659:91: warning: implicit conversion changes signedness: 'IOReturn' (aka 'int') to 'UInt32' (aka 'unsigned int') [-Wsign-conversion]
+Catalog.cpp:682:64: warning: implicit conversion changes signedness: 'const IOReturn' (aka 'const int') to 'UInt32' (aka 'unsigned int') [-Wsign-conversion]
+Catalog.cpp:877:36: warning: implicit conversion changes signedness: 'const IOReturn' (aka 'const int') to 'UInt32' (aka 'unsigned int') [-Wsign-conversion]
+3 warnings generated.

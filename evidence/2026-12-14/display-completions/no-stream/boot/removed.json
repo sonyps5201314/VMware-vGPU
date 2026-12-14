@@ -1,0 +1,12 @@
+{
+  "boot": "06BD0F39-8966-47DE-BC8D-6BB2DF383EC3",
+  "exit": [
+    "last exit code = 0"
+  ],
+  "ws": "644",
+  "nodes": [],
+  "clients": [],
+  "job": false,
+  "sha256": "9b3b044ce24135918497bb9597090f08f294bb3874ac447618bdb46140f7da5f",
+  "removed": true
+}

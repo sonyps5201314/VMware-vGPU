@@ -1,0 +1,12 @@
+{
+  "boot": "3CB90D5C-8B06-485C-90B9-48A411813584",
+  "exit": [
+    "last exit code = 0"
+  ],
+  "ws": "536",
+  "nodes": [],
+  "clients": [],
+  "job": false,
+  "sha256": "133d18c0445524aedfbf8c61056ac277e12f578e399ac57009acee94db73e0e3",
+  "removed": true
+}

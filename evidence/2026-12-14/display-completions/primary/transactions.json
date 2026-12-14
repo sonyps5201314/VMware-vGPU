@@ -1,0 +1,542 @@
+{
+  "boot": "216151D6-6919-4325-B5A7-6811F201B022",
+  "guest": {
+    "ProductName": "macOS",
+    "ProductVersion": "26.7.3",
+    "BuildVersion": "25G342",
+    "arch": "x86_64"
+  },
+  "driver": {
+    "boot": "216151D6-6919-4325-B5A7-6811F201B022",
+    "disk": "D8E90BCE-D292-389A-87A5-08CB9EA89C03",
+    "package": {
+      "version": "1.15.2",
+      "uuid": "D8E90BCE-D292-389A-87A5-08CB9EA89C03",
+      "sha256": {
+        "Contents/Info.plist": "8adafdd2158c5aaeefefec3d271b3871786e3b918cb88a9a781329d9dc6e05c8",
+        "Contents/MacOS/JKVgpuCatalog": "08dffcb0a0e7ed1b49becaa8c9b24cfee1dc93593c2cb22b2a6981a201fc91d1"
+      }
+    },
+    "aux": "D8E90BCE-D292-389A-87A5-08CB9EA89C03",
+    "loaded": "D8E90BCE-D292-389A-87A5-08CB9EA89C03"
+  },
+  "revision": "1ed453f4351204b8ff1808b87220a320fd78cded",
+  "clean_checkout": true,
+  "host_binary_sha256": "82ed640cf2d1e7c3bdb3ae640569491f658386855b315e3c5263cb9ce2ad542d",
+  "vmx": [
+    39412
+  ],
+  "backend": {
+    "class": "JKVgpuMetal",
+    "entry": 4294968489,
+    "parent": 4294968457,
+    "abi": 1,
+    "window": 393216
+  },
+  "console": {
+    "logged_in": true,
+    "locked": false
+  },
+  "window_server": "203",
+  "duration_limit": 85,
+  "pci": true,
+  "primary": true,
+  "preinstalled": false,
+  "defer": "control-metal",
+  "baseline": "a62ee007aaea75525aa4db129be5cdbcc9ae5c62",
+  "binaries": {
+    "gpu-provider": "268939a9b588a51a9fa39fbc3a802814c0a03854faf2da395248d15d74884964",
+    "JKIOGPU.bundle/Contents/Info.plist": "b95577074738cb1393697bcec5634f3fa75256d269bdebf194716ed3837e9ecd",
+    "JKIOGPU.bundle/Contents/MacOS/JKIOGPU": "bb11d4fbe9cb13613dcf9b876479823185db84fb539d982790e2bc0242eb0308"
+  },
+  "sources": {
+    "CatalogControl.c": "8ffe82a2464f9731843b783bac69a03400517697b00ccb17ee74d267f3aba237",
+    "Catalog.h": "749c45e8a9130f65e14695c321b7b8ba134341aa9b86ab6b097f42e6d1eeb8d7",
+    "DisplayRoute.m": "d6ba280d1ffa21c9a698f47cf3c9d1ebbd6b5efaca74f5b17ea42226bcba5bc5"
+  },
+  "signed": {
+    "Contents/Info.plist": "b95577074738cb1393697bcec5634f3fa75256d269bdebf194716ed3837e9ecd",
+    "Contents/MacOS/JKIOGPU": "28c1cadfb9c3e93172f11c64aa9b270eae0563814e2f115b18cc3d0c4d6bf14f",
+    "Contents/_CodeSignature/CodeResources": "6686de10a28a2fe11b36cbb86dcbacc827cfc4ea116b4dabf1845e5aee629e9b"
+  },
+  "transport": "launchd",
+  "tools": {
+    "catalog-control": "557fbb20be75af9baea6508e2fc66574c68f56068434c870a866a91ee6abe00d",
+    "metal-discovery": "69702737f1226785d6d84b09bd459d87e3ac72c6126451074a84a39bdf58f737"
+  },
+  "pipe_query": {
+    "source": "8a12b9eb3b93e837ad350979af9ec879f7cc207f1719e0bfc28e64a54bb2bd42",
+    "binary": "754543caa7979ffd9fa2bca80825e4e13d4cea4b27af015fce96f0e2071086a8",
+    "early": {
+      "pid": 1160,
+      "entry": 4294968497,
+      "property_mask": 12,
+      "opens": [
+        {
+          "type": 4,
+          "result": 0,
+          "handle": 1,
+          "capabilities": 0,
+          "enabled": 0,
+          "disabled": 1,
+          "pipe_supported": 1
+        }
+      ]
+    },
+    "ready": {
+      "pid": 1411,
+      "entry": 4294968497,
+      "property_mask": 15,
+      "opens": [
+        {
+          "type": 4,
+          "result": 0,
+          "handle": 1,
+          "capabilities": 0,
+          "enabled": 1,
+          "disabled": 0,
+          "pipe_supported": 1
+        }
+      ]
+    }
+  },
+  "primitive": {
+    "repo": "a445632927e036b9e10ffa577c6876028092d9af",
+    "tar": "cc7297347fc640259ab299aa725e101f94a1f71c9f0e9def395e42a7140de214",
+    "source_sha256": "2979e7750c60772f9ef82136243b7dc33e831ce010d7bcfba0a17f80f692a9e6",
+    "binary": "1f9d37ef28c8ec7775802b7ac6e5f891df79ef7b89f5844fda9b8dc27b472725",
+    "frameworks": [
+      "\t/System/Library/Frameworks/Metal.framework/Versions/A/Metal (compatibility version 1.0.0, current version 373.2.0)",
+      "\t/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation (compatibility version 300.0.0, current version 5026.5.4, weak)",
+      "\t/System/Library/Frameworks/Cocoa.framework/Versions/A/Cocoa (compatibility version 1.0.0, current version 24.0.0)",
+      "\t/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics (compatibility version 64.0.0, current version 1965.5.1)",
+      "\t/System/Library/Frameworks/MetalKit.framework/Versions/A/MetalKit (compatibility version 1.0.0, current version 173.7.0)",
+      "\t/usr/lib/libc++.1.dylib (compatibility version 1.0.0, current version 2100.43.0)",
+      "\t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)",
+      "\t/usr/lib/libobjc.A.dylib (compatibility version 1.0.0, current version 228.0.0)"
+    ]
+  },
+  "argument_samples": {
+    "02-argbuffers": {
+      "repo": "a445632927e036b9e10ffa577c6876028092d9af",
+      "tar": "f0b950dd97cf33bd0d2c73ff51a5218c6016201ed298e0a66a069dbc3687f521",
+      "source_sha256": "399aa805c8c9f0892fdad6cb6b793a09001c522b09e27b1b4a7157f7bfdbd4a0",
+      "binary": "0eef6fb0f4935e05f712c036e093b14f9b4b1ca65620ca4e3c90fe254b2f8a9c",
+      "frameworks": [
+        "\t/System/Library/Frameworks/Metal.framework/Versions/A/Metal (compatibility version 1.0.0, current version 373.2.0)",
+        "\t/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation (compatibility version 300.0.0, current version 5026.5.4, weak)",
+        "\t/System/Library/Frameworks/Cocoa.framework/Versions/A/Cocoa (compatibility version 1.0.0, current version 24.0.0)",
+        "\t/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics (compatibility version 64.0.0, current version 1965.5.1)",
+        "\t/System/Library/Frameworks/MetalKit.framework/Versions/A/MetalKit (compatibility version 1.0.0, current version 173.7.0)",
+        "\t/usr/lib/libc++.1.dylib (compatibility version 1.0.0, current version 2100.43.0)",
+        "\t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)",
+        "\t/usr/lib/libobjc.A.dylib (compatibility version 1.0.0, current version 228.0.0)"
+      ]
+    },
+    "03-animation": {
+      "repo": "a445632927e036b9e10ffa577c6876028092d9af",
+      "tar": "1bb1fc11a18d7b55f5640cb9bc5df13c30d39b7536a51c00534970628639110c",
+      "source_sha256": "160eb39de323b3d0949a1fd10427b9e7d963c642cd8863f8b162f27624ffffd7",
+      "binary": "c2fc611a8f01d04b24cdb6a07326598add509427278c8d3b3c2c23297207a86d",
+      "frameworks": [
+        "\t/System/Library/Frameworks/Metal.framework/Versions/A/Metal (compatibility version 1.0.0, current version 373.2.0)",
+        "\t/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation (compatibility version 300.0.0, current version 5026.5.4, weak)",
+        "\t/System/Library/Frameworks/Cocoa.framework/Versions/A/Cocoa (compatibility version 1.0.0, current version 24.0.0)",
+        "\t/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics (compatibility version 64.0.0, current version 1965.5.1)",
+        "\t/System/Library/Frameworks/MetalKit.framework/Versions/A/MetalKit (compatibility version 1.0.0, current version 173.7.0)",
+        "\t/usr/lib/libc++.1.dylib (compatibility version 1.0.0, current version 2100.43.0)",
+        "\t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)",
+        "\t/usr/lib/libobjc.A.dylib (compatibility version 1.0.0, current version 228.0.0)"
+      ]
+    },
+    "04-instancing": {
+      "repo": "a445632927e036b9e10ffa577c6876028092d9af",
+      "tar": "4aef9a5c27de48a3311d7878c4b4c87a5c3e12a4bfa0bc221da6ac059d7260f6",
+      "source_sha256": "3691afb5a80d313aa11a4bd953c0f9683df9f45f58c3bfe56171804c4f3ed23f",
+      "binary": "cc0d820e57e34dcd28b34dcb81157d991ae85ffece08c362a3bddb594a756cfd",
+      "frameworks": [
+        "\t/System/Library/Frameworks/Metal.framework/Versions/A/Metal (compatibility version 1.0.0, current version 373.2.0)",
+        "\t/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation (compatibility version 300.0.0, current version 5026.5.4, weak)",
+        "\t/System/Library/Frameworks/Cocoa.framework/Versions/A/Cocoa (compatibility version 1.0.0, current version 24.0.0)",
+        "\t/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics (compatibility version 64.0.0, current version 1965.5.1)",
+        "\t/System/Library/Frameworks/MetalKit.framework/Versions/A/MetalKit (compatibility version 1.0.0, current version 173.7.0)",
+        "\t/usr/lib/libc++.1.dylib (compatibility version 1.0.0, current version 2100.43.0)",
+        "\t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)",
+        "\t/usr/lib/libobjc.A.dylib (compatibility version 1.0.0, current version 228.0.0)"
+      ]
+    },
+    "05-perspective": {
+      "repo": "a445632927e036b9e10ffa577c6876028092d9af",
+      "tar": "6a0091aad7ba22842dbd57240e10eb5bfafda72b73f6a706d23cec90a7006b61",
+      "source_sha256": "7a88a16b04fb554ef644c8a65222e46bb9482af1e55f7843cd62fc7a30d2565b",
+      "binary": "b669a8038168cd262a5d51da893c0b3ea896f127a723c1968b53fe377f04af97",
+      "frameworks": [
+        "\t/System/Library/Frameworks/Metal.framework/Versions/A/Metal (compatibility version 1.0.0, current version 373.2.0)",
+        "\t/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation (compatibility version 300.0.0, current version 5026.5.4, weak)",
+        "\t/System/Library/Frameworks/Cocoa.framework/Versions/A/Cocoa (compatibility version 1.0.0, current version 24.0.0)",
+        "\t/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics (compatibility version 64.0.0, current version 1965.5.1)",
+        "\t/System/Library/Frameworks/MetalKit.framework/Versions/A/MetalKit (compatibility version 1.0.0, current version 173.7.0)",
+        "\t/usr/lib/libc++.1.dylib (compatibility version 1.0.0, current version 2100.43.0)",
+        "\t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)",
+        "\t/usr/lib/libobjc.A.dylib (compatibility version 1.0.0, current version 228.0.0)"
+      ]
+    },
+    "06-lighting": {
+      "repo": "a445632927e036b9e10ffa577c6876028092d9af",
+      "tar": "ba921d4cf492b8987e4745f3cc12ff02ab7fc5008716550a35ebfd9e3c04b33a",
+      "source_sha256": "ed1ba462f9c57f52c85fe4afd7839f412170eccce6794b1818c5a5db58d14ff8",
+      "binary": "bd5028ca3d5bc3430fda83a1fa138c588b8cbda094706c260159fb2333357d1a",
+      "frameworks": [
+        "\t/System/Library/Frameworks/Metal.framework/Versions/A/Metal (compatibility version 1.0.0, current version 373.2.0)",
+        "\t/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation (compatibility version 300.0.0, current version 5026.5.4, weak)",
+        "\t/System/Library/Frameworks/Cocoa.framework/Versions/A/Cocoa (compatibility version 1.0.0, current version 24.0.0)",
+        "\t/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics (compatibility version 64.0.0, current version 1965.5.1)",
+        "\t/System/Library/Frameworks/MetalKit.framework/Versions/A/MetalKit (compatibility version 1.0.0, current version 173.7.0)",
+        "\t/usr/lib/libc++.1.dylib (compatibility version 1.0.0, current version 2100.43.0)",
+        "\t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)",
+        "\t/usr/lib/libobjc.A.dylib (compatibility version 1.0.0, current version 228.0.0)"
+      ]
+    }
+  },
+  "initial": {
+    "default": {},
+    "initial": [],
+    "events": [
+      {
+        "event": "match",
+        "id": 4294968497
+      }
+    ],
+    "framebuffers": [
+      {
+        "lookup": {
+          "status": 0,
+          "accelerator": 4294968497,
+          "index": 0
+        },
+        "parent": 4294968479,
+        "IOAccelTypes": "IOService:/AppleACPIPlatformExpert/PCI0@0/AppleACPIPCI/display@F/JKVgpuPublished",
+        "id": 4294968485,
+        "IOAccelIndex": 0,
+        "class": "VMwareFramebuffer",
+        "path": "IOService:/AppleACPIPlatformExpert/PCI0@0/AppleACPIPCI/display@F/VMwareGfx/VMwareFramebuffer"
+      }
+    ],
+    "display_status": 0,
+    "displays": [
+      {
+        "id": 1535231424,
+        "main": 1,
+        "gpu": {},
+        "width": 2059,
+        "height": 1372,
+        "framebuffer": 4294968485
+      }
+    ],
+    "iogpu": [],
+    "accelerators": [
+      {
+        "path": "IOService:/AppleACPIPlatformExpert/PCI0@0/AppleACPIPCI/display@F/JKVgpuPublished",
+        "id": 4294968497,
+        "IOMatchCategory": "IOAccelerator",
+        "IOAccelIndex": 0,
+        "class": "JKVgpuPublished",
+        "parent": 4294967860
+      }
+    ],
+    "devices": [],
+    "pid": 1244
+  },
+  "route_binary_sha256": "a70ffd08fe1b48ac43c650fc98f12aae685539a4377549be2bd27e4c5bf46b12",
+  "node": {
+    "IOObjectClass": "JKVgpuPublished",
+    "IORegistryEntryID": 4294968497,
+    "IOProviderClass": "IOPCIDevice",
+    "JKMetalBackend": 4294968489,
+    "JKPublicationMode": 1246433291,
+    "IOMatchCategory": "IOAccelerator",
+    "MetalPluginName": "JKIOGPU",
+    "MetalPluginClassName": "JKIOGPUDevice",
+    "JKWindowABI": 1,
+    "JKWindowSize": 393216
+  },
+  "waiting_client": {
+    "src": "8cbf86fbe61124672c61d5386c90f3982b78e8864dc6ec8f2d09ccd9a605bf1b",
+    "binary": "2320407d96103e9ce2718d9f476362bef85b22286e7c42cf54ee544bce2f08f9",
+    "imports": [
+      "_MTLCopyAllDevices",
+      "_MTLCopyAllDevicesWithObserver",
+      "_MTLCreateSystemDefaultDevice",
+      "_MTLDeviceWasAddedNotification",
+      "_MTLRemoveDeviceObserver",
+      "_OBJC_EHTYPE_$_NSException",
+      "__Block_object_assign",
+      "__Block_object_dispose",
+      "__NSConcreteStackBlock",
+      "__Unwind_Resume",
+      "___objc_personality_v0",
+      "___stack_chk_fail",
+      "___stack_chk_guard",
+      "___stderrp",
+      "___stdoutp",
+      "_alarm",
+      "_dispatch_semaphore_create",
+      "_dispatch_semaphore_signal",
+      "_dispatch_semaphore_wait",
+      "_dispatch_time",
+      "_fprintf",
+      "_getchar",
+      "_getpid",
+      "_memcmp",
+      "_memset",
+      "_objc_autoreleasePoolPop",
+      "_objc_autoreleasePoolPush",
+      "_objc_begin_catch",
+      "_objc_end_catch",
+      "_objc_enumerationMutation",
+      "_objc_msgSend",
+      "_objc_release",
+      "_objc_retain",
+      "_objc_retainAutorelease",
+      "_objc_retainAutoreleasedReturnValue",
+      "_objc_storeStrong",
+      "_printf",
+      "_setbuf",
+      "_strcmp"
+    ],
+    "pid": 1268,
+    "status": 0,
+    "log": "bbf3d8a1e6c3153984209e9e99bf6c033a025b212b5dd1ac1a385ae17b78c6e2",
+    "added": {
+      "pid": 1268,
+      "announced": 4294968497,
+      "current": 4294968497,
+      "count": 1
+    }
+  },
+  "launchd": {
+    "label": "local.jk.JKVgpuService",
+    "owner": 501,
+    "display_uid": 88,
+    "sockets": {
+      "Graphics": {
+        "path": "/Library/Application Support/local.jk.JKVgpuService/gpu-1000004a9.sock",
+        "mode": 384,
+        "acl": [
+          " 0: user:_windowserver allow read,write",
+          " 1: user:jk allow read,write"
+        ]
+      },
+      "Control": {
+        "path": "/Library/Application Support/local.jk.JKVgpuService/control.sock",
+        "mode": 384,
+        "acl": [
+          " 0: user:jk allow read,write"
+        ]
+      }
+    },
+    "spec": {
+      "Label": "local.jk.JKVgpuService",
+      "ProgramArguments": [
+        "/Library/Application Support/local.jk.JKVgpuService/gpu-provider",
+        "192.168.31.139",
+        "192.168.31.1",
+        "2",
+        "--launchd"
+      ],
+      "UserName": "jk",
+      "Umask": 63,
+      "ProcessType": "Interactive",
+      "Sockets": {
+        "Graphics": {
+          "SockPathName": "/Library/Application Support/local.jk.JKVgpuService/gpu-1000004a9.sock",
+          "SockType": "stream",
+          "SockPathMode": 384
+        },
+        "Control": {
+          "SockPathName": "/Library/Application Support/local.jk.JKVgpuService/control.sock",
+          "SockType": "stream",
+          "SockPathMode": 384
+        }
+      }
+    },
+    "process": {
+      "pid": 1335,
+      "owner": 501,
+      "display": 88
+    },
+    "verified": {
+      "pid": 1335,
+      "parent": 1,
+      "uid": 501,
+      "executable": "/Library/Application Support/local.jk.JKVgpuService/gpu-provider"
+    }
+  },
+  "ready": {
+    "pid": 1335,
+    "entry": 4294968489,
+    "type": 1246429185,
+    "abi": 1,
+    "bytes": 393216,
+    "stride": 98304,
+    "slots": 2
+  },
+  "windows_pid": 40796,
+  "display_node": {
+    "IOObjectClass": "JKVgpuPublished",
+    "IORegistryEntryID": 4294968497,
+    "IOProviderClass": "IOPCIDevice",
+    "JKMetalBackend": 4294968489,
+    "JKPublicationMode": 1246433291,
+    "IOMatchCategory": "IOAccelerator",
+    "MetalPluginName": null,
+    "MetalPluginClassName": null,
+    "JKWindowABI": 1,
+    "JKWindowSize": 393216
+  },
+  "active": {
+    "default": {
+      "id": 4294968497,
+      "bundle": "local.jk.JKIOGPU",
+      "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+      "class": "JKIOGPUDevice"
+    },
+    "initial": [
+      {
+        "id": 4294968497,
+        "bundle": "local.jk.JKIOGPU",
+        "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+        "class": "JKIOGPUDevice"
+      }
+    ],
+    "events": [
+      {
+        "event": "match",
+        "id": 4294968497
+      }
+    ],
+    "framebuffers": [
+      {
+        "lookup": {
+          "status": 0,
+          "accelerator": 4294968497,
+          "index": 0
+        },
+        "parent": 4294968479,
+        "IOAccelTypes": "IOService:/AppleACPIPlatformExpert/PCI0@0/AppleACPIPCI/display@F/JKVgpuPublished",
+        "id": 4294968485,
+        "IOAccelIndex": 0,
+        "class": "VMwareFramebuffer",
+        "path": "IOService:/AppleACPIPlatformExpert/PCI0@0/AppleACPIPCI/display@F/VMwareGfx/VMwareFramebuffer"
+      }
+    ],
+    "display_status": 0,
+    "displays": [
+      {
+        "id": 1535231424,
+        "main": 1,
+        "gpu": {
+          "id": 4294968497,
+          "bundle": "local.jk.JKIOGPU",
+          "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+          "class": "JKIOGPUDevice"
+        },
+        "width": 2059,
+        "height": 1372,
+        "framebuffer": 4294968485
+      }
+    ],
+    "iogpu": [],
+    "accelerators": [
+      {
+        "MetalPluginClassName": "JKIOGPUDevice",
+        "parent": 4294967860,
+        "IOMatchCategory": "IOAccelerator",
+        "id": 4294968497,
+        "IOAccelIndex": 0,
+        "class": "JKVgpuPublished",
+        "MetalPluginName": "JKIOGPU",
+        "path": "IOService:/AppleACPIPlatformExpert/PCI0@0/AppleACPIPCI/display@F/JKVgpuPublished"
+      }
+    ],
+    "devices": [
+      {
+        "id": 4294968497,
+        "bundle": "local.jk.JKIOGPU",
+        "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+        "class": "JKIOGPUDevice"
+      }
+    ],
+    "pid": 1368
+  },
+  "route": {
+    "screen": 1535231424,
+    "framebuffer": 4294968485,
+    "accelerator": 4294968497,
+    "index": 0
+  },
+  "control": {
+    "IOObjectClass": "JKVgpuDeviceControl",
+    "IOProviderClass": "IOPCIDevice",
+    "IORegistryEntryID": 4294968498,
+    "JKFramebufferID": 4294968485,
+    "JKAcceleratorID": 4294968497,
+    "JKInitFlags": 7,
+    "IOMatchCategory": "JKVgpuDeviceControl"
+  },
+  "before_transactions": {
+    "pci": 4294967860,
+    "graphics": 4294968479,
+    "framebuffer": 4294968485,
+    "control": 4294968498,
+    "accelerator": 4294968497,
+    "path": "IOService:/AppleACPIPlatformExpert/PCI0@0/AppleACPIPCI/display@F/JKVgpuPublished",
+    "init_flags": 7,
+    "capabilities": {
+      "DisplayPipeSupported": true,
+      "TransactionsSupported": false
+    }
+  },
+  "diagnosis": {
+    "framebuffer": 4294968485,
+    "default": {
+      "entry": 4294968497,
+      "registry": 4294968497,
+      "selector": true,
+      "port": 8975
+    },
+    "display": 1535231424,
+    "screen": {
+      "status": 0,
+      "entry": 4294968497,
+      "index": 0,
+      "port": 8975
+    },
+    "current": 4294968497,
+    "iokit": {
+      "status": 0,
+      "entry": 4294968497,
+      "index": 0,
+      "port": 8975
+    },
+    "pid": 1380
+  },
+  "main_device": 4294968497,
+  "transaction_enable": {
+    "transactions": 0,
+    "time_us": 1797238351857007
+  },
+  "graphics": {
+    "pci": 4294967860,
+    "graphics": 4294968479,
+    "framebuffer": 4294968485,
+    "control": 4294968498,
+    "accelerator": 4294968497,
+    "path": "IOService:/AppleACPIPlatformExpert/PCI0@0/AppleACPIPCI/display@F/JKVgpuPublished",
+    "init_flags": 7,
+    "capabilities": {
+      "DisplayPipeSupported": true,
+      "TransactionsSupported": true
+    }
+  }
+}

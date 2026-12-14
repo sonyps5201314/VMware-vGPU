@@ -1,0 +1,27 @@
+{
+  "boot": "7D15B804-F88B-41C5-B4FF-95B7B7428239",
+  "system": "25G342",
+  "presentment": "/System/Library/PrivateFrameworks/IOPresentment.framework/Versions/A/IOPresentment [x86_64]:\n    -uuid:\n        D3D92180-D436-38C7-ABBD-E4715CBB1B88",
+  "accelerator": "/System/Library/PrivateFrameworks/IOAccelerator.framework/Versions/A/IOAccelerator [x86_64]:\n    -uuid:\n        73DFBA90-2F9A-3549-903C-507F2318E001",
+  "query": "IOPresentmentCreateForRegistryID",
+  "keys": [
+    "index=143 key=DisplayPipeSupported",
+    "index=144 key=TransactionsSupported",
+    "boolean=0 ok=1 value=0",
+    "boolean=1 ok=1 value=1",
+    "map=-1"
+  ],
+  "caps": [
+    {
+      "key": "DisplayPipeSupported",
+      "type": "SInt8",
+      "positive": true
+    },
+    {
+      "key": "TransactionsSupported",
+      "type": "SInt8",
+      "positive": true
+    }
+  ],
+  "probe_sha256": "66302b0d9b76e18bf0097437d8314769a6d7648653a4253bc4b47db43b794062"
+}

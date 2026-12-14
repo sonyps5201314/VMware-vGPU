@@ -1,0 +1,26 @@
+{
+  "window": {
+    "app_name": "04-instancing",
+    "bounds": {
+      "height": 544.0,
+      "width": 512.0,
+      "x": 40.0,
+      "y": 120.0
+    },
+    "current_space_id": 1,
+    "is_on_screen": true,
+    "layer": 0,
+    "on_current_space": true,
+    "pid": 1638,
+    "space_ids": [
+      1
+    ],
+    "title": "04 - Instancing",
+    "window_id": 81,
+    "z_index": 1
+  },
+  "copies_before": 50,
+  "vix_ns": 163716900,
+  "copies_after": 55,
+  "rgb": "011b07f755f6e2f235349dd01d391dd0998361bd4b122c80e335afc54e6db62c"
+}

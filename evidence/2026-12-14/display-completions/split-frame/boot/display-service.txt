@@ -1,0 +1,35 @@
+2026-12-14 00:39:40.532 Df WindowServer[203:331] [com.apple.GPUWrangler:default] (reg) gpu 0xf9ce flags 0x10 (IG) vid.did=15ad.0405 b:d:f=0:15:0
+gpu 0xf9ce        pci 0x100000234 IOService:/AppleACPIPlatformExpert/PCI0@0/AppleACPIPCI/display@F
+gpu 0xf9ce       agdc 0x1000004bc     /JKVgpuDeviceControl
+gpu 0xf9ce       gpuc 0x1000004bc     /JKVgpuDeviceControl
+gpu 0xf9ce agdpclient 0x000000000
+gpu 0xf9ce      accel 0x1000004bb     /JKVgpuPublished
+gpu 0xf9ce      fb0:0 0x10000049d     /VMwareGfx/VMwareFramebuffer
+2026-12-14 00:39:50.576 I  WindowServer[203:331] (IOPresentment) Info: Valid ADGC node found for this device.
+2026-12-14 00:39:50.576 E  WindowServer[203:331] (IOPresentment) Error: Interface creation error: 0x2005.
+2026-12-14 00:39:50.596 I  WindowServer[203:331] [com.apple.CoreDisplay:default] [INFO] - Failed to create MetalDevice for accelerator 28731 0x1000004bb
+2026-12-14 00:39:50.606 I  WindowServer[203:331] [com.apple.CoreDisplay:default] [INFO] - Failed to create MetalDevice for accelerator 28731 0x1000004bb
+2026-12-14 00:39:50.606 I  WindowServer[203:331] [com.apple.CoreDisplay:default] [INFO] - Failed to create MetalDevice for accelerator 28731 0x1000004bb
+2026-12-14 00:39:50.607 I  WindowServer[203:331] [com.apple.CoreDisplay:default] [INFO] - Failed to create MetalDevice for accelerator 28731 0x1000004bb
+2026-12-14 00:39:50.607 I  WindowServer[203:331] [com.apple.CoreDisplay:default] [INFO] - Failed to create MetalDevice for accelerator 28731 0x1000004bb
+2026-12-14 00:39:50.607 I  WindowServer[203:331] [com.apple.CoreDisplay:default] [INFO] - Failed to create MetalDevice for accelerator 28731 0x1000004bb
+2026-12-14 00:39:50.608 I  WindowServer[203:331] [com.apple.CoreDisplay:default] [INFO] - Failed to create MetalDevice for accelerator 28731 0x1000004bb
+2026-12-14 00:39:50.608 I  WindowServer[203:331] [com.apple.CoreDisplay:default] [INFO] - Failed to create MetalDevice for accelerator 28731 0x1000004bb
+2026-12-14 00:39:50.608 I  WindowServer[203:331] [com.apple.CoreDisplay:default] [INFO] - Failed to create MetalDevice for accelerator 28731 0x1000004bb
+2026-12-14 00:39:50.609 I  WindowServer[203:331] [com.apple.CoreDisplay:default] [INFO] - Failed to create MetalDevice for accelerator 28731 0x1000004bb
+2026-12-14 00:39:50.609 I  WindowServer[203:331] [com.apple.CoreDisplay:default] [INFO] - Failed to create MetalDevice for accelerator 28731 0x1000004bb
+2026-12-14 00:39:50.610 I  WindowServer[203:331] [com.apple.CoreDisplay:default] [INFO] - Failed to create MetalDevice for accelerator 28731 0x1000004bb
+2026-12-14 00:39:50.678 E  WindowServer[203:331] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0x5f0b / 0x10000049d
+2026-12-14 00:39:50.680 Df WindowServer[203:331] [com.apple.SkyLight:default] Software compositor activated.
+2026-12-14 00:39:50.680 Df WindowServer[203:331] [com.apple.SkyLight:default] Software compositor activated.
+2026-12-14 00:39:50.885 E  WindowServer[203:331] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0x5f0b / 0x10000049d
+2026-12-14 00:39:52.218 E  WindowServer[203:331] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0x5f0b / 0x10000049d
+2026-12-14 00:39:54.119 E  WindowServer[203:331] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0x5f0b / 0x10000049d
+2026-12-14 00:39:55.119 E  WindowServer[203:331] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0x5f0b / 0x10000049d
+2026-12-14 00:40:10.069 E  WindowServer[203:331] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0x5f0b / 0x10000049d
+2026-12-14 00:40:38.842 E  kernel[0:d34] [com.apple.MobileFileIntegrity:library_validation_failure] Library Validation failed: Rejecting '/Library/GPUBundles/JKIOGPU.bundle/Contents/MacOS/JKIOGPU' (Team ID: none, platform: no) for process 'WindowServer(203)' (Team ID: N/A, platform: yes), reason: mapping process is a platform binary, but mapped file is not
+2026-12-14 00:40:38.843 E  kernel[0:d34] [com.apple.MobileFileIntegrity:library_validation_failure] Library Validation failed: Rejecting '/Library/GPUBundles/JKIOGPU.bundle/Contents/MacOS/JKIOGPU' (Team ID: none, platform: no) for process 'WindowServer(203)' (Team ID: N/A, platform: yes), reason: mapping process is a platform binary, but mapped file is not
+2026-12-14 00:40:38.843 E  WindowServer[203:d34] [com.apple.CFBundle:loading] Error loading /Library/GPUBundles/JKIOGPU.bundle/Contents/MacOS/JKIOGPU (57):  dlopen(/Library/GPUBundles/JKIOGPU.bundle/Contents/MacOS/JKIOGPU, 0x0109): tried: '/Library/GPUBundles/JKIOGPU.bundle/Contents/MacOS/JKIOGPU' (code signature in <95883D5F-B898-3474-AD2E-6E50336994CD> '/Library/GPUBundles/JKIOGPU.bundle/Contents/MacOS/JKIOGPU' not valid for use in process: mapping process is a platform binary, but mapped file is not), '/System/Volumes/Preboot/Cryptexes/OS/Library/GPUBundles/JKIOGPU.bundle/Contents/MacOS/JKIOGPU' (no such file), '/Library/GPUBundles/JKIOGPU.bundle/Contents/MacOS/JKIOGPU' (code signature in <95883D5F-B898-3474-AD2E-6E50336994CD> '/Library/GPUBundles/JKIOGPU.bundle/Contents/MacOS/JKIOGPU' not valid for use in process: mapping process is a platform binary, but mapped file is not)
+2026-12-14 00:40:38.845 E  kernel[0:d34] [com.apple.MobileFileIntegrity:library_validation_failure] Library Validation failed: Rejecting '/Library/GPUBundles/JKIOGPU.bundle/Contents/MacOS/JKIOGPU' (Team ID: none, platform: no) for process 'WindowServer(203)' (Team ID: N/A, platform: yes), reason: mapping process is a platform binary, but mapped file is not
+2026-12-14 00:40:38.849 E  kernel[0:d34] [com.apple.MobileFileIntegrity:library_validation_failure] Library Validation failed: Rejecting '/Library/GPUBundles/JKIOGPU.bundle/Contents/MacOS/JKIOGPU' (Team ID: none, platform: no) for process 'WindowServer(203)' (Team ID: N/A, platform: yes), reason: mapping process is a platform binary, but mapped file is not
+2026-12-14 00:40:38.849 E  WindowServer[203:d34] [com.apple.CFBundle:loading] Error loading /Library/GPUBundles/JKIOGPU.bundle/Contents/MacOS/JKIOGPU (57):  dlopen(/Library/GPUBundles/JKIOGPU.bundle/Contents/MacOS/JKIOGPU, 0x0109): tried: '/Library/GPUBundles/JKIOGPU.bundle/Contents/MacOS/JKIOGPU' (code signature in <95883D5F-B898-3474-AD2E-6E50336994CD> '/Library/GPUBundles/JKIOGPU.bundle/Contents/MacOS/JKIOGPU' not valid for use in process: mapping process is a platform binary, but mapped file is not), '/System/Volumes/Preboot/Cryptexes/OS/Library/GPUBundles/JKIOGPU.bundle/Contents/MacOS/JKIOGPU' (no such file), '/Library/GPUBundles/JKIOGPU.bundle/Contents/MacOS/JKIOGPU' (code signature in <95883D5F-B898-3474-AD2E-6E50336994CD> '/Library/GPUBundles/JKIOGPU.bundle/Contents/MacOS/JKIOGPU' not valid for use in process: mapping process is a platform binary, but mapped file is not)

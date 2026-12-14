@@ -1,0 +1,19 @@
+{
+  "before": "3CB90D5C-8B06-485C-90B9-48A411813584",
+  "retained": [
+    {
+      "IOObjectClass": "JKVgpuDeviceControl",
+      "IOProviderClass": "IOPCIDevice",
+      "IORegistryEntryID": 4294968543,
+      "JKFramebufferID": 4294968492,
+      "JKAcceleratorID": 4294968542,
+      "JKInitFlags": 7,
+      "IOMatchCategory": "JKVgpuDeviceControl"
+    }
+  ],
+  "after": "388BAC43-E770-4703-A622-05F6C466A780",
+  "controls": [],
+  "nodes": [],
+  "clients": [],
+  "driver": "42068330-E312-3524-AC57-57A83F1DD635"
+}

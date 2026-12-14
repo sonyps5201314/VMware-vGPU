@@ -103,7 +103,7 @@ class BootTrace(unittest.TestCase):
             watch.poll()
             sample.assert_not_called()
             with patch.object(debug, "current_console", return_value={"efi": "new", "offsets": {}}):
-                for second in (55, 56, 70, 100, 115):
+                for second in (55, 56, 70, 100, 115, 130):
                     now.return_value = second
                     watch.poll()
             self.assertEqual(sample.call_count, 3)
@@ -240,3 +240,59 @@ class BootTrace(unittest.TestCase):
             diff = ImageChops.difference(a, b)
             self.assertEqual(diff.getbbox(), (214, 210, 767, 252))
             self.assertEqual(sum(x != (0, 0, 0) for x in diff.get_flattened_data()), 4481)
+
+    def test_observe_progress_before_attaching(self):
+        info = {"efi": "old"}
+        with (
+            patch.object(debug, "VM") as vm,
+            patch.object(debug, "current_console", side_effect=lambda: info),
+            patch.object(
+                debug, "settings", return_value={k.lower(): v for k, v in debug.CHANGES.items()}
+            ),
+            patch.object(debug, "VMX"),
+            patch.object(debug, "sample") as sample,
+            patch.object(debug, "describe"),
+            patch.object(debug.time, "monotonic", return_value=0) as now,
+        ):
+            vm.__truediv__.return_value.is_file.return_value = True
+            watch = debug.BootWatch(Path("test"))
+            info.update(efi="new")
+            for second, port in [(50, 0), (91, 0), (94, 1), (133, 2)]:
+                info["sata_ports"] = port
+                now.return_value = second
+                watch.poll()
+            info["offsets"] = {"kernel": 80, "root": 100}
+            for second in (165, 230, 269):
+                now.return_value = second
+                watch.poll()
+            sample.assert_not_called()
+            now.return_value = 270
+            watch.poll()
+            sample.assert_called_once()
+            info["sata_ports"] = 3
+            for second in (271, 320):
+                now.return_value = second
+                watch.poll()
+            sample.assert_called_once()
+
+    def test_timed_out_sample_has_a_record(self):
+        import subprocess
+
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(debug, "endpoint", return_value={"pid": 3}),
+            patch.object(debug, "current_console", return_value={"efi": "test"}),
+            patch.object(Path, "is_file", return_value=True),
+            patch.object(
+                debug.subprocess,
+                "run",
+                side_effect=subprocess.TimeoutExpired("gdb", 25, output=b"partial", stderr=b"test"),
+            ),
+        ):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                debug.sample(Path(directory))
+            (path,) = Path(directory).glob("*.json")
+            item = json.loads(path.read_bytes())
+            self.assertFalse(item["detached"])
+            self.assertEqual(item["timeout_seconds"], 25)
+            self.assertEqual(path.with_suffix(".txt").read_bytes(), b"partialtest")

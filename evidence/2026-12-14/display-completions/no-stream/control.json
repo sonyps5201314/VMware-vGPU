@@ -1,0 +1,32 @@
+{
+  "boot": "06BD0F39-8966-47DE-BC8D-6BB2DF383EC3",
+  "activated": false,
+  "withdrawn": true,
+  "ws_after": "644",
+  "received": [
+    "2026-12-14 00:05:32.019 I  WindowServer[203:334] (IOPresentment) Warning: Unable to acquire capabilities for 0x10000048e:0x1000004cb:0x1000004ca, return code: 0x80e",
+    "2026-12-14 00:05:32.025 I  WindowServer[203:334] (IOPresentment) Info: Successfully created presentment object type: 1024",
+    "2026-12-14 00:05:32.025 I  WindowServer[203:334] (IOPresentment) Warning: Unable to acquire capabilities for 0x10000048e:0x1000004cb:0x1000004ca, return code: 0x80e",
+    "2026-12-14 00:05:42.177 I  WindowServer[467:a32] (IOPresentment) Warning: Unable to acquire capabilities for 0x10000048e:0x1000004cb:0x1000004ca, return code: 0x80e",
+    "2026-12-14 00:05:42.180 I  WindowServer[467:a32] (IOPresentment) Info: Successfully created presentment object type: 1024",
+    "2026-12-14 00:05:42.181 I  WindowServer[467:a32] (IOPresentment) Warning: Unable to acquire capabilities for 0x10000048e:0x1000004cb:0x1000004ca, return code: 0x80e",
+    "2026-12-14 00:05:52.316 I  WindowServer[483:ab1] (IOPresentment) Warning: Unable to acquire capabilities for 0x10000048e:0x1000004cb:0x1000004ca, return code: 0x80e",
+    "2026-12-14 00:05:52.320 I  WindowServer[483:ab1] (IOPresentment) Info: Successfully created presentment object type: 1024",
+    "2026-12-14 00:05:52.320 I  WindowServer[483:ab1] (IOPresentment) Warning: Unable to acquire capabilities for 0x10000048e:0x1000004cb:0x1000004ca, return code: 0x80e",
+    "2026-12-14 00:06:02.473 I  WindowServer[514:b80] (IOPresentment) Warning: Unable to acquire capabilities for 0x10000048e:0x1000004cb:0x1000004ca, return code: 0x80e",
+    "2026-12-14 00:06:02.476 I  WindowServer[514:b80] (IOPresentment) Info: Successfully created presentment object type: 1024",
+    "2026-12-14 00:06:02.476 I  WindowServer[514:b80] (IOPresentment) Warning: Unable to acquire capabilities for 0x10000048e:0x1000004cb:0x1000004ca, return code: 0x80e",
+    "2026-12-14 00:06:12.621 I  WindowServer[541:c13] (IOPresentment) Warning: Unable to acquire capabilities for 0x10000048e:0x1000004cb:0x1000004ca, return code: 0x80e",
+    "2026-12-14 00:06:12.625 I  WindowServer[541:c13] (IOPresentment) Info: Successfully created presentment object type: 1024",
+    "2026-12-14 00:06:12.625 I  WindowServer[541:c13] (IOPresentment) Warning: Unable to acquire capabilities for 0x10000048e:0x1000004cb:0x1000004ca, return code: 0x80e",
+    "2026-12-14 00:06:22.818 I  WindowServer[555:c6b] (IOPresentment) Warning: Unable to acquire capabilities for 0x10000048e:0x1000004cb:0x1000004ca, return code: 0x80e",
+    "2026-12-14 00:06:22.822 I  WindowServer[555:c6b] (IOPresentment) Info: Successfully created presentment object type: 1024",
+    "2026-12-14 00:06:22.822 I  WindowServer[555:c6b] (IOPresentment) Warning: Unable to acquire capabilities for 0x10000048e:0x1000004cb:0x1000004ca, return code: 0x80e",
+    "2026-12-14 00:06:32.980 I  WindowServer[581:ce7] (IOPresentment) Warning: Unable to acquire capabilities for 0x10000048e:0x1000004cb:0x1000004ca, return code: 0x80e",
+    "2026-12-14 00:06:32.984 I  WindowServer[581:ce7] (IOPresentment) Info: Successfully created presentment object type: 1024",
+    "2026-12-14 00:06:32.984 I  WindowServer[581:ce7] (IOPresentment) Warning: Unable to acquire capabilities for 0x10000048e:0x1000004cb:0x1000004ca, return code: 0x80e",
+    "2026-12-14 00:06:43.178 I  WindowServer[603:d61] (IOPresentment) Warning: Unable to acquire capabilities for 0x10000048e:0x1000004cb:0x1000004ca, return code: 0x80e",
+    "2026-12-14 00:06:43.182 I  WindowServer[603:d61] (IOPresentment) Info: Successfully created presentment object type: 1024",
+    "2026-12-14 00:06:43.182 I  WindowServer[603:d61] (IOPresentment) Warning: Unable to acquire capabilities for 0x10000048e:0x1000004cb:0x1000004ca, return code: 0x80e"
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "uuid": "a959f416-cf8a-3c15-9250-725c60fbd09c",
+  "function": "CoreDisplay_CreateDisplayForCGXDisplayDevice",
+  "image_offset": 289801,
+  "location": 2972,
+  "source": "Display.cpp",
+  "source_line": 3228,
+  "condition": "Failed to create MetalDevice (%s)",
+  "interpreter": "xcrun dyld_info",
+  "current_kernel": "25G342"
+}

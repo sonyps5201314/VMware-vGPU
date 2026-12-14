@@ -1,0 +1,13 @@
+{
+  "boot": "06BD0F39-8966-47DE-BC8D-6BB2DF383EC3",
+  "ws": 203,
+  "events": [
+    "2026-12-14 00:05:32.019 I  WindowServer[203:334] (IOPresentment) Info: Valid ADGC node found for this device.",
+    "2026-12-14 00:05:32.019 I  WindowServer[203:334] (IOPresentment) Warning: Unable to acquire capabilities for 0x10000048e:0x1000004cb:0x1000004ca, return code: 0x80e",
+    "2026-12-14 00:05:32.025 I  WindowServer[203:334] (IOPresentment) Info: Successfully created presentment object type: 1024",
+    "2026-12-14 00:05:32.025 I  WindowServer[203:334] (IOPresentment) Warning: Unable to acquire capabilities for 0x10000048e:0x1000004cb:0x1000004ca, return code: 0x80e",
+    "2026-12-14 00:05:32.025 E  WindowServer[203:334] [com.apple.CoreDisplay:default] [ERROR] - Attempting to get capabilities from capabilities with no devices",
+    "2026-12-14 00:05:32.036 I  WindowServer[203:334] [com.apple.CoreDisplay:default] [INFO] - Failed to create MetalDevice for accelerator 46675 0x1000004ca"
+  ],
+  "core_display_uuid": "A959F416-CF8A-3C15-9250-725C60FBD09C"
+}

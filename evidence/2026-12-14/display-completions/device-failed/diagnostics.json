@@ -1,0 +1,11 @@
+{
+  "boot": "3CB90D5C-8B06-485C-90B9-48A411813584",
+  "boot_time": 1797236505,
+  "sampled": 1797236654,
+  "reports": {
+    "system": [
+      "WindowServer-2026-12-14-002347.ips"
+    ],
+    "user": []
+  }
+}

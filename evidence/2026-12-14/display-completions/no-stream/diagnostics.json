@@ -1,0 +1,18 @@
+{
+  "boot": "06BD0F39-8966-47DE-BC8D-6BB2DF383EC3",
+  "boot_time": 1797235481,
+  "sampled": 1797235917,
+  "reports": {
+    "system": [
+      "WindowServer-2026-12-14-000633.ips",
+      "WindowServer-2026-12-14-000552.ips",
+      "WindowServer-2026-12-14-000542.ips",
+      "WindowServer-2026-12-14-000540.ips",
+      "WindowServer-2026-12-14-000623.ips",
+      "WindowServer-2026-12-14-000643.ips",
+      "WindowServer-2026-12-14-000613.ips",
+      "WindowServer-2026-12-14-000602.ips"
+    ],
+    "user": []
+  }
+}

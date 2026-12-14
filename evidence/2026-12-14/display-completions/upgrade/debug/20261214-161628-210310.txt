@@ -1,0 +1,7 @@
+The target architecture is set to "i386:x86-64".
+0x00000000bfad6255 in ?? ()
+JK_CPU [{"thread": 1, "name": null, "cs": 24, "pc": "0xbfad6255", "end": "outside-kernel"}, {"thread": 2, "name": null, "cs": 24, "pc": "0xbfb4d464", "end": "outside-kernel"}, {"thread": 3, "name": null, "cs": 24, "pc": "0xbfb4d464", "end": "outside-kernel"}, {"thread": 4, "name": null, "cs": 24, "pc": "0xbfb4d464", "end": "outside-kernel"}]
+[Inferior 1 (Remote target) detached]
+JK_DETACHED
+warning: No executable has been specified and target does not support
+determining executable automatically.  Try using the "file" command.

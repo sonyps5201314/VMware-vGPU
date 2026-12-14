@@ -1,0 +1,87 @@
+{
+  "name": "WindowServer-2026-12-14-002347.ips",
+  "time": "2026-12-14 00:23:40.5908 -0800",
+  "pid": 203,
+  "signal": "SIGABRT",
+  "frames": [
+    {
+      "image": "libsystem_kernel.dylib",
+      "symbol": "__pthread_kill",
+      "offset": 30686,
+      "location": 10
+    },
+    {
+      "image": "libsystem_pthread.dylib",
+      "symbol": "pthread_kill",
+      "offset": 23131,
+      "location": 259
+    },
+    {
+      "image": "libsystem_c.dylib",
+      "symbol": "abort",
+      "offset": 522068,
+      "location": 126
+    },
+    {
+      "image": "libsystem_c.dylib",
+      "symbol": "__assert_rtn",
+      "offset": 518523,
+      "location": 314
+    },
+    {
+      "image": "CoreDisplay",
+      "symbol": "CoreDisplay_CreateDisplayForCGXDisplayDevice",
+      "offset": 289801,
+      "location": 2972
+    },
+    {
+      "image": "CoreDisplay",
+      "symbol": "UpdateCGXDisplayDevice",
+      "offset": 876293,
+      "location": 1011
+    },
+    {
+      "image": "CoreDisplay",
+      "symbol": "AddCGXDisplayDeviceToDeviceList",
+      "offset": 876889,
+      "location": 161
+    },
+    {
+      "image": "CoreDisplay",
+      "symbol": "CGXDisplayDriverInitialize",
+      "offset": 883910,
+      "location": 1710
+    },
+    {
+      "image": "SkyLight",
+      "symbol": "WS::Displays::CoreDisplayManager::initialize()",
+      "offset": 3234377,
+      "location": 43
+    },
+    {
+      "image": "SkyLight",
+      "symbol": "WSInitialize",
+      "offset": 4067245,
+      "location": 3956
+    },
+    {
+      "image": "SkyLight",
+      "symbol": "SLXServer",
+      "offset": 1005305,
+      "location": 1016
+    },
+    {
+      "image": "WindowServer",
+      "symbol": "?",
+      "offset": 1745,
+      "location": null
+    },
+    {
+      "image": "dyld",
+      "symbol": "start",
+      "offset": 78296,
+      "location": 3240
+    }
+  ],
+  "display_uuid": "a959f416-cf8a-3c15-9250-725c60fbd09c"
+}
