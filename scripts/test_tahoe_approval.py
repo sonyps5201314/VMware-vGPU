@@ -176,3 +176,27 @@ class TestApproval(unittest.TestCase):
         self.assertEqual(len(ui.actions), 3)
         self.run_flow(ui, req, OBS | {"aux": "new"})
         self.assertEqual(len(ui.actions), 4)
+
+    def test_resume_pending_sheet(self):
+        ui = Replay()
+        ui.stage = 1
+        req = REQUEST | {"approval": {"stage": "matched", "pid": 433, "window": 11}}
+        self.run_flow(ui, req, OBS | {"aux": "new"})
+        self.assertEqual([a[2] for a in ui.actions], ["set_value", "click", "click"])
+
+    def test_transient_window(self):
+        class Animation(Replay):
+            extra = True
+
+            def call(self, name, **args):
+                result = super().call(name, **args)
+                if name == "list_windows" and self.stage == 1 and self.extra:
+                    self.extra = False
+                    result["windows"].append(result["windows"][-1] | {"window_id": 53})
+                return result
+
+        ui = Animation()
+        with patch.object(approval.time, "sleep"):
+            self.run_flow(ui, REQUEST.copy(), OBS | {"aux": "new"})
+        self.assertFalse(ui.extra)
+        self.assertEqual(len(ui.actions), 4)

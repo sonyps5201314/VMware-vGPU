@@ -157,26 +157,25 @@ class Approval:
         )
         console_ready(self.guest.ssh)
 
-    def request(self, panel, mark):
+    def request(self, panel, mark, *, matched=False):
         def prompt():
             tree = self.view(panel, "系统软件")["tree_markdown"]
             return tree if "系统软件" in tree else None
 
         check_prompt(wait_for(prompt, self.deadline, "没有本次批准通知"), self.name)
         self.check_panel(panel)
-        old = set(self.windows(SETTINGS))
-        check(not any(p == panel[0] and not t for p, _, t in old), "系统设置已有待处理的表单")
-        view = self.view(panel, "允许")
-        button = token(view, r"AXButton \(允许\)")
-        mark("matched", pid=panel[0], window=panel[1], cua=self.ui.info["version"])
-        self.run(view, button)
+        if not matched:
+            old = self.windows(SETTINGS)
+            check(not any(p == panel[0] and not t for p, _, t in old), "系统设置已有待处理的表单")
+            view = self.view(panel, "允许")
+            button = token(view, r"AXButton \(允许\)")
+            mark("matched", pid=panel[0], window=panel[1], cua=self.ui.info["version"])
+            self.run(view, button)
 
         def sheet():
-            candidates = [
-                w for w in self.windows(SETTINGS) if w[0] == panel[0] and not w[2] and w not in old
-            ]
-            check(len(candidates) <= 1, "出现多个系统授权表单")
-            if candidates:
+            candidates = [w for w in self.windows(SETTINGS) if w[0] == panel[0] and not w[2]]
+            # 系统设置在过渡动画中会短暂列出多个无标题窗口。
+            if len(candidates) == 1:
                 v = self.view(candidates[0])
                 if "AXSheet " in v["tree_markdown"] and "修改设置" in v["tree_markdown"]:
                     return v
@@ -229,9 +228,9 @@ def approve(guest, sftp, user, name, bundle, target, request, obs, deadline, sav
     with closing(desktop) as ui:
         page = Approval(ui, guest, user, name, deadline)
         panel = page.open_panel()
-        if stage in ("confirming", "confirmed"):
+        if stage in ("matched", "confirming", "confirmed"):
             check((progress["pid"], progress["window"]) == panel[:2], "原批准页面已关闭")
-        else:
+        if stage not in ("confirming", "confirmed"):
             check(obs["aux"] != target["uuid"], "缺少同一会话的系统批准记录")
-            page.request(panel, mark)
+            page.request(panel, mark, matched=stage == "matched")
         page.restart(panel, observe, mark)
