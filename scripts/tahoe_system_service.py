@@ -244,6 +244,7 @@ def serve(
     verify_instancing=False,
     verify_depth=False,
     verify_views=False,
+    verify_animation=False,
     verify_modes=False,
 ):
     extra_samples = verify_arguments or verify_instancing or verify_depth
@@ -466,6 +467,12 @@ def serve(
                         print("已核对显示模式切换、恢复及同一主屏 GPU 路由", flush=True)
                 if prelogin and (verify_primitive or extra_samples):
                     build_samples(renew)
+                if verify_animation:
+                    import tahoe_core_animation
+
+                    info["animation_client"] = tahoe_core_animation.exercise(
+                        g, s, tools, folder, bool(early), renew, monitor
+                    )
                 if verify_queues:
                     info["queue_client"] = tahoe_device_queues.run(g, s, tools, folder, entry)
                     renew()
@@ -591,11 +598,15 @@ def serve(
             info["queue_execution"] = tahoe_device_queues.verify(folder, info)
         if verify_isolation:
             info["isolation_results"] = tahoe_isolation.verify(folder, info)
-        if verify_primitive or extra_samples or verify_views or prelogin:
+        if verify_primitive or extra_samples or verify_views or verify_animation or prelogin:
             for key in ("host", "provider"):
                 (folder / (key + ".txt")).write_bytes((folder / (key + ".log")).read_bytes())
         if prelogin:
             info["retired_clients"] = tahoe_prelogin.retired_clients(folder, info)
+        if verify_animation:
+            proof = tahoe_core_animation.verify(folder, info)
+            write(folder / "animation" / "verified.json", proof)
+            print("系统 CARenderer 五帧合成与 VIX 核验通过，像素", proof["pixels"], flush=True)
         if verify_views:
             info["view_execution"] = tahoe_depth.verify_view(folder, info)
             print("线性纹理建立及两次回读核验通过", flush=True)
@@ -689,6 +700,9 @@ if __name__ == "__main__":
         help="运行 Apple 原版索引实例化绘制并核对三个时刻的 VIX 画面",
     )
     parser.add_argument(
+        "--verify-core-animation", action="store_true", help="使用系统 CARenderer 在 1080p 可见窗口合成图层"
+    )
+    parser.add_argument(
         "--verify-views", action="store_true", help="验证托管缓冲纹理与修改后的整图回读"
     )
     parser.add_argument(
@@ -707,6 +721,7 @@ if __name__ == "__main__":
         help="控制模式使用已验收构建在登录前启动 GPU 服务并验证提交",
     )
     args = parser.parse_args()
+    check(not args.verify_core_animation or args.transport != "private", "Core Animation 验证需要系统域服务")
     check(not args.verify_views or args.transport != "private", "线性纹理验证需要系统域服务")
     check(
         not args.prelogin or (args.defer_metal == "control-metal" and args.build),
@@ -787,6 +802,7 @@ if __name__ == "__main__":
             verify_instancing=args.verify_instancing,
             verify_depth=args.verify_depth,
             verify_views=args.verify_views,
+            verify_animation=args.verify_core_animation,
             verify_modes=args.verify_modes,
         )
     if args.defer_metal == "control-metal":
