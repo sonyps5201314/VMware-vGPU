@@ -1,5 +1,7 @@
 # Intel Tahoe 的启动调试和图形控制服务
 
+最终核对使用干净提交 `07a4744`，原始目录 `artifacts/verify-20261214-154515-564`。[VS 构建](final/vs-encoder.txt)和 [100 轮验证](final/passed.json)成功，复算 16 个构建产物及 3 个客体文件的摘要。[Python 122 项](final/python-all.txt)通过，包括[调试通道 12 项](final/boot-trace.txt)和[图形控制 5 项](final/graphics-control.txt)。[调试接口](final/debug.json)只在本机监听，串口累计记下七次交接。[最终桌面](final/guest.json)已登录且解锁，临时图形任务及设备已移除，[诊断清单](final/diagnostics.json)未见本次启动新增崩溃。
+
 ## 启动停滞
 
 [1.7.0 的旧记录](../ioaccel-surface/driver/stall.json)和这次 1.14.0 更新都出现过固件交接后长时间等不到系统启动的现象。这两次都早于本次调试通道启用。没有当时的 CPU 栈，无法归因于自研驱动、OpenCore、其加载的其他模块或者操作系统。最后一次停滞时尚未主动请求创建图形控制节点。

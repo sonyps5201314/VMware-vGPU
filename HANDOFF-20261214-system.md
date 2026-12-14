@@ -10,6 +10,8 @@
 - 当前仍可复用 `system-service-20261214-141615-156235` 的三个用户态产物和宿主机 guest-host.exe。新控制模式用 README 的主屏命令额外指定 `--defer-metal control-metal`。只用于专用测试机，可能在启动与结束时各重启一次。启动注册控制服务时沿用真实 PCI 标识，WindowServer 的 GPUWrangler 已将控制服务和加速器配到同一显示器。系统服务拒绝在线终止控制节点，停服时先按本次发布记录清理插件、启动任务与设备，验证归属后重启回收，不调用其他设备的终止路径。
 - [当前测量](evidence/2026-12-14/boot-trace/primary/control.json)中 WindowServer 读取了显示表，类型 5 设备连接仍为零，CoreDisplay 仍报告找不到显示管线。系统拒载用户态插件，未达到系统桌面 GPU 合成目标。下一步应查清真实显示表查询之后的请求和能力协商，不能从返回值单独推定 0x2001 决定了回退。属性 1 的调用需要区分 0/44 与 44/44，保留未实现的语义和失败证据。不要伪造其他厂商设备标识或降低平台验证。
 
+- 在干净的 `07a4744` 上通过[完整重建及 100 轮验证](evidence/2026-12-14/boot-trace/final/passed.json)和 [122 项 Python 测试](evidence/2026-12-14/boot-trace/final/python-all.txt)。[最后状态](evidence/2026-12-14/boot-trace/final/debug.json)中 VMX PID 39412，启动 7D15B804-F88B-41C5-B4FF-95B7B7428239，串口累计记录七次交接。没有临时控制服务、图形插件和加速器残留。保留 21 号盘链，后续重启需重新核实 PID、服务与引导身份。[开机阶段的一次 IOWorkLoop 栈](evidence/2026-12-14/boot-trace/primary/boot/debug/20261214-154135-999580.frames.json)经本次引导符号复核，落点经过 IOUSBHostFamily 的日志输出，来自正常启动，不能推定故障来自 USB。
+
 ## 14:31 kext 自动发布与深度、光照主屏验收
 
 - 已将系统设置的批准和按需重启纳入 `deploy` 和 `resume`。参见[单次升级](evidence/2026-12-14/cua-deploy/deploy.json)、[中途恢复](evidence/2026-12-14/cua-release/README.md)和[使用说明](scripts/tahoe_cua.md)。`ae01dd1` 起在仓库根目录用 `& ".\artifacts\ssh-env\Scripts\python.exe" -X utf8 -u scripts/tahoe_driver.py --driver catalog deploy` 即可。复用已核验的连接配置，密码仍只从终端交互输入。本轮[同版重复发布](evidence/2026-12-14/cua-deploy/repeat.json)重新构建并核对 JKVgpuCatalog 1.13.2，未重新安装或重启。不能据此推断其他驱动首次安装的提示已适配。
