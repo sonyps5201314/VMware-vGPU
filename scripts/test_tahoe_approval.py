@@ -1,6 +1,8 @@
 """用实机表单结构回放更新、拒绝错误目标及断点恢复。"""
 
+import json
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -69,6 +71,35 @@ class Replay:
 
 
 class TestApproval(unittest.TestCase):
+    def test_real_approval(self):
+        root = Path(__file__).resolve().parents[1] / "evidence/2026-12-14/cua-release"
+
+        def read(name):
+            return json.loads((root / (name + ".json")).read_bytes())
+
+        start, dialog, end = (read(n) for n in ("installed", "dialog", "resumed"))
+        old = start["retained"]["observation"]
+        unload = start["retained"]["unload"]
+        self.assertTrue(retained_catalog(unload["code"], unload["detail"], old, old["package"]))
+        self.assertEqual(start["build"], end["target"])
+        self.assertEqual(start["unload"]["code"], 0)
+        approved = end["approval"]
+        self.assertEqual(dialog["approval"]["stage"], "matched")
+        for key in ("pid", "window", "cua"):
+            self.assertEqual(dialog["approval"][key], approved[key])
+        self.assertNotEqual(approved["sheet"], approved["window"])
+        before = approved["before_restart"]
+        self.assertTrue(approval.pending(start["request"], before, BUNDLE, end["target"]))
+        self.assertEqual(before["boot"], start["restart_boot"])
+        self.assertEqual(before["disk"], before["aux"])
+        current = end["observations"][-1]
+        self.assertEqual(len({old["boot"], before["boot"], current["boot"]}), 3)
+        self.assertEqual(current["state"], "running")
+        self.assertEqual({current[k] for k in ("disk", "aux", "loaded")}, {end["target"]["uuid"]})
+        loaded = read("loaded")
+        self.assertEqual(loaded["boot"], current["boot"])
+        self.assertEqual(loaded["drivers"]["catalog"] | {"state": "running"}, current)
+
     def test_ssh_before_login(self):
         guest = SimpleNamespace(ssh=None, read=lambda *_: "jk")
         with (
