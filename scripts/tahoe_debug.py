@@ -25,6 +25,8 @@ PORT = 48864
 BACKUP = CACHE / "tahoe-debug"
 SERIAL = "jk-tahoe-console.log"
 ADDED = ("-v", "serial=1", "debug=0x8")
+BOARD = "440BX Desktop Reference Platform"
+ORIGINAL = "25f4512a4ed989c401e9d978ff2bc327ac794d08881e2a43a6da9ba7ddb57ff6"
 CHANGES = {
     "serial0.present": "TRUE",
     "serial0.startConnected": "TRUE",
@@ -70,7 +72,75 @@ def boot_config(original):
     return text
 
 
-def change_boot(g, restore=False):
+def board_config(original):
+    # 只提前发布本机正常启动后就有的主板信息，不改 SMBIOS、机型和其他身份字段。
+    expected = plistlib.loads(original)
+    platform = expected["PlatformInfo"]
+    check(
+        platform["Automatic"] is False
+        and platform["UpdateDataHub"] is True
+        and "DataHub" not in platform,
+        "不适用的 DataHub 配置",
+    )
+    platform["DataHub"] = {"BoardProduct": BOARD}
+    head = b"<key>PlatformInfo</key>\n\t<dict>\n"
+    check(original.count(head) == 1, "未找到唯一的平台配置入口")
+    field = (
+        "\t\t<key>DataHub</key>\n\t\t<dict>\n\t\t\t<key>BoardProduct</key>\n"
+        f"\t\t\t<string>{BOARD}</string>\n\t\t</dict>\n"
+    )
+    modified = original.replace(head, head + field.encode("ascii"))
+    check(plistlib.loads(modified) == expected, "主板配置出现非目标变更")
+    return modified
+
+
+def board_status(g):
+    from tahoe_ssh import command
+
+    def tree(*args):
+        return plistlib.loads(
+            command(g.ssh, ["/usr/sbin/ioreg", "-a", "-l", "-p", "IODeviceTree", *args])
+        )
+
+    top = tree("-d", "2")
+    (node,) = [
+        r
+        for r in top["IORegistryEntryChildren"]
+        if r.get("IOObjectClass") == "IOPlatformExpertDevice"
+        and r.get("IORegistryEntryName") == "/"
+    ]
+    (platform,) = tree("-r", "-n", "platform", "-d", "1")
+    early = platform.get("board-id", b"")
+    model = platform["Model"].decode("utf-16-le").rstrip("\0")
+    check(
+        node["board-id"] == BOARD.encode() + b"\0"
+        and model
+        and node["model"].rstrip(b"\0") == model.encode("ascii"),
+        "与已验证 VMware 主板或机型不符",
+    )
+    check(early.rstrip(b"\0") in (b"", BOARD.encode()), "早期主板字段与正常启动结果不一致")
+    return {
+        "boot": g.boot(),
+        "board": BOARD,
+        "efi_board": bool(early.rstrip(b"\0")),
+        "model_matches": True,
+        "efi_model_sha256": sha(platform["Model"]),
+        "root_board_sha256": sha(node["board-id"]),
+    }
+
+
+def boot_target(original, data, restore=False, board=None):
+    profiles = {
+        (logging, hub): board_config(raw) if hub else raw
+        for logging, raw in ((False, original), (True, boot_config(original)))
+        for hub in (False, True)
+    }
+    check(data in profiles.values(), "OpenCore 配置已被另外修改")
+    ((logging, hub),) = [mode for mode, raw in profiles.items() if data == raw]
+    return profiles[(not restore, hub) if board is None else (logging, board)]
+
+
+def change_boot(g, restore=False, *, board=None):
     check(g.read("/usr/bin/uname", "-m") == "x86_64", "架构不符")
     from tahoe_boot_display import inspect
     from tahoe_catalog import exposed, owners
@@ -79,6 +149,8 @@ def change_boot(g, restore=False):
 
     console_ready(g.ssh)
     check(not (inspect(g) or exposed(g) or loaded(g) or owners(g.ssh)), "有运行中的图形任务")
+    if board is not None:
+        board_status(g)
     with g.ssh.open_sftp() as s:
         check(s.normalize(OC) == OC and stat.S_ISREG(s.lstat(OC).st_mode), "未找到原 OpenCore 配置")
         with s.open(OC, "rb") as f:
@@ -86,17 +158,15 @@ def change_boot(g, restore=False):
         backup = BACKUP / "original.plist"
         if not backup.exists():
             check(
-                not restore
-                and sha(data) == "25f4512a4ed989c401e9d978ff2bc327ac794d08881e2a43a6da9ba7ddb57ff6",
+                not restore and sha(data) == ORIGINAL,
                 "未识别的 Tahoe 引导配置",
             )
             BACKUP.mkdir(parents=True, exist_ok=True)
             with backup.open("xb") as f:
                 f.write(data)
         original = backup.read_bytes()
-        changed = boot_config(original)
-        check(data in (original, changed), "OpenCore 配置已被另外修改")
-        target = original if restore else changed
+        check(sha(original) == ORIGINAL, "原始备份摘要不同")
+        target = boot_target(original, data, restore, board)
         if target != data:
             temp = OC + ".jk-" + uuid.uuid4().hex
             with s.open(temp, "wx") as f:
@@ -262,6 +332,7 @@ def markers(console):
     result = {"bytes": len(console), "handoffs": console.count(handoff)}
     if start >= 0:
         boot = console[start:]
+        result["lilu_model_retries"] = boot.count(b"failed to obtain model information, retrying")
         if init >= 0:
             result["boot_time"] = (
                 console[init:start].splitlines()[0].decode("ascii", "replace").split()[-1]
@@ -534,6 +605,9 @@ def main():
         choices=(
             "guest-on",
             "guest-off",
+            "board-on",
+            "board-off",
+            "board-status",
             "host-on",
             "host-off",
             "status",
@@ -566,6 +640,12 @@ def main():
         login = getpass.getpass("Tahoe local account: ")
         with exclusive(), session(preflight(require_media=False), user, key, login=login) as ssh:
             g = Guest(ssh, login)
+            if args.action == "board-status":
+                print(board_status(g))
+                return
+            if args.action in ("board-on", "board-off"):
+                print(change_boot(g, board=args.action == "board-on"))
+                return
             print(
                 save_index(g)
                 if args.action == "index"
