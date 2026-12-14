@@ -405,8 +405,9 @@ def aqua(g, s, base, label):
         pass
     # 短进程可能在 open -W 安装 kevent 前退出。等待本次独占文件的完整输出，再核对进程退出。
     g.read("/usr/bin/open", "-g", "-n", "--stdout", log, app)
-    deadline = time.monotonic() + 10
+    deadline = time.monotonic() + 45
     result = None
+    data = b""
     while time.monotonic() < deadline:
         if result is None:
             with s.open(log, "rb") as f:
@@ -422,7 +423,9 @@ def aqua(g, s, base, label):
                 return result
             check(rc == 0 and not err, "无法核对枚举进程的退出状态")
         time.sleep(0.05)
-    raise TimeoutError(f"{label} 未完成枚举或未退出")
+    if result is None:
+        raise TimeoutError(f"{label} 未收到完整枚举结果，已收到 {len(data)} 字节")
+    raise TimeoutError(f"{label} 枚举已完成，进程 {result['pid']} 尚未退出")
 
 
 @contextmanager
