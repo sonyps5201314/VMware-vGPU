@@ -190,12 +190,21 @@ def queue_records(folder, run, pid):
     done = [fields(row, b"MUX_DONE") for row in provider if row.startswith(b"MUX_DONE ")]
     released = [fields(row, b"LIVE_RELEASE") for row in host if row.startswith(b"LIVE_RELEASE ")]
     isolated = []
+    if "retired_clients" in run:
+        import tahoe_prelogin
+
+        retired = tahoe_prelogin.retired_clients(folder, run)
+        check(retired == run["retired_clients"], "登录期队列的回收记录有变化")
+        for row in retired:
+            check(row["end"]["client"] != pid, "原版应用自身未能正常完成")
+            isolated.append(row["end"])
+            released.remove(row["host"])
     if "isolation" in run:
         import tahoe_isolation
 
         result = tahoe_isolation.verify(folder, run)
         check(result == run["isolation_results"], "故障会话证据与停服记录不一致")
-        isolated = [result["line"]["end"]]
+        isolated.append(result["line"]["end"])
         if "local" in result:
             local = result["local"]["end"]
             isolated.append(local)

@@ -9,6 +9,7 @@ from pathlib import Path
 from prepare_tahoe import check, digest
 from tahoe_driver import write
 from tahoe_metal import console_ready, counters
+from tahoe_multiplex import fields
 from tahoe_ssh import command
 
 
@@ -61,7 +62,10 @@ def wait_owner(g, user):
     while True:
         state = seat(g)
         if state["logged"]:
-            check(g.read("/usr/bin/stat", "-f", "%Su", "/dev/console") == user, "控制台用户已变化")
+            check(
+                g.read("/usr/bin/stat", "-f", "%Su", "/dev/console") == user,
+                "控制台用户已变化",
+            )
             return
         check(time.monotonic() < until, "等待原用户图形会话超时")
         time.sleep(2)
@@ -77,7 +81,12 @@ def ready(g, folder, info, monitor, renew, stop):
         and trace["copy"]["actor_uid"] == trace["owner"]["uid"],
         "登录前观察程序没有完成实际 Metal 提交",
     )
-    print("GPU 复制完成，当前控制台 UID", trace["copy"]["console_uid"], "等待登录", flush=True)
+    print(
+        "GPU 复制完成，当前控制台 UID",
+        trace["copy"]["console_uid"],
+        "等待登录",
+        flush=True,
+    )
     until = time.monotonic() + 420
     while not stop.is_set():
         renew()
@@ -93,7 +102,9 @@ def ready(g, folder, info, monitor, renew, stop):
         )
         if now["logged"]:
             check(
-                now["logged"] == 1 and now["uid"] == trace["owner"]["uid"] and not now["locked"],
+                now["logged"] == 1
+                and now["uid"] == trace["owner"]["uid"]
+                and not now["locked"],
                 "登录后的图形会话不匹配",
             )
             info["console"] = console_ready(g.ssh)
@@ -106,7 +117,9 @@ def ready(g, folder, info, monitor, renew, stop):
 
 
 def diagnostics(g, s):
-    start = int(re.search(r"sec = (\d+)", g.read("/usr/sbin/sysctl", "-n", "kern.boottime"))[1])
+    start = int(
+        re.search(r"sec = (\d+)", g.read("/usr/sbin/sysctl", "-n", "kern.boottime"))[1]
+    )
     reports = []
     for folder in (
         "/Library/Logs/DiagnosticReports",
@@ -126,13 +139,96 @@ def diagnostics(g, s):
 def record_declines(g, folder):
     rule = 'eventMessage BEGINSWITH "JKGPU_" OR (process == "launchd" AND eventMessage CONTAINS "SIGABRT")'
     rc, out, _ = g.execute(
-        ["/usr/bin/log", "show", "--last", "boot", "--style", "compact", "--predicate", rule],
+        [
+            "/usr/bin/log",
+            "show",
+            "--last",
+            "boot",
+            "--style",
+            "compact",
+            "--predicate",
+            rule,
+        ],
         admin=True,
         timeout=24,
         allow_failure=True,
     )
-    events = [line.strip() for line in out.splitlines() if "JKGPU_" in line or "SIGABRT" in line]
-    write(folder / "client-events.json", {"boot": g.boot(), "status": rc, "events": events})
+    events = [
+        line.strip()
+        for line in out.splitlines()
+        if "JKGPU_" in line or "SIGABRT" in line
+    ]
+    write(
+        folder / "client-events.json",
+        {"boot": g.boot(), "status": rc, "events": events},
+    )
+
+
+def retired_clients(folder, run):
+    provider = (folder / "provider.txt").read_bytes().splitlines()
+    host = (folder / "host.txt").read_bytes().splitlines()
+    check(
+        "prelogin" in run
+        and run["ready"]["type"] == 0x4A4B2001
+        and digest(folder / "provider.txt") == run["provider_sha256"]
+        and digest(folder / "host.txt") == run["host_sha256"],
+        "启动服务关闭记录来源不符",
+    )
+    (drain,) = [i for i, t in enumerate(provider) if t.startswith(b"LIVE_DRAIN ")]
+    (stop,) = [i for i, t in enumerate(provider) if t.startswith(b"LIVE_STOP ")]
+    (closed,) = [i for i, t in enumerate(provider) if t.startswith(b"MUX_CLOSED ")]
+    check(
+        drain < stop < closed
+        and fields(provider[closed], b"MUX_CLOSED") == run["closed"]
+        and run["closed"]["released"] == run["closed"]["guards"] == 1
+        and fields(provider[stop], b"LIVE_STOP") == run["stop"],
+        "窗口回收顺序不符",
+    )
+    clients = [
+        fields(t, b"SYSTEM_QUEUE") for t in provider if t.startswith(b"SYSTEM_QUEUE ")
+    ]
+    starts = [
+        (i, fields(t, b"MUX_RETIRE"))
+        for i, t in enumerate(provider)
+        if t.startswith(b"MUX_RETIRE ")
+    ]
+    ends = [
+        (i, fields(t, b"MUX_RETIRED"))
+        for i, t in enumerate(provider)
+        if t.startswith(b"MUX_RETIRED ")
+    ]
+    releases = [
+        fields(t, b"LIVE_RELEASE") for t in host if t.startswith(b"LIVE_RELEASE ")
+    ]
+    check(
+        len(starts) == len(ends) == len({r["slot"] for _, r in starts})
+        and len(starts) <= fields(provider[drain], b"LIVE_DRAIN")["active"]
+        and len(clients)
+        == len({r["slot"] for r in clients})
+        == run["stop"]["sessions"],
+        "保留队列数或身份不符",
+    )
+    result = []
+    for i, start in starts:
+        token = start["slot"]
+        (client,) = [c for c in clients if c["slot"] == token]
+        ((j, end),) = [e for e in ends if e[1]["slot"] == token]
+        (release,) = [r for r in releases if r["token"] == token]
+        check(
+            drain < i < j < stop
+            and start["pending"] == 0
+            and start["client"]
+            == client["client"]
+            == end["client"]
+            != run["waiting_client"]["pid"]
+            and client["uid"]
+            in (run["launchd"]["owner"], run["launchd"]["display_uid"])
+            and release["cancelled"] == 1
+            and (release["frames"], release["down"]) == (end["frames"], end["down"]),
+            "未确认停服前的队列归属、请求排空或宿主回收",
+        )
+        result.append({"start": start, "end": end, "host": release})
+    return result
 
 
 def verify(folder):
@@ -146,12 +242,15 @@ def verify(folder):
     trace = run["prelogin"]
     owner = trace["owner"]
     copy = trace["copy"]
-    records = [json.loads(t) for t in (folder / "boot/boot.ndjson").read_bytes().splitlines()]
+    records = [
+        json.loads(t) for t in (folder / "boot/boot.ndjson").read_bytes().splitlines()
+    ]
     (signal,) = [t for t in records if "activate" in t]
     (transaction,) = [t for t in records if "transactions" in t]
     (assigned,) = [t for t in records if "owner_status" in t]
     check(
         state == trace
+        and retired_clients(folder, run) == run["retired_clients"]
         and assigned["owner_status"] == 0
         and assigned["owner_uid"] == owner["uid"]
         and assigned["time_us"] < signal["time_us"]
@@ -174,7 +273,8 @@ def verify(folder):
     hot = notification(folder)
     gfx = graphics(folder)
     check(
-        hot["entry"] == gfx["tree"]["accelerator"] == run["main_device"] and gfx["paired"],
+        hot["entry"] == gfx["tree"]["accelerator"] == run["main_device"]
+        and gfx["paired"],
         "主屏设备与启动观察者不一致",
     )
     ws = gfx["ws"]
@@ -187,9 +287,19 @@ def verify(folder):
         "启动 GPU 窗口和服务不对应",
     )
     ws_first = min(
-        r["first"] for r in events if r["pid"] == ws and r["kind"] == 1 and r["key"] == 4
+        r["first"]
+        for r in events
+        if r["pid"] == ws and r["kind"] == 1 and r["key"] == 4
     )
     opened = gfx["transactions"]["order"][1]
+    memory = sorted((r for r in events if r["kind"] == 26), key=lambda r: r["first"])
+    check(
+        [(r["pid"], r["key"], r["count"], r["result"]) for r in memory]
+        == [(mapping["pid"], key, 1, 0) for key in (0, 1)]
+        and mapping["first"] < memory[0]["first"] < opened
+        and gfx["transactions"]["order"][-1] < memory[1]["first"],
+        "未观察到原服务在授权结束后取得同一窗口的解除映射描述符",
+    )
     before = all(
         x["logged"] == 0 and x["uid"] in (0, run["launchd"]["display_uid"])
         for x in (trace["activation_seat"], trace["after_copy"])
@@ -203,6 +313,7 @@ def verify(folder):
         "first_ws_pipe": ws_first,
         "entry": hot["entry"],
         "mapping": mapping,
+        "memory": memory,
         "provider_pid": run["launchd"]["verified"]["pid"],
         "window_server": ws,
         "gpu_ns": run["waiting_execution"]["host"]["gpu_ns"],

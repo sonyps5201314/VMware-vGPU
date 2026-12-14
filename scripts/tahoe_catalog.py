@@ -510,11 +510,11 @@ def backend(g, cfg, root, node, folder, state, *, slots=2, foreground=False, con
                 normal = True
             finally:
                 # 登录阶段提前结束时也要等待窗口释放，再解除加速器的发布。
-                if normal or "startup_disconnect" in state:
+                if normal or "prelogin" in state:
                     src.write(b"Q")
                     src.flush()
                     if foreground:
-                        out.channel.settimeout(30 if "startup_disconnect" in state else None)
+                        out.channel.settimeout(30 if "prelogin" in state else None)
                     log.write(stream.read())
                     log.flush()
                     check(

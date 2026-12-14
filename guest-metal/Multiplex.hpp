@@ -1,4 +1,5 @@
 #pragma once
+#include <chrono>
 
 // 驱动映射只交给图形服务。各进程的队列和对象表保持私有，窗口按编号分段收发。
 class Multiplex {
@@ -23,6 +24,7 @@ class Multiplex {
         uint32_t lastOp = 0;
         uint32_t lastSize = 0;
         uint32_t submits = 0;
+        bool retiring = false;
         uint32_t overlapping = 0;
         uint32_t afterCancel = 0;
         uint64_t up = 15, down = 1 + sizeof(jk::Profile);
@@ -166,11 +168,15 @@ class Multiplex {
         return true;
     }
 
-    bool cancel(unsigned i) {
+    bool cancel(unsigned i, bool retiring = false) {
         auto &lane = lanes[i];
         if (lane.pending)
             return false;
-        if (live && displayUser)
+        lane.retiring = retiring;
+        if (retiring)
+            std::fprintf(stderr, "MUX_RETIRE slot=%u client=%d submits=%u pending=%u\n",
+                         lane.token, lane.client, lane.submits, lane.pending);
+        else if (live && displayUser)
             std::fprintf(stderr, "MUX_DISCONNECT slot=%u client=%d op=%u bytes=%u submits=%u\n",
                          lane.token, lane.client, lane.lastOp, lane.lastSize, lane.submits);
         lane.peer.reset();
@@ -283,7 +289,8 @@ class Multiplex {
             ++finished;
             cancellations += rejected || lane.pending == cancelOp;
             std::fprintf(stderr, "%s slot=%u client=%d frames=%u up=%llu down=%llu staged=%llu overlapping=%u after_cancel=%u\n",
-                         rejected ? "MUX_REJECT" : lane.pending == 6 ? "MUX_DONE" : "MUX_CANCEL",
+                         rejected ? "MUX_REJECT" : lane.pending == 6 ? "MUX_DONE" :
+                         lane.retiring ? "MUX_RETIRED" : "MUX_CANCEL",
                          f.slot, lane.client, lane.next, lane.up, lane.down, lane.staged, lane.overlapping, lane.afterCancel);
             std::memset(buffer, 0, usable);
             if (live) {
@@ -292,6 +299,7 @@ class Multiplex {
                 lane.token += limit;
                 lane.seed = seedFor(first, lane.token);
                 lane.client = 0;
+                lane.retiring = false;
                 lane.next = 2;
                 lane.remaining = 0;
                 lane.lastOp = lane.lastSize = lane.submits = 0;
@@ -362,13 +370,25 @@ public:
         if (displayUser)
             std::fprintf(stderr, "SYSTEM_READY pid=%d owner=%u display=%u\n", getpid(), geteuid(), displayUser);
         std::fflush(stderr);
+        using Clock = std::chrono::steady_clock;
+        auto until = Clock::time_point::max();
         while (live ? (!draining || finished != started || ping) : finished < count) {
+            // 登录项可以始终持有设备。仅在启动服务明确停服后，先收完在途应答，再回收空闲连接。
+            const bool retiring = draining && bootEntry;
+            if (retiring && Clock::now() >= until) {
+                for (unsigned i = 0; i < count; ++i)
+                    if (lanes[i].peer.fd() >= 0 && !lanes[i].pending && !cancel(i, true))
+                        return false;
+            }
             pollfd events[limit + 3] = {{host, POLLIN, 0}, {channel.listener.fd(), POLLIN, 0},
                                         {live && !draining ? STDIN_FILENO : -1, POLLIN, 0}};
             for (unsigned i = 0; i < count; ++i)
                 events[i + 3] = {lanes[i].pending ? -1 : lanes[i].peer.fd(), POLLIN, 0};
-            const int ready = poll(events, count + 3, live ? 10000 : 60000);
+            const bool grace = retiring && Clock::now() < until;
+            const int ready = poll(events, count + 3, grace ? 250 : live ? 10000 : 60000);
             if (ready < 0 && errno == EINTR)
+                continue;
+            if (!ready && grace)
                 continue;
             if (live && !ready && !ping) {
                 const Frame heartbeat{0, 1, 0};
@@ -385,6 +405,7 @@ public:
                 if (n < 0 || (n && action != 'Q'))
                     return false;
                 draining = true;
+                until = Clock::now() + std::chrono::seconds(2);
                 channel.stop();
                 std::fprintf(stderr, "LIVE_DRAIN active=%u\n", started - finished);
             }

@@ -591,9 +591,11 @@ def serve(
             info["queue_execution"] = tahoe_device_queues.verify(folder, info)
         if verify_isolation:
             info["isolation_results"] = tahoe_isolation.verify(folder, info)
-        if verify_primitive or extra_samples or verify_views:
+        if verify_primitive or extra_samples or verify_views or prelogin:
             for key in ("host", "provider"):
                 (folder / (key + ".txt")).write_bytes((folder / (key + ".log")).read_bytes())
+        if prelogin:
+            info["retired_clients"] = tahoe_prelogin.retired_clients(folder, info)
         if verify_views:
             info["view_execution"] = tahoe_depth.verify_view(folder, info)
             print("线性纹理建立及两次回读核验通过", flush=True)
@@ -705,6 +707,7 @@ if __name__ == "__main__":
         help="控制模式使用已验收构建在登录前启动 GPU 服务并验证提交",
     )
     args = parser.parse_args()
+    check(not args.verify_views or args.transport != "private", "线性纹理验证需要系统域服务")
     check(
         not args.prelogin or (args.defer_metal == "control-metal" and args.build),
         "登录前启动需要 --defer-metal control-metal 和已验收的 --build",
