@@ -69,6 +69,21 @@ class Replay:
 
 
 class TestApproval(unittest.TestCase):
+    def test_ssh_before_login(self):
+        guest = SimpleNamespace(ssh=None, read=lambda *_: "jk")
+        with (
+            patch.object(
+                approval, "console_ready", side_effect=[ValueError("尚未登录"), None, None]
+            ),
+            patch.object(approval, "Desktop") as desktop,
+        ):
+            self.assertIsNone(approval.ready_desktop(guest, "jk"))
+            desktop.assert_not_called()
+            desktop.return_value.initialize.side_effect = [ValueError("远端 CUA 退出"), None]
+            self.assertIsNone(approval.ready_desktop(guest, "jk"))
+            desktop.return_value.close.assert_called_once()
+            self.assertIs(approval.ready_desktop(guest, "jk"), desktop.return_value)
+
     def test_retained_catalog(self):
         current = OBS | {"aux": "new", "loaded": "new"}
         msg = "Kernel request failed: (libkern/kext) kext is in use or retained (cannot unload) (-603946984)\n"

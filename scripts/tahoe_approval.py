@@ -68,6 +68,26 @@ def wait_for(test, deadline, message):
     raise ValueError(message)
 
 
+def ready_desktop(guest, user):
+    try:
+        console_ready(guest.ssh)
+    except ValueError:
+        return None
+    check(guest.read("/usr/bin/stat", "-f", "%Su", "/dev/console") == user, "控制台账号不一致")
+    ui = Desktop(guest.ssh)
+    try:
+        ui.initialize()
+    except ValueError as exc:
+        ui.close()
+        if str(exc).startswith("远端 CUA 退出"):
+            return None
+        raise
+    except Exception:
+        ui.close()
+        raise
+    return ui
+
+
 class Approval:
     def __init__(self, ui, guest, user, name, deadline):
         self.ui = ui
@@ -201,8 +221,12 @@ def approve(guest, sftp, user, name, bundle, target, request, obs, deadline, sav
         check(pending(request, after, bundle, target), "重启前候选或会话变化")
         return after if after["aux"] == after["disk"] else None
 
-    with closing(Desktop(guest.ssh)) as ui:
-        ui.initialize()
+    desktop = wait_for(
+        lambda: ready_desktop(guest, user),
+        min(deadline, time.monotonic() + 240),
+        "SSH 已连接，尚未等到已登录桌面和客体 CUA",
+    )
+    with closing(desktop) as ui:
         page = Approval(ui, guest, user, name, deadline)
         panel = page.open_panel()
         if stage in ("confirming", "confirmed"):
