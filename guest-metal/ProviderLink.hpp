@@ -102,7 +102,7 @@ public:
         return recv(fd, profile, length, MSG_WAITALL) == static_cast<ssize_t>(length);
     }
 
-    int open(uint64_t entry) {
+    int open(uint64_t entry, bool systemOnly = false) {
         sockaddr_un dest{};
         struct stat info{};
         // launchd 监听时，对端凭据是监听者的。目录存在但校验失败时禁止改走私人端点。
@@ -111,7 +111,7 @@ public:
                 return -1;
             owner = 0;
         } else {
-            if (errno != ENOENT || !providerPath(entry, dest))
+            if (systemOnly || errno != ENOENT || !providerPath(entry, dest))
                 return -1;
             owner = geteuid();
         }

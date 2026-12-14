@@ -281,6 +281,7 @@ struct Discovery {
     io_service_t port = IO_OBJECT_NULL;
     uint64_t endpoint = 0;
     bool pooled = false;
+    bool early = false;
     Profile profile{};
     RgfxCaps caps;
 
@@ -289,10 +290,27 @@ struct Discovery {
             IOObjectRelease(port);
     }
 
-    bool inspect(io_service_t service, uint64_t entry) {
+    bool inspect(io_service_t service, uint64_t entry, NSBundle *bootBundle) {
         jk::ProviderLink local;
-        if (!local.inspect(entry, &profile, sizeof(profile), pooled) || !profile.valid() ||
-            !caps.load(profile.info) || IOObjectRetain(service) != KERN_SUCCESS)
+        NSData *measured = [bootBundle objectForInfoDictionaryKey:@"JKBootProfile"];
+        if (measured) {
+            NSNumber *uid = [bootBundle objectForInfoDictionaryKey:@"JKBootOwner"];
+            const bool owner = [uid isKindOfClass:NSNumber.class] && uid.unsignedLongLongValue == geteuid();
+            if (![measured isKindOfClass:NSData.class] || measured.length != sizeof(profile))
+                return false;
+            struct stat st{};
+            if (lstat(jk::systemDirectory, &st) < 0) {
+                if (errno != ENOENT || !owner || !geteuid() || getuid() != geteuid())
+                    return false;
+                // 只提供此次启动前由实体 GPU 返回的能力。队列仍须使用同一设备的在线回执。
+                std::memcpy(&profile, measured.bytes, sizeof(profile));
+                early = pooled = true;
+            }
+        }
+        if (!early && (!local.inspect(entry, &profile, sizeof(profile), pooled) ||
+                       (measured && (!pooled || std::memcmp(&profile, measured.bytes, sizeof(profile))))))
+            return false;
+        if (!profile.valid() || !caps.load(profile.info) || IOObjectRetain(service) != KERN_SUCCESS)
             return false;
         port = service;
         endpoint = entry;
@@ -312,7 +330,8 @@ struct RemoteSession {
     bool start(uint8_t *window, const char *address, const char *host, uint64_t entry,
                const Discovery *discovery) {
         const bool local = !address && !host;
-        const int socket = local ? provider.open(entry) : network.acceptHost(address, host);
+        const int socket = local ? provider.open(entry, discovery && discovery->early) :
+                                   network.acceptHost(address, host);
         if (socket < 0)
             return false;
         const bool compare = [NSBundle.mainBundle.bundleIdentifier isEqualToString:@"local.jk.PortTest"] &&
@@ -556,9 +575,12 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
         if (!published && !IOObjectConformsTo(port, JK_METAL_SERVICE))
             return nil;
         _discovery = std::make_unique<Discovery>();
-        if (!_discovery->inspect(port, published ? endpoint : entryID) ||
+        NSBundle *boot = published && parentID != endpoint ? [NSBundle bundleForClass:JKWindowDevice.class] : nil;
+        if (!_discovery->inspect(port, published ? endpoint : entryID, boot) ||
             (published && !_discovery->pooled))
             return nil;
+        if (_discovery->early)
+            std::fprintf(stderr, "METAL_EARLY entry=%llu endpoint=%llu\n", entryID, endpoint);
         _caps = &_discovery->caps;
         _name = [NSString stringWithUTF8String:_caps->name()];
         if (!_name.length)
@@ -701,6 +723,11 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
         if (_queue)
             return _queue;
         if (_discovery && !_ctx) {
+            if (_discovery->early) {
+                struct stat st{};
+                if (lstat(jk::systemDirectory, &st) || !S_ISDIR(st.st_mode) || st.st_uid || (st.st_mode & 0022))
+                    return nil;
+            }
             uint64_t parentID = 0, endpoint = 0;
             const bool published = _entryID != _discovery->endpoint;
             const bool valid = routeForPort(_discovery->port, published, parentID, endpoint) &&

@@ -1,6 +1,7 @@
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #include <stdio.h>
+#include <string.h>
 #include <unistd.h>
 
 static int work(id<MTLDevice> device) {
@@ -35,9 +36,12 @@ static int work(id<MTLDevice> device) {
     return 0;
 }
 
-int main(void) {
+int main(int argc, char **argv) {
     @autoreleasepool {
-        alarm(8);
+        const BOOL hold = argc == 2 && !strcmp(argv[1], "--hold");
+        if (!hold && argc != 1)
+            return 1;
+        alarm(hold ? 90 : 8);
         setbuf(stdout, NULL);
         printf("SYSTEM_CLIENT pid=%d\n", getpid());
         @try {
@@ -49,6 +53,14 @@ int main(void) {
             printf("SYSTEM_DEFAULT id=%llu\n", primary.registryID);
             if (devices.count != 1 || !primary || primary.registryID != devices.firstObject.registryID)
                 return 2;
+            if (hold) {
+                if ([primary newCommandQueue])
+                    return 8;
+                printf("SYSTEM_HELD entry=%llu pid=%d\n", primary.registryID, getpid());
+                if (getchar() != 'G')
+                    return 9;
+                printf("SYSTEM_RESUME entry=%llu pid=%d\n", primary.registryID, getpid());
+            }
             return work(primary);
         } @catch (NSException *exception) {
             fprintf(stderr, "SYSTEM_EXCEPTION %s %s\n", exception.name.UTF8String,
