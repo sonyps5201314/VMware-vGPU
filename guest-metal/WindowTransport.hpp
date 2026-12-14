@@ -17,6 +17,7 @@
 #include <cstring>
 #include <mutex>
 #include <new>
+#include <os/log.h>
 #include <thread>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -80,6 +81,7 @@ class WindowTransport {
 
     static void ensure(bool ok, const char *what) {
         if (!ok) {
+            os_log_error(OS_LOG_DEFAULT, "JKGPU_TRANSPORT_ERROR operation=%{public}s", what);
             std::fprintf(stderr, "窗口传输失败 %s\n", what);
             _exit(6);
         }
@@ -115,8 +117,10 @@ class WindowTransport {
 
     void checkIO(bool ok, const char *operation) {
         if (!ok && pooled) {
-            if (!lost.exchange(true))
+            if (!lost.exchange(true)) {
                 std::fprintf(stderr, "METAL_SESSION_LOST operation=%s\n", operation);
+                shutdown(input, SHUT_RDWR);
+            }
             throw Disconnected{};
         }
         ensure(ok, operation);
@@ -134,7 +138,10 @@ class WindowTransport {
     void ack(uint8_t expected) {
         uint8_t value = 0;
         receive(&value, 1);
-        ensure(value == expected, "对象操作回执");
+        if (value != expected)
+            os_log_error(OS_LOG_DEFAULT,"JKGPU_ACK expected=%{public}u received=%{public}u",
+                         unsigned(expected),unsigned(value));
+        checkIO(value == expected, "对象操作回执");
     }
 
     // 先写完回读，再发布完成记录。与上游 RgfxReplyReader 的 armAndCheck 配对。
@@ -799,6 +806,16 @@ class WindowTransport {
                 return forward(n, data, reflection, status);
             } catch (const Disconnected &) {
                 // 失去设备后仍须允许本地对象和完成线程退出。
+            } catch (const Unsupported &error) {
+                ensure(pooled, error.operation);
+                RgfxMsgHeader rejected{};
+                if (data && n >= sizeof(rejected))
+                    std::memcpy(&rejected, data, sizeof(rejected));
+                os_log_error(OS_LOG_DEFAULT,
+                             "JKGPU_CONTROL_DECLINED operation=%{public}s type=%{public}u bytes=%{public}u",
+                             error.operation, unsigned(rejected.type), n);
+                lost.store(true);
+                shutdown(input, SHUT_RDWR);
             }
         }
         if (n == UINT32_MAX) {
@@ -869,10 +886,10 @@ class WindowTransport {
             }
         } else if (header.type == RGFX_CMD_BUFFER_DID_MODIFY_RANGE) {
             RgfxBufferDidModifyRange change{};
-            ensure(opened && pooled && n == sizeof(change), "托管缓冲更新消息错误");
+            checkCommand(opened && pooled && n == sizeof(change), "托管缓冲更新消息错误");
             std::memcpy(&change, data, sizeof(change));
             const auto pos = resources.managedOffset(change.obj_id, change.location, change.length);
-            ensure(pos && change.length <= WindowResources::bulkBytes, "托管缓冲更新越界");
+            checkCommand(pos && change.length <= WindowResources::bulkBytes, "托管缓冲更新越界");
             sendUpload(change.obj_id, static_cast<uint32_t>(change.location), window + pos,
                        static_cast<uint32_t>(change.length));
             uploads += change.length;
@@ -899,7 +916,7 @@ class WindowTransport {
                 }
             }
         } else {
-            ensure(opened &&
+            checkCommand(opened &&
                        (header.type == RGFX_CMD_BUFFER_OVER_HOST_MEMORY ||
                         header.type == RGFX_CMD_FENCE_CREATE || header.type == RGFX_CMD_TEXTURE_CREATE ||
                         (pooled && header.type == RGFX_CMD_DEPTH_STENCIL_CREATE &&

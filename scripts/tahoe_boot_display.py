@@ -452,7 +452,7 @@ def enable_transactions(g, s, node):
     raise TimeoutError("未收到启用显示事务的回执")
 
 
-def collect(g, s, folder):
+def collect(g, s, folder, *, failed=False):
     info = json.loads((folder / "armed.json").read_bytes())
     owned(s, BASE, stat.S_ISDIR)
     check_file(g, s, EXE, info["executable"])
@@ -504,6 +504,12 @@ def collect(g, s, folder):
         and ("preload" not in info or "JKIOGPU.bundle" not in s.listdir(PLUGINS)),
     }
     write(folder / "removed.json", summary)
+    if failed:
+        check(
+            summary["removed"] and not summary["clients"] and not summary["nodes"] and not summary["job"],
+            "启动试验失败且未完整回收",
+        )
+        return
     result = verify(folder)
     write(folder / "study.json", result)
     return result

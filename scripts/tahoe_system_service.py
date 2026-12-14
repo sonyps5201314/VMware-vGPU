@@ -92,14 +92,18 @@ def start_session(
         try:
             yield g, s, current, early
         finally:
+            failed = sys.exc_info()[0] is not None
             if prelogin:
                 try:
                     tahoe_prelogin.record_declines(g, folder)
-                except (OSError, RuntimeError, ValueError):
+                    if failed:
+                        ws = g.read("/usr/bin/pgrep", "-x", "WindowServer")
+                        tahoe_graphics_control.capture(g, early, ws)
+                except (OSError, RuntimeError, ValueError, EOFError, SSHException):
                     print("未能收集登录期资源请求，继续撤销服务", flush=True)
             try:
                 if not (early / "removed.json").exists():
-                    startup.collect(g, s, early)
+                    startup.collect(g, s, early, failed=failed)
             finally:
                 if (
                     defer == "control-metal"
