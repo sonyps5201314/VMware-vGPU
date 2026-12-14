@@ -173,7 +173,7 @@ def validate_access(report, entry, mode):
         and type(report.get("entry")) is int
         and report["entry"] == entry
         and isinstance(report.get("rows"), list)
-        and len(report["rows"]) <= 128,
+        and len(report["rows"]) <= 512,
         "目录请求记录版本或设备归属不符",
     )
     total, pipes, previous = 0, 0, 0

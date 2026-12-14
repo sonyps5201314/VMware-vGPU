@@ -6,13 +6,25 @@
 
 static void snapshot(io_connect_t handle) {
     JKAccessSnapshot info = {0};
-    size_t length = sizeof(info);
+    size_t length = JK_ACCESS_PAGE_BYTES;
     kern_return_t status = IOConnectCallStructMethod(handle, JK_CATALOG_SNAPSHOT, NULL, 0, &info, &length);
-    if (status || length != sizeof(info) || info.version != JK_ACCESS_VERSION ||
+    if (status || length != JK_ACCESS_PAGE_BYTES || info.version != JK_ACCESS_VERSION ||
         info.used > JK_ACCESS_LIMIT || info.reserved) {
         printf("{\"error\":%u,\"size\":%zu}\n", (unsigned)status, length);
         fflush(stdout);
         return;
+    }
+    for (uint32_t start = JK_ACCESS_PAGE; start < info.used; start += JK_ACCESS_PAGE) {
+        JKAccessSnapshot next = {0};
+        length = JK_ACCESS_PAGE_BYTES;
+        status = IOConnectCallStructMethod(handle, JK_CATALOG_SNAPSHOT + start / JK_ACCESS_PAGE,
+                                           NULL, 0, &next, &length);
+        if (status || length != JK_ACCESS_PAGE_BYTES || memcmp(&next, &info, JK_ACCESS_HEADER_BYTES)) {
+            printf("{\"error\":%u,\"size\":%zu,\"offset\":%u}\n", (unsigned)status, length, start);
+            fflush(stdout);
+            return;
+        }
+        memcpy(info.rows + start, next.rows, JK_ACCESS_PAGE * sizeof(JKAccessRecord));
     }
     printf("{\"version\":%u,\"entry\":%llu,\"mode\":%u,\"events\":%u,\"pending\":%u,"
            "\"pipe_attempts\":%u,\"dropped\":%u,\"rows\":[",

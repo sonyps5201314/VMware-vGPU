@@ -22,7 +22,9 @@ enum {
 enum {
     JK_CATALOG_SNAPSHOT = 0,
     JK_ACCESS_VERSION = 1,
-    JK_ACCESS_LIMIT = 128,
+    JK_ACCESS_PAGE = 128,
+    JK_ACCESS_PAGES = 4,
+    JK_ACCESS_LIMIT = JK_ACCESS_PAGE * JK_ACCESS_PAGES,
     JK_ACCESS_CLIENT = 1,
     JK_ACCESS_PROPERTY = 2,
     JK_ACCESS_PIPE = 3,
@@ -53,3 +55,6 @@ typedef struct {
     uint32_t used, reserved;
     JKAccessRecord rows[JK_ACCESS_LIMIT];
 } JKAccessSnapshot;
+
+#define JK_ACCESS_HEADER_BYTES __builtin_offsetof(JKAccessSnapshot, rows)
+#define JK_ACCESS_PAGE_BYTES (JK_ACCESS_HEADER_BYTES + JK_ACCESS_PAGE * sizeof(JKAccessRecord))

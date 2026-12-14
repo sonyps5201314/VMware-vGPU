@@ -15,6 +15,7 @@ class JKCatalogHistory final : public OSObject {
     OSDeclareDefaultStructors(JKCatalogHistory)
     IOLock *lock = nullptr;
     JKAccessSnapshot data{};
+    JKAccessSnapshot *frozen = nullptr;
     struct SurfaceId {
         UInt32 pid, id;
     } surfaces[128]{};
@@ -27,6 +28,9 @@ public:
             return false;
         data.version = JK_ACCESS_VERSION;
         data.mode = mode;
+        frozen = IONewZero(JKAccessSnapshot, 1);
+        if (!frozen)
+            return false;
         lock = IOLockAlloc();
         return lock != nullptr;
     }
@@ -36,6 +40,8 @@ public:
         IOLockUnlock(lock);
     }
     void free() override {
+        if (frozen)
+            IODelete(frozen, JKAccessSnapshot, 1);
         if (lock)
             IOLockFree(lock);
         OSObject::free();
@@ -117,10 +123,24 @@ public:
         IOLockUnlock(lock);
         return status;
     }
-    void snapshot(void *dest) {
+    IOReturn snapshot(UInt32 page, void *dest) {
+        static_assert(JK_ACCESS_PAGE_BYTES == 3112);
+        if (page >= JK_ACCESS_PAGES)
+            return kIOReturnBadArgument;
         IOLockLock(lock);
-        memcpy(dest, &data, sizeof(data));
+        // 读首页时一次性固定所有行。后续页只读取本次快照，期间图形进程仍可更新统计。
+        if (!page)
+            memcpy(frozen, &data, sizeof(data));
+        const auto start = page * JK_ACCESS_PAGE;
+        if (page && start >= frozen->used) {
+            IOLockUnlock(lock);
+            return kIOReturnNotReady;
+        }
+        memcpy(dest, frozen, JK_ACCESS_HEADER_BYTES);
+        memcpy(static_cast<UInt8 *>(dest) + JK_ACCESS_HEADER_BYTES, frozen->rows + start,
+               JK_ACCESS_PAGE * sizeof(JKAccessRecord));
         IOLockUnlock(lock);
+        return kIOReturnSuccess;
     }
 };
 
@@ -421,14 +441,13 @@ IOReturn JKPublicationClient::externalMethod(uint32_t selector, IOExternalMethod
                                              IOExternalMethodDispatch *, OSObject *, void *) {
     if (!history || isInactive())
         return kIOReturnNotReady;
-    if (selector != JK_CATALOG_SNAPSHOT)
+    if (selector >= JK_CATALOG_SNAPSHOT + JK_ACCESS_PAGES)
         return kIOReturnUnsupported;
     if (!args || args->asyncWakePort || args->scalarInputCount || args->scalarOutputCount ||
         args->structureInputSize || args->structureInputDescriptor || args->structureOutputDescriptor ||
-        !args->structureOutput || args->structureOutputSize != sizeof(JKAccessSnapshot))
+        !args->structureOutput || args->structureOutputSize != JK_ACCESS_PAGE_BYTES)
         return kIOReturnBadArgument;
-    history->snapshot(args->structureOutput);
-    return kIOReturnSuccess;
+    return history->snapshot(selector - JK_CATALOG_SNAPSHOT, args->structureOutput);
 }
 
 bool JKVgpuPublished::configure(UInt32 type, JKCatalogHistory *log, IOService *endpoint) {
