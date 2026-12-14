@@ -381,10 +381,14 @@ if __name__ == "__main__":
         action="store_true",
         help="在重启前临时安装已通过验收的 GPU 插件，需要 --primary 和 --build",
     )
-    parser.add_argument(
+    publication_options = parser.add_mutually_exclusive_group()
+    publication_options.add_argument(
         "--defer-metal",
         choices=tuple(DEFERRED),
         help="待 Windows 后端就绪后再注册 Metal 插件，需要 --primary --surface-client",
+    )
+    publication_options.add_argument(
+        "--immediate-metal", action="store_true", help="保留在启动时一并发布插件属性的旧模式"
     )
     parser.add_argument(
         "--verify-hotplug",
@@ -392,6 +396,12 @@ if __name__ == "__main__":
         help="在后端上线前启动普通客户端，通过设备加入通知提交复制",
     )
     args = parser.parse_args()
+    if (
+        args.primary
+        and args.surface_client
+        and not (args.preinstall or args.immediate_metal or args.defer_metal)
+    ):
+        args.defer_metal = "rematch-metal"
     check(
         not args.defer_metal or (args.primary and args.surface_client and not args.preinstall),
         "延后发布需要 --primary --surface-client 且不能同时预装插件",

@@ -326,10 +326,11 @@ def check_session(folder, log, entry, token, count, draws, upload, readback, *, 
     service = counters(log, "METAL_SERVICE")
 
     def one(path, prefix, match):
+        source = folder / path
+        if not source.exists():
+            source = source.with_suffix(".txt")
         rows = [
-            line
-            for line in (folder / path).read_bytes().splitlines()
-            if line.startswith(prefix + match)
+            line for line in source.read_bytes().splitlines() if line.startswith(prefix + match)
         ]
         check(len(rows) == 1, "找不到唯一的服务或宿主回执")
         return fields(rows[0][len(prefix) :], match.rstrip())

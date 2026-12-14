@@ -114,9 +114,12 @@ def receipt(folder, state):
         and counters(log, "SYSTEM_COPY") == {"commands": 3, "bytes": 49152},
         "观察进程没有收到设备加入通知并完成 GPU 提交",
     )
+    provider = folder / "provider.log"
+    if not provider.exists():
+        provider = folder / "provider.txt"
     peers = [
         fields(line, b"SYSTEM_QUEUE")
-        for line in (folder / "provider.log").read_bytes().splitlines()
+        for line in provider.read_bytes().splitlines()
         if line.startswith(b"SYSTEM_QUEUE ")
     ]
     (peer,) = [r for r in peers if r["client"] == pid]
