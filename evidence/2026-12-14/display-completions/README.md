@@ -1,5 +1,7 @@
 # Tahoe 26.7.3 主屏显示事务与设备创建顺序
 
+最新安装版为 [1.15.2](late/passed.json)，配套 [Visual Studio 重建](final/vs-encoder.txt)、[100 轮验证](final/passed.json)、[134 项测试](final/python-all.txt)来自干净提交 `86ee00a`，本地目录 `artifacts/verify-20261214-170056-845`。复算了 16 个受检文件和三个客体复用文件的摘要。[最后状态](final/guest.json)及[诊断清单](final/diagnostics.json)属于回收重启后的新会话。实机早期失败另存，不以重启后清单替代。
+
 本机是 VMware Workstation、Intel x86_64 客体 25G342、VMwareGfx、一个 VMwareFramebuffer。只在专用测试机的 `--primary --surface-client --defer-metal control-metal` 模式实验。PCI 标识保持 15ad:0405，不更改平台信任和系统权限。正常启动不发布实验节点。
 
 ## 建立显示对象的条件
@@ -9,6 +11,8 @@
 空事务、全屏后级颜色表均走原有状态机。1.15.0 起可以在关联的管线登记事务完成通知。带通知标识的请求如果没有登记端点，仍拒绝。完成回执沿用固定上游版本的 RgfxPipeNotifications，264 和 280 字节的事务在本机对应 8 和 11 个返回字。颜色操作失败、事务编号重复、新图像和未知变化不会被报告为显示完成。回执时间是同步操作完成时间，不代表扫描输出或 VBL。未实现图像平面翻转和 VBL 通知。
 
 ## 两个失败阶段
+
+异步端点采用 IOKit 的有限排队发送接口。注册必须属于同一已绑定任务，重复注册返回忙，服务停止或释放时归还异步引用。具体见[目录驱动实现](../../../guest-macos/kernel/JKVgpuCatalog/Catalog.cpp)和 [Apple XNU 的 IOUserClient 源码](https://github.com/apple-oss-distributions/xnu/blob/main/iokit/Kernel/IOUserClient.cpp)。未得到系统实际带标识的完成请求时，不能仅凭布局检查宣称回调已在 WindowServer 上验收。
 
 | 版本 | 观测 | 如何恢复 |
 | --- | --- | --- |

@@ -2,6 +2,14 @@
 
 原交接的 15 个文件已核对并继承，大图层与 op9 已完成。不再恢复旧补丁。系统默认 Metal 设备和主显示器设备均已在实机上用于绘图。WindowServer 本身的 GPU 合成仍未通过。后文按阶段保留旧记录，旧 UUID、旧命令和旧结论只适用于当时的条件。
 
+## 17:03 显示事务时序及真实窗口服务断言
+
+- 当前已加载 JKVgpuCatalog 1.15.2，UUID `D8E90BCE-D292-389A-87A5-08CB9EA89C03`。[交接记录和原始目录索引](evidence/2026-12-14/display-completions/README.md)。宿主机和三个客体文件仍与 `system-service-20261214-141615-156235` 一致。复测在 README 的主屏命令上增加 `--defer-metal control-metal --verify-modes`，使用时长 85 秒。测试机在启动和停服后可能各重启一次。已安装的四个驱动均正常，启动调试保持启用。
+- 不再使用 1.15.0 和 1.15.1。前者在开机过程中成功创建 IOPresentment 类型 1024 对象，0x921 未实现，随后在 CoreDisplay 创建设备时出现八份相同断言。后者已接受 0x921，两次报告真实的 2059 × 1372，完成 30 次 0x711 查询，仍有同一断言。首次进程退出时自动撤回已验证。两次均发生在添加 Metal 插件属性之前。实测对应 Display.cpp 第 3228 行的 Metal 设备创建失败，不是之前没有调用栈的启动停滞。详见[用户态断言归属](evidence/2026-12-14/display-completions/device-failed/core-display.json)。
+- `a5c7d7a` 和 `a9d16f0` 将显示事务能力延后至实际 Metal 设备打开和主屏应用拷贝完成。在控制模式开启时只支持已处理的全屏颜色与空事务完成回执。图像平面、VBL 仍未实现。独立读取确认能力由关变开，不能据此断言系统进程使用了它。`1ed453f` 的[联合主屏](evidence/2026-12-14/display-completions/primary/stopped.json)记录 9,575 次访问，无丢失。WindowServer 进程 203 只在初始状态读取一次，模式切换前后未重查，未持有类型 5 连接和 GPU 队列。上游注册属性和单纯切换分辨率均不足以使它重建显示对象。应围绕能让系统合法加载且可在启动期提供真实 Metal 设备的架构继续，不要反复切换能力、伪造设备标识、绕过平台验证或把普通应用的 GPU 提交计入窗口服务。
+- 第一次晚启用试验存在相邻帧混合的 04 样本。下一轮 06 累计四张颜色图层，先后释放和退出对象数符合实际，旧判据把累计数当成常驻数而失败。按逐资源生命周期修正后，对同一批记录离线重算了全部窗口和控制摘要，未降低画面要求。两次初始命令均非零退出，不作为无问题的在线成功。详见[原始反例](evidence/2026-12-14/display-completions/split-frame/04-instancing/split.json)和[重算结果](evidence/2026-12-14/display-completions/primary/06-lighting/verification.json)。
+- `86ee00a` 的[干净重建和 100 轮检查](evidence/2026-12-14/display-completions/final/passed.json)及 [134 项 Python 测试](evidence/2026-12-14/display-completions/final/python-all.txt)通过。启动期间出现一次明确的 GDB 超时和另一次监测超时。自动采样现按新串口阶段、不同 SATA 端口和停滞时长决定是否附加，超时保留证据。此调度调整通过了离线时序测试，尚未等到真实卡死验证。[最终客体](evidence/2026-12-14/display-completions/final/guest.json)启动 0CC5DDBC-F2D6-4F9C-8B51-D249F126F8B7，VMX PID 39412。桌面已登录并解锁，临时图形设备、插件和任务均已撤销，另行两轮本机调试采样均已成功脱离。
+
 ## 15:45 启动调试通道及主屏图形控制服务
 
 - **新会话先看[启动调试](scripts/tahoe_debug.md)。** Windows 的 VMware GDB 接口已限制为 `127.0.0.1:48864` 和 `[::1]:48864`。宿主机串口日志在 `F:\Virtual Machines\VMware-vGPU-Tahoe26\jk-tahoe-console.log`。配置和内核索引在 Git 忽略的 `artifacts/tahoe-debug`，原配置已备份。保持通道启用是为了下次偶发故障能在客体网络恢复前采集。只使用本机调试端口，不要开放远程访问。

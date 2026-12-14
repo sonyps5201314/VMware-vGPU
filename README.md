@@ -28,6 +28,10 @@ $python = ".\artifacts\ssh-env\Scripts\python.exe"
 
 ### 主屏关联的实机结果
 
+当前目录驱动 **1.15.2** 在 `control-metal` 模式先关联主屏，等普通应用从同一系统 Metal 设备完成实际 GPU 拷贝后，再由持有发布连接的进程启用事务能力。加上 `--verify-modes` 会切换并恢复这台测试机的主屏分辨率。实机复现可采用下方带 `--primary --surface-client` 的系统服务命令，附加 `--defer-metal control-metal --verify-modes`。该模式在停服后可能再重启一次，回收系统保留的 AGDC 节点。
+
+见[各版本的实机对照](evidence/2026-12-14/display-completions/README.md)。两个早期版本在 Metal 设备就绪前创建了事务型显示对象，引发 WindowServer 的设备创建断言，**不要部署 1.15.0 或 1.15.1**。最新测试已核对[能力切换顺序](evidence/2026-12-14/display-completions/primary/control.json)和[实际主屏模式](evidence/2026-12-14/display-completions/primary/modes.json)。六个原版应用合计绘制 766 帧，像素和资源核验通过。现有 WindowServer 没有在能力开启后重新查询，系统仍拒载该进程所需的用户态插件，桌面使用软件合成。
+
 1.14.1 新增实验选项 `--defer-metal control-metal`，仅搭配 `--primary --surface-client` 使用。它会重启专用测试机，若系统在停服后仍持有图形控制服务，还会再正常重启一次并检查归属与回收。实测 [GPUWrangler 同组配对](evidence/2026-12-14/boot-trace/primary/control.json)，WindowServer 已能读取显示表，仍未向项目 GPU 提交桌面合成。[普通应用验收](evidence/2026-12-14/boot-trace/primary/stopped.json)在同一主屏设备上完成六个原版示例的 742 帧绘制。
 
 1.13.2 实测中，[五次恒等颜色事务](evidence/2026-12-14/color-linear/results.json)均成功直通，[主屏颜色表](evidence/2026-12-14/color-linear/screen-gamma.json)三通道最大误差为零。五次均未写硬件颜色表，未提交新画面。提前订阅的应用在同一主屏取得设备并提交了三次 GPU 工作。[WindowServer](evidence/2026-12-14/color-linear/boot/composition.json) 仍使用软件合成，[系统日志](evidence/2026-12-14/color-linear/boot/display-service.txt)记录了该进程拒绝加载非平台插件，尚无属于它的 GPU 渲染队列。
