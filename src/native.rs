@@ -3,6 +3,7 @@ use crate::wire::*;
 mod guest;
 pub use guest::SURFACE_BYTES;
 pub const READ_CHUNK: usize = 512 * 1024;
+mod output;
 mod render;
 use libloading::Library;
 use std::{
@@ -79,6 +80,10 @@ impl Drop for Native {
 
 impl Native {
     pub fn open(width: u16, height: u16) -> Result<Self> {
+        Self::open_with_features(width, height, RGFX_FEATURE_CB_SUBMITTED)
+    }
+
+    fn open_with_features(width: u16, height: u16, features: u32) -> Result<Self> {
         if width == 0 || height == 0 || u64::from(width) * u64::from(height) * 4 > RGFX_SCANOUT_SPAN
         {
             return Err("不支持的显示尺寸".into());
@@ -140,14 +145,10 @@ impl Native {
             if read(device, RGFX_REG_MAGIC.into()) != RGFX_MAGIC {
                 return Err("Reims 标识不符".into());
             }
-            if read(device, RGFX_REG_FEATURES_LO.into()) & RGFX_FEATURE_CB_SUBMITTED == 0 {
-                return Err("Reims 设备不支持提交事件".into());
+            if read(device, RGFX_REG_FEATURES_LO.into()) & features != features {
+                return Err("Reims 设备缺少请求的功能".into());
             }
-            write(
-                device,
-                RGFX_REG_DRIVER_FEATURES_LO.into(),
-                RGFX_FEATURE_CB_SUBMITTED,
-            );
+            write(device, RGFX_REG_DRIVER_FEATURES_LO.into(), features);
             write(device, RGFX_REG_STATUS.into(), RGFX_STATUS_DRIVER_READY);
         }
         let reply = dev.call(RGFX_CMD_GET_DISPLAYS, &[])?;
@@ -477,7 +478,11 @@ impl Native {
     }
 
     pub fn present(&mut self) -> Result<Vec<u8>> {
-        let bytes = (self.width * self.height * 4) as usize;
+        self.set_scanout()?;
+        self.read_scanout()
+    }
+
+    fn set_scanout(&mut self) -> Result<()> {
         let offset = RGFX_ALLOCATIONS_OFFSET;
         let cmd = RgfxSetScanout {
             display: 0,
@@ -495,6 +500,11 @@ impl Native {
         if done.header.r#type != RGFX_EVT_COMPLETE || done.status != RGFX_STATUS_OK {
             return Err(format!("SET_SCANOUT 失败 {done:?}").into());
         }
+        Ok(())
+    }
+
+    fn read_scanout(&mut self) -> Result<Vec<u8>> {
+        let bytes = (self.width * self.height * 4) as usize;
         let mut out = vec![0; bytes];
         let (mut w, mut h) = (0, 0);
         let status = unsafe {
