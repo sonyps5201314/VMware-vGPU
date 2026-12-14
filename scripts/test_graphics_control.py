@@ -2,14 +2,28 @@
 
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from tahoe_catalog import DEFERRED, validate_access
 from tahoe_graphics_control import parse_tree, registrations
+from tahoe_system_metal import remove_files
 
 BASE = Path(__file__).resolve().parents[1] / "evidence/2026-12-14"
 
 
 class Control(unittest.TestCase):
+    def test_plugin_cleanup_is_scoped_to_withdrawn_node(self):
+        for mode, withdrawn, expected in [
+            ("control-metal", True, 123),
+            ("control-metal", False, None),
+            ("rematch-metal", True, None),
+        ]:
+            state = {"defer": mode, "withdrawn": withdrawn, "node": {"IORegistryEntryID": 123}}
+            with patch("tahoe_system_metal.wait_node", side_effect=ValueError("stop")) as wait:
+                with self.assertRaisesRegex(ValueError, "stop"):
+                    remove_files(None, None, [], {}, state)
+                wait.assert_called_once_with(None, None, retiring=expected)
+
     def test_previous_registration(self):
         text = (BASE / "depth/primary/boot/display-service.txt").read_text("utf8")
         pci = 0x100000242

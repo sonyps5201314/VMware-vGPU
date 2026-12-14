@@ -364,7 +364,11 @@ PLUGIN_DIRS = ("", "/Contents", "/Contents/MacOS", "/Contents/_CodeSignature")
 
 
 def remove_files(g, s, dirs, files, state):
-    wait_node(g, None)
+    # 控制服务不持有用户态插件。只允许本次发布的 AGDC 留到停服后的回收重启。
+    retiring = None
+    if state.get("defer") == "control-metal" and state.get("withdrawn"):
+        retiring = state["node"]["IORegistryEntryID"]
+    wait_node(g, None, retiring=retiring)
     for path, h in files.items():
         info = s.lstat(path)
         check(
