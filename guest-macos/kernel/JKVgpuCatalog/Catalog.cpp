@@ -496,8 +496,12 @@ void JKPublicationClient::stop(IOService *provider) {
         staged = false;
         IOLockUnlock(activation);
     }
-    if (control && !control->isInactive())
-        control->terminate(0);
+    if (control && !control->isInactive()) {
+        // 发布连接已经关闭，控制节点立即停止接收请求。持有者关闭后再由 IOKit 完成释放。
+        const bool accepted = control->terminate(kIOServiceRequired);
+        IOLog("JKVgpuDeviceControl retire accepted=%u inactive=%u\n",
+              unsigned(accepted), unsigned(control->isInactive()));
+    }
     OSSafeReleaseNULL(control);
     unlinkDisplay();
     if (device && !device->isInactive())

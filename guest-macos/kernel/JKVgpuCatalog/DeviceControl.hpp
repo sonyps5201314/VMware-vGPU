@@ -65,7 +65,7 @@ class JKVgpuDeviceControl final : public AppleGraphicsDeviceControl {
                 return setProperty("JKInitFlags", flags, 32) ? kIOReturnSuccess : kIOReturnNoMemory;
             }
         }
-        if (key == 0x980 && !in) {
+        if (key == 0x980 && out == sizeof(RgfxAgdcDisplays)) {
             // 仅向 AGDC 库传递由本服务持有的对象，用户态的注册表编号由库转换。
             const uint64_t fb = reinterpret_cast<uintptr_t>(display);
             const auto table = rgfxAgdcDisplays(1, reinterpret_cast<uintptr_t>(pci), &fb);
@@ -137,10 +137,17 @@ public:
                                       size_t *size, IOExternalMethodArguments *) override {
         const auto out = output && size ? *size : 0;
         const auto status = answer(key, input, input ? in : 0, output, out);
-        if (history)
+        if (history) {
             history->record(static_cast<UInt32>(proc_selfpid()),
                             out ? JK_ACCESS_CONTROL_READ : JK_ACCESS_CONTROL_WRITE,
                             key, static_cast<UInt32>(status));
+            if (key == 0x980 || key == 0x711 || status == kIOReturnUnsupported) {
+                const UInt32 inputSize = !input ? 0 : in < 0xffff ? static_cast<UInt32>(in) : 0xffff;
+                const UInt32 outputSize = out < 0xffff ? static_cast<UInt32>(out) : 0xffff;
+                history->record(static_cast<UInt32>(proc_selfpid()), JK_ACCESS_CONTROL_SIZE,
+                                key, (inputSize << 16) | outputSize);
+            }
+        }
         return status;
     }
 
