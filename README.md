@@ -12,6 +12,8 @@
 
 ## 运行系统 Metal 前台服务
 
+1.7.0 可用 `--primary --surface-client` 同时启用显示管线和类型 0 的显示表面。仅支持调用者自己提供的像素内存。[普通进程](evidence/2026-12-14/ioaccel-surface/caller/verified.json)验证了读写锁、行距和释放复用。[真实 WindowServer 的 12 个表面](evidence/2026-12-14/ioaccel-surface/boot/study.json)已能打开，尚未支持没有自带缓冲区的区域设置。[应用提交 8,947 次](evidence/2026-12-14/ioaccel-surface/sessions.json)和[原版示例 90 帧](evidence/2026-12-14/ioaccel-surface/verification.json)均正常。
+
 目录驱动从 1.5.0 起在 `--primary` 基础上接受 `--display-pipe`。真实 [WindowServer 两次绑定成功](evidence/2026-12-14/display-association/boot/study.json)。[普通进程校准](evidence/2026-12-14/display-association/unprivileged.json)验证显示绑定的权限限制。该选项未实现桌面合成。对照记录还包括[主屏服务状态](evidence/2026-12-14/display-association/stopped.json)、[四路 8,400 次提交](evidence/2026-12-14/display-association/sessions.json)及[原版应用的 105 帧](evidence/2026-12-14/display-association/verification.json)。
 
 1.6.0 开始复用 Reims 的事务队列和通知布局，支持创建事务、核对编号及对无任何变化的空事务查询完成状态。[独立启动实测](evidence/2026-12-14/display-transactions/analysis.json)中 WindowServer 开始五笔事务。选择器 7 传入的颜色请求未支持，随后的 280 字节提交除编号外均为零，五笔都未提交新显示表面，也没有完成回执。类型 0 显示表面仍未打开，窗口服务没有绘图队列。可用 `scripts/verify_display_transactions.py evidence/2026-12-14/display-transactions` 核对原始记录。

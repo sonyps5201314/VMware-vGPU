@@ -1,0 +1,29 @@
+{
+  "ws": 203,
+  "entry": 4294968516,
+  "connections": 3,
+  "associated": 3,
+  "begin": 5,
+  "submitted": 5,
+  "empty_completed": 0,
+  "rejected": 5,
+  "surface_attempts": 12,
+  "surface_opens": 12,
+  "metal_opens": 0,
+  "render_queues": [],
+  "payloads": [
+    {
+      "size": 280,
+      "count": 5,
+      "fields": [
+        "gamma"
+      ]
+    }
+  ],
+  "dirty": [
+    {
+      "mask": "0x0",
+      "count": 5
+    }
+  ]
+}

@@ -2,6 +2,11 @@
 
 原交接的 15 个文件已核对并继承，大图层与 op9 已完成。不再恢复旧补丁。系统默认 Metal 设备和主显示器设备均已在实机上用于绘图。WindowServer 本身的 GPU 合成仍未通过。后文按阶段保留旧记录，旧 UUID、旧命令和旧结论只适用于当时的条件。
 
+## 08:56 的显示表面结果
+
+- `017d653` 的 JKVgpuCatalog 1.7.0 保留旧模式，`8c373e6` 新增独立开关 `--primary --surface-client`，包含管线绑定和调用进程自带内存的类型 0 表面。更新后的首次热重启发生[启动停滞](evidence/2026-12-14/ioaccel-surface/driver/stall.json)。当时类型 0 未启用，VMware 工具无心跳，控制台苹果标志约一半。软关机失败，专用机断电后创建第 16 个冷快照。第 15 个是安装前的正常关机快照。同一磁盘和引导配置冷启动恢复，[加载核验](evidence/2026-12-14/ioaccel-surface/driver/resume.json)通过，没有找到 panic 文件。原始 VMX 日志和控制台画面在本地 `artifacts/surface-open-cold/`，无证据证明这次停滞由哪个组件引起。
+- [独立校准](evidence/2026-12-14/ioaccel-surface/caller/verified.json)通过，明确只覆盖调用者自身缓冲。后续热重启成功，[真实 WindowServer](evidence/2026-12-14/ioaccel-surface/boot/study.json)打开 12 个表面，12 次设置标识，16 次有缓冲区的区域登记成功。6 次撤销缓冲和 1,610 次无缓冲区的区域更新返回不支持。仍无 GPU 队列。[前台运行](evidence/2026-12-14/ioaccel-surface/stopped.json)与[四个上游进程](evidence/2026-12-14/ioaccel-surface/sessions.json)、[原版应用](evidence/2026-12-14/ioaccel-surface/verification.json)通过。启动会话 FCFA92C4-213C-45CF-A0D7-E48D5CD05F06，VMX PID 49868，构建目录 `system-service-20261214-084241-182726`。
+
 ## 05:21 的显示事务结果
 
 - `7b5a899` 通过客体 CUA 授权更新为 1.6.0，UUID 17931261-D8E3-3A8D-8290-047957E70712。[第十四个冷快照](evidence/2026-12-14/display-transactions/driver/snapshots.txt)保存 1.5.0。控制器在客体编译两个 Reims 原版头文件及 [264、280 字节事务检查](evidence/2026-12-14/display-transactions/driver/pipe-check.txt)，536 处非零字段均未误判为空操作。

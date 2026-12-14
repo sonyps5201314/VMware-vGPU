@@ -1,0 +1,18 @@
+{
+  "vmx_pid": 37868,
+  "shutdown": "hard",
+  "failed_soft_stop": "The VMware Tools are not running in the virtual machine",
+  "events": [
+    "2026-12-13T21:27:21.089Z -INFO vmware-vmx.exe 37868 [ws@4413 threadName=\"vcpu-0\"] Guest: About to do EFI boot: OpenCore",
+    "2026-12-13T21:27:30.397Z -INFO vmware-vmx.exe 37868 [ws@4413 threadName=\"vcpu-0\"] Guest: Firmware has transitioned to runtime.",
+    "2026-12-13T21:27:50.905Z -INFO vmware-vmx.exe 37868 [ws@4413 threadName=\"vcpu-0\"] Tools: Tools heartbeat timeout.",
+    "2026-12-14T00:38:54.409Z -INFO vmware-vmx.exe 37868 [ws@4413 threadName=\"vmx\"] Vix: [guestCommands.c:1959]: Error VIX_E_TOOLS_NOT_RUNNING in VMAutomationTranslateGuestRpcError(): VMware Tools are not running in the guest",
+    "2026-12-14T00:39:58.098Z -INFO vmware-vmx.exe 37868 [ws@4413 threadName=\"vmx\"] Vix: [vmxCommands.c:552]: VMAutomation_InitiatePowerOff. Trying hard powerOff",
+    "2026-12-14T00:39:59.046Z -INFO vmware-vmx.exe 37868 [ws@4413 threadName=\"vmx\"] VMX exit (0)."
+  ],
+  "snapshots": 16,
+  "hashes": {
+    "stopped.log": "ace1d4f4237129403e9a5245360cf7cb8b83128a412da8ff573ac2d4b87f35d4",
+    "boot-window.png": "614df14da0c9e8409b9314e23596ce2b750e6dcb27590e1c1d6f009f94659533"
+  }
+}

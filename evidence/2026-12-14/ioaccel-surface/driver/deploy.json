@@ -1,0 +1,156 @@
+{
+  "revision": "017d65302214abee78860e6c913cfd0282ddc040",
+  "action": "deploy",
+  "clean_checkout": true,
+  "observations": [
+    {
+      "state": "different_file",
+      "boot": "92B52613-365D-4F37-A495-17354D4153FF",
+      "disk": "17931261-D8E3-3A8D-8290-047957E70712",
+      "package": {
+        "version": "1.6.0",
+        "uuid": "17931261-D8E3-3A8D-8290-047957E70712",
+        "sha256": {
+          "Contents/Info.plist": "f0676aacc7c74e5c68296711a12cb273c4b14bda5649a709d6f4fc0e10ea3942",
+          "Contents/MacOS/JKVgpuCatalog": "54298a4827a6cc56bb1031d310a1e048ca5aaace17af1576f0ce9161488ead6e"
+        }
+      },
+      "aux": "17931261-D8E3-3A8D-8290-047957E70712",
+      "loaded": "17931261-D8E3-3A8D-8290-047957E70712"
+    },
+    {
+      "state": "different_file",
+      "boot": "92B52613-365D-4F37-A495-17354D4153FF",
+      "disk": "17931261-D8E3-3A8D-8290-047957E70712",
+      "package": {
+        "version": "1.6.0",
+        "uuid": "17931261-D8E3-3A8D-8290-047957E70712",
+        "sha256": {
+          "Contents/Info.plist": "f0676aacc7c74e5c68296711a12cb273c4b14bda5649a709d6f4fc0e10ea3942",
+          "Contents/MacOS/JKVgpuCatalog": "54298a4827a6cc56bb1031d310a1e048ca5aaace17af1576f0ce9161488ead6e"
+        }
+      },
+      "aux": "17931261-D8E3-3A8D-8290-047957E70712",
+      "loaded": null
+    },
+    {
+      "state": "not_in_collection",
+      "boot": "92B52613-365D-4F37-A495-17354D4153FF",
+      "disk": "C7B414E3-01E8-3DDF-9B70-207DF1DC3B0B",
+      "package": {
+        "version": "1.7.0",
+        "uuid": "C7B414E3-01E8-3DDF-9B70-207DF1DC3B0B",
+        "sha256": {
+          "Contents/Info.plist": "f201a9a4a4e1b14be4d49eb604f1557cd77fd1e4861dd7ef844cbddadde35ade",
+          "Contents/MacOS/JKVgpuCatalog": "ae38ae4c5de73f6c2a168f9b29e6a058654f3d9c79f17c62fdb04da16edccf2d"
+        }
+      },
+      "aux": "17931261-D8E3-3A8D-8290-047957E70712",
+      "loaded": null
+    },
+    {
+      "state": "awaiting_approval",
+      "boot": "92B52613-365D-4F37-A495-17354D4153FF",
+      "disk": "C7B414E3-01E8-3DDF-9B70-207DF1DC3B0B",
+      "package": {
+        "version": "1.7.0",
+        "uuid": "C7B414E3-01E8-3DDF-9B70-207DF1DC3B0B",
+        "sha256": {
+          "Contents/Info.plist": "f201a9a4a4e1b14be4d49eb604f1557cd77fd1e4861dd7ef844cbddadde35ade",
+          "Contents/MacOS/JKVgpuCatalog": "ae38ae4c5de73f6c2a168f9b29e6a058654f3d9c79f17c62fdb04da16edccf2d"
+        }
+      },
+      "aux": "17931261-D8E3-3A8D-8290-047957E70712",
+      "loaded": null
+    }
+  ],
+  "bundle": "local.jk.JKVgpuCatalog",
+  "target": {
+    "version": "1.7.0",
+    "uuid": "C7B414E3-01E8-3DDF-9B70-207DF1DC3B0B",
+    "sha256": {
+      "Contents/Info.plist": "f201a9a4a4e1b14be4d49eb604f1557cd77fd1e4861dd7ef844cbddadde35ade",
+      "Contents/MacOS/JKVgpuCatalog": "ae38ae4c5de73f6c2a168f9b29e6a058654f3d9c79f17c62fdb04da16edccf2d"
+    }
+  },
+  "sources": {
+    "Makefile": "55c0e9bdfa15b79c5cf80e623201bb13f7d7243cef500fc10fcaa5cb8a671b79",
+    "Catalog.cpp": "d25ba5bb3a9f968a15e5a696adf599ff14fd32d4e28af7b038c623305aa7d392",
+    "Catalog.h": "6046f814a9bec05f4e0f84d838a48421b4f623665d5eedd90e5a1771e5b6d9ad",
+    "Module.c": "6db6a2297ca40e3149f1d918dde8f1a3561e2dec382d0bb46854294ee3372146",
+    "Info.plist": "f201a9a4a4e1b14be4d49eb604f1557cd77fd1e4861dd7ef844cbddadde35ade",
+    "Pipe.hpp": "ec0c24076791acc5b9aff890f88e8bc8c332d6d09ecfc6bb13317c8ae805eb59",
+    "PipeCheck.cpp": "46a432f07252f314466c4a04a5eb4d4763e6d4d9a8b9003e93cadcb6e91c1204",
+    "Surface.hpp": "c3d48ad960f0730f763ef6b5e442bf6a3b5682c15317e4e06228e8300da6f037",
+    "RgfxPipeNotifications.hpp": "930e5983cc77cc5f43c658214999bda889df0bffbdd18b9ba47cde5ba52078ea",
+    "RgfxPipeTransactions.hpp": "45faaa17607babf7603244427cc1cfb50f3457b55b567598c9b657ea866742cc",
+    "MetalNode.h": "806425c1b7fe419fff7942895591b6de6d0a2e51a6ac56142f71b8f810507fac",
+    "Window.h": "7864f29161a63e1d0d6e77b265db22c5624e808695acc6e639735a7f7f630d45"
+  },
+  "guest": {
+    "ProductName": "macOS",
+    "ProductVersion": "26.7.3",
+    "BuildVersion": "25G342",
+    "arch": "x86_64"
+  },
+  "provider": {
+    "boot": "92B52613-365D-4F37-A495-17354D4153FF",
+    "disk": "30935E6C-1B61-324B-ACD0-93D9FE4E4BD1",
+    "package": {
+      "version": "1.0.0",
+      "uuid": "30935E6C-1B61-324B-ACD0-93D9FE4E4BD1",
+      "sha256": {
+        "Contents/Info.plist": "c2992725c7d42b93eb1d1ddc143bd17ea9054f2d42391d5b200513bed4cf9629",
+        "Contents/MacOS/JKVgpuBridge": "89cd790eeaf489a0945a87a6595e63e1aad9e363b1438a7ae23c8722a6f80916"
+      }
+    },
+    "aux": "30935E6C-1B61-324B-ACD0-93D9FE4E4BD1",
+    "loaded": "30935E6C-1B61-324B-ACD0-93D9FE4E4BD1"
+  },
+  "metal_backend": {
+    "boot": "92B52613-365D-4F37-A495-17354D4153FF",
+    "disk": "6757E0E7-D9B7-3C6C-AD97-D169B3B30F9E",
+    "package": {
+      "version": "1.0.0",
+      "uuid": "6757E0E7-D9B7-3C6C-AD97-D169B3B30F9E",
+      "sha256": {
+        "Contents/Info.plist": "bd04ce8513cef0015fda5c8b6465910852fec2567309492d1c70ae378d452cb4",
+        "Contents/MacOS/JKVgpuMetal": "0d6521920818f0fe434cc476b628e2a2eac05a826b0f0e54dbcc42b1f3fff866"
+      }
+    },
+    "aux": "6757E0E7-D9B7-3C6C-AD97-D169B3B30F9E",
+    "loaded": "6757E0E7-D9B7-3C6C-AD97-D169B3B30F9E"
+  },
+  "backend_registry": {
+    "class": "JKVgpuMetal",
+    "entry": 4294968499,
+    "parent": 4294968482,
+    "abi": 1,
+    "window": 393216
+  },
+  "build": {
+    "version": "1.7.0",
+    "uuid": "C7B414E3-01E8-3DDF-9B70-207DF1DC3B0B",
+    "sha256": {
+      "Contents/Info.plist": "f201a9a4a4e1b14be4d49eb604f1557cd77fd1e4861dd7ef844cbddadde35ade",
+      "Contents/MacOS/JKVgpuCatalog": "ae38ae4c5de73f6c2a168f9b29e6a058654f3d9c79f17c62fdb04da16edccf2d"
+    }
+  },
+  "unload": {
+    "code": 0,
+    "detail": ""
+  },
+  "request": {
+    "boot": "92B52613-365D-4F37-A495-17354D4153FF",
+    "target": "C7B414E3-01E8-3DDF-9B70-207DF1DC3B0B",
+    "state": "awaiting_approval",
+    "code": 27,
+    "detail": "Extension with identifiers local.jk.JKVgpuCatalog not approved to load. Please approve using System Settings.\n"
+  },
+  "connectivity": {
+    "state": "guest_unreachable",
+    "reason": "TimeoutError",
+    "failed_checks": 7,
+    "last_check": "2026-12-14T05:30:26.891394+08:00"
+  }
+}
