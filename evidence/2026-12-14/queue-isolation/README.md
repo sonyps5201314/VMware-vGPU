@@ -13,6 +13,8 @@ Windows 的 RGFXM3 服务为不同会话各自持有 Reims 设备。仅在完成
 
 ## 真实图元与启动对照
 
+完成全量重建后，使用 `system-service-20261214-125025-746284` 的客体构建做了[在线条带绘制复核](rebuilt/verified.json)，实机目录为 `artifacts/surface-mix-20261214-130542-035245`。窗口合成与图层生产仍各提交五次绘制。与下方两轮旧构建逐帧比对，五幅 RGB 和 BGRA 摘要均相同。[结束时状态](rebuilt/after.json)与重建后独立复查相同。这项复测使用默认设备，不包含重新开机后的主屏关联。
+
 - 生产者和合成应用都以 `MTLPrimitiveTypeTriangleStrip` 从第二个顶点提交四个顶点，覆盖整个 511×317 目标。首个顶点特意置于中心，不应参与绘制。Windows 核对并传递原始图元类型和起点。每个进程五次绘图，分别有两条队列。与此前的单三角形版本对照，五幅图像各自的 RGB 摘要相同。[在线设备](online/verified.json)位于 `artifacts/surface-mix-20261214-123602-478287`，[主屏](primary/verified.json)位于 `artifacts/surface-mix-20261214-124357-587779`。这两次绘制复用的是 `system-service-20261214-123445-338953`。
 - 第一次重启遇到[慢启动和保活提前激活](early-activation/README.md)。修正后在同一启动节点上先检查保活不会发布插件，再等待后端就绪，最后明确激活。控制任务与原 kext 独立，不涉及更新 kext。
 

@@ -12,6 +12,8 @@
 - [WindowServer](evidence/2026-12-14/queue-isolation/desktop/summary.json)仍没有类型 5 连接或 GPU 渲染队列。[系统启动日志](evidence/2026-12-14/queue-isolation/desktop/boot/composition.json)是软件合成，[加载记录](evidence/2026-12-14/queue-isolation/desktop/boot/display-service.txt)仍见平台库验证拒载。上游 Reims 开发环境有额外的系统信任前提，本项目没有采用其改变平台信任判定的做法。系统级目标仍未完成。继续关注能由平台正式加载的驱动路径以及普通应用的图元、编码器与设备恢复兼容性。
 - `98dc5e5` 的[最终构建](evidence/2026-12-14/queue-isolation/final/build.json)使用 devenv.com 及 `verify.ps1 -Loops 100 -CheckRunningTahoe -CheckDisplay`，包含[五项隔离回归](evidence/2026-12-14/queue-isolation/final/isolation.txt)。另运行 [Python 全部 91 项](evidence/2026-12-14/queue-isolation/final/python.txt)。[独立复查](evidence/2026-12-14/queue-isolation/final/guest.json)确认启动会话 B8E10393-E1E6-40BC-A263-6B3DC9570FFD、VMX PID 7612、WindowServer PID 203、四个驱动、解锁桌面及完整清理。[诊断清单](evidence/2026-12-14/queue-isolation/final/diagnostics.json)没有新增崩溃。时间和编号都是本轮观测值，再次操作前需重新读取。
 
+- 完成重建后另用 `5b17926` 的客体服务构建进行[在线条带复测](evidence/2026-12-14/queue-isolation/rebuilt/verified.json)，本机目录 `artifacts/surface-mix-20261214-130542-035245`。五幅 VIX 的 RGB 和回读 BGRA 摘要与此前条带版本逐帧一致。该次只走在线默认设备。[测试机结束状态](evidence/2026-12-14/queue-isolation/rebuilt/after.json)仍与上面的独立复查相同。
+
 ## 12:19 同一设备双队列、主屏合成应用与动态显示
 
 - `f67febc` 把两条队列接入同一系统设备。客体通过 JKDUAL 查询服务支持，复用 Reims 的命令对象、线程安全提交环、完成分发器和资源空间，Windows 为第二个队列编号分配单独的提交与完成环，各有八个栅栏。仍只在同一进程的传输通道内串行执行。应用线程并发发出请求和实际 GPU 同时执行是不同的判据。兼容性边界包括每个设备会话最多创建两条队列、普通缓冲容量及编码器支持范围。没有改第三方仓库。
