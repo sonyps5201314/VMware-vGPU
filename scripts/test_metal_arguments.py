@@ -6,7 +6,9 @@ import unittest
 from pathlib import Path
 
 from PIL import Image
+from prepare_tahoe import digest
 from tahoe_device_queues import verify as verify_dual
+from tahoe_drawable import comparison
 from tahoe_isolation import verify as verify_isolation
 from tahoe_metal import counters
 from verify_deferred_metal import verify as hotplug
@@ -25,6 +27,36 @@ def read(path):
 
 
 class MetalArguments(unittest.TestCase):
+    def test_rechecked_limits_and_large_layers(self):
+        root = BASE / "recheck"
+        service = read(root / "stopped.json")
+        primary = read(PRIMARY / "stopped.json")
+        self.assertTrue(service["clean_checkout"])
+        self.assertEqual(service["binaries"], primary["binaries"])
+        self.assertEqual(service["queue_execution"], verify_dual(root, service))
+        self.assertEqual(service["isolation_results"], verify_isolation(root, service))
+        root = BASE / "drawable"
+        report = read(root / "passed.json")
+        self.assertTrue(report["clean_checkout"])
+        self.assertEqual(report["host_sha256"], primary["host_binary_sha256"])
+        display = report["display"]
+        for kind in ("provider", "host"):
+            self.assertEqual(display[kind + "_sha256"], digest(root / (kind + ".txt")))
+            self.assertEqual(
+                display["drain"][kind + "_sha256"], digest(root / "drain" / (kind + ".txt"))
+            )
+        for case in display["cases"]:
+            self.assertEqual(digest(root / case["name"] / "client.txt"), case["client_sha256"])
+        images = [f for case in display["cases"][:-1] for f in case["screen"]["frames"]]
+        self.assertEqual(len(images), 24)
+        self.assertEqual(sum(f["pixels"] for f in images), 16329438)
+        last = display["cases"][-1]
+        self.assertEqual((last["requests"], last["blocks"]), (238, 448))
+        self.assertEqual(
+            comparison(last["verification"]["frames"]), last["verification"]["comparison"]
+        )
+        self.assertEqual(display["drain"]["stop"]["sessions"], 2)
+
     def test_unchanged_program_failed_before_layout_support(self):
         old = BASE / "before" / STATIC
         state = read(PRIMARY / "stopped.json")
