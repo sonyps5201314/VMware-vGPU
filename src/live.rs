@@ -5,7 +5,11 @@ use std::{
     error::Error,
     io::{self, Cursor, Read, Write},
     net::{Shutdown, TcpStream},
-    sync::{Arc, Mutex, mpsc},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU32, Ordering},
+        mpsc,
+    },
     thread,
     time::Duration,
 };
@@ -34,6 +38,7 @@ fn profile(seed: u8) -> Result<Vec<u8>, Box<dyn Error>> {
 struct Job {
     token: u32,
     input: mpsc::Receiver<Vec<u8>>,
+    rejected: Arc<AtomicU32>,
 }
 
 struct LiveOutput<'a> {
@@ -42,6 +47,7 @@ struct LiveOutput<'a> {
     profile: &'a [u8],
     count: u32,
     bytes: u64,
+    sending: bool,
 }
 
 impl FrameSink for LiveOutput<'_> {
@@ -51,7 +57,11 @@ impl FrameSink for LiveOutput<'_> {
             0 if data != [self.seed] => return Err(io::Error::other("设备种子不一致")),
             1 if data != self.profile => return Err(io::Error::other("设备能力页变化")),
             0 | 1 => (),
-            _ => self.wire.send(data)?,
+            _ => {
+                self.sending = true;
+                self.wire.send(data)?;
+                self.sending = false;
+            }
         }
         self.bytes += data.len() as u64;
         self.count += 1;
@@ -59,7 +69,13 @@ impl FrameSink for LiveOutput<'_> {
     }
 }
 
-fn process(job: Job, first: u8, caps: &[u8], link: &Link) -> Result<(), Box<dyn Error>> {
+fn process(
+    job: Job,
+    first: u8,
+    caps: &[u8],
+    link: &Link,
+    isolate: bool,
+) -> Result<(), Box<dyn Error>> {
     let token = job.token;
     let seed = seed_for(first, token);
     let mut device = Native::open(128, 96)?;
@@ -81,6 +97,7 @@ fn process(job: Job, first: u8, caps: &[u8], link: &Link) -> Result<(), Box<dyn 
             seed,
             count: 0,
             bytes: 0,
+            sending: false,
         },
         pending: Vec::new(),
         count: 0,
@@ -91,8 +108,29 @@ fn process(job: Job, first: u8, caps: &[u8], link: &Link) -> Result<(), Box<dyn 
         if result.is_ok() || !out.pending.is_empty() {
             return Err("取消时工作线程状态错误".into());
         }
+    } else if let Err(err) = result {
+        // 握手、共享连接的写入或收包中断依然终止整条链路。已经完整接收的工作
+        // 在独立设备里失败时，先释放设备再通知客体，该编号不再接受任何请求。
+        let packet = input.current.get_ref();
+        if !isolate
+            || out.link.count < 2
+            || out.link.sending
+            || packet.len() < 8
+            || input.current.position() != packet.len() as u64
+        {
+            return Err(err);
+        }
+        drop(device);
+        job.rejected.store(token, Ordering::Release);
+        eprintln!(
+            "LIVE_REJECT token={token} seq={} op={} down={} error={err}",
+            out.link.wire.seq,
+            u32_at(packet),
+            out.link.bytes
+        );
+        out.link.wire.send(&[])?;
+        return Ok(());
     } else {
-        result?;
         out.flush()?;
     }
     drop(device);
@@ -114,6 +152,7 @@ struct Lane {
     next: u32,
     jobs: mpsc::SyncSender<Job>,
     input: Option<mpsc::SyncSender<Vec<u8>>>,
+    rejected: Arc<AtomicU32>,
     digest: Sha256,
     expanded: u64,
     bytes: u64,
@@ -126,6 +165,7 @@ impl Lane {
             next: 2,
             jobs,
             input: None,
+            rejected: Arc::new(AtomicU32::new(0)),
             digest: Sha256::new(),
             expanded: 0,
             bytes: 0,
@@ -152,7 +192,11 @@ impl Lane {
         if self.input.is_none() {
             let (tx, input) = mpsc::sync_channel(1);
             self.jobs
-                .try_send(Job { token, input })
+                .try_send(Job {
+                    token,
+                    input,
+                    rejected: self.rejected.clone(),
+                })
                 .map_err(|_| io::Error::other("持续服务工作线程不可用"))?;
             self.input = Some(tx);
             self.digest = Sha256::new();
@@ -175,7 +219,6 @@ impl Lane {
             .map_err(io::Error::other)?;
         self.next = next;
         if end {
-            self.input.take();
             let hash = self
                 .digest
                 .finalize_reset()
@@ -186,13 +229,27 @@ impl Lane {
                 "LIVE_STREAM token={token} frames={} up={} expanded={} sha256={hash}",
                 self.next, self.bytes, self.expanded
             );
-            self.next = 2;
-            self.token = self
-                .token
-                .checked_add(STEP)
-                .ok_or_else(|| io::Error::other("队列编号用尽"))?;
+            self.retire()?;
         }
         Ok(())
+    }
+
+    fn retire(&mut self) -> io::Result<()> {
+        self.input.take();
+        self.next = 2;
+        self.token = self
+            .token
+            .checked_add(STEP)
+            .ok_or_else(|| io::Error::other("队列编号用尽"))?;
+        Ok(())
+    }
+
+    fn reap(&mut self) -> io::Result<bool> {
+        if self.input.is_some() && self.rejected.load(Ordering::Acquire) == self.token {
+            self.retire()?;
+            return Ok(true);
+        }
+        Ok(false)
     }
 }
 
@@ -206,6 +263,9 @@ fn dispatch(
     loop {
         let mut header = [0; 12];
         conn.read_exact(&mut header)?;
+        for lane in &mut lanes {
+            sessions += u64::from(lane.reap()?);
+        }
         let token = u32_at(&header);
         let seq = u32_at(&header[4..]);
         let size = u32_at(&header[8..]) as usize;
@@ -240,7 +300,8 @@ pub fn run(seed: u8, mut args: impl Iterator<Item = String>) -> Result<(), Box<d
     let mut conn = connect(args)?;
     let mut hello = [0; 11];
     conn.read_exact(&mut hello)?;
-    if &hello[..7] != b"RGFXM2\n" || u32_at(&hello[7..]) != count {
+    let isolate = &hello[..7] == b"RGFXM3\n";
+    if (!isolate && &hello[..7] != b"RGFXM2\n") || u32_at(&hello[7..]) != count {
         return Err("持续服务握手不匹配".into());
     }
     conn.set_read_timeout(Some(Duration::from_secs(45)))?;
@@ -266,7 +327,7 @@ pub fn run(seed: u8, mut args: impl Iterator<Item = String>) -> Result<(), Box<d
                 .name(format!("live-{slot}"))
                 .spawn(move || {
                     while let Ok(job) = rx.recv() {
-                        if let Err(e) = process(job, seed, &profile, &stream) {
+                        if let Err(e) = process(job, seed, &profile, &stream, isolate) {
                             let _ = stop.shutdown(Shutdown::Both);
                             return Err(format!("队列 {slot} 处理失败 {e}"));
                         }
@@ -383,6 +444,68 @@ mod tests {
         assert!(next.input.try_recv().unwrap().is_empty());
         assert_eq!(lane.token, 10);
         assert_eq!(seed_for(36, 10), 87);
+    }
+
+    #[test]
+    fn rejected_job_releases_only_its_generation() {
+        let (a, ax) = mpsc::sync_channel(1);
+        let (b, bx) = mpsc::sync_channel(1);
+        let mut first = Lane::new(1, a);
+        let mut other = Lane::new(2, b);
+        first.accept(1, 2, read_layer(0, 8294400), false).unwrap();
+        other.accept(2, 2, read_layer(0, 524289), false).unwrap();
+        let job = ax.recv().unwrap();
+        let peer = bx.recv().unwrap();
+        assert!(!first.reap().unwrap());
+        assert_eq!(peer.input.recv().unwrap(), read_layer(0, 524289));
+        job.rejected.store(job.token, Ordering::Release);
+        assert!(first.reap().unwrap());
+        assert!(!first.reap().unwrap());
+        assert!(!other.reap().unwrap());
+        assert_eq!((first.token, first.next), (5, 2));
+        assert_eq!((other.token, other.next), (2, 4));
+        assert!(first.accept(1, 18, END.to_vec(), true).is_err());
+        first.accept(5, 2, read_layer(0, 524289), false).unwrap();
+        let replacement = ax.recv().unwrap();
+        assert_eq!(replacement.token, 5);
+        assert_eq!(replacement.input.recv().unwrap(), read_layer(0, 524289));
+        assert!(!first.reap().unwrap());
+        other.accept(2, 4, END.to_vec(), true).unwrap();
+        assert_eq!(peer.input.recv().unwrap(), END);
+        first.accept(5, 4, END.to_vec(), true).unwrap();
+        replacement.rejected.store(5, Ordering::Release);
+        assert!(!first.reap().unwrap());
+        assert_eq!(first.token, 9);
+    }
+
+    #[test]
+    fn channel_close_is_not_a_device_rejection() {
+        let (tx, packets) = mpsc::channel();
+        drop(tx);
+        let mut input = Requests {
+            current: Cursor::new(END.to_vec()),
+            packets,
+            cancelled: false,
+            live: true,
+        };
+        input.read_exact(&mut [0; 8]).unwrap();
+        assert!(input.read_exact(&mut [0; 8]).is_err());
+        assert!(!input.cancelled);
+        assert!(input.current.get_ref().is_empty());
+    }
+
+    #[test]
+    fn rejected_job_does_not_block_idle_stop() {
+        let (tx, rx) = mpsc::sync_channel(1);
+        let mut lane = Lane::new(3, tx);
+        lane.accept(3, 2, read_layer(0, 65537), false).unwrap();
+        rx.recv().unwrap().rejected.store(3, Ordering::Release);
+        let input = [packet(0, 1, &[]), packet(0, 0, &[])].concat();
+        let mut answer = Vec::new();
+        assert_eq!(
+            dispatch(&mut &input[..], vec![lane], &mut answer).unwrap(),
+            (1, 1)
+        );
     }
 
     #[test]

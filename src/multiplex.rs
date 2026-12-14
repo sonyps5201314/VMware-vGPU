@@ -27,6 +27,8 @@ impl Read for Requests {
             return Ok(0);
         }
         if self.current.position() == self.current.get_ref().len() as u64 {
+            // 接收端关闭时不能把上一条已完成的请求误报为当前失败的命令。
+            self.current = Cursor::default();
             self.current = Cursor::new(if self.live {
                 self.packets.recv().map_err(io::Error::other)?
             } else {

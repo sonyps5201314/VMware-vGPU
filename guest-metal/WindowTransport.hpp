@@ -59,6 +59,9 @@ class WindowTransport {
     std::mutex wire, state;
     std::condition_variable work, replies;
     bool pending = false, closing = false, drained = false, opened = false;
+    struct Disconnected {};
+    std::atomic<bool> lost{false};
+    uint64_t failed = 0;
     uint64_t secondQueue = 0;
     uint64_t secondCommands = 0;
     uint64_t serial = 2, uploads = 0, readbacks = 0, commands = 0, cpuBells = 0;
@@ -104,8 +107,16 @@ class WindowTransport {
         return true;
     }
 
-    void sendBytes(const void *data, size_t length) { ensure(trySend(data, length), "宿主写入"); }
-    void receive(void *data, size_t length) { ensure(tryReceive(data, length), "宿主回传"); }
+    void checkIO(bool ok, const char *operation) {
+        if (!ok && pooled) {
+            if (!lost.exchange(true))
+                std::fprintf(stderr, "METAL_SESSION_LOST operation=%s\n", operation);
+            throw Disconnected{};
+        }
+        ensure(ok, operation);
+    }
+    void sendBytes(const void *data, size_t length) { checkIO(trySend(data, length), "宿主写入"); }
+    void receive(void *data, size_t length) { checkIO(tryReceive(data, length), "宿主回传"); }
 
     void request(uint32_t kind, const void *data, uint32_t n) {
         const uint32_t head[] = {kind, n};
@@ -516,6 +527,28 @@ class WindowTransport {
         return cursor - taken;
     }
 
+    void failSubmission(const uint8_t *p, uint32_t size) {
+        RgfxCommandBuffer cb{};
+        ensure(size >= sizeof(cb), "失败的命令头截断");
+        std::memcpy(&cb, p, sizeof(cb));
+        ensure(cb.header.type == RGFX_CMD_COMMAND_BUFFER && cb.header.size == size,
+               "失败的命令头不符");
+        // 批次已交付的前缀不能重复回调。未完成的命令只交付错误，无回读、无 GPU 时间。
+        if (cb.header.seqno <= commands)
+            return;
+        ensure(cb.header.seqno == commands + 1, "错误回执序号不连续");
+        RgfxCbComplete done{};
+        done.header.type = RGFX_EVT_CB_COMPLETE;
+        done.header.size = sizeof(done);
+        done.header.seqno = cb.header.seqno;
+        done.cb_obj_id = cb.cb_obj_id;
+        done.status = RGFX_CB_INTERNAL;
+        done.error_code = MTLCommandBufferErrorInternal;
+        ++commands;
+        ++failed;
+        publish(done);
+    }
+
     void service() {
         for (;;) {
             {
@@ -538,11 +571,17 @@ class WindowTransport {
                 uint64_t n = 0;
                 if (head[0] == RGFX_MSG_PAD) {
                     ensure(size == sqSize - at, "提交填充");
+                } else if (lost.load()) {
+                    failSubmission(p, size);
                 } else {
-                    if (combine && produced - taken >= size + 128)
-                        n = submitReady(produced);
-                    if (!n)
-                        submit(p, size);
+                    try {
+                        if (combine && produced - taken >= size + 128)
+                            n = submitReady(produced);
+                        if (!n)
+                            submit(p, size);
+                    } catch (const Disconnected &) {
+                        failSubmission(p, size);
+                    }
                 }
                 taken += n ? n : size;
                 __atomic_store_n(&sq->consumer, taken, __ATOMIC_RELEASE);
@@ -551,6 +590,7 @@ class WindowTransport {
     }
 
   public:
+    bool deviceLost() const { return lost.load(); }
     WindowResources resources;
     bool canImport() {
         std::lock_guard<std::mutex> guard(wire);
@@ -608,13 +648,22 @@ class WindowTransport {
         std::lock_guard<std::mutex> guard(wire);
         if (!pooled || (!opened && objects.empty()))
             return false;
+        if (lost.load()) {
+            retired = true;
+            return true;
+        }
         ensure(!retired && drained && taken == sq->producer && posted == cq->consumer &&
                cq->completed_seqno == commands && created == released + objects.size(),
                "退出时队列未排空或资源账目不符");
-        for (auto it = objects.rbegin(); it != objects.rend(); ++it) {
-            request(2, &*it, sizeof(*it));
-            ack(2);
-            ++released;
+        try {
+            for (auto it = objects.rbegin(); it != objects.rend(); ++it) {
+                request(2, &*it, sizeof(*it));
+                ack(2);
+                ++released;
+            }
+        } catch (const Disconnected &) {
+            retired = true;
+            return true;
         }
         retired = true;
         std::fprintf(stderr, "METAL_EXIT_RETAINED queue=%u objects=%zu\n", unsigned(opened), objects.size());
@@ -643,6 +692,31 @@ class WindowTransport {
             return signals;
         }
         std::lock_guard<std::mutex> guard(wire);
+        if (!lost.load()) {
+            try {
+                return forward(n, data, reflection, status);
+            } catch (const Disconnected &) {
+                // 失去设备后仍须允许本地对象和完成线程退出。
+            }
+        }
+        if (n == UINT32_MAX) {
+            ensure(drained && taken == sq->producer && posted == cq->consumer &&
+                   cq->completed_seqno == commands, "设备丢失后队列未排空");
+            std::fprintf(stderr, "METAL_ABORT completed=%llu errors=%llu\n", commands - failed, failed);
+            return UINT64_MAX;
+        }
+        RgfxMsgHeader header{};
+        ensure(data && n >= sizeof(header), "设备丢失后的控制消息截断");
+        std::memcpy(&header, data, sizeof(header));
+        if (header.type == RGFX_CMD_OBJECT_DESTROY)
+            return ++serial;
+        if (status)
+            *status = RGFX_STATUS_REFUSED;
+        return 0;
+    }
+
+  private:
+    uint64_t forward(uint32_t n, const void *data, RgfxPipelineReflection *reflection, uint32_t *status) {
         if (n == UINT32_MAX) {
             ensure((!opened || retired) && drained && created == released && taken == sq->producer &&
                        posted == cq->consumer && cq->completed_seqno == commands,

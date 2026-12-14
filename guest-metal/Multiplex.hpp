@@ -56,7 +56,7 @@ class Multiplex {
 
     bool connectBackend() {
         uint8_t request[11];
-        std::memcpy(request, live ? "RGFXM2\n" : "RGFXM1\n", 7);
+        std::memcpy(request, live ? "RGFXM3\n" : "RGFXM1\n", 7);
         std::memcpy(request + 7, &count, 4);
         if (!sendAll(host, request, sizeof(request)))
             return false;
@@ -233,11 +233,12 @@ class Multiplex {
         if (i >= count)
             return false;
         auto &lane = lanes[i];
+        const bool rejected = live && !f.length && lane.pending != cancelOp;
         if (lane.token != f.slot || !lane.pending || f.seq != lane.next ||
-            !inFlight || (f.length == 0) != (lane.pending == cancelOp))
+            !inFlight || (!rejected && (f.length == 0) != (lane.pending == cancelOp)))
             return false;
         auto *buffer = base(i);
-        if (lane.pending == 9 && f.length != std::min(chunk, lane.remaining))
+        if (!rejected && lane.pending == 9 && f.length != std::min(chunk, lane.remaining))
             return false;
         bool writable = lane.peer.fd() >= 0;
         for (uint32_t left = f.length; left;) {
@@ -253,7 +254,7 @@ class Multiplex {
         lane.staged += f.length;
         ++lane.next;
         // 一次图层请求可以连续返回多帧。每帧后回到 poll，让其他队列也能推进。
-        if (lane.pending == 9) {
+        if (!rejected && lane.pending == 9) {
             lane.remaining -= f.length;
             if (!writable)
                 lane.peer.reset();
@@ -261,12 +262,12 @@ class Multiplex {
                 return true;
         }
         --inFlight;
-        if (lane.pending == 6 || lane.pending == cancelOp) {
+        if (rejected || lane.pending == 6 || lane.pending == cancelOp) {
             lane.peer.reset();
             ++finished;
-            cancellations += lane.pending == cancelOp;
+            cancellations += rejected || lane.pending == cancelOp;
             std::fprintf(stderr, "%s slot=%u client=%d frames=%u up=%llu down=%llu staged=%llu overlapping=%u after_cancel=%u\n",
-                         lane.pending == 6 ? "MUX_DONE" : "MUX_CANCEL",
+                         rejected ? "MUX_REJECT" : lane.pending == 6 ? "MUX_DONE" : "MUX_CANCEL",
                          f.slot, lane.client, lane.next, lane.up, lane.down, lane.staged, lane.overlapping, lane.afterCancel);
             std::memset(buffer, 0, usable);
             if (live) {
@@ -276,6 +277,7 @@ class Multiplex {
                 lane.seed = seedFor(first, lane.token);
                 lane.client = 0;
                 lane.next = 2;
+                lane.remaining = 0;
                 lane.overlapping = lane.afterCancel = 0;
                 lane.up = 15;
                 lane.down = 1 + sizeof(jk::Profile);

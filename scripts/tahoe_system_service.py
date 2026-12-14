@@ -15,6 +15,7 @@ from datetime import datetime
 import tahoe_boot_display as startup
 import tahoe_device_queues
 import tahoe_hotplug
+import tahoe_isolation
 from client_test import HOST
 from paramiko import SSHException
 from prepare_tahoe import CACHE, ROOT, check, digest
@@ -131,6 +132,7 @@ def serve(
     early=None,
     verify_hotplug=False,
     verify_queues=False,
+    verify_isolation=False,
 ):
     name, bundle, _, target = driver_config("catalog")[:4]
     driver = g.observe(s, name, bundle, target)
@@ -274,6 +276,10 @@ def serve(
                     renew()
                     monitor()
                     print("双队列交叉读写与并发回调通过", flush=True)
+                if verify_isolation:
+                    info["isolation"] = tahoe_isolation.exercise(g, s, tools, folder, entry, renew)
+                    monitor()
+                    print("故障回调、同槽位复用与原队列继续提交通过", flush=True)
                 count = 0
                 next_check = start
                 reason = "interrupt"
@@ -351,6 +357,8 @@ def serve(
         )
         if verify_queues:
             info["queue_execution"] = tahoe_device_queues.verify(folder, info)
+        if verify_isolation:
+            info["isolation_results"] = tahoe_isolation.verify(folder, info)
         write(folder / "stopped.json", info)
         print("系统 Metal 服务已停止", info["stop"], flush=True)
     finally:
@@ -407,7 +415,16 @@ if __name__ == "__main__":
     parser.add_argument(
         "--verify-queues", action="store_true", help="验证同一设备的两条 Metal 命令队列"
     )
+    parser.add_argument(
+        "--verify-isolation",
+        action="store_true",
+        help="验证独立应用发生不支持的绘制时，保留其他会话并复用槽位",
+    )
     args = parser.parse_args()
+    check(
+        not args.verify_isolation or (args.slots >= 2 and args.transport != "private"),
+        "隔离验收需要至少两个槽位和系统服务",
+    )
     if (
         args.primary
         and args.surface_client
@@ -468,4 +485,5 @@ if __name__ == "__main__":
             early=early,
             verify_hotplug=args.verify_hotplug,
             verify_queues=args.verify_queues,
+            verify_isolation=args.verify_isolation,
         )

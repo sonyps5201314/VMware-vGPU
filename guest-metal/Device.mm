@@ -191,7 +191,7 @@ bool control(void *ctx, const void *message, uint32_t n, uint64_t *seq, uint32_t
     const auto value = static_cast<Connection *>(ctx)->request(n, message, status);
     if (seq)
         *seq = value;
-    return true;
+    return value != 0;
 }
 
 void ring(void *ctx, uint32_t) { static_cast<Connection *>(ctx)->request(0); }
@@ -448,7 +448,8 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
             if (device && device->_remote) {
                 device->_atExit = true;
                 const uint64_t count = [device endSession];
-                std::fprintf(stderr, "METAL_EXIT_CLOSE commands=%llu\n", count);
+                if (count != UINT64_MAX)
+                    std::fprintf(stderr, "METAL_EXIT_CLOSE commands=%llu\n", count);
             }
         }
     });
@@ -465,7 +466,8 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
 - (void)dealloc {
     if (_remote && !_atExit) {
         const uint64_t completed = [self endSession];
-        std::fprintf(stderr, "METAL_AUTOCLOSE commands=%llu\n", completed);
+        if (completed != UINT64_MAX)
+            std::fprintf(stderr, "METAL_AUTOCLOSE commands=%llu\n", completed);
     }
 }
 
@@ -677,7 +679,7 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
 
 - (id<MTLCommandQueue>)newCommandQueueWithMaxCommandBufferCount:(NSUInteger)count {
     @synchronized(self) {
-        if (!count || count > 64 || _secondQueue)
+        if (!count || count > 64 || _secondQueue || (_remote && _remote->transport->deviceLost()))
             return nil;
         if (_queueClaimed || count != 8) {
 #if JK_IOGPU_BASE
@@ -711,6 +713,8 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
 // Reims 传输先分配队列编号。系统 API 可以先创建资源，第一次显式取队列时交付同一对象。
 - (BOOL)jkPrepareResource:(const char *)kind {
     @synchronized(self) {
+        if (_remote && _remote->transport->deviceLost())
+            return NO;
         if (_queue)
             return YES;
         if (!_discovery || !_discovery->pooled || ![self jkPrepareQueue])
