@@ -13,6 +13,8 @@ public:
     uint32_t count = 0;
     bool identity = false;
     bool sourceLinear = false;
+    uint32_t different = 0;
+    uint32_t maxError = 0;
 
     static bool unorm16(uint32_t bits, uint16_t &out) {
         if (bits == 0x80000000u)
@@ -45,16 +47,24 @@ public:
         count = args.count;
         identity = true;
         sourceLinear = true;
+        different = maxError = 0;
         const uint8_t *entries = input + kRgfxGammaHeaderSize;
         for (uint32_t i = 0; i < count; ++i) {
+            const uint64_t numerator = static_cast<uint64_t>(i) * 65535 + (count - 1) / 2;
+            const uint32_t expected = static_cast<uint32_t>(numerator / (count - 1));
             for (uint32_t c = 0; c < 3; ++c) {
                 uint16_t checked;
                 if (!unorm16(rgfxColorRead32(entries, i * kRgfxGammaEntrySize + c * 4), checked))
                     return Decode::Unsupported;
-                const uint64_t numerator = static_cast<uint64_t>(i) * 65535 + (count - 1) / 2;
-                sourceLinear &= checked == numerator / (count - 1);
+                if (checked != expected) {
+                    ++different;
+                    const uint32_t error = checked > expected ? checked - expected : expected - checked;
+                    if (error > maxError)
+                        maxError = error;
+                }
             }
         }
+        sourceLinear = different == 0;
         // 没有表项表示关闭校正。其他长度的曲线按屏幕的 256 个采样点做线性插值。
         for (uint32_t c = 0; c < 3; ++c) {
             for (uint32_t i = 0; i < samples; ++i) {

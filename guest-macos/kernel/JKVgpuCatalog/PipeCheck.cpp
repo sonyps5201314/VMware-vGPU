@@ -65,6 +65,7 @@ static void gammaCheck(uint32_t size) {
         const auto keep = begin();
         assert(stage(table(keep,n))==D::Stage);
         assert(pipe.post.unchanged(true) && !pipe.post.unchanged(false));
+        assert(!pipe.post.maxError && !pipe.post.different);
         assert(pipe.submit(submit,size,info)==S::ApplyGamma);
         assert(pipe.unchanged()==S::Complete && pipe.wait(keep)==S::Complete);
         assert(pipe.unchanged()==S::Invalid);
@@ -73,6 +74,7 @@ static void gammaCheck(uint32_t size) {
     auto narrow=table(begin(),1024);
     narrow[14]=bits(0.6f);
     assert(stage(narrow)==D::Stage && pipe.post.identity && !pipe.post.sourceLinear);
+    assert(pipe.post.different == 1 && pipe.post.maxError == 39321 - 128);
     assert(!pipe.post.unchanged(true));
     assert(pipe.submit(submit,size,info)==S::ApplyGamma && pipe.unchanged()==S::Invalid);
     assert(pipe.applied(false)==S::Unsupported);

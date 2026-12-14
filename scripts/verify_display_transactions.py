@@ -72,6 +72,14 @@ def verify(path):
     decoded = [r for r in rows if r["kind"] == 12]
     applied = [r for r in rows if r["kind"] == 13]
     kept = [r for r in rows if r["kind"] == 14]
+    errors = [r for r in rows if r["kind"] == 15]
+    if errors:
+        check(
+            sum(r["count"] for r in errors) == sum(r["count"] for r in decoded if not r["result"])
+            and sum(r["count"] for r in errors if r["key"] == r["result"] == 0)
+            >= sum(r["count"] for r in kept),
+            "输入颜色表偏差统计与直通状态不一致",
+        )
     check(all(r["key"] in (0, 1) for r in kept), "非线性颜色表不能直通")
     updated = sum(r["count"] for r in applied if not r["result"])
     unchanged = sum(r["count"] for r in kept if not r["result"])
@@ -137,6 +145,11 @@ def verify(path):
             ],
             "completed": updated,
         }
+        if errors:
+            result["gamma"]["source"] = [
+                {"different": r["key"], "max_error_16bit": r["result"], "count": r["count"]}
+                for r in errors
+            ]
         if kept:
             result["gamma"]["unchanged"] = unchanged
             result["gamma"]["passthrough"] = [

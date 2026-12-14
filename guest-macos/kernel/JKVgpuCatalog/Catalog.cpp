@@ -655,6 +655,9 @@ class JKDisplayPipe final : public IOUserClient {
             IODelete(copy, UInt8, length);
         const UInt32 entries = result == JKPostGamma::Decode::Stage ? transactions.post.count : 0;
         history->record(pid, JK_ACCESS_GAMMA_DECODE, entries, static_cast<UInt32>(result));
+        if (result == JKPostGamma::Decode::Stage)
+            history->record(pid, JK_ACCESS_GAMMA_ERROR, transactions.post.different,
+                            transactions.post.maxError);
         switch (result) {
         case JKPostGamma::Decode::Invalid: return kIOReturnBadArgument;
         case JKPostGamma::Decode::Unsupported: return kIOReturnUnsupported;
@@ -741,12 +744,18 @@ class JKDisplayPipe final : public IOUserClient {
         if (a->scalarInputCount || a->structureInputSize || a->structureInputDescriptor ||
             a->scalarOutputCount)
             return kIOReturnBadArgument;
-        auto *caps = OSDictionary::withCapacity(2);
+        auto *provider = getProvider();
+        auto *property = provider ? provider->copyProperty("AcceleratorProperties") : nullptr;
+        auto *props = OSDynamicCast(OSDictionary, property);
+        auto *caps = props ? OSDynamicCast(OSDictionary, props->getObject("IOAccelDisplayPipeCapabilities"))
+                           : nullptr;
+        if (!caps) {
+            OSSafeReleaseNULL(property);
+            return kIOReturnNotAttached;
+        }
         auto *serialized = OSSerialize::withCapacity(512);
-        const bool ok = caps && serialized &&
-            caps->setObject("DisplayPipeSupported", kOSBooleanTrue) &&
-            caps->setObject("TransactionsSupported", kOSBooleanFalse) && caps->serialize(serialized);
-        OSSafeReleaseNULL(caps);
+        const bool ok = serialized && caps->serialize(serialized);
+        OSSafeReleaseNULL(property);
         if (!ok) {
             OSSafeReleaseNULL(serialized);
             return kIOReturnNoMemory;
