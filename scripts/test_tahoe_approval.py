@@ -1,0 +1,153 @@
+"""用实机表单结构回放更新、拒绝错误目标及断点恢复。"""
+
+import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import tahoe_approval as approval
+
+BUNDLE = "local.jk.JKVgpuCatalog"
+SPEC = {"uuid": "new", "version": "1.13.0"}
+OBS = {"boot": "same", "disk": "new", "aux": "old", "package": SPEC, "loaded": None}
+REQUEST = {
+    "boot": "same",
+    "target": "new",
+    "state": "awaiting_approval",
+    "code": 27,
+    "detail": f"Extension with identifiers {BUNDLE} not approved to load. Please approve using System Settings.\n",
+}
+PROMPT = '  - AXStaticText = "来自开发者“Unidentified - JKVgpuCatalog”的系统软件已经更新。"\n'
+SHEET = """- [0] AXSheet [actions=[raise]]
+  - AXStaticText = "“隐私与安全性”正在尝试修改你的系统设置。"
+  - AXStaticText = "输入密码允许此操作。"
+  - [1] AXTextField = "jk" [actions=[confirm]]
+  - [22] AXTextField "密码" = "密码" [actions=[confirm]]
+  - [3] AXButton "取消" [actions=[press]]
+  - [29] AXButton "修改设置" [actions=[press]]
+"""
+
+
+class Replay:
+    def __init__(self):
+        self.info = {"version": "0.73.7"}
+        self.stage = 0
+        self.count = 0
+        self.actions = []
+
+    def initialize(self):
+        pass
+
+    def close(self):
+        pass
+
+    def call(self, name, **args):
+        if name == "list_windows":
+            panel = {"app_name": "系统设置", "pid": 433, "window_id": 11, "title": "隐私与安全性"}
+            wins = [panel]
+            if self.stage == 1:
+                wins.extend(
+                    [panel | {"pid": 944, "title": ""}, panel | {"window_id": 52, "title": ""}]
+                )
+            return {"windows": wins}
+        if name == "get_window_state":
+            self.count += 1
+            trees = {
+                "系统软件": PROMPT,
+                "允许": '  - [103] AXPopUpButton "允许以下来源的应用程序"\n  - [108] AXButton (允许) [actions=[press]]\n',
+                "重新启动": "- AXStaticText = 需要重新启动才能使用新的系统扩展。\n  - [77] AXButton (重新启动) [actions=[press]]\n",
+                None: SHEET,
+            }
+            return dict(**args, snapshot_id=str(self.count), tree_markdown=trees[args.get("query")])
+        assert name == "run_steps"
+        for step in args["steps"]:
+            snap, row = step["args"]["element_token"].split(":")
+            assert int(snap) == self.count
+            self.actions.append((args["pid"], args["window_id"], step["tool"], row))
+        self.stage += 1
+        return {"executed": len(args["steps"])}
+
+
+class TestApproval(unittest.TestCase):
+    def test_target(self):
+        self.assertTrue(approval.pending(REQUEST, OBS, BUNDLE, SPEC))
+        for bad in (
+            {"loaded": "new"},
+            {"disk": "other"},
+            {"boot": "other"},
+            {"package": SPEC | {"version": "1"}},
+        ):
+            self.assertFalse(approval.pending(REQUEST, OBS | bad, BUNDLE, SPEC))
+        for bad in (
+            {"code": 0},
+            {"detail": ""},
+            {"target": "old"},
+            {"detail": REQUEST["detail"].replace(BUNDLE, BUNDLE + "Other")},
+        ):
+            self.assertFalse(approval.pending(REQUEST | bad, OBS, BUNDLE, SPEC))
+
+    def test_controls(self):
+        for tree in [PROMPT * 2, PROMPT.replace("Catalog", "Metal"), ""]:
+            with self.assertRaises(ValueError):
+                approval.check_prompt(tree, "JKVgpuCatalog")
+        for tree in [
+            SHEET.replace("jk", "someone"),
+            SHEET.replace("AXSheet", "AXWindow"),
+            SHEET.replace("修改设置", "取消"),
+            SHEET + SHEET,
+        ]:
+            with self.assertRaises(ValueError):
+                approval.sheet_tokens({"tree_markdown": tree, "snapshot_id": "s"}, "jk")
+
+    def run_flow(self, ui, req, after):
+        guest = SimpleNamespace(
+            login=object(),
+            ssh=None,
+            observe=lambda *_: after,
+            read=lambda path, *_: (
+                "jk"
+                if path.endswith("stat")
+                else "/System/Applications/System Settings.app/Contents/MacOS/System Settings"
+            ),
+        )
+        with (
+            patch.object(approval, "Desktop", return_value=ui),
+            patch.object(approval, "console_ready"),
+        ):
+            approval.approve(
+                guest,
+                None,
+                "jk",
+                "JKVgpuCatalog",
+                BUNDLE,
+                SPEC,
+                req,
+                OBS,
+                float("inf"),
+                lambda: None,
+            )
+
+    def test_approved_once(self):
+        ui = Replay()
+        req = REQUEST.copy()
+        self.run_flow(ui, req, OBS | {"aux": "new"})
+        self.run_flow(ui, req, OBS | {"aux": "new"})
+        self.assertEqual(
+            ui.actions,
+            [
+                (433, 11, "click", "108"),
+                (433, 52, "set_value", "22"),
+                (433, 52, "click", "29"),
+                (433, 11, "click", "77"),
+            ],
+        )
+        self.assertEqual(req["approval"]["stage"], "restarting")
+
+    def test_resume_after_confirm(self):
+        ui = Replay()
+        req = REQUEST.copy()
+        with self.assertRaises(ValueError):
+            self.run_flow(ui, req, OBS | {"loaded": "old"})
+        self.assertEqual(req["approval"]["stage"], "confirmed")
+        self.assertEqual(len(ui.actions), 3)
+        self.run_flow(ui, req, OBS | {"aux": "new"})
+        self.assertEqual(len(ui.actions), 4)

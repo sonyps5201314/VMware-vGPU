@@ -33,6 +33,17 @@ $python = ".\artifacts\ssh-env\Scripts\python.exe"
 
 ## 已授权测试机上更新 JKVgpuCatalog 的实测
 
+现在用同一个发布命令完成编译、安装、批准、重启和加载核对。无须单独运行 CUA 会话。
+
+```powershell
+$cfg = Get-Content -Raw -LiteralPath '.\artifacts\cua-guest\connection.json' | ConvertFrom-Json
+& ".\artifacts\ssh-env\Scripts\python.exe" -X utf8 -u scripts/tahoe_driver.py --user $cfg.user --host-key $cfg.host_key --driver catalog deploy
+```
+
+`deploy` 和 `resume` 默认等候 600 秒。需要保留系统批准现场时指定 `--manual-approval`，也可以用 `--wait 0` 只发出请求。已知请求在重启时中断可把最后的 `deploy` 换为 `resume`。`build` 和 `status` 均不会启动 CUA。
+
+自动流程只处理已通过 SSH 主机公钥校验的 Tahoe 及项目内当前构建。脚本要求同一次启动的 kmutil 返回 27、精确的包名和匹配的安装清单。在简体中文桌面上检查通知和更新条目，按系统设置的进程、窗口、当前账号和新出现的表单定位，重启前再次检查磁盘和辅助内核集合。账号认证复用当次终端输入。进度文件只保留流程阶段、窗口编号和驱动核对结果。脚本在发送表单和重启前写入进度，恢复时不会自动重发这两项。若页面、账号或版本不一致，保留现场，先检查 `artifacts/tahoe-driver/<时间>/progress.json`。旧实验中逐步点按的方法保留在下文。
+
 后续持续验证至 [1.10.0](../evidence/2026-12-14/preinstall/driver/deploy.json)。在 Tahoe 上同时出现的“隐私与安全性”面板和“系统设置”窗口有不同的 PID。系统设置的密码框和确认按钮位于同进程新出现的 AXSheet，上浮面板可能比表单提前出现。等 2 至 3 秒再按 PID 和窗口类型重新读取，用新的元素令牌提交两步操作。不应按窗口列表的先后次序假定授权表单的归属。点重启前需确认目标 UUID 的磁盘包和 AuxKC 均已更新，重启后再核对实际加载的包。
 
 1.7.0 第一次授权重启曾停在苹果标志约一半处，[VMX 时间线与故障盘记录](../evidence/2026-12-14/ioaccel-surface/driver/stall.json)保留了固件交接、Tools 心跳超时和强制断电的过程。VMware 控制台用于定位启动故障，VIX 仍用于实际桌面像素验收。冷启动后使用原有部署请求的 resume，未重复安装。随后数次热重启正常，不能据此推断最初的停滞原因。

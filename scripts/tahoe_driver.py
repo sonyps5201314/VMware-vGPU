@@ -519,8 +519,13 @@ def main():
     parser.add_argument(
         "--regress", action="store_true", help="运行后自动验收 Metal 队列、图像回传和 Aqua 状态"
     )
-    parser.add_argument("--wait", type=int, default=0, help="等待批准及用户重启的最长秒数")
+    parser.add_argument("--wait", type=int, help="发布和恢复默认等待 600 秒，0 只提交不操作界面")
+    parser.add_argument("--manual-approval", action="store_true", help="跳过客体 CUA 批准与重启")
     opts = parser.parse_args()
+    release = opts.action in ("deploy", "resume")
+    if opts.wait is None:
+        opts.wait = 600 if release else 0
+    automatic = release and opts.wait > 0 and not opts.manual_approval
     if opts.driver == "metal" and opts.regress:
         opts.standalone = True
     check(
@@ -537,7 +542,7 @@ def main():
     check(sys.stdin.isatty(), "请在本机终端执行")
     check(0 <= opts.wait <= 86400, "等待时长超出范围")
     check(
-        opts.action in ("deploy", "resume") or not (opts.regress or opts.wait),
+        release or not (opts.regress or opts.wait or opts.manual_approval),
         "请使用 deploy 或 resume",
     )
     BASE.mkdir(exist_ok=True)
@@ -805,6 +810,32 @@ def main():
                     or time.monotonic() >= deadline
                 ):
                     return 2
+                if automatic and state in ("awaiting_approval", "awaiting_restart"):
+                    from tahoe_approval import approve, pending
+
+                    if pending(last, obs, bundle, target):
+                        if compiling:
+                            # 先退出 staging，避免重启打断临时构建目录的清理。
+                            continue
+
+                        def save_approval(request=last):
+                            report["request"] = request
+                            report["approval"] = request["approval"]
+                            write(journal, request)
+                            write(folder / "progress.json", report)
+
+                        approve(
+                            guest,
+                            sftp,
+                            opts.user,
+                            name,
+                            bundle,
+                            target,
+                            last,
+                            obs,
+                            deadline,
+                            save_approval,
+                        )
         except (OSError, EOFError, paramiko.SSHException, subprocess.TimeoutExpired) as exc:
             if (
                 isinstance(exc, paramiko.AuthenticationException)
