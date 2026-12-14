@@ -51,6 +51,19 @@ static uint64_t micros(void) {
     return (uint64_t)now.tv_sec * 1000000 + now.tv_usec;
 }
 
+static pid_t firstServer;
+static uint64_t serverStart;
+
+static int serverChanged(void) {
+    if (!firstServer)
+        return 0;
+    struct proc_bsdinfo info = {};
+    if (proc_pidinfo(firstServer, PROC_PIDTBSDINFO, 0, &info, sizeof(info)) != sizeof(info))
+        return 1;
+    return info.pbi_uid != 88 ||
+        (uint64_t)info.pbi_start_tvsec * 1000000 + info.pbi_start_tvusec != serverStart;
+}
+
 static void mark(const char *step) {
     pid_t pids[2048];
     int n = proc_listallpids(pids, sizeof(pids));
@@ -63,6 +76,10 @@ static void mark(const char *step) {
         struct proc_bsdinfo details = {};
         if (proc_pidinfo(pids[i], PROC_PIDTBSDINFO, 0, &details, sizeof(details)) != sizeof(details))
             continue;
+        if (JK_BOOT_DISPLAY == 8 && !firstServer && details.pbi_uid == 88) {
+            firstServer = pids[i];
+            serverStart = (uint64_t)details.pbi_start_tvsec * 1000000 + details.pbi_start_tvusec;
+        }
         printf("%s{\"pid\":%d,\"uid\":%u,\"start_us\":%llu}", count++ ? "," : "", pids[i],
                details.pbi_uid, (uint64_t)details.pbi_start_tvsec * 1000000 + details.pbi_start_tvusec);
     }
@@ -124,6 +141,13 @@ int main(void) {
     for (unsigned i = 0; i < startup || claimed; ++i) {
         sleep(1);
         int done = metal && access("/Library/Application Support/local.jk.JKBootDisplay/done", F_OK) == 0;
+        // 图形服务退出后立即撤销本次发布，避免替代进程反复使用相同节点。
+        if (JK_BOOT_DISPLAY == 8 && serverChanged()) {
+            printf("{\"server_exit\":%d,\"time_us\":%llu}\n", firstServer, micros());
+            mark("observe");
+            snapshot(handle);
+            break;
+        }
         if (metal) {
             struct stat value = {};
             if (!lstat("/Library/Application Support/local.jk.JKBootDisplay/live", &value) &&
@@ -158,7 +182,7 @@ int main(void) {
             if (claimed && ++missed >= 20)
                 done = 1;
         }
-        if (i < 5 || (i < 240 && i % 5 == 4) || done) {
+        if (i < 5 || (i < 240 && i % 5 == 4) || (JK_BOOT_DISPLAY == 8 && !firstServer) || done) {
             mark("observe");
             snapshot(handle);
         }

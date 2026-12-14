@@ -161,6 +161,40 @@ int main() {
     assert(!jkControl::reply(nullptr, sizeof(desc), jkControl::description));
     assert(!desc.vendor && jkControl::reply(&desc, sizeof(desc), jkControl::description));
     assert(desc.vendor == 0x15ad && desc.device == 0x0405 && desc.kind == 2);
+    uint32_t stream[jkControl::streamBytes/4 + 1]{};
+    const auto size = jkControl::streamBytes;
+    stream[size/4]=0xabcd;
+    assert(!jkControl::stream(stream, size-4, 1000, 500));
+    assert(!jkControl::stream(stream, size, 0, 500));
+    assert(!jkControl::stream(nullptr, size, 1000, 500));
+    assert(jkControl::stream(stream, size, 2059, 1372));
+    assert(stream[0x08/4]==1 && stream[0x84/4]==1 && stream[size/4]==0xabcd);
+    assert(stream[0x1c/4]==2059 && stream[0x44/4]==2059);
+    assert(stream[0x20/4]==1372 && stream[0x54/4]==1372);
+    uint32_t data[jkControl::queryBytes/4 + 1]{};
+    unsigned accepted=0;
+    for (unsigned request=0;request<=65536;++request) {
+        const bool ok=jkControl::pipeline(data, jkControl::queryBytes, request, 1280, 720);
+        assert(ok==(request && request<65536 && request!=64 && !(request & (request-1))));
+        accepted+=ok;
+    }
+    assert(accepted==15);
+    for (auto request:{1u,2u,16u}) {
+        std::memset(data,0xa5,sizeof(data));
+        data[0]=0;
+        data[1]=request;
+        assert(!jkControl::pipeline(data,jkControl::queryBytes-1,request,1280,720));
+        assert(jkControl::pipeline(data,jkControl::queryBytes,request,1280,720));
+        assert(data[0]==0 && data[1]==request && data[2]==1);
+        assert(data[jkControl::queryBytes/4]==0xa5a5a5a5u);
+        if (request==1)
+            assert(data[3]==5 && data[7]==8 && data[12]==0xbf800000);
+        if (request==2)
+            assert(!data[3] && !data[4] && !data[5]);
+        if (request==16)
+            assert(data[12]==720 && data[13]==1280);
+    }
+    std::puts("JK_STREAM size=176 pipeline=6508 selectors=15");
     const uint64_t fb = 0x100000483ull;
     const auto control = rgfxAgdcDisplays(1, 0x100000242ull, &fb);
     assert(control.field_00[0] == 2 && control.field_20[4] == 1);

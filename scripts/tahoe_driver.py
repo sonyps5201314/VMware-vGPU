@@ -404,6 +404,10 @@ def build(guest, sftp, base, name, bundle, files, folder):
     source = base + f"/build/{name}.kext"
     if name == CATALOG:
         check("JK_PIPE sizes=264,280 declined=536" in stdout.splitlines(), "显示管线状态检查未通过")
+        check(
+            "JK_STREAM size=176 pipeline=6508 selectors=15" in stdout.splitlines(),
+            "显示能力检查未通过",
+        )
         for symbol in (
             "__ZTV26AppleGraphicsDeviceControl",
             "__ZN26AppleGraphicsDeviceControl10gMetaClassE",
@@ -763,6 +767,7 @@ def main():
                                     "1.13.2",
                                     "1.14.0",
                                     "1.14.1",
+                                    "1.15.0",
                                 ),
                                 "未知的目录驱动版本",
                             )

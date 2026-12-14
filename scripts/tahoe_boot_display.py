@@ -230,6 +230,7 @@ def verify(folder):
     )
     rows = [json.loads(line) for line in log.splitlines()]
     check(bool(rows) and rows[-1].get("closed") == 0, "没有完整的开启与关闭回执，启动观察未完成")
+    check(not any("server_exit" in row for row in rows), "WindowServer 退出，实验节点已自动撤销")
     check(
         rows[0]["boot"] == end["boot"] != info["boot"]
         and rows[0]["uid"] == 0

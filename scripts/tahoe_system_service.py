@@ -87,10 +87,16 @@ def start_session(
         try:
             yield g, s, current, early
         finally:
-            if not (early / "removed.json").exists():
-                startup.collect(g, s, early)
-            if defer == "control-metal" and graphics_controls(g):
-                release_control(g, s, cfg, user, host_key, login, early)
+            try:
+                if not (early / "removed.json").exists():
+                    startup.collect(g, s, early)
+            finally:
+                if (
+                    defer == "control-metal"
+                    and (early / "removed.json").exists()
+                    and graphics_controls(g)
+                ):
+                    release_control(g, s, cfg, user, host_key, login, early)
 
 
 def restart_guest(g):
