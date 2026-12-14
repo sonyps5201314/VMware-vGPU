@@ -402,6 +402,16 @@ def verify(folder, sample="01-primitive"):
             )
             if depth:
                 pixels = depth_frame(image, copies)
+                if "copies_before" in record:
+                    check(
+                        0 < record["copies_before"] <= record["copies_after"] <= n
+                        and pixels["rotation_step"] <= record["copies_after"]
+                        and record["vix_ns"] > 0,
+                        "VIX 采样、回读序号和时长不一致",
+                    )
+                    pixels["capture"] = {
+                        key: record[key] for key in ("copies_before", "copies_after", "vix_ns")
+                    }
                 pixels.update(depth_reference(image, pixels["rotation_step"], lighting))
             elif instances_used:
                 pixels = instance_sample(image, n)

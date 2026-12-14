@@ -2,6 +2,7 @@
 
 import hashlib
 import plistlib
+import re
 import shlex
 import subprocess
 import time
@@ -103,6 +104,19 @@ def exercise(g, s, base, folder, renew, sample=TARGET):
     log = base + "/primitive.log"
     with s.open(log, "wx"):
         pass
+
+    def complete_copies():
+        # 动画还在写日志，只读观测时已经存在的前缀，不追赶不断增长的文件。
+        with s.open(log, "rb") as file:
+            length = file.stat().st_size
+            check(0 <= length <= 8 * 1024 * 1024, "窗口回读日志大小异常")
+            text = file.read(length)
+        return len(
+            re.findall(
+                rb"^LAYER_COPY surface=\d+ bytes=\d+ sha256=[0-9a-f]{64}\n", text, re.MULTILINE
+            )
+        )
+
     with (
         screen(g.ssh.get_transport().get_username(), g.login) as capture,
         closing(Desktop(g.ssh)) as ui,
@@ -178,7 +192,15 @@ def exercise(g, s, base, folder, renew, sample=TARGET):
                         ),
                         "动画窗口位置变化",
                     )
+                data = {"window": w}
+                if sample in DEPTH:
+                    data["copies_before"] = complete_copies()
+                start = time.monotonic_ns()
                 with capture() as image:
+                    duration = time.monotonic_ns() - start
+                    if sample in DEPTH:
+                        data["vix_ns"] = duration
+                        data["copies_after"] = complete_copies()
                     check(
                         x >= 0 and y >= 0 and x + size <= image.width and y + size <= image.height,
                         "窗口越过屏幕",
@@ -187,7 +209,7 @@ def exercise(g, s, base, folder, renew, sample=TARGET):
                     region.save(folder / f"frame{suffix}.png")
                     write(
                         folder / f"vix{suffix}.json",
-                        {"window": w, "rgb": hashlib.sha256(region.tobytes()).hexdigest()},
+                        data | {"rgb": hashlib.sha256(region.tobytes()).hexdigest()},
                     )
         finally:
             if target and not out.channel.exit_status_ready():
