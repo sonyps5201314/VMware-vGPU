@@ -1,0 +1,16 @@
+MUX_TRACE slot=1 RGFX07_DEVICE version=3 info=3 name_bytes=34 formats=151 families=21 features=3864250907893397508
+MUX_TRACE slot=1 DEPTH_STATE object=2199023255564 compare=7 write=0
+MUX_TRACE slot=1 METAL_LIBRARY_REGION object=2199023255565 bytes=1618272 parts=25
+MUX_TRACE slot=1 METAL_PIPELINE_STATE object=2199023255567 bytes=3248 layouts=1 attributes=4 vertex_constants=5 fragment_constants=60 blend=0 flags=4 label=34
+MUX_TRACE slot=1 PIPELINE_SOURCES object=2199023255567 vertex=2199023255565 fragment=2199023255565 format=80
+MUX_TRACE slot=1 RGFX07_PIPELINE object=2199023255567 resource=0 threads=0 seq=20
+MUX_TRACE slot=1 METAL_BULK_BUFFER object=2199023255568 slot=0 bytes=262144 options=16
+MUX_TRACE slot=1 METAL_PIPELINE_STATE object=2199023255569 bytes=1688 layouts=0 attributes=0 vertex_constants=3 fragment_constants=25 blend=0 flags=4 label=35
+MUX_TRACE slot=1 PIPELINE_SOURCES object=2199023255569 vertex=2199023255565 fragment=2199023255565 format=80
+MUX_TRACE slot=1 RGFX07_PIPELINE object=2199023255569 resource=0 threads=0 seq=23
+MUX_TRACE slot=1 METAL_PIPELINE_STATE object=2199023255570 bytes=3256 layouts=1 attributes=4 vertex_constants=5 fragment_constants=60 blend=1 flags=4 label=38
+MUX_TRACE slot=1 PIPELINE_SOURCES object=2199023255570 vertex=2199023255565 fragment=2199023255565 format=80
+MUX_TRACE slot=1 RGFX07_PIPELINE object=2199023255570 resource=0 threads=0 seq=24
+LIVE_STREAM token=1 frames=44 up=1628455 expanded=1628455 sha256=7d3c8ac308741ca01cc3d1b3703da86215aa4e31536a8c3d036a416c3404e8d7
+LIVE_RELEASE token=1 seed=36 frames=44 down=11970 cancelled=1 thread=ThreadId(2)
+LIVE_STOP sessions=1 pings=0

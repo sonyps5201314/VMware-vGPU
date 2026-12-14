@@ -1,0 +1,6 @@
+MUX_TRACE slot=1 RGFX07_DEVICE version=3 info=3 name_bytes=34 formats=151 families=21 features=3864250907893397508
+MUX_TRACE slot=1 DEPTH_STATE object=2199023255564 compare=7 write=0
+MUX_TRACE slot=1 METAL_LIBRARY_REGION object=2199023255565 bytes=1618272 parts=25
+LIVE_STREAM token=1 frames=39 up=1619279 expanded=1619279 sha256=28395fddb4b27c04606b80b14e6c20b3938d02c3d342638904eeaaff8cc797c2
+LIVE_RELEASE token=1 seed=36 frames=39 down=11725 cancelled=1 thread=ThreadId(2)
+LIVE_STOP sessions=1 pings=0

@@ -1,0 +1,9 @@
+Timestamp               Ty Process[PID:TID]
+2026-12-14 02:45:39.232 A  ca[1229:2ca3] (Metal) Metal Compiling Shader
+2026-12-14 02:45:39.558 A  ca[1229:2ca4] (Metal) Metal Compiling Shader
+2026-12-14 02:45:39.567 F  ca[1229:2ca1] [com.apple.coreanimation:Metal] Metal failed to build render pipeline
+spec=PBGRAXb_Xc
+The operation couldn’t be completed. (local.jk.JKWindow.Pipeline error 1.)
+2026-12-14 02:45:39.567 E  ca[1229:2ca1] [com.apple.coreanimation:Metal] Metal failed to build render pipeline
+spec=PBGRAXb_Xc
+The operation couldn’t be completed. (local.jk.JKWindow.Pipeline error 1.)

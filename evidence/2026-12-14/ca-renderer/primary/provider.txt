@@ -1,0 +1,29 @@
+VMNET_READY address=192.168.31.139 port=49152 host=192.168.31.1
+MUX_READY pid=544 entry=4294968485 type=1246437377 abi=1 bytes=393216 stride=98304 slots=4
+SYSTEM_READY pid=544 owner=501 display=88
+SYSTEM_QUEUE client=477 uid=501 slot=1
+MUX_ACTIVE slot=1 client=477 seed=36 live=1 offset=0
+MUX_DONE slot=1 client=477 frames=32 up=50235 down=61017 staged=99908 overlapping=0 after_cancel=0
+SYSTEM_QUEUE client=930 uid=501 slot=5
+MUX_ACTIVE slot=5 client=930 seed=53 live=1 offset=0
+SYSTEM_QUEUE client=931 uid=501 slot=2
+MUX_ACTIVE slot=2 client=931 seed=53 live=2 offset=98304
+SYSTEM_QUEUE client=1160 uid=501 slot=3
+MUX_ACTIVE slot=3 client=1160 seed=70 live=3 offset=196608
+MUX_DONE slot=3 client=1160 frames=1267 up=106943 down=2547866 staged=2658285 overlapping=612 after_cancel=0
+SYSTEM_QUEUE client=1201 uid=501 slot=7
+MUX_ACTIVE slot=7 client=1201 seed=87 live=3 offset=196608
+MUX_DONE slot=7 client=1201 frames=295 up=9516659 down=41485013 staged=50992584 overlapping=16 after_cancel=0
+SYSTEM_QUEUE client=1236 uid=501 slot=11
+MUX_ACTIVE slot=11 client=1236 seed=36 live=3 offset=196608
+MUX_DONE slot=11 client=1236 frames=31 up=87695 down=32810 staged=109149 overlapping=2 after_cancel=0
+SYSTEM_QUEUE client=1256 uid=501 slot=15
+MUX_ACTIVE slot=15 client=1256 seed=53 live=3 offset=196608
+MUX_DONE slot=15 client=1256 frames=350 up=76847 down=108020088 staged=108088171 overlapping=103 after_cancel=0
+LIVE_DRAIN active=2
+MUX_RETIRE slot=5 client=930 submits=2 pending=0
+MUX_RETIRE slot=2 client=931 submits=6 pending=0
+MUX_RETIRED slot=5 client=930 frames=55 up=1515891 down=11835 staged=1516646 overlapping=0 after_cancel=0
+MUX_RETIRED slot=2 client=931 frames=89 up=1910667 down=12057 staged=1912052 overlapping=6 after_cancel=0
+LIVE_STOP sessions=7 pings=3
+MUX_CLOSED active=3 inflight=2 queries=18 guards=1 released=1

@@ -1,0 +1,136 @@
+{
+  "pid": 1229,
+  "boot": "7B0AEFA9-3885-44C6-9948-D12186537F1D",
+  "app": "ca",
+  "time": "2026-12-14 02:45:39.5692 -0800",
+  "exception": "EXC_CRASH",
+  "signal": "SIGABRT",
+  "frames": [
+    [
+      "libsystem_kernel.dylib",
+      "__abort_with_payload",
+      45330,
+      10
+    ],
+    [
+      "libsystem_kernel.dylib",
+      "abort_with_payload_wrapper_internal",
+      177858,
+      82
+    ],
+    [
+      "libsystem_kernel.dylib",
+      "abort_with_payload",
+      177908,
+      9
+    ],
+    [
+      "QuartzCore",
+      "CA::OGL::MetalContext::create_pipeline_state(CA::OGL::MetalContext::Pipeline::Spec const&, unsigned int*, std::__1::atomic<bool>*)",
+      392108,
+      6896
+    ],
+    [
+      "QuartzCore",
+      "CA::OGL::MetalContext::draw(MTLPrimitiveType, unsigned int, unsigned int, void const*, unsigned long, unsigned long, unsigned int, unsigned int, unsigned short const*, CA::OGL::ClipPlane const*, CA::OGL::MetalBufferPool::MetalBuffer const*)",
+      2432777,
+      13179
+    ],
+    [
+      "QuartzCore",
+      "CA::OGL::MetalContext::draw_elements(CA::OGL::PrimitiveMode, unsigned int, unsigned short const*, CA::OGL::Vertex const*, unsigned int, unsigned int, CA::OGL::ClipPlane const*)",
+      376430,
+      112
+    ],
+    [
+      "QuartzCore",
+      "CA::OGL::Context::array_flush()",
+      376254,
+      58
+    ],
+    [
+      "QuartzCore",
+      "CA::OGL::Context::ClippedArray::next_rect(CA::Bounds&)",
+      480075,
+      331
+    ],
+    [
+      "QuartzCore",
+      "CA::OGL::emit_one_part_rect(CA::OGL::Context&, CA::OGL::RectState const&, float const*, float const*, unsigned int)",
+      496758,
+      294
+    ],
+    [
+      "QuartzCore",
+      "CA::OGL::fill_rect(CA::OGL::Context&, CA::OGL::RectState const&)",
+      481789,
+      103
+    ],
+    [
+      "QuartzCore",
+      "CA::OGL::fill_round_rect(CA::OGL::Context&, CA::OGL::RectState const&, CA::Vec2<double>, unsigned int, unsigned int)",
+      2904066,
+      464
+    ],
+    [
+      "QuartzCore",
+      "CA::OGL::render_solid_background(CA::OGL::Renderer&, CA::OGL::Layer const*, CA::OGL::ExtendedColor, CA::Render::Pattern*, float)",
+      1271277,
+      3071
+    ],
+    [
+      "QuartzCore",
+      "CA::OGL::render_background(CA::OGL::Renderer&, CA::OGL::Layer const*)",
+      693660,
+      1158
+    ],
+    [
+      "QuartzCore",
+      "CA::OGL::render_contents_background(CA::OGL::Renderer&, CA::OGL::Layer const*)",
+      689407,
+      1296
+    ],
+    [
+      "QuartzCore",
+      "CA::OGL::LayerNode::apply(float, CA::OGL::Surface**, float*)",
+      685505,
+      123
+    ],
+    [
+      "QuartzCore",
+      "CA::OGL::ImagingNode::render(CA::OGL::ImagingNode::RenderClosure*, unsigned int)",
+      681437,
+      1471
+    ],
+    [
+      "QuartzCore",
+      "CA::OGL::render_layers(CA::OGL::Renderer&, CA::OGL::Layer*)",
+      678680,
+      450
+    ],
+    [
+      "QuartzCore",
+      "CA::OGL::Renderer::render(CA::Render::Update const*, unsigned long, CA::CASharedEvent*)",
+      1106450,
+      2874
+    ],
+    [
+      "QuartzCore",
+      "CA::OGL::render(CA::OGL::Renderer&, CA::Render::Update*, unsigned long)",
+      1109216,
+      487
+    ],
+    [
+      "QuartzCore",
+      "-[CARenderer render]",
+      874909,
+      294
+    ],
+    [
+      "ca",
+      "main",
+      4313,
+      1945
+    ]
+  ]
+}

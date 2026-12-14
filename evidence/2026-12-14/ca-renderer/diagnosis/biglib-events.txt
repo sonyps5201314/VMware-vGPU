@@ -1,0 +1,8 @@
+Timestamp               Ty Process[PID:TID]
+2026-12-14 02:50:31.763 E  ca[2090:3b14] (JKIOGPU) JKGPU_CONTROL_DECLINED operation=非预期对象 type=525 bytes=3248
+2026-12-14 02:50:31.763 F  ca[2090:3b14] [com.apple.coreanimation:Metal] Metal failed to build render pipeline
+spec=PBGRAXb_Xc
+render pipeline: create did not fit the ring
+2026-12-14 02:50:31.763 E  ca[2090:3b14] [com.apple.coreanimation:Metal] Metal failed to build render pipeline
+spec=PBGRAXb_Xc
+render pipeline: create did not fit the ring

@@ -1,0 +1,12 @@
+{
+  "boot": "D12D47A6-F476-44FF-ABC4-00E86BDE4FC7",
+  "exit": [
+    "last exit code = 0"
+  ],
+  "ws": "203",
+  "nodes": [],
+  "clients": [],
+  "job": false,
+  "sha256": "12c2f85d1a434845ebbeaa7fa0b1b8e67c596c465b36f06abc0842c68a078074",
+  "removed": true
+}

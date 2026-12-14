@@ -1,0 +1,8 @@
+MUX_READY pid=3799 entry=4294968513 type=1246429185 abi=1 bytes=393216 stride=98304 slots=4
+SYSTEM_READY pid=3799 owner=501 display=88
+SYSTEM_QUEUE client=3809 uid=501 slot=1
+MUX_ACTIVE slot=1 client=3809 seed=36 live=1 offset=0
+MUX_DONE slot=1 client=3809 frames=295 up=9516659 down=41485013 staged=50992584 overlapping=0 after_cancel=0
+LIVE_DRAIN active=0
+LIVE_STOP sessions=1 pings=0
+MUX_CLOSED active=1 inflight=1 queries=10 guards=1 released=1

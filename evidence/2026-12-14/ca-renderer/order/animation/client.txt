@@ -1,0 +1,56 @@
+CA_DEVICE pid=4457 entry=4294970553 display=1535231424 primary=0
+CA_IMAGE id=55
+CA_WARM
+CA_FRAME index=0 x=69 y=117 width=1920 height=1080
+CA_FRAME index=1 x=69 y=117 width=1920 height=1080
+CA_FRAME index=2 x=69 y=117 width=1920 height=1080
+CA_FRAME index=3 x=69 y=117 width=1920 height=1080
+CA_FRAME index=4 x=69 y=117 width=1920 height=1080
+CA_FINISHED success=1
+METAL_IOGPU entry=4294970553 initialized=1
+METAL_DISCOVER entry=4294970553 parent=4294967860 mapped=0
+METAL_FEATURE_PROFILE value=10002
+METAL_FEATURE_PROFILE value=10002
+METAL_FEATURE_PROFILE value=10002
+METAL_PCI entry=4294970553 pci=4294967860 endpoint=4294968513
+METAL_PROVIDER entry=4294968513
+METAL_CAPS version=3 info=3 name_bytes=34 formats=151 families=21 features=3864250907893397508
+METAL_PROFILE sha256=c3c356d4fce44889a8f6fda8a566f111f47df99fd5c9e6005ec9628f91f1a329
+METAL_WINDOW mode=pooled bytes=393216
+METAL_POOLED entry=4294970553 parent=4294967860
+LAYER_SURFACE id=56 width=1920 height=1080 format=80 stride=7680 plane=0 tex_usage=0 options=16 mode=1 type=2 fourcc=1111970369 bpe=4 planes=0 bytes=8294400
+METAL_PIPELINE library_bytes=1618272 object=2199023255568 resource=0 threads=0
+METAL_REFLECTION identifier=1
+METAL_PIPELINE library_bytes=1618272 object=2199023255570 resource=0 threads=0
+METAL_REFLECTION identifier=2
+INPUT_SURFACE id=55 width=1280 height=768 format=80 stride=5120 plane=0 tex_usage=1 options=16 mode=1 type=2 fourcc=1111970369 bpe=4 planes=0 bytes=3932160
+METAL_PIPELINE library_bytes=1618272 object=2199023255574 resource=0 threads=0
+METAL_REFLECTION identifier=3
+METAL_PIPELINE library_bytes=1618272 object=2199023255575 resource=0 threads=0
+METAL_REFLECTION identifier=4
+INPUT_SYNC index=1 texture=2199023255572 id=55 seed=1 upload=3932160
+INPUT_SYNC index=2 texture=2199023255572 id=55 seed=1 upload=0
+LAYER_TRANSFER index=3 op=9 requests=1 bytes=8294400 elapsed_us=85765
+LAYER_COPY surface=56 bytes=8294400 sha256=9f1515d1818682a9acea9389213a4bc372e9695bbe7ef878082abb348934406d
+LAYER_SURFACE id=57 width=1920 height=1080 format=80 stride=7680 plane=0 tex_usage=0 options=16 mode=1 type=2 fourcc=1111970369 bpe=4 planes=0 bytes=8294400
+INPUT_SYNC index=5 texture=2199023255572 id=55 seed=1 upload=0
+LAYER_TRANSFER index=6 op=9 requests=1 bytes=8294400 elapsed_us=45232
+LAYER_COPY surface=57 bytes=8294400 sha256=4034cbe98eb19545a5cad9992514eae87d385a99f5420e8e9b907492ccaccc10
+INPUT_SYNC index=8 texture=2199023255572 id=55 seed=1 upload=0
+LAYER_TRANSFER index=9 op=9 requests=1 bytes=8294400 elapsed_us=34643
+LAYER_COPY surface=56 bytes=8294400 sha256=6a6e68541ffce62b2e2c940c50d15764bb26911be7ff0b669a5aa08f4faae208
+INPUT_SYNC index=11 texture=2199023255572 id=55 seed=2 upload=3932160
+LAYER_TRANSFER index=12 op=9 requests=1 bytes=8294400 elapsed_us=28444
+LAYER_COPY surface=57 bytes=8294400 sha256=b23563a3445d04814990ec6494716d4ebc8cb3309f0e492a0b4236ecd3570263
+INPUT_SYNC index=14 texture=2199023255572 id=55 seed=2 upload=0
+LAYER_TRANSFER index=15 op=9 requests=1 bytes=8294400 elapsed_us=30341
+LAYER_COPY surface=56 bytes=8294400 sha256=25828fc3073ff6601d3beab8d0e2ebd31fbcfa932dd50e0b21fc78a7978fa27e
+INPUT_RELEASE surface=55
+LAYER_RELEASE surface=57
+LAYER_RELEASE surface=56
+METAL_IRQ received=16
+METAL_SERVICE commands=16 created=23 released=23 upload=7873756 readback=41472000 bells=16 interrupts=16 submit_bytes=8368 complete_bytes=768 gpu_ns=3671776
+METAL_BATCH groups=0 commands=0 peak=0
+LAYER_READS blocks=80 bytes=41472000 chunk=524288
+METAL_PRIVATE_CLOSE bytes=393216
+METAL_EXIT_CLOSE commands=16

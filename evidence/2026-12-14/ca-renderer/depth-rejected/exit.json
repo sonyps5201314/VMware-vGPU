@@ -1,0 +1,8 @@
+{
+  "exit": 1,
+  "first": "05-perspective",
+  "sample": 0,
+  "error": "透视投影、遮挡或光照与 CPU 参考不符",
+  "extra": "06-lighting",
+  "extra_sample": 1
+}

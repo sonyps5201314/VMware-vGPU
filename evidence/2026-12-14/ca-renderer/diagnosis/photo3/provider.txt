@@ -1,0 +1,8 @@
+MUX_READY pid=3632 entry=4294968513 type=1246429185 abi=1 bytes=393216 stride=98304 slots=4
+SYSTEM_READY pid=3632 owner=501 display=88
+SYSTEM_QUEUE client=3642 uid=501 slot=1
+MUX_ACTIVE slot=1 client=3642 seed=36 live=1 offset=0
+MUX_DONE slot=1 client=3642 frames=105 up=1778667 down=4928046 staged=6696185 overlapping=0 after_cancel=0
+LIVE_DRAIN active=0
+LIVE_STOP sessions=1 pings=0
+MUX_CLOSED active=1 inflight=1 queries=10 guards=1 released=1
