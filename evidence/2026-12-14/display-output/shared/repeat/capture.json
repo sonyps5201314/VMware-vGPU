@@ -1,0 +1,142 @@
+{
+  "source": "5e61383343613d68844a8a88e3e71f4bc5e11089ca856301c437ee02b2866c1e",
+  "binary": "d1e80abf126e8a2a515b7d0484efe7029fa9b3896e2bfcdd7320925b5f99329d",
+  "imports": [
+    "_CACurrentMediaTime",
+    "_CFRelease",
+    "_CGColorCreateSRGB",
+    "_CGColorRelease",
+    "_CGColorSpaceCreateWithName",
+    "_CGColorSpaceRelease",
+    "_CGDirectDisplayCopyCurrentMetalDevice",
+    "_CGDisplayPixelsHigh",
+    "_CGDisplayPixelsWide",
+    "_CGMainDisplayID",
+    "_IOSurfaceCreate",
+    "_IOSurfaceGetAllocSize",
+    "_IOSurfaceGetBaseAddress",
+    "_IOSurfaceGetBytesPerRow",
+    "_IOSurfaceGetID",
+    "_IOSurfaceLock",
+    "_IOSurfaceUnlock",
+    "_MTLCreateSystemDefaultDevice",
+    "_NSApp",
+    "_NSDefaultRunLoopMode",
+    "_OBJC_CLASS_$_CALayer",
+    "_OBJC_CLASS_$_CAMetalLayer",
+    "_OBJC_CLASS_$_CARenderer",
+    "_OBJC_CLASS_$_CATransaction",
+    "_OBJC_CLASS_$_MTLRenderPassDescriptor",
+    "_OBJC_CLASS_$_NSApplication",
+    "_OBJC_CLASS_$_NSConstantIntegerNumber",
+    "_OBJC_CLASS_$_NSDate",
+    "_OBJC_CLASS_$_NSDictionary",
+    "_OBJC_CLASS_$_NSScreen",
+    "_OBJC_CLASS_$_NSWindow",
+    "_OBJC_EHTYPE_$_NSException",
+    "__Unwind_Resume",
+    "___objc_personality_v0",
+    "___stack_chk_fail",
+    "___stack_chk_guard",
+    "___stderrp",
+    "___stdoutp",
+    "_alarm",
+    "_fprintf",
+    "_getchar",
+    "_getpid",
+    "_kCARendererColorSpace",
+    "_kCARendererMetalCommandQueue",
+    "_kCGColorSpaceSRGB",
+    "_kIOSurfaceBytesPerElement",
+    "_kIOSurfaceHeight",
+    "_kIOSurfacePixelFormat",
+    "_kIOSurfaceWidth",
+    "_memset",
+    "_objc_alloc",
+    "_objc_autoreleasePoolPop",
+    "_objc_autoreleasePoolPush",
+    "_objc_autoreleaseReturnValue",
+    "_objc_begin_catch",
+    "_objc_end_catch",
+    "_objc_exception_rethrow",
+    "_objc_msgSend",
+    "_objc_msgSend_stret",
+    "_objc_release",
+    "_objc_retain",
+    "_objc_retainAutorelease",
+    "_objc_retainAutoreleasedReturnValue",
+    "_objc_storeStrong",
+    "_objc_terminate",
+    "_objc_unsafeClaimAutoreleasedReturnValue",
+    "_printf",
+    "_puts",
+    "_setbuf",
+    "_strcmp"
+  ],
+  "primary": true,
+  "full": true,
+  "frames": [
+    {
+      "index": 0,
+      "x": 0,
+      "y": 0,
+      "width": 2059,
+      "height": 1372,
+      "screen": [
+        2059,
+        1372
+      ],
+      "rgb": "ee59026fe45e0e66af77c070b23f46d09d18af314b9864aafa18e2b7cc3bfce7"
+    },
+    {
+      "index": 1,
+      "x": 0,
+      "y": 0,
+      "width": 2059,
+      "height": 1372,
+      "screen": [
+        2059,
+        1372
+      ],
+      "rgb": "c6bc641443602d08435858194ca0f3f9e0a40beb3a289eb6775085a2b11e66b6"
+    },
+    {
+      "index": 2,
+      "x": 0,
+      "y": 0,
+      "width": 2059,
+      "height": 1372,
+      "screen": [
+        2059,
+        1372
+      ],
+      "rgb": "cf4029febb813909d3d35d698c7ddc2938533bd974072254c94b8e3c0a3cd500"
+    },
+    {
+      "index": 3,
+      "x": 0,
+      "y": 0,
+      "width": 2059,
+      "height": 1372,
+      "screen": [
+        2059,
+        1372
+      ],
+      "rgb": "341b11c7dd5d8a6923e963726330aba896e037dfcec02bfaffec46be71d3ab43"
+    },
+    {
+      "index": 4,
+      "x": 0,
+      "y": 0,
+      "width": 2059,
+      "height": 1372,
+      "screen": [
+        2059,
+        1372
+      ],
+      "rgb": "501e918977bba1f50690ea5652f301fca7eeb35449386f9750d4d1b8aac69008"
+    }
+  ],
+  "rc": 0,
+  "log": "4139e51446e54741290ee7aed9ef27094462d4575c565bc72d30a7054317e0e9"
+}

@@ -1,0 +1,9 @@
+Error: "设备模式不同 RgfxModeEntry { width: 2048, height: 1372, refresh_mhz: 60000 }"
+DISPLAY_COLOR width=128 height=96 step=0 ack=7 bytes=49152 mismatches=0 peak=0
+DISPLAY_COLOR width=128 height=96 step=1 ack=12 bytes=49152 mismatches=0 peak=0
+DISPLAY_COLOR width=128 height=96 step=2 ack=17 bytes=49152 mismatches=182 peak=1
+DISPLAY_COLOR width=128 height=96 step=3 ack=19 bytes=49152 mismatches=0 peak=0
+DISPLAY_COLOR width=2112 height=1372 step=0 ack=7 bytes=11590656 mismatches=0 peak=0
+DISPLAY_COLOR width=2112 height=1372 step=1 ack=12 bytes=11590656 mismatches=0 peak=0
+DISPLAY_COLOR width=2112 height=1372 step=2 ack=17 bytes=11590656 mismatches=45276 peak=1
+DISPLAY_COLOR width=2112 height=1372 step=3 ack=19 bytes=11590656 mismatches=0 peak=0

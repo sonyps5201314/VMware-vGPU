@@ -1,0 +1,335 @@
+{
+  "output": {
+    "window_server": 203,
+    "provider": 1080,
+    "events": 1744,
+    "flushes": 142,
+    "commits": [
+      {
+        "pid": 203,
+        "kind": 27,
+        "key": 1,
+        "result": 3392502109,
+        "first": 652,
+        "count": 1
+      },
+      {
+        "pid": 203,
+        "kind": 27,
+        "key": 2,
+        "result": 3392502109,
+        "first": 706,
+        "count": 1
+      },
+      {
+        "pid": 203,
+        "kind": 27,
+        "key": 3,
+        "result": 3392502109,
+        "first": 725,
+        "count": 1
+      },
+      {
+        "pid": 203,
+        "kind": 27,
+        "key": 4,
+        "result": 3392502109,
+        "first": 769,
+        "count": 1
+      },
+      {
+        "pid": 203,
+        "kind": 27,
+        "key": 5,
+        "result": 3392502109,
+        "first": 924,
+        "count": 1
+      }
+    ],
+    "queries": [
+      {
+        "pid": 1080,
+        "kind": 28,
+        "key": 5,
+        "result": 3392502109,
+        "first": 1237,
+        "count": 225
+      }
+    ],
+    "tables": [
+      {
+        "entry": 4294968503,
+        "owner": 203,
+        "generation": 5,
+        "transaction": 5,
+        "entries": 1024,
+        "hash": 3392502109,
+        "flushes": 114,
+        "screen_w": 2059,
+        "screen_h": 1372,
+        "stride": 8256,
+        "storage_w": 2112,
+        "storage_h": 1372,
+        "parts": 4,
+        "ack": 7
+      }
+    ],
+    "frames": [
+      {
+        "entry": 4294968503,
+        "owner": 203,
+        "generation": 5,
+        "transaction": 5,
+        "hash": 3392502109,
+        "flushes": 124,
+        "screen_w": 2059,
+        "screen_h": 1372,
+        "stride": 8256,
+        "seq": 4,
+        "texture": 2199023255563,
+        "buffer": 2199023255562,
+        "width": 2059,
+        "height": 1372,
+        "pitch": 8448,
+        "bytes": 11590656,
+        "ack": 7,
+        "elapsed_us": 73711
+      },
+      {
+        "entry": 4294968503,
+        "owner": 203,
+        "generation": 5,
+        "transaction": 5,
+        "hash": 3392502109,
+        "flushes": 125,
+        "screen_w": 2059,
+        "screen_h": 1372,
+        "stride": 8256,
+        "seq": 7,
+        "texture": 2199023255580,
+        "buffer": 2199023255579,
+        "width": 2059,
+        "height": 1372,
+        "pitch": 8448,
+        "bytes": 11590656,
+        "ack": 7,
+        "elapsed_us": 44165
+      },
+      {
+        "entry": 4294968503,
+        "owner": 203,
+        "generation": 5,
+        "transaction": 5,
+        "hash": 3392502109,
+        "flushes": 126,
+        "screen_w": 2059,
+        "screen_h": 1372,
+        "stride": 8256,
+        "seq": 10,
+        "texture": 2199023255563,
+        "buffer": 2199023255562,
+        "width": 2059,
+        "height": 1372,
+        "pitch": 8448,
+        "bytes": 11590656,
+        "ack": 7,
+        "elapsed_us": 38862
+      },
+      {
+        "entry": 4294968503,
+        "owner": 203,
+        "generation": 5,
+        "transaction": 5,
+        "hash": 3392502109,
+        "flushes": 127,
+        "screen_w": 2059,
+        "screen_h": 1372,
+        "stride": 8256,
+        "seq": 13,
+        "texture": 2199023255580,
+        "buffer": 2199023255579,
+        "width": 2059,
+        "height": 1372,
+        "pitch": 8448,
+        "bytes": 11590656,
+        "ack": 7,
+        "elapsed_us": 38757
+      },
+      {
+        "entry": 4294968503,
+        "owner": 203,
+        "generation": 5,
+        "transaction": 5,
+        "hash": 3392502109,
+        "flushes": 128,
+        "screen_w": 2059,
+        "screen_h": 1372,
+        "stride": 8256,
+        "seq": 16,
+        "texture": 2199023255563,
+        "buffer": 2199023255562,
+        "width": 2059,
+        "height": 1372,
+        "pitch": 8448,
+        "bytes": 11590656,
+        "ack": 7,
+        "elapsed_us": 35442
+      }
+    ],
+    "shared": true
+  },
+  "pid": 1149,
+  "window_server": 203,
+  "entry": 4294968503,
+  "primary": true,
+  "host": {
+    "buffers": 5,
+    "fences": 8,
+    "submits": 16,
+    "upload": 7873756,
+    "readback": 57953280,
+    "gpu_ns": 38061760,
+    "textures": 3,
+    "clears": 5,
+    "libraries": 1,
+    "pipelines": 4,
+    "draws": 21
+  },
+  "library": {
+    "object": 2199023255566,
+    "bytes": 1618272,
+    "parts": 25
+  },
+  "queue": {
+    "slot": 9,
+    "client": 1149,
+    "frames": 330,
+    "up": 9516979,
+    "down": 57966293,
+    "staged": 67474184,
+    "overlapping": 0,
+    "after_cancel": 0
+  },
+  "passes": [
+    {
+      "seq": 2,
+      "queue": 2199023255553,
+      "target": 2199023255563,
+      "indexed": 1,
+      "blended": 0,
+      "gpu_ns": 282624
+    },
+    {
+      "seq": 3,
+      "queue": 2199023255553,
+      "target": 2199023255563,
+      "indexed": 4,
+      "blended": 3,
+      "gpu_ns": 627712
+    },
+    {
+      "seq": 6,
+      "queue": 2199023255553,
+      "target": 2199023255580,
+      "indexed": 4,
+      "blended": 3,
+      "gpu_ns": 668672
+    },
+    {
+      "seq": 9,
+      "queue": 2199023255553,
+      "target": 2199023255563,
+      "indexed": 4,
+      "blended": 3,
+      "gpu_ns": 664576
+    },
+    {
+      "seq": 12,
+      "queue": 2199023255553,
+      "target": 2199023255580,
+      "indexed": 4,
+      "blended": 3,
+      "gpu_ns": 663552
+    },
+    {
+      "seq": 15,
+      "queue": 2199023255553,
+      "target": 2199023255563,
+      "indexed": 4,
+      "blended": 3,
+      "gpu_ns": 664576
+    }
+  ],
+  "composition": {
+    "indexed": 21,
+    "blended": 15
+  },
+  "geometry": {
+    "indexed": 21,
+    "index_count": 126,
+    "index_bytes": 252,
+    "instanced": 0,
+    "instances": 0
+  },
+  "sampler": {
+    "object": 2199023255573,
+    "status": 0,
+    "min": 0,
+    "mag": 0,
+    "mip": 0,
+    "resource": 3996
+  },
+  "source": {
+    "texture": 2199023255572,
+    "buffer": 2199023255571,
+    "surface": 216,
+    "width": 1280,
+    "height": 768,
+    "pitch": 5120
+  },
+  "frames": [
+    {
+      "index": 0,
+      "rgb": "ee59026fe45e0e66af77c070b23f46d09d18af314b9864aafa18e2b7cc3bfce7",
+      "bgra": "18a110ffbfffc822446f568a7f026851e79e8adac2bdad86ff784fa01f3329c9",
+      "surface": 217
+    },
+    {
+      "index": 1,
+      "rgb": "c6bc641443602d08435858194ca0f3f9e0a40beb3a289eb6775085a2b11e66b6",
+      "bgra": "a92dbd8d14c190bc134e0aa24e379080fac76593644c9883853b019843ff216d",
+      "surface": 218
+    },
+    {
+      "index": 2,
+      "rgb": "cf4029febb813909d3d35d698c7ddc2938533bd974072254c94b8e3c0a3cd500",
+      "bgra": "d55433dc8eb5bc28c83219d8b25c9ce52a8ba7e9ed8d4835c4493aa40deae235",
+      "surface": 217
+    },
+    {
+      "index": 3,
+      "rgb": "341b11c7dd5d8a6923e963726330aba896e037dfcec02bfaffec46be71d3ab43",
+      "bgra": "cc4bed42ce56b6de130ada75f6cacc459a39d821b21a9bfd27b7b614e44de653",
+      "surface": 218
+    },
+    {
+      "index": 4,
+      "rgb": "501e918977bba1f50690ea5652f301fca7eeb35449386f9750d4d1b8aac69008",
+      "bgra": "f94f5e5d6f719fc8b9c89e6d4aee2a094797553acab676c6682091fbfcadbf7a",
+      "surface": 217
+    }
+  ],
+  "pixels": 14124740,
+  "service": {
+    "commands": 16,
+    "created": 23,
+    "released": 23,
+    "upload": 7873756,
+    "readback": 57953280,
+    "bells": 16,
+    "interrupts": 16,
+    "submit_bytes": 8368,
+    "complete_bytes": 768,
+    "gpu_ns": 38061760
+  }
+}

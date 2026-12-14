@@ -4,11 +4,15 @@
 
 **Intel macOS Tahoe 26.7.3（25G342）已通过系统默认设备和主屏设备两种入口使用 Windows 的 RTX 4060 Laptop GPU。** 主屏路径要求在开机时将加速器挂到 VMware 显示 PCI 设备下，并保持同一节点直到绘制结束。在线新发布的节点只能保证经过实测的默认设备路径。插件临时安装，退出后撤销。普通应用的兼容范围有限，WindowServer 桌面 GPU 合成尚未实现。
 
+### 主屏显示状态与硬件输出
+
+目录驱动 1.17.0 可将绑定管线的颜色状态和有效刷新进度提供给 Windows 的 Reims 显示端。仅在主屏服务显式启用 `--display-output` 时使用，默认路径不变。见[实机记录与命令](evidence/2026-12-14/display-output/README.md)。图层命令仍由应用发出，WindowServer 自身的 Metal 合成尚未通过。
+
 ### 系统 Core Animation 的实测范围
 
 [客体的 CARenderer](https://developer.apple.com/documentation/quartzcore/carenderer) 已能在普通应用进程中通过系统 Metal 设备合成多层图像。QuartzCore 自己建立渲染管线，使用它随系统安装的着色器库。Windows 的 Reims 后端在 RTX 4060 Laptop GPU 上执行。支持本次使用的裁剪区域、顶点布局与偏移更新、索引绘制、片元采样和源覆盖混合。五幅 1080p 可见画面的[实际屏幕像素和回读摘要](evidence/2026-12-14/ca-renderer/release-primary/animation/verified.json)均与独立计算相符。
 
-可在下面的系统服务命令中加 `--verify-core-animation`，需要 1 倍缩放和可容纳 1920 × 1080 窗口的桌面。已核验的本机构建为 `system-service-20261214-193139-451963`。[重放命令、三组结果和失败样本](evidence/2026-12-14/ca-renderer/README.md)包含首帧预热限制及透视、光照的反例。
+可在下面的系统服务命令中加 `--verify-core-animation`，需要 1 倍缩放和可容纳 1920 × 1080 窗口的桌面。已核验的本机构建为 `system-service-20261214-201121-120346`。[重放命令、三组结果和失败样本](evidence/2026-12-14/ca-renderer/README.md)包含首帧预热限制及透视、光照的反例。
 
 主屏试验中发出这些合成命令的是普通进程 1185。同一启动的 [WindowServer 203](evidence/2026-12-14/ca-renderer/release-primary/control.json) 未打开 Metal 设备，[软件合成](evidence/2026-12-14/ca-renderer/release-primary/boot/composition.json)仍然生效。
 
@@ -121,8 +125,8 @@ $config = Get-Content -LiteralPath '.\artifacts\cua-guest\connection.json' -Raw 
 在上述启动命令后加 `--verify-hotplug --verify-queues --verify-isolation` 可按顺序完成设备通知、双队列和错误隔离验收。`--verify-primitive` 运行 01，`--verify-arguments` 运行 02 和 03，`--verify-instancing` 运行 04，`--verify-depth` 运行深度与大缓冲独立对照以及 05 和 06。窗口定位用客体 CUA，实际像素用 VIX。已退出且核验通过的系统服务构建可用 `--build` 复用，省略该参数可重新编译。下面两条实机命令都会重启测试机，最后两条只读取已存结果。
 
 ```powershell
-& $python -X utf8 -u scripts/tahoe_system_service.py --user $config.user --host-key $config.host_key --primary --surface-client --verify-hotplug --verify-queues --verify-isolation --verify-primitive --verify-arguments --verify-instancing --verify-depth --slots 2 --seconds 70 --build system-service-20261214-193139-451963
-& $python -X utf8 -u scripts/tahoe_surface_mix.py --user $config.user --host-key $config.host_key --primary --dual-queues --triangle-strip --build system-service-20261214-193139-451963
+& $python -X utf8 -u scripts/tahoe_system_service.py --user $config.user --host-key $config.host_key --primary --surface-client --verify-hotplug --verify-queues --verify-isolation --verify-primitive --verify-arguments --verify-instancing --verify-depth --slots 2 --seconds 70 --build system-service-20261214-201121-120346
+& $python -X utf8 -u scripts/tahoe_surface_mix.py --user $config.user --host-key $config.host_key --primary --dual-queues --triangle-strip --build system-service-20261214-201121-120346
 & $python -X utf8 scripts/tahoe_surface_mix.py --verify evidence/2026-12-14/queue-isolation/primary
 & $python -X utf8 scripts/verify_metalcpp_triangle.py evidence/2026-12-14/depth/primary --sample 06-lighting
 ```

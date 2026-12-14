@@ -2,6 +2,13 @@
 
 原交接的 15 个文件已核对并继承，大图层与 op9 已完成。不再恢复旧补丁。系统默认 Metal 设备和主显示器设备均已在实机上用于绘图。WindowServer 本身的 GPU 合成仍未通过。后文按阶段保留旧记录，旧 UUID、旧命令和旧结论只适用于当时的条件。
 
+## 主屏原生显示控制与输出
+
+- 当前目录驱动 1.17.0，UUID `DEB53E1C-7BDB-355C-A450-FEA1BFCCCF30`。专用 Tahoe 使用脚本正常批准和重启，[部署记录](evidence/2026-12-14/display-output/driver/passed.json)。原 1.16.1 构建清单已单独保存。调试与串口仍启用。
+- 新的 `--display-output` 需配合主屏模式使用。驱动把已提交的线性显示颜色状态与 WindowServer 的实际刷新进度配对，仅发布状态，不导出桌面内容。普通应用继续使用原回读。首轮 [2059 × 1372 全屏验证](evidence/2026-12-14/display-output/initial-primary/animation/verified.json)已通过。只有应用在这条路径生成图层，不能用颜色事务证明窗口服务已经硬件合成桌面。
+- 最新源码 `d0fabe7`，宿主文件 SHA-256 为 `f43ba3ad44c69cec9b770d354ab2c908326b6d7992b18be306cff4fdc721182a`，当前可复用构建为 `system-service-20261214-201121-120346`。RGFXM9 用独立的主屏颜色控制通道，`--verify-output-reuse` 核对跨进程复用。完整命令和限制见[本轮说明](evidence/2026-12-14/display-output/README.md)。
+- 已通过双进程主屏试验 `system-service-20261214-201237-578233`。WindowServer 203 的第 5 代颜色表在应用队列建立前完成主屏配置，两条独立队列复用同一应答。全屏十幅共 28,249,480 像素通过。四个连接和启动任务均已清理。WindowServer 自身类型 5 连接及渲染队列仍为零，目标未完成。按用户要求本轮结束后暂停。
+
 ## 19:40 Apple Core Animation 实际合成与主屏回归
 
 - 最新协议 RGFXM7。Windows 的 `guest-host.exe` 对应 `d479dc5`，SHA-256 为 `35c128997becd64787c2fad23ab320e4117605c7b1de162779d706f815cc20bd`。已验证系统服务构建为 `system-service-20261214-193139-451963`。前一版 `system-service-20261214-191028-495516` 对应较早的宿主文件。复现命令、范围和反例在[联合实验记录](evidence/2026-12-14/ca-renderer/README.md)。本轮无需升级目录驱动，仍为 1.16.1。Mac 侧按用户正常权限读取系统图形库，保留平台加载策略。没有修改第三方仓库、VMX 或其他虚拟机。

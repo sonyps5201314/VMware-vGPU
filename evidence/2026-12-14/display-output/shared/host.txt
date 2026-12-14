@@ -1,0 +1,148 @@
+VMNET_QUEUE local=192.168.31.1 peer=192.168.31.139:49161
+Reims 已就绪，设备区域 1073741824 字节，显示模式 RgfxModeEntry { width: 128, height: 96, refresh_mhz: 60000 }
+RGFX07_DEVICE version=3 info=3 name_bytes=34 formats=151 families=21 features=3864250907893397508
+RGFX07_IMAGE_BATCH textures=0 renders=0 writes_only=0
+RGFX07_BATCH groups=0 commands=0 peak=0 bells=0 upload=0 readback=0
+RGFX07 buffers=0 fences=0 submits=0 upload=0 readback=0 gpu_ns=0 textures=0 clears=0 libraries=0 pipelines=0 draws=0
+Reims 已就绪，设备区域 1073741824 字节，显示模式 RgfxModeEntry { width: 2112, height: 1372, refresh_mhz: 60000 }
+OUTPUT_CONTROL entry=4294968503 owner=203 generation=5 transaction=5 entries=1024 hash=3392502109 flushes=114 screen_w=2059 screen_h=1372 stride=8256 storage_w=2112 storage_h=1372 parts=4 ack=7
+Reims 已就绪，设备区域 1073741824 字节，显示模式 RgfxModeEntry { width: 128, height: 96, refresh_mhz: 60000 }
+MUX_TRACE slot=1 RGFX07_DEVICE version=3 info=3 name_bytes=34 formats=151 families=21 features=3864250907893397508
+LIVE_STREAM token=1 frames=32 up=50235 expanded=50235 sha256=15a4dd15355d7f4bcd45ffedf4a1b40e8355eb9bd979619f791c61b9e0ba0bc0
+MUX_TRACE slot=1 RGFX07_IMAGE_BATCH textures=0 renders=0 writes_only=0
+MUX_TRACE slot=1 RGFX07_BATCH groups=0 commands=0 peak=0 bells=0 upload=0 readback=0
+MUX_TRACE slot=1 RGFX07 buffers=2 fences=8 submits=3 upload=49152 readback=49152 gpu_ns=26048 textures=0 clears=0 libraries=0 pipelines=0 draws=0
+LIVE_RELEASE token=1 seed=36 frames=32 down=61017 cancelled=0 thread=ThreadId(3)
+Reims 已就绪，设备区域 1073741824 字节，显示模式 RgfxModeEntry { width: 128, height: 96, refresh_mhz: 60000 }
+MUX_TRACE slot=5 RGFX07_DEVICE version=3 info=3 name_bytes=34 formats=151 families=21 features=3864250907893397508
+MUX_TRACE slot=5 METAL_SECOND_OPEN queue=2199023255563 primary_sq=138412032 primary_cq=138543104 sq=138936320 cq=139067392
+MUX_TRACE slot=5 METAL_QUEUES primary=2199023255553 secondary=2199023255563 first_count=258 second_count=354 first_gpu_ns=1665888 second_gpu_ns=2283040
+MUX_TRACE slot=5 RGFX07_IMAGE_BATCH textures=0 renders=0 writes_only=0
+MUX_TRACE slot=5 RGFX07_BATCH groups=0 commands=0 peak=0 bells=0 upload=0 readback=0
+MUX_TRACE slot=5 RGFX07 buffers=2 fences=16 submits=612 upload=8192 readback=2506752 gpu_ns=3948928 textures=0 clears=0 libraries=0 pipelines=0 draws=0
+LIVE_STREAM token=5 frames=1267 up=106943 expanded=106943 sha256=447418f396bd917fdaab9e9fdb8d8ac472dbecc6c99af481d027a04107d2cd13
+LIVE_RELEASE token=5 seed=53 frames=1267 down=2547866 cancelled=0 thread=ThreadId(3)
+Reims 已就绪，设备区域 1073741824 字节，显示模式 RgfxModeEntry { width: 128, height: 96, refresh_mhz: 60000 }
+MUX_TRACE slot=9 RGFX07_DEVICE version=3 info=3 name_bytes=34 formats=151 families=21 features=3864250907893397508
+reims-vgpu: renderCommandEncoderWithDescriptor:: metal2vulkan-runtime made it with a precision note (metal2vulkan-degrade-device-color-conversion): its answers there can differ from Metal's on this device; the first of its kind, each make that carries it counted
+MUX_TRACE slot=9 DEPTH_STATE object=2199023255565 compare=7 write=0
+MUX_TRACE slot=9 METAL_LIBRARY_REGION object=2199023255566 bytes=1618272 parts=25
+MUX_TRACE slot=9 METAL_PIPELINE_STATE object=2199023255568 bytes=3248 layouts=1 attributes=4 vertex_constants=5 fragment_constants=60 blend=0 flags=4 label=34
+reims-vgpu: newRenderPipelineStateWithDescriptor:error:: metal2vulkan-runtime made it with a precision note (metal2vulkan-degrade-device-denormals): its answers there can differ from Metal's on this device; the first of its kind, each make that carries it counted
+reims-vgpu: newRenderPipelineStateWithDescriptor:error:: metal2vulkan-runtime made it with a precision note (metal2vulkan-degrade-fast-math-rewrites): its answers there can differ from Metal's on this device; the first of its kind, each make that carries it counted
+reims-vgpu: newRenderPipelineStateWithDescriptor:error:: metal2vulkan-runtime made it with a precision note (metal2vulkan-degrade-device-interpolation): its answers there can differ from Metal's on this device; the first of its kind, each make that carries it counted
+reims-vgpu: newRenderPipelineStateWithDescriptor:error:: metal2vulkan-runtime made it with a precision note (metal2vulkan-degrade-device-vertex-conversion): its answers there can differ from Metal's on this device; the first of its kind, each make that carries it counted
+reims-vgpu: newRenderPipelineStateWithDescriptor:error:: metal2vulkan-runtime made it with a precision note (metal2vulkan-degrade-native-nan-encoding): its answers there can differ from Metal's on this device; the first of its kind, each make that carries it counted
+reims-vgpu: rt-diag imageblock first: formats [80, 0, 0, 0, 0, 0, 0, 0] samples 1: 4 bytes
+MUX_TRACE slot=9 PIPELINE_SOURCES object=2199023255568 vertex=2199023255566 fragment=2199023255566 format=80
+MUX_TRACE slot=9 RGFX07_PIPELINE object=2199023255568 resource=0 threads=0 seq=20
+MUX_TRACE slot=9 METAL_BULK_BUFFER object=2199023255569 slot=0 bytes=262144 options=16
+MUX_TRACE slot=9 METAL_PIPELINE_STATE object=2199023255570 bytes=1688 layouts=0 attributes=0 vertex_constants=3 fragment_constants=25 blend=0 flags=4 label=35
+reims-vgpu: newRenderPipelineStateWithDescriptor:error:: metal2vulkan-runtime made it with a precision note (metal2vulkan-degrade-device-transcendentals): its answers there can differ from Metal's on this device; the first of its kind, each make that carries it counted
+reims-vgpu: newRenderPipelineStateWithDescriptor:error:: metal2vulkan-runtime made it with a precision note (metal2vulkan-degrade-pixel-sampler-scaling): its answers there can differ from Metal's on this device; the first of its kind, each make that carries it counted
+reims-vgpu: newRenderPipelineStateWithDescriptor:error:: metal2vulkan-runtime made it with a precision note (metal2vulkan-degrade-device-arithmetic): its answers there can differ from Metal's on this device; the first of its kind, each make that carries it counted
+reims-vgpu: newRenderPipelineStateWithDescriptor:error:: metal2vulkan-runtime made it with a precision note (metal2vulkan-degrade-srgb-texel-decode): its answers there can differ from Metal's on this device; the first of its kind, each make that carries it counted
+reims-vgpu: newRenderPipelineStateWithDescriptor:error:: metal2vulkan-runtime made it with a precision note (metal2vulkan-degrade-device-sampling): its answers there can differ from Metal's on this device; the first of its kind, each make that carries it counted
+reims-vgpu: newRenderPipelineStateWithDescriptor:error:: metal2vulkan-runtime made it with a precision note (metal2vulkan-degrade-native-transcendentals): its answers there can differ from Metal's on this device; the first of its kind, each make that carries it counted
+reims-vgpu: newRenderPipelineStateWithDescriptor:error:: metal2vulkan-runtime made it with a precision note (metal2vulkan-degrade-native-division): its answers there can differ from Metal's on this device; the first of its kind, each make that carries it counted
+reims-vgpu: newRenderPipelineStateWithDescriptor:error:: metal2vulkan-runtime made it with a precision note (metal2vulkan-degrade-native-fma): its answers there can differ from Metal's on this device; the first of its kind, each make that carries it counted
+reims-vgpu: newRenderPipelineStateWithDescriptor:error:: metal2vulkan-runtime made it with a precision note (metal2vulkan-degrade-device-texel-conversion): its answers there can differ from Metal's on this device; the first of its kind, each make that carries it counted
+reims-vgpu: newRenderPipelineStateWithDescriptor:error:: metal2vulkan-runtime made it with a precision note (metal2vulkan-degrade-native-half-conversion): its answers there can differ from Metal's on this device; the first of its kind, each make that carries it counted
+reims-vgpu: newRenderPipelineStateWithDescriptor:error:: metal2vulkan-runtime made it with a precision note (metal2vulkan-degrade-native-min-max): its answers there can differ from Metal's on this device; the first of its kind, each make that carries it counted
+reims-vgpu: newRenderPipelineStateWithDescriptor:error:: metal2vulkan-runtime made it with a precision note (metal2vulkan-degrade-native-dot): its answers there can differ from Metal's on this device; the first of its kind, each make that carries it counted
+reims-vgpu: newRenderPipelineStateWithDescriptor:error:: metal2vulkan-runtime made it with a precision note (metal2vulkan-degrade-native-mix): its answers there can differ from Metal's on this device; the first of its kind, each make that carries it counted
+reims-vgpu: newRenderPipelineStateWithDescriptor:error:: metal2vulkan-runtime made it with a precision note (metal2vulkan-degrade-device-pack-conversion): its answers there can differ from Metal's on this device; the first of its kind, each make that carries it counted
+MUX_TRACE slot=9 PIPELINE_SOURCES object=2199023255570 vertex=2199023255566 fragment=2199023255566 format=80
+MUX_TRACE slot=9 RGFX07_PIPELINE object=2199023255570 resource=0 threads=0 seq=23
+MUX_TRACE slot=9 SURFACE_INPUT texture=2199023255572 buffer=2199023255571 surface=216 width=1280 height=768 pitch=5120
+MUX_TRACE slot=9 METAL_SAMPLER object=2199023255573 status=0 min=0 mag=0 mip=0 resource=3996
+MUX_TRACE slot=9 METAL_PIPELINE_STATE object=2199023255574 bytes=3264 layouts=1 attributes=4 vertex_constants=5 fragment_constants=60 blend=1 flags=4 label=47
+MUX_TRACE slot=9 PIPELINE_SOURCES object=2199023255574 vertex=2199023255566 fragment=2199023255566 format=80
+MUX_TRACE slot=9 RGFX07_PIPELINE object=2199023255574 resource=0 threads=0 seq=28
+MUX_TRACE slot=9 METAL_PIPELINE_STATE object=2199023255575 bytes=3256 layouts=1 attributes=4 vertex_constants=5 fragment_constants=60 blend=1 flags=4 label=38
+MUX_TRACE slot=9 PIPELINE_SOURCES object=2199023255575 vertex=2199023255566 fragment=2199023255566 format=80
+MUX_TRACE slot=9 RGFX07_PIPELINE object=2199023255575 resource=0 threads=0 seq=29
+MUX_TRACE slot=9 METAL_LAYER_PASS seq=2 queue=2199023255553 target=2199023255563 indexed=1 blended=0 gpu_ns=282624
+MUX_TRACE slot=9 METAL_BULK_BUFFER object=2199023255577 slot=1 bytes=262144 options=16
+MUX_TRACE slot=9 METAL_LAYER_PASS seq=3 queue=2199023255553 target=2199023255563 indexed=4 blended=3 gpu_ns=627712
+MUX_TRACE slot=9 OUTPUT_FRAME entry=4294968503 owner=203 generation=5 transaction=5 hash=3392502109 flushes=124 screen_w=2059 screen_h=1372 stride=8256 seq=4 texture=2199023255563 buffer=2199023255562 width=2059 height=1372 pitch=8448 bytes=11590656 ack=7 elapsed_us=73711
+MUX_TRACE slot=9 METAL_LAYER_PASS seq=6 queue=2199023255553 target=2199023255580 indexed=4 blended=3 gpu_ns=668672
+MUX_TRACE slot=9 OUTPUT_FRAME entry=4294968503 owner=203 generation=5 transaction=5 hash=3392502109 flushes=125 screen_w=2059 screen_h=1372 stride=8256 seq=7 texture=2199023255580 buffer=2199023255579 width=2059 height=1372 pitch=8448 bytes=11590656 ack=7 elapsed_us=44165
+MUX_TRACE slot=9 METAL_LAYER_PASS seq=9 queue=2199023255553 target=2199023255563 indexed=4 blended=3 gpu_ns=664576
+MUX_TRACE slot=9 OUTPUT_FRAME entry=4294968503 owner=203 generation=5 transaction=5 hash=3392502109 flushes=126 screen_w=2059 screen_h=1372 stride=8256 seq=10 texture=2199023255563 buffer=2199023255562 width=2059 height=1372 pitch=8448 bytes=11590656 ack=7 elapsed_us=38862
+MUX_TRACE slot=9 METAL_LAYER_PASS seq=12 queue=2199023255553 target=2199023255580 indexed=4 blended=3 gpu_ns=663552
+MUX_TRACE slot=9 OUTPUT_FRAME entry=4294968503 owner=203 generation=5 transaction=5 hash=3392502109 flushes=127 screen_w=2059 screen_h=1372 stride=8256 seq=13 texture=2199023255580 buffer=2199023255579 width=2059 height=1372 pitch=8448 bytes=11590656 ack=7 elapsed_us=38757
+MUX_TRACE slot=9 METAL_LAYER_PASS seq=15 queue=2199023255553 target=2199023255563 indexed=4 blended=3 gpu_ns=664576
+MUX_TRACE slot=9 OUTPUT_FRAME entry=4294968503 owner=203 generation=5 transaction=5 hash=3392502109 flushes=128 screen_w=2059 screen_h=1372 stride=8256 seq=16 texture=2199023255563 buffer=2199023255562 width=2059 height=1372 pitch=8448 bytes=11590656 ack=7 elapsed_us=35442
+LIVE_STREAM token=9 frames=330 up=9516979 expanded=9516979 sha256=c4a992e098c53cfc2b837ae3715291f133f867ef301d54e7c037aacba44da4ca
+MUX_TRACE slot=9 METAL_COMPOSITION indexed=21 blended=15
+MUX_TRACE slot=9 METAL_BULK buffers=2 uploads=6 bytes=9436
+MUX_TRACE slot=9 METAL_DEPTH textures=0 states=1 passes=0 clears=0 stores=0 less=0 writes=0 back=0 ccw=0
+MUX_TRACE slot=9 METAL_GEOMETRY indexed=21 index_count=126 index_bytes=252 instanced=0 instances=0
+MUX_TRACE slot=9 RGFX07_IMAGE_BATCH textures=0 renders=0 writes_only=0
+MUX_TRACE slot=9 RGFX07_BATCH groups=0 commands=0 peak=0 bells=0 upload=0 readback=0
+MUX_TRACE slot=9 RGFX07 buffers=5 fences=8 submits=16 upload=7873756 readback=57953280 gpu_ns=38061760 textures=3 clears=5 libraries=1 pipelines=4 draws=21
+LIVE_RELEASE token=9 seed=70 frames=330 down=57966293 cancelled=0 thread=ThreadId(3)
+Reims 已就绪，设备区域 1073741824 字节，显示模式 RgfxModeEntry { width: 128, height: 96, refresh_mhz: 60000 }
+MUX_TRACE slot=13 RGFX07_DEVICE version=3 info=3 name_bytes=34 formats=151 families=21 features=3864250907893397508
+MUX_TRACE slot=13 DEPTH_STATE object=2199023255565 compare=7 write=0
+MUX_TRACE slot=13 METAL_LIBRARY_REGION object=2199023255566 bytes=1618272 parts=25
+MUX_TRACE slot=13 METAL_PIPELINE_STATE object=2199023255568 bytes=3248 layouts=1 attributes=4 vertex_constants=5 fragment_constants=60 blend=0 flags=4 label=34
+MUX_TRACE slot=13 PIPELINE_SOURCES object=2199023255568 vertex=2199023255566 fragment=2199023255566 format=80
+MUX_TRACE slot=13 RGFX07_PIPELINE object=2199023255568 resource=0 threads=0 seq=20
+MUX_TRACE slot=13 METAL_BULK_BUFFER object=2199023255569 slot=0 bytes=262144 options=16
+MUX_TRACE slot=13 METAL_PIPELINE_STATE object=2199023255570 bytes=1688 layouts=0 attributes=0 vertex_constants=3 fragment_constants=25 blend=0 flags=4 label=35
+MUX_TRACE slot=13 PIPELINE_SOURCES object=2199023255570 vertex=2199023255566 fragment=2199023255566 format=80
+MUX_TRACE slot=13 RGFX07_PIPELINE object=2199023255570 resource=0 threads=0 seq=23
+MUX_TRACE slot=13 SURFACE_INPUT texture=2199023255572 buffer=2199023255571 surface=241 width=1280 height=768 pitch=5120
+MUX_TRACE slot=13 METAL_SAMPLER object=2199023255573 status=0 min=0 mag=0 mip=0 resource=3993
+MUX_TRACE slot=13 METAL_PIPELINE_STATE object=2199023255574 bytes=3264 layouts=1 attributes=4 vertex_constants=5 fragment_constants=60 blend=1 flags=4 label=47
+MUX_TRACE slot=13 PIPELINE_SOURCES object=2199023255574 vertex=2199023255566 fragment=2199023255566 format=80
+MUX_TRACE slot=13 RGFX07_PIPELINE object=2199023255574 resource=0 threads=0 seq=28
+MUX_TRACE slot=13 METAL_PIPELINE_STATE object=2199023255575 bytes=3256 layouts=1 attributes=4 vertex_constants=5 fragment_constants=60 blend=1 flags=4 label=38
+MUX_TRACE slot=13 PIPELINE_SOURCES object=2199023255575 vertex=2199023255566 fragment=2199023255566 format=80
+MUX_TRACE slot=13 RGFX07_PIPELINE object=2199023255575 resource=0 threads=0 seq=29
+MUX_TRACE slot=13 METAL_LAYER_PASS seq=2 queue=2199023255553 target=2199023255563 indexed=1 blended=0 gpu_ns=355328
+MUX_TRACE slot=13 METAL_BULK_BUFFER object=2199023255577 slot=1 bytes=262144 options=16
+MUX_TRACE slot=13 METAL_LAYER_PASS seq=3 queue=2199023255553 target=2199023255563 indexed=4 blended=3 gpu_ns=673792
+MUX_TRACE slot=13 OUTPUT_FRAME entry=4294968503 owner=203 generation=5 transaction=5 hash=3392502109 flushes=132 screen_w=2059 screen_h=1372 stride=8256 seq=4 texture=2199023255563 buffer=2199023255562 width=2059 height=1372 pitch=8448 bytes=11590656 ack=7 elapsed_us=36376
+MUX_TRACE slot=13 METAL_LAYER_PASS seq=6 queue=2199023255553 target=2199023255580 indexed=4 blended=3 gpu_ns=666624
+MUX_TRACE slot=13 OUTPUT_FRAME entry=4294968503 owner=203 generation=5 transaction=5 hash=3392502109 flushes=133 screen_w=2059 screen_h=1372 stride=8256 seq=7 texture=2199023255580 buffer=2199023255579 width=2059 height=1372 pitch=8448 bytes=11590656 ack=7 elapsed_us=33932
+MUX_TRACE slot=13 METAL_LAYER_PASS seq=9 queue=2199023255553 target=2199023255563 indexed=4 blended=3 gpu_ns=664576
+MUX_TRACE slot=13 OUTPUT_FRAME entry=4294968503 owner=203 generation=5 transaction=5 hash=3392502109 flushes=134 screen_w=2059 screen_h=1372 stride=8256 seq=10 texture=2199023255563 buffer=2199023255562 width=2059 height=1372 pitch=8448 bytes=11590656 ack=7 elapsed_us=28484
+MUX_TRACE slot=13 METAL_LAYER_PASS seq=12 queue=2199023255553 target=2199023255580 indexed=4 blended=3 gpu_ns=663552
+MUX_TRACE slot=13 OUTPUT_FRAME entry=4294968503 owner=203 generation=5 transaction=5 hash=3392502109 flushes=135 screen_w=2059 screen_h=1372 stride=8256 seq=13 texture=2199023255580 buffer=2199023255579 width=2059 height=1372 pitch=8448 bytes=11590656 ack=7 elapsed_us=28074
+MUX_TRACE slot=13 METAL_LAYER_PASS seq=15 queue=2199023255553 target=2199023255563 indexed=4 blended=3 gpu_ns=664576
+MUX_TRACE slot=13 OUTPUT_FRAME entry=4294968503 owner=203 generation=5 transaction=5 hash=3392502109 flushes=136 screen_w=2059 screen_h=1372 stride=8256 seq=16 texture=2199023255563 buffer=2199023255562 width=2059 height=1372 pitch=8448 bytes=11590656 ack=7 elapsed_us=27785
+LIVE_STREAM token=13 frames=330 up=9516979 expanded=9516979 sha256=69d9b91f54b373ed4a941aed04f52d199b8c2d51ad72e8e6e4a8674a82ff9492
+MUX_TRACE slot=13 METAL_COMPOSITION indexed=21 blended=15
+MUX_TRACE slot=13 METAL_BULK buffers=2 uploads=6 bytes=9436
+MUX_TRACE slot=13 METAL_DEPTH textures=0 states=1 passes=0 clears=0 stores=0 less=0 writes=0 back=0 ccw=0
+MUX_TRACE slot=13 METAL_GEOMETRY indexed=21 index_count=126 index_bytes=252 instanced=0 instances=0
+MUX_TRACE slot=13 RGFX07_IMAGE_BATCH textures=0 renders=0 writes_only=0
+MUX_TRACE slot=13 RGFX07_BATCH groups=0 commands=0 peak=0 bells=0 upload=0 readback=0
+MUX_TRACE slot=13 RGFX07 buffers=5 fences=8 submits=16 upload=7873756 readback=57953280 gpu_ns=38221248 textures=3 clears=5 libraries=1 pipelines=4 draws=21
+LIVE_RELEASE token=13 seed=87 frames=330 down=57966293 cancelled=0 thread=ThreadId(3)
+LIVE_STOP sessions=4 pings=2
+reims-vgpu: rt-diag samplers: 2 made; clamping to the border colour, by it: transparent-black 0, opaque-black 0, opaque-white 0, other 0
+reims-vgpu: rt-diag surface-texture: app: usage 0x1 (plain) over-buffer: no cache: 2
+reims-vgpu: rt-diag imageblock: formats [80, 0, 0, 0, 0, 0, 0, 0] samples 1: 8 asks, 4 bytes
+reims-vgpu: rt-diag allocation sites, longest call first: staging-region 2 calls 33554432 bytes longest 1.439 ms of 16777216 bytes, takes ahead 0 of 0 bytes, texture-block 2 calls 33554432 bytes longest 0.376 ms of 16777216 bytes, takes ahead 3 of 50331648 bytes, texture 0 calls 0 bytes longest 0.000 ms of 0 bytes, takes ahead 0 of 0 bytes, ring-block 0 calls 0 bytes longest 0.000 ms of 0 bytes, takes ahead 0 of 0 bytes, staging-buffer 0 calls 0 bytes longest 0.000 ms of 0 bytes, takes ahead 0 of 0 bytes, zero-source 0 calls 0 bytes longest 0.000 ms of 0 bytes, takes ahead 0 of 0 bytes, shared-take 0 calls 0 bytes longest 0.000 ms of 0 bytes, takes ahead 1 of 65536 bytes, private-take 0 calls 0 bytes longest 0.000 ms of 0 bytes, takes ahead 0 of 0 bytes
+reims-vgpu: rt-diag consumer allocations: 20 calls, 53.761 ms in all, longest 5.925 ms; block-maker waits 0, longest 0.000 ms
+reims-vgpu: rt-diag timed take parts: takes 27 calls 0 over 5 ms longest 0.398 ms of 16777216 bytes made total 0.758 ms 0 over 1 ms 0 over 20 ms, take-lock-waits 27 calls 0 over 5 ms longest 0.001 ms of 0 bytes total 0.005 ms 0 over 1 ms 0 over 20 ms, take-makes 2 calls 0 over 5 ms longest 0.385 ms of 16777216 bytes made total 0.592 ms 0 over 1 ms 0 over 20 ms, take-maps 2 calls 0 over 5 ms longest 0.004 ms of 16777216 bytes total 0.007 ms 0 over 1 ms 0 over 20 ms, maker-makes 13 calls 0 over 5 ms longest 1.320 ms of 16777216 bytes made total 5.891 ms 2 over 1 ms 0 over 20 ms, zero-writes 18 calls 0 over 5 ms longest 0.006 ms of 16384 bytes total 0.019 ms 0 over 1 ms 0 over 20 ms, long-take-zero-writes 0 calls 0 over 5 ms longest 0.000 ms of 0 bytes total 0.000 ms 0 over 1 ms 0 over 20 ms
+reims-vgpu: rt-diag pipelines: 6 created; finished 4 (6.0 ms); first-use waits 2 (4.4 ms, longest 4.2 ms), of a compute variant 0 (0.0 ms, longest 0.0 ms), of lines 0 (0.0 ms, longest 0.0 ms), of an unfinished main pipeline 2 (4.4 ms, longest 4.2 ms); made ahead 0 (0.0 ms)
+reims-vgpu: rt-diag memory: 6 textures cleared (55 MiB); Private 0 MiB allocated, 0 MiB idle; 0 blocks
+reims-vgpu: rt-diag own-index-reuse: textures 0, samplers 0 taken again after they were given back, once the command buffers committed before were complete; given back: textures 98, samplers 7
+reims-vgpu: rt-diag exported-block makes: 2 calls, 0 over 5 ms, longest 0.439 ms of 12441600 bytes (an allocation of its own)
+reims-vgpu: rt-diag completed handlers on rt's completion thread: 657 run, p50 0.006 ms, p99 0.020 ms, max 0.928 ms, over 1 ms 0, over 16 ms 0; the longest's releases: none
+reims-vgpu: rt-diag over-texture: format 80 1280x768 rows 5120 usage 0x1 storage 0 over newBufferWithDescriptor: message 0x205 thread reims-vgpu.graphics-ring0, pages: made 2, submissions 12 (47185920 bytes), sampled 12, rendered 0, blitted 0
+reims-vgpu: rt-diag imports: newBufferWithBytesNoCopy:length:options:deallocator: message 0x0 thread unnamed, pages: 1
+reims-vgpu: rt-diag imports: newBufferWithDescriptor: message 0x205 thread reims-vgpu.graphics-ring0, pages: 14
+reims-vgpu: rt-diag import-paths: rt-imports-region: pointer 14 (54024 KiB; from files as too large 0 (0 KiB; most 0 runs)), dma-buf 0 (0 KiB), too large 0 (0 KiB; most 0 runs, 0 KiB; one dma-buf takes 0 runs, 0 KiB), refused 0 (0 KiB); asked up to 64 KiB, 256 KiB, 1 MiB, 4 MiB, 16 MiB, more: [4, 4, 0, 2, 4, 0]; views from files as too large 0 (most 0 runs)
+reims-vgpu: rt-diag import-paths: rt-imports-scanout: pointer 1 (11320 KiB; from files as too large 0 (0 KiB; most 0 runs)), dma-buf 0 (0 KiB), too large 0 (0 KiB; most 0 runs, 0 KiB; one dma-buf takes 0 runs, 0 KiB), refused 0 (0 KiB); asked up to 64 KiB, 256 KiB, 1 MiB, 4 MiB, 16 MiB, more: [0, 0, 0, 0, 1, 0]; views from files as too large 0 (most 0 runs)
+reims-vgpu: rt-diag plane-passes: 0 in all; one plane alone 0; both planes of one picture 0; with a depth or stencil attachment 0; with a colour attachment not a plane 0; a plane as a resolve target 0; planes of more than one picture 0
+reims-vgpu: rt-diag plane-import R8_UNORM as R8_UNORM (loop usage asked: true): d3d11-texture: usage 0x17 list []: features 0x5 compatible 0x8 exports 0x8 max 32768x32768; usage 0x80017 list []: features 0x5 compatible 0x8 exports 0x8 max 32768x32768; usage 0x80017 list [R8_UNORM, R8_SRGB]: features 0x5 compatible 0x8 exports 0x8 max 32768x32768 | d3d12-resource: usage 0x17 list []: features 0x5 compatible 0x40 exports 0x40 max 32768x32768; usage 0x80017 list []: features 0x5 compatible 0x40 exports 0x40 max 32768x32768; usage 0x80017 list [R8_UNORM, R8_SRGB]: features 0x5 compatible 0x40 exports 0x40 max 32768x32768
+reims-vgpu: rt-diag plane-import R16_UINT as R8G8_UNORM (loop usage asked: true): d3d11-texture: usage 0x17 list [R16_UINT, R8G8_UNORM]: features 0x5 compatible 0x8 exports 0x8 max 32768x32768; usage 0x80017 list [R16_UINT, R8G8_UNORM]: features 0x5 compatible 0x8 exports 0x8 max 32768x32768; usage 0x80017 list [R16_UINT, R8G8_UNORM, R8G8_SRGB]: features 0x5 compatible 0x8 exports 0x8 max 32768x32768 | d3d12-resource: usage 0x17 list [R16_UINT, R8G8_UNORM]: features 0x5 compatible 0x40 exports 0x40 max 32768x32768; usage 0x80017 list [R16_UINT, R8G8_UNORM]: features 0x5 compatible 0x40 exports 0x40 max 32768x32768; usage 0x80017 list [R16_UINT, R8G8_UNORM, R8G8_SRGB]: features 0x5 compatible 0x40 exports 0x40 max 32768x32768
+reims-vgpu: rt-diag plane-import R16_UNORM as R16_UNORM (loop usage asked: true): d3d11-texture: usage 0x17 list []: features 0x5 compatible 0x8 exports 0x8 max 32768x32768; usage 0x80017 list []: features 0x5 compatible 0x8 exports 0x8 max 32768x32768 | d3d12-resource: usage 0x17 list []: features 0x5 compatible 0x40 exports 0x40 max 32768x32768; usage 0x80017 list []: features 0x5 compatible 0x40 exports 0x40 max 32768x32768
+reims-vgpu: rt-diag plane-import R32_UINT as R16G16_UNORM (loop usage asked: true): d3d11-texture: usage 0x17 list [R32_UINT, R16G16_UNORM]: features 0x5 compatible 0x8 exports 0x8 max 32768x32768; usage 0x80017 list [R32_UINT, R16G16_UNORM]: features 0x5 compatible 0x8 exports 0x8 max 32768x32768 | d3d12-resource: usage 0x17 list [R32_UINT, R16G16_UNORM]: features 0x5 compatible 0x40 exports 0x40 max 32768x32768; usage 0x80017 list [R32_UINT, R16G16_UNORM]: features 0x5 compatible 0x40 exports 0x40 max 32768x32768
+reims-vgpu: degradation counts: metal2vulkan-degrade-device-arithmetic 4, metal2vulkan-degrade-device-color-conversion 20, metal2vulkan-degrade-device-denormals 9, metal2vulkan-degrade-device-interpolation 8, metal2vulkan-degrade-device-pack-conversion 2, metal2vulkan-degrade-device-sampling 4, metal2vulkan-degrade-device-texel-conversion 5, metal2vulkan-degrade-device-transcendentals 2, metal2vulkan-degrade-device-vertex-conversion 6, metal2vulkan-degrade-fast-math-rewrites 9, metal2vulkan-degrade-native-division 4, metal2vulkan-degrade-native-dot 3, metal2vulkan-degrade-native-fma 2, metal2vulkan-degrade-native-half-conversion 2, metal2vulkan-degrade-native-min-max 5, metal2vulkan-degrade-native-mix 3, metal2vulkan-degrade-native-nan-encoding 9, metal2vulkan-degrade-native-transcendentals 2, metal2vulkan-degrade-pixel-sampler-scaling 4, metal2vulkan-degrade-srgb-texel-decode 5, no-copy-buffers 14, pipeline-create-replies 8, pipeline-create-replies-over-16ms 1, pipeline-create-reply-max-ns 27046100, pipeline-create-reply-ns 45772000, pipeline-create-waiting-ns 45772000, rt-finished-pipeline-ns 5966700, rt-finished-pipelines 4, rt-first-use-unfinished-wait-max-ns 4194800, rt-first-use-unfinished-wait-ns 4352800, rt-first-use-unfinished-waits 2, rt-host-bytes-most 33554432, rt-idle-frees-1s-up 10, rt-idle-frees-quiet 15, rt-idle-frees-under-250ms 5, rt-imports 15, rt-imports-live-most 6, rt-imports-pointer 15, rt-imports-region 14, rt-imports-region-live-most 5, rt-imports-scanout 1, rt-imports-scanout-live-most 1, rt-kernel-entries-most 6, rt-made-region 14, rt-made-region-live-most 5, rt-over-copies 10, rt-over-copies-host-memory 10, rt-over-copies-imported 10, rt-over-copy-bytes 39321600, rt-over-copy-bytes-host-memory 39321600, rt-over-copy-bytes-imported 39321600, rt-pipeline-cache-bytes-most 782512, rt-pipeline-creation-ns 10266100, rt-pipelines-created 6, rt-private-pool-bytes-most-at-take 33554432, rt-private-remade-after-frees 2, rt-render-records-read 6, rt-submit-barriers 64, rt-surface-plane-copies 12, rt-surface-plane-copy-bytes 47185920, rt-texture-address-guest-pick 4, rt-texture-block-held-bytes-most 50331648, rt-translation-ns 7011600, rt-translations-loaded 12, rt-unsubmitted-ns-most 744400

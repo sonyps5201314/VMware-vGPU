@@ -1,0 +1,156 @@
+{
+  "pid": 1889,
+  "window_server": 203,
+  "entry": 4294969554,
+  "primary": false,
+  "host": {
+    "buffers": 5,
+    "fences": 8,
+    "submits": 16,
+    "upload": 7873756,
+    "readback": 41472000,
+    "gpu_ns": 3668640,
+    "textures": 3,
+    "clears": 5,
+    "libraries": 1,
+    "pipelines": 4,
+    "draws": 21
+  },
+  "library": {
+    "object": 2199023255566,
+    "bytes": 1618272,
+    "parts": 25
+  },
+  "queue": {
+    "slot": 9,
+    "client": 1889,
+    "frames": 295,
+    "up": 9516659,
+    "down": 41485013,
+    "staged": 50992584,
+    "overlapping": 0,
+    "after_cancel": 16
+  },
+  "passes": [
+    {
+      "seq": 2,
+      "queue": 2199023255553,
+      "target": 2199023255563,
+      "indexed": 1,
+      "blended": 0,
+      "gpu_ns": 40960
+    },
+    {
+      "seq": 3,
+      "queue": 2199023255553,
+      "target": 2199023255563,
+      "indexed": 4,
+      "blended": 3,
+      "gpu_ns": 77824
+    },
+    {
+      "seq": 6,
+      "queue": 2199023255553,
+      "target": 2199023255580,
+      "indexed": 4,
+      "blended": 3,
+      "gpu_ns": 75776
+    },
+    {
+      "seq": 9,
+      "queue": 2199023255553,
+      "target": 2199023255563,
+      "indexed": 4,
+      "blended": 3,
+      "gpu_ns": 74752
+    },
+    {
+      "seq": 12,
+      "queue": 2199023255553,
+      "target": 2199023255580,
+      "indexed": 4,
+      "blended": 3,
+      "gpu_ns": 74752
+    },
+    {
+      "seq": 15,
+      "queue": 2199023255553,
+      "target": 2199023255563,
+      "indexed": 4,
+      "blended": 3,
+      "gpu_ns": 73728
+    }
+  ],
+  "composition": {
+    "indexed": 21,
+    "blended": 15
+  },
+  "geometry": {
+    "indexed": 21,
+    "index_count": 126,
+    "index_bytes": 252,
+    "instanced": 0,
+    "instances": 0
+  },
+  "sampler": {
+    "object": 2199023255573,
+    "status": 0,
+    "min": 0,
+    "mag": 0,
+    "mip": 0,
+    "resource": 3996
+  },
+  "source": {
+    "texture": 2199023255572,
+    "buffer": 2199023255571,
+    "surface": 33,
+    "width": 1280,
+    "height": 768,
+    "pitch": 5120
+  },
+  "frames": [
+    {
+      "index": 0,
+      "rgb": "b5ad9375046844561bb0686c15f08a974897284de97a312bdf0b70dfb73661cf",
+      "bgra": "9f1515d1818682a9acea9389213a4bc372e9695bbe7ef878082abb348934406d",
+      "surface": 34
+    },
+    {
+      "index": 1,
+      "rgb": "09a326dd3fdf1497fc0f11ac8b163c1d24a337003ec7f8494cd86096d2f5b7f7",
+      "bgra": "4034cbe98eb19545a5cad9992514eae87d385a99f5420e8e9b907492ccaccc10",
+      "surface": 35
+    },
+    {
+      "index": 2,
+      "rgb": "c558c21d4874388e46eefebf36dca6111edcf286d89cff8746d20e586510162e",
+      "bgra": "6a6e68541ffce62b2e2c940c50d15764bb26911be7ff0b669a5aa08f4faae208",
+      "surface": 34
+    },
+    {
+      "index": 3,
+      "rgb": "f1340bf6abf6bff19639a81b8ccc979219c999c58d6ab7514017f2b92acd7cad",
+      "bgra": "b23563a3445d04814990ec6494716d4ebc8cb3309f0e492a0b4236ecd3570263",
+      "surface": 35
+    },
+    {
+      "index": 4,
+      "rgb": "b9d7c91db9e0e73d2a33ec49ea37fbd2295cab2e931cc17982ccf1f5b2d1cf2c",
+      "bgra": "25828fc3073ff6601d3beab8d0e2ebd31fbcfa932dd50e0b21fc78a7978fa27e",
+      "surface": 34
+    }
+  ],
+  "pixels": 10368000,
+  "service": {
+    "commands": 16,
+    "created": 23,
+    "released": 23,
+    "upload": 7873756,
+    "readback": 41472000,
+    "bells": 16,
+    "interrupts": 16,
+    "submit_bytes": 8368,
+    "complete_bytes": 768,
+    "gpu_ns": 3668640
+  }
+}
