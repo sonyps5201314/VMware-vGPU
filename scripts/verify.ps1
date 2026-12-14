@@ -61,6 +61,7 @@ try {
         Invoke-VgpuCheck 'graphics-control' '.\artifacts\ssh-env\Scripts\python.exe' @('-X','utf8','-m','unittest','discover','-s','scripts','-p','test_graphics_control.py')
         Invoke-VgpuCheck 'display-completions' '.\artifacts\ssh-env\Scripts\python.exe' @('-X','utf8','-m','unittest','discover','-s','scripts','-p','test_display_completions.py')
         Invoke-VgpuCheck 'prelogin' '.\artifacts\ssh-env\Scripts\python.exe' @('-X','utf8','-m','unittest','discover','-s','scripts','-p','test_prelogin.py')
+        Invoke-VgpuCheck 'core-animation' '.\artifacts\ssh-env\Scripts\python.exe' @('-X','utf8','-m','unittest','discover','-s','scripts','-p','test_core_animation.py')
         Invoke-VgpuCheck 'tahoe-runtime' python @('-X','utf8','scripts/tahoe_runtime.py','--require-running')
     }
     if ($CheckRunningTahoe -or $CheckDisplay) {

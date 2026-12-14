@@ -1,0 +1,85 @@
+{
+  "entry": 4294968549,
+  "draws": {
+    "01-primitive": 101,
+    "02-argbuffers": 96,
+    "03-animation": 138,
+    "04-instancing": 134,
+    "05-perspective": 134,
+    "06-lighting": 172
+  },
+  "total": 775,
+  "animation": {
+    "indexed": 21,
+    "blended": 15
+  },
+  "transaction": {
+    "ws": 203,
+    "entry": 4294968549,
+    "connections": 2,
+    "associated": 2,
+    "begin": 5,
+    "submitted": 5,
+    "empty_completed": 0,
+    "rejected": 0,
+    "surface_attempts": 12,
+    "surface_opens": 12,
+    "metal_opens": 0,
+    "render_queues": [],
+    "payloads": [
+      {
+        "size": 280,
+        "count": 5,
+        "fields": [
+          "gamma"
+        ]
+      }
+    ],
+    "dirty": [
+      {
+        "mask": "0x0",
+        "count": 5
+      }
+    ],
+    "gamma": {
+      "requests": [
+        {
+          "selector": 7,
+          "bytes": 16408,
+          "count": 5
+        }
+      ],
+      "decoded": [
+        {
+          "entries": 1024,
+          "action": "stage",
+          "count": 5
+        }
+      ],
+      "framebuffer": [],
+      "completed": 0,
+      "source": [
+        {
+          "different": 6,
+          "max_error_16bit": 1,
+          "count": 5
+        }
+      ],
+      "linear": [
+        {
+          "source": true,
+          "output": true,
+          "count": 5
+        }
+      ],
+      "unchanged": 5,
+      "passthrough": [
+        {
+          "curve": "identity",
+          "status": "0x0",
+          "count": 5
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "window": {
+    "app_name": "06-lighting",
+    "bounds": {
+      "height": 1056.0,
+      "width": 1024.0,
+      "x": 40.0,
+      "y": 120.0
+    },
+    "current_space_id": 1,
+    "is_on_screen": true,
+    "layer": 0,
+    "on_current_space": true,
+    "pid": 1309,
+    "space_ids": [
+      1
+    ],
+    "title": "06 - Lighting",
+    "window_id": 75,
+    "z_index": 1
+  },
+  "copies_before": 97,
+  "vix_ns": 145138500,
+  "copies_after": 101,
+  "rgb": "991214b3e4daf40913c44dd6628cc8f640ae7b6fb750053e9b95d6f69456c1d3"
+}
