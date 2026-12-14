@@ -123,6 +123,18 @@ def diagnostics(g, s):
     return sorted(reports)
 
 
+def record_declines(g, folder):
+    rule = 'eventMessage BEGINSWITH "JKGPU_" OR (process == "launchd" AND eventMessage CONTAINS "SIGABRT")'
+    rc, out, _ = g.execute(
+        ["/usr/bin/log", "show", "--last", "boot", "--style", "compact", "--predicate", rule],
+        admin=True,
+        timeout=24,
+        allow_failure=True,
+    )
+    events = [line.strip() for line in out.splitlines() if "JKGPU_" in line or "SIGABRT" in line]
+    write(folder / "client-events.json", {"boot": g.boot(), "status": rc, "events": events})
+
+
 def verify(folder):
     from tahoe_graphics_control import verify as graphics
     from verify_deferred_metal import verify as notification

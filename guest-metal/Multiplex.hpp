@@ -20,6 +20,9 @@ class Multiplex {
         uint32_t next = 0;
         uint32_t pending = 0;
         uint32_t remaining = 0;
+        uint32_t lastOp = 0;
+        uint32_t lastSize = 0;
+        uint32_t submits = 0;
         uint32_t overlapping = 0;
         uint32_t afterCancel = 0;
         uint64_t up = 15, down = 1 + sizeof(jk::Profile);
@@ -167,6 +170,9 @@ class Multiplex {
         auto &lane = lanes[i];
         if (lane.pending)
             return false;
+        if (live && displayUser)
+            std::fprintf(stderr, "MUX_DISCONNECT slot=%u client=%d op=%u bytes=%u submits=%u\n",
+                         lane.token, lane.client, lane.lastOp, lane.lastSize, lane.submits);
         lane.peer.reset();
         const Frame stop{lane.token, lane.next, 0};
         if (!sendAll(host, &stop, sizeof(stop)))
@@ -214,7 +220,10 @@ class Multiplex {
         lane.up += f.length;
         lane.staged += sizeof(f) + f.length;
         lane.pending = h.op;
+        lane.lastOp = h.op;
+        lane.lastSize = h.length;
         if (h.op == 5 || h.op == 8) {
+            ++lane.submits;
             if (started - finished >= 2)
                 ++lane.overlapping;
             if (cancellations)
@@ -285,6 +294,7 @@ class Multiplex {
                 lane.client = 0;
                 lane.next = 2;
                 lane.remaining = 0;
+                lane.lastOp = lane.lastSize = lane.submits = 0;
                 lane.overlapping = lane.afterCancel = 0;
                 lane.up = 15;
                 lane.down = 1 + sizeof(jk::Profile);
@@ -400,8 +410,10 @@ public:
             std::fprintf(stderr, "LIVE_STOP sessions=%u pings=%u\n", finished, control - 2);
         }
         std::memset(mapping.data(), 0, JK_WINDOW_SIZE);
-        if (!mapping.close())
+        if (!mapping.close()) {
+            std::fprintf(stderr, "MUX_WINDOW_CLOSE_FAILED type=%u\n", type);
             return false;
+        }
         std::fprintf(stderr, "MUX_CLOSED active=%u inflight=%u queries=%u guards=1 released=1\n",
                      peakActive, peakFlight, channel.queries);
         return true;

@@ -470,7 +470,10 @@ def backend(g, cfg, root, node, folder, state, *, slots=2, foreground=False, con
                 log.flush()
                 return fields(event, tag)
 
+            watcher_bytes = b""
+
             def monitor():
+                nonlocal watcher_bytes
                 check(proc.poll() is None and not out.channel.exit_status_ready(), "后端提前退出")
                 pending = out.channel.recv_ready if control else out.channel.recv_stderr_ready
                 receive = out.channel.recv if control else out.channel.recv_stderr
@@ -479,6 +482,13 @@ def backend(g, cfg, root, node, folder, state, *, slots=2, foreground=False, con
                     log.write(block)
                     log.flush()
                     print(block.decode(errors="replace"), end="", flush=True)
+                    if "prelogin" in state and "transaction_enable" not in state:
+                        lines = (watcher_bytes + block).split(b"\n")
+                        watcher_bytes = lines.pop()
+                        for line in lines:
+                            if line.startswith(b"MUX_DISCONNECT "):
+                                state["startup_disconnect"] = fields(line, b"MUX_DISCONNECT")
+                                raise RuntimeError("登录期间客户端提前断开，停止本轮发布并保留记录")
 
             if control:
                 launched = next_event(b"SYSTEM_READY")
@@ -489,18 +499,25 @@ def backend(g, cfg, root, node, folder, state, *, slots=2, foreground=False, con
                     "启动用户或显示用户不符",
                 )
                 job["process"] = launched
-            yield monitor if foreground else next_event
-            src.write(b"Q")
-            src.flush()
-            if foreground:
-                out.channel.settimeout(None)
-            log.write(stream.read())
-            check(
-                not other.read()
-                and out.channel.recv_exit_status() == 0
-                and proc.wait(timeout=15) == 0,
-                "退出服务失败",
-            )
+            normal = False
+            try:
+                yield monitor if foreground else next_event
+                normal = True
+            finally:
+                # 登录阶段提前结束时也要等待窗口释放，再解除加速器的发布。
+                if normal or "startup_disconnect" in state:
+                    src.write(b"Q")
+                    src.flush()
+                    if foreground:
+                        out.channel.settimeout(30 if "startup_disconnect" in state else None)
+                    log.write(stream.read())
+                    log.flush()
+                    check(
+                        not other.read()
+                        and out.channel.recv_exit_status() == 0
+                        and proc.wait(timeout=15) == 0,
+                        "退出服务失败",
+                    )
         finally:
             src.close()
             out.channel.close()

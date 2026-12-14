@@ -92,6 +92,11 @@ def start_session(
         try:
             yield g, s, current, early
         finally:
+            if prelogin:
+                try:
+                    tahoe_prelogin.record_declines(g, folder)
+                except (OSError, RuntimeError, ValueError):
+                    print("未能收集登录期资源请求，继续撤销服务", flush=True)
             try:
                 if not (early / "removed.json").exists():
                     startup.collect(g, s, early)
@@ -442,6 +447,7 @@ def serve(
                         and info["waiting_client"]["added"]["current"] == entry,
                         "观察应用未收到同一设备的实际拷贝回执",
                     )
+                    monitor()
                     info["transaction_enable"] = startup.enable_transactions(g, s, early_node)
                     info["graphics"] = tahoe_graphics_control.topology(g)
                     info["pipe_query"]["ready"] = query(entry, True)

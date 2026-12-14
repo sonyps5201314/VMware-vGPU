@@ -5,6 +5,7 @@
 #import "JKMetalSession.h"
 #include "RgfxCaps.hpp"
 #include <CommonCrypto/CommonDigest.h>
+#include <os/log.h>
 #import "RgfxBuffer.h"
 #import "RgfxTexture.h"
 #import "RgfxDepthStencilState.h"
@@ -883,16 +884,21 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
 - (id<MTLBuffer>)newBufferWithLength:(NSUInteger)length options:(MTLResourceOptions)options {
     if (!length || length > self.maxBufferLength ||
         (options != MTLResourceStorageModeShared && options != MTLResourceStorageModeManaged) ||
-        ![self jkPrepareResource:"buffer"])
+        ![self jkPrepareResource:"buffer"]) {
+        os_log_error(OS_LOG_DEFAULT,"JKGPU_BUFFER_DECLINED bytes=%{public}lu options=%{public}lu",
+                     (unsigned long)length, (unsigned long)options);
         return nil;
+    }
     const bool managed = options == MTLResourceStorageModeManaged && _rings && _discovery &&
                          (_runtime || jk::ProviderLink().supportsDraw(_discovery->endpoint));
     if (options != MTLResourceStorageModeShared && !managed)
         return nil;
     @synchronized(self) {
         const uint64_t offset = _ctx->connection.resources().fit(length);
-        if (!offset)
+        if (!offset) {
+            os_log_error(OS_LOG_DEFAULT,"JKGPU_BUFFER_FULL bytes=%{public}lu",(unsigned long)length);
             return nil;
+        }
         std::memset(_ctx->window + offset, 0, length);
         return [RgfxBuffer bufferOverHostMemoryWithContents:_ctx->window + offset
                                                   regionOffset:Context::base + offset
@@ -1098,6 +1104,8 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
         const bool runtime = candidate && ready && _rings &&
             jk::ProviderLink().supportsDraw(_discovery->endpoint);
         if (!ready || (_libraryBytes && !(_runtime && runtime)) || (!fixed && !runtime)) {
+            os_log_error(OS_LOG_DEFAULT,"JKGPU_LIBRARY_DECLINED bytes=%{public}zu declared=%{public}llu",
+                         length,fileLength);
             std::fprintf(stderr, "METAL_LIBRARY_DECLINED bytes=%zu declared=%llu\n", length, fileLength);
             if (error)
                 *error = [NSError errorWithDomain:MTLLibraryErrorDomain code:MTLLibraryErrorUnsupported userInfo:nil];
