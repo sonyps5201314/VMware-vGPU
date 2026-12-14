@@ -556,6 +556,14 @@ class BootWatch:
             # 新阶段和不同 SATA 端口才算推进。同一端口再次复位、同一条日志刷屏不延后诊断。
             phases = set(info.get("offsets", {}))
             ports = info.get("sata_ports", 0)
+            retries = info.get("lilu_model_retries", 0)
+            if retries and not state.get("reported_retries"):
+                state["reported_retries"] = True
+                print(
+                    f"本次引导出现 {retries} 次 Lilu 机型信息重试，已记录 {ports} 个 SATA 端口。"
+                    "继续按引导阶段监测，保留现场。",
+                    flush=True,
+                )
             if phases - state["phases"] or ports > state["ports"]:
                 state["phases"].update(phases)
                 state["ports"] = max(ports, state["ports"])

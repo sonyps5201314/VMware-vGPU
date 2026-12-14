@@ -489,8 +489,10 @@ def backend(g, cfg, root, node, folder, state, *, slots=2, foreground=False, con
                         lines = (watcher_bytes + block).split(b"\n")
                         watcher_bytes = lines.pop()
                         for line in lines:
-                            if line.startswith(b"MUX_DISCONNECT "):
-                                state["startup_disconnect"] = fields(line, b"MUX_DISCONNECT")
+                            if line.startswith((b"MUX_DISCONNECT ", b"MUX_REJECT ")):
+                                tag = line.split(b" ", 1)[0]
+                                state["startup_failure"] = tag.decode("ascii")
+                                state["startup_disconnect"] = fields(line, tag)
                                 raise RuntimeError("登录期间客户端提前断开，停止本轮发布并保留记录")
 
             if control:
