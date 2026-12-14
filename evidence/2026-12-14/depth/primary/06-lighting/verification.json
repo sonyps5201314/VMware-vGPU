@@ -1,0 +1,102 @@
+{
+  "rotation_step": 42,
+  "matched_bgra": "6722d480c93b9c1680b70b8c7eb3347dd38a490d898557e71a706a33358445ff",
+  "stride": 3,
+  "edge_samples": 362,
+  "overlaps": 55866,
+  "foreground": {
+    "0": 23799,
+    "1": 2892
+  },
+  "background": {
+    "0": 80531
+  },
+  "rgb_sha256": "d42ad0c13007c5633ac057ba49862d21dddb4e20f55a595312176e39c1997531",
+  "samples": [
+    {
+      "rotation_step": 42,
+      "matched_bgra": "6722d480c93b9c1680b70b8c7eb3347dd38a490d898557e71a706a33358445ff",
+      "stride": 3,
+      "edge_samples": 362,
+      "overlaps": 55866,
+      "foreground": {
+        "0": 23799,
+        "1": 2892
+      },
+      "background": {
+        "0": 80531
+      },
+      "rgb_sha256": "d42ad0c13007c5633ac057ba49862d21dddb4e20f55a595312176e39c1997531"
+    },
+    {
+      "rotation_step": 51,
+      "matched_bgra": "4ecc76eaadf43c2cb32f9ada2ca5b7d14658290e10fc0a2403be90fdebaf812b",
+      "stride": 3,
+      "edge_samples": 369,
+      "overlaps": 56375,
+      "foreground": {
+        "0": 24767,
+        "1": 2114
+      },
+      "background": {
+        "0": 80334
+      },
+      "rgb_sha256": "10d7a11ac920a38a19b1d601ef2d7fc1efdbac13660f3dde418648ad58a42f88"
+    },
+    {
+      "rotation_step": 61,
+      "matched_bgra": "75f9c4f200d8bbd4e4299a219680773d2839480b48430ddc16b5c10dc6d57018",
+      "stride": 3,
+      "edge_samples": 333,
+      "overlaps": 57258,
+      "foreground": {
+        "0": 24828,
+        "1": 2185
+      },
+      "background": {
+        "0": 80238
+      },
+      "rgb_sha256": "e3e3ac11d13ca501a0d5474140f6a56d750bcffe6071b053d260ecb3270eb714"
+    }
+  ],
+  "depth": {
+    "textures": 1,
+    "states": 1,
+    "passes": 118,
+    "clears": 118,
+    "stores": 0,
+    "less": 118,
+    "writes": 118,
+    "back": 118,
+    "ccw": 118
+  },
+  "geometry": {
+    "indexed": 118,
+    "index_count": 4248,
+    "index_bytes": 8496,
+    "instanced": 118,
+    "instances": 118000
+  },
+  "bulk": [
+    {
+      "buffers": 3,
+      "uploads": 708,
+      "bytes": 45312000
+    }
+  ],
+  "host": {
+    "buffers": 11,
+    "fences": 8,
+    "submits": 118,
+    "upload": 45333608,
+    "readback": 494927872,
+    "gpu_ns": 254758976,
+    "textures": 4,
+    "clears": 118,
+    "libraries": 1,
+    "pipelines": 1,
+    "draws": 118
+  },
+  "client_sha256": "870b2d0c9e9021e8457bf4f091041d0102a5e6eef6aab7fe79e1c1c13c0b1782",
+  "bgra_sha256": "2b99e77d690c7a666a901c06832e9e67cd17152a313d511383b802b66cb7b356"
+}

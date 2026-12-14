@@ -1,0 +1,56 @@
+{
+  "rotation_step": 46,
+  "matched_bgra": "b52760a185ab0082cd3355c6131cc3c9acb0c4f9dcb8a0d983c80249217d46fc",
+  "rgb_sha256": "bfebc33845340242f0d2b618700378c3dc49f74181ae0fbb523ee7618286fcc5",
+  "samples": [
+    {
+      "rotation_step": 46,
+      "matched_bgra": "b52760a185ab0082cd3355c6131cc3c9acb0c4f9dcb8a0d983c80249217d46fc",
+      "rgb_sha256": "bfebc33845340242f0d2b618700378c3dc49f74181ae0fbb523ee7618286fcc5"
+    },
+    {
+      "rotation_step": 67,
+      "matched_bgra": "8d9b02b8e8d825df76a2a107ef15e7eb49b2c81e25f42cfd0172075b7893ef7b",
+      "rgb_sha256": "58d1bd95944ab011159f36ffafe860d75ef91f3ec9f5f3d9c57809cf99a81b36"
+    },
+    {
+      "rotation_step": 86,
+      "matched_bgra": "ae13fc1673c44f4d9131d969cd1cc29bf0eebd06dc36f2dbf534589a8caf19dd",
+      "rgb_sha256": "93d625d2ecfa844a5de411915812f41e68a3c5e789c54ec03d3402f85dd46ce9"
+    }
+  ],
+  "depth": {
+    "textures": 1,
+    "states": 1,
+    "passes": 128,
+    "clears": 128,
+    "stores": 0,
+    "less": 128,
+    "writes": 128,
+    "back": 128,
+    "ccw": 128
+  },
+  "geometry": {
+    "indexed": 128,
+    "index_count": 4608,
+    "index_bytes": 9216,
+    "instanced": 128,
+    "instances": 4096
+  },
+  "bulk": [],
+  "host": {
+    "buffers": 11,
+    "fences": 8,
+    "submits": 128,
+    "upload": 999624,
+    "readback": 134217728,
+    "gpu_ns": 14755776,
+    "textures": 4,
+    "clears": 128,
+    "libraries": 1,
+    "pipelines": 1,
+    "draws": 128
+  },
+  "client_sha256": "e992066bf0eaa6cbb69058424afa4c1d8218e5a10800e9e3682570eaaac69b03",
+  "bgra_sha256": "a68f58590e27a3762f1d26bc3e3edb95ebe72559fccff93f258c56987da5f7e1"
+}

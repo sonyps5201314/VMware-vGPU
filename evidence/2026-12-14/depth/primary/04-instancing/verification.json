@@ -1,0 +1,112 @@
+{
+  "rotation_step": 58,
+  "region": [
+    20,
+    20,
+    472,
+    472
+  ],
+  "instance_max_channel_error": {
+    "1": 2424,
+    "0": 11697
+  },
+  "background_max_channel_error": {
+    "0": 208663
+  },
+  "center": [
+    255,
+    0,
+    0
+  ],
+  "rgb_sha256": "7efcc4ecf95fb2564de5b54beb7a09bdb8788e4829ef7fa9def1795c146cbcf6",
+  "samples": [
+    {
+      "rotation_step": 58,
+      "region": [
+        20,
+        20,
+        472,
+        472
+      ],
+      "instance_max_channel_error": {
+        "1": 2424,
+        "0": 11697
+      },
+      "background_max_channel_error": {
+        "0": 208663
+      },
+      "center": [
+        255,
+        0,
+        0
+      ],
+      "rgb_sha256": "7efcc4ecf95fb2564de5b54beb7a09bdb8788e4829ef7fa9def1795c146cbcf6"
+    },
+    {
+      "rotation_step": 78,
+      "region": [
+        20,
+        20,
+        472,
+        472
+      ],
+      "instance_max_channel_error": {
+        "1": 2489,
+        "0": 13245
+      },
+      "background_max_channel_error": {
+        "0": 207050
+      },
+      "center": [
+        255,
+        0,
+        0
+      ],
+      "rgb_sha256": "a1d0b2f36206a650a878ff6ce359b5a683aedd7895c20fe855dac2eeafeea97c"
+    },
+    {
+      "rotation_step": 100,
+      "region": [
+        20,
+        20,
+        472,
+        472
+      ],
+      "instance_max_channel_error": {
+        "0": 10926,
+        "1": 3105
+      },
+      "background_max_channel_error": {
+        "0": 208753
+      },
+      "center": [
+        188,
+        188,
+        0
+      ],
+      "rgb_sha256": "20509ff29ccb3d80a8c5b9d714ff695dd1afe31d1969c746df028a59b530c1bc"
+    }
+  ],
+  "geometry": {
+    "indexed": 144,
+    "index_count": 864,
+    "index_bytes": 1728,
+    "instanced": 144,
+    "instances": 4608
+  },
+  "host": {
+    "buffers": 8,
+    "fences": 8,
+    "submits": 144,
+    "upload": 1105996,
+    "readback": 150994944,
+    "gpu_ns": 16419936,
+    "textures": 3,
+    "clears": 144,
+    "libraries": 1,
+    "pipelines": 1,
+    "draws": 144
+  },
+  "client_sha256": "25bfbd26a22366fa02d76a46a7d610011ac4e8ec44b73ce2984cda7c97579cf0",
+  "bgra_sha256": "9c638182c0324c7442d8073afa570117ab59b841d15c9a6760ef5f5f85dc0a8a"
+}

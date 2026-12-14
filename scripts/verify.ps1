@@ -56,6 +56,7 @@ try {
         Invoke-VgpuCheck 'kext-approval' '.\artifacts\ssh-env\Scripts\python.exe' @('-X','utf8','-m','unittest','discover','-s','scripts','-p','test_tahoe_approval.py')
         Invoke-VgpuCheck 'queue-isolation' '.\artifacts\ssh-env\Scripts\python.exe' @('-X','utf8','-m','unittest','discover','-s','scripts','-p','test_queue_isolation.py')
         Invoke-VgpuCheck 'argument-buffers' '.\artifacts\ssh-env\Scripts\python.exe' @('-X','utf8','-m','unittest','discover','-s','scripts','-p','test_metal_arguments.py')
+        Invoke-VgpuCheck 'metal-depth' '.\artifacts\ssh-env\Scripts\python.exe' @('-X','utf8','-m','unittest','discover','-s','scripts','-p','test_metal_depth.py')
         Invoke-VgpuCheck 'tahoe-runtime' python @('-X','utf8','scripts/tahoe_runtime.py','--require-running')
     }
     if ($CheckRunningTahoe -or $CheckDisplay) {

@@ -1,0 +1,117 @@
+{
+  "rotation_step": 59,
+  "region": [
+    20,
+    20,
+    472,
+    472
+  ],
+  "triangle_max_channel_error": {
+    "0": 69441,
+    "1": 11138
+  },
+  "background_max_channel_error": {
+    "0": 142205
+  },
+  "center": [
+    237,
+    199,
+    149
+  ],
+  "rgb_sha256": "1e59301920cb622437507b4bfe98da4fde1a8f2e0098e4872c73cc547975be10",
+  "samples": [
+    {
+      "rotation_step": 59,
+      "region": [
+        20,
+        20,
+        472,
+        472
+      ],
+      "triangle_max_channel_error": {
+        "0": 69441,
+        "1": 11138
+      },
+      "background_max_channel_error": {
+        "0": 142205
+      },
+      "center": [
+        237,
+        199,
+        149
+      ],
+      "rgb_sha256": "1e59301920cb622437507b4bfe98da4fde1a8f2e0098e4872c73cc547975be10"
+    },
+    {
+      "rotation_step": 78,
+      "region": [
+        20,
+        20,
+        472,
+        472
+      ],
+      "triangle_max_channel_error": {
+        "0": 68982,
+        "1": 11070
+      },
+      "background_max_channel_error": {
+        "0": 142732
+      },
+      "center": [
+        237,
+        199,
+        149
+      ],
+      "rgb_sha256": "f9ee02ae06c261973980df81bc305ba1480da8565bb3a7ebeedab658e6d8c14d"
+    },
+    {
+      "rotation_step": 102,
+      "region": [
+        20,
+        20,
+        472,
+        472
+      ],
+      "triangle_max_channel_error": {
+        "0": 69605,
+        "1": 11198
+      },
+      "background_max_channel_error": {
+        "0": 141981
+      },
+      "center": [
+        237,
+        199,
+        149
+      ],
+      "rgb_sha256": "aa7dbcbdff89a56c016c59fe631348b5c830287e77b124c9250ddf3fe533cc0c"
+    }
+  ],
+  "layout": {
+    "library": 2199023255562,
+    "slot": 0,
+    "size": 16,
+    "alignment": 8,
+    "words": 2
+  },
+  "arguments": {
+    "queries": 1,
+    "draws": 144,
+    "references": 288
+  },
+  "host": {
+    "buffers": 9,
+    "fences": 8,
+    "submits": 144,
+    "upload": 688,
+    "readback": 150994944,
+    "gpu_ns": 14297184,
+    "textures": 3,
+    "clears": 144,
+    "libraries": 1,
+    "pipelines": 1,
+    "draws": 144
+  },
+  "client_sha256": "baf2a8ca5af55d2dbeffcfb6945ae13ba2453f9fe79c104230712aac3a203a57",
+  "bgra_sha256": "ed544448f9601b28c2c51364db4efe87d4ee013489fa429c83d515459e1833dd"
+}

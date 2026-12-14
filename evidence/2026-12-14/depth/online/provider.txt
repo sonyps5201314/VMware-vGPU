@@ -1,0 +1,18 @@
+VMNET_READY address=192.168.31.139 port=49346 host=192.168.31.1
+MUX_READY pid=7094 entry=4294968508 type=1246429185 abi=1 bytes=393216 stride=98304 slots=2
+SYSTEM_READY pid=7094 owner=501 display=88
+SYSTEM_QUEUE client=7113 uid=501 slot=1
+MUX_ACTIVE slot=1 client=7113 seed=36 live=1 offset=0
+MUX_DONE slot=1 client=7113 frames=69 up=15631 down=1585340 staged=1590071 overlapping=0 after_cancel=0
+SYSTEM_QUEUE client=7120 uid=501 slot=5
+MUX_ACTIVE slot=5 client=7120 seed=53 live=1 offset=0
+MUX_DONE slot=5 client=7120 frames=59 up=1715727 down=1726010 staged=3430705 overlapping=0 after_cancel=0
+SYSTEM_QUEUE client=7124 uid=501 slot=9
+MUX_ACTIVE slot=9 client=7124 seed=70 live=1 offset=0
+MUX_DONE slot=9 client=7124 frames=697 up=1114199 down=134235960 staged=135345259 overlapping=0 after_cancel=0
+SYSTEM_QUEUE client=7133 uid=501 slot=13
+MUX_ACTIVE slot=13 client=7133 seed=87 live=1 offset=0
+MUX_DONE slot=13 client=7133 frames=1881 up=43913351 down=478168758 staged=522083377 overlapping=0 after_cancel=0
+LIVE_DRAIN active=0
+LIVE_STOP sessions=4 pings=0
+MUX_CLOSED active=1 inflight=1 queries=18 guards=1 released=1

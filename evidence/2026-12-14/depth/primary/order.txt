@@ -1,0 +1,64 @@
+DEPTH_APP pid=1341 entry=4294968499
+DEPTH_CHECK format=250 case=0 expected=4294901760 center=4294901760 checked=32768 errors=0
+DEPTH_CHECK format=250 case=1 expected=4278190335 center=4278190335 checked=32768 errors=0
+DEPTH_CHECK format=250 case=2 expected=4278190335 center=4278190335 checked=32768 errors=0
+DEPTH_CHECK format=250 case=3 expected=4294901760 center=4294901760 checked=32768 errors=0
+DEPTH_CHECK format=250 case=4 expected=4278255360 center=4278255360 checked=32768 errors=0
+DEPTH_CHECK format=250 case=5 expected=4278190335 center=4278190335 checked=32768 errors=0
+DEPTH_CHECK format=252 case=0 expected=4294901760 center=4294901760 checked=32768 errors=0
+DEPTH_CHECK format=252 case=1 expected=4278190335 center=4278190335 checked=32768 errors=0
+DEPTH_CHECK format=252 case=2 expected=4278190335 center=4278190335 checked=32768 errors=0
+DEPTH_CHECK format=252 case=3 expected=4294901760 center=4294901760 checked=32768 errors=0
+DEPTH_CHECK format=252 case=4 expected=4278255360 center=4278255360 checked=32768 errors=0
+DEPTH_CHECK format=252 case=5 expected=4278190335 center=4278190335 checked=32768 errors=0
+METAL_IOGPU entry=4294968499 initialized=1
+METAL_DISCOVER entry=4294968499 parent=4294967874 mapped=0
+METAL_FEATURE_PROFILE value=10002
+METAL_FEATURE_PROFILE value=10002
+METAL_FEATURE_PROFILE value=10002
+METAL_PCI entry=4294968499 pci=4294967874 endpoint=4294968494
+METAL_PROVIDER entry=4294968494
+METAL_CAPS version=3 info=3 name_bytes=34 formats=151 families=21 features=3864250907893397508
+METAL_PROFILE sha256=c3c356d4fce44889a8f6fda8a566f111f47df99fd5c9e6005ec9628f91f1a329
+METAL_WINDOW mode=pooled bytes=393216
+METAL_POOLED entry=4294968499 parent=4294967874
+METAL_FEATURE_PROFILE value=10002
+METAL_FEATURE_PROFILE value=10002
+METAL_FEATURE_PROFILE value=10002
+METAL_FEATURE_PROFILE value=10002
+TARGET_SURFACE id=216 width=256 height=128 format=80 stride=1024 plane=0 tex_usage=4 options=16 mode=1 type=2 fourcc=1111970369 bpe=4 planes=0 bytes=131072
+METAL_PIPELINE library_bytes=7808 object=2199023255565 resource=0 threads=0
+METAL_REFLECTION identifier=2
+LAYER_TRANSFER index=0 op=9 requests=1 bytes=131072 elapsed_us=921
+TARGET_SYNC index=0 texture=2199023255564 id=216 seed=1 bytes=131072
+LAYER_TRANSFER index=1 op=9 requests=1 bytes=131072 elapsed_us=1005
+TARGET_SYNC index=1 texture=2199023255564 id=216 seed=2 bytes=131072
+LAYER_TRANSFER index=2 op=9 requests=1 bytes=131072 elapsed_us=786
+TARGET_SYNC index=2 texture=2199023255564 id=216 seed=3 bytes=131072
+LAYER_TRANSFER index=3 op=9 requests=1 bytes=131072 elapsed_us=3823
+TARGET_SYNC index=3 texture=2199023255564 id=216 seed=4 bytes=131072
+LAYER_TRANSFER index=4 op=9 requests=1 bytes=131072 elapsed_us=5367
+TARGET_SYNC index=4 texture=2199023255564 id=216 seed=5 bytes=131072
+LAYER_TRANSFER index=5 op=9 requests=1 bytes=131072 elapsed_us=11253
+TARGET_SYNC index=5 texture=2199023255564 id=216 seed=6 bytes=131072
+METAL_PIPELINE library_bytes=7808 object=2199023255576 resource=0 threads=0
+METAL_REFLECTION identifier=3
+LAYER_TRANSFER index=6 op=9 requests=1 bytes=131072 elapsed_us=1679
+TARGET_SYNC index=6 texture=2199023255564 id=216 seed=7 bytes=131072
+LAYER_TRANSFER index=7 op=9 requests=1 bytes=131072 elapsed_us=4949
+TARGET_SYNC index=7 texture=2199023255564 id=216 seed=8 bytes=131072
+LAYER_TRANSFER index=8 op=9 requests=1 bytes=131072 elapsed_us=8194
+TARGET_SYNC index=8 texture=2199023255564 id=216 seed=9 bytes=131072
+LAYER_TRANSFER index=9 op=9 requests=1 bytes=131072 elapsed_us=7890
+TARGET_SYNC index=9 texture=2199023255564 id=216 seed=10 bytes=131072
+LAYER_TRANSFER index=10 op=9 requests=1 bytes=131072 elapsed_us=3738
+TARGET_SYNC index=10 texture=2199023255564 id=216 seed=11 bytes=131072
+LAYER_TRANSFER index=11 op=9 requests=1 bytes=131072 elapsed_us=1917
+TARGET_SYNC index=11 texture=2199023255564 id=216 seed=12 bytes=131072
+TARGET_RELEASE surface=216
+METAL_IRQ received=12
+METAL_SERVICE commands=12 created=21 released=21 upload=0 readback=1572864 bells=12 interrupts=12 submit_bytes=4704 complete_bytes=576 gpu_ns=235072
+METAL_BATCH groups=0 commands=0 peak=0
+LAYER_READS blocks=12 bytes=1572864 chunk=524288
+METAL_PRIVATE_CLOSE bytes=393216
+METAL_EXIT_CLOSE commands=12

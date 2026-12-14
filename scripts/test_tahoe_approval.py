@@ -108,6 +108,19 @@ class TestApproval(unittest.TestCase):
             self.assertEqual(dialog["approval"][key], end["approval"][key])
         self.verify_update(start, end, read("loaded"))
 
+    def test_catalog_repeat(self):
+        root = Path(__file__).resolve().parents[1] / "evidence/2026-12-14/cua-deploy"
+        initial = json.loads((root / "deploy.json").read_bytes())
+        same = json.loads((root / "repeat.json").read_bytes())
+        self.assertEqual(initial["target"], same["target"])
+        (one,) = same["observations"]
+        self.assertEqual(one["state"], "running")
+        self.assertEqual({one[k] for k in ("disk", "aux", "loaded")}, {same["target"]["uuid"]})
+        self.assertEqual(same["target"], same["build"])
+        self.assertEqual(one["package"], same["target"])
+        for action in ("approval", "restart_requested", "unload", "request"):
+            self.assertNotIn(action, same)
+
     def test_uninterrupted_update(self):
         root = Path(__file__).resolve().parents[1] / "evidence/2026-12-14/cua-deploy"
         report = json.loads((root / "deploy.json").read_bytes())

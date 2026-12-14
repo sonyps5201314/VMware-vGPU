@@ -1,0 +1,17 @@
+{
+  "repo": "a445632927e036b9e10ffa577c6876028092d9af",
+  "tar": "ba921d4cf492b8987e4745f3cc12ff02ab7fc5008716550a35ebfd9e3c04b33a",
+  "source_sha256": "ed1ba462f9c57f52c85fe4afd7839f412170eccce6794b1818c5a5db58d14ff8",
+  "binary": "bd5028ca3d5bc3430fda83a1fa138c588b8cbda094706c260159fb2333357d1a",
+  "frameworks": [
+    "\t/System/Library/Frameworks/Metal.framework/Versions/A/Metal (compatibility version 1.0.0, current version 373.2.0)",
+    "\t/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation (compatibility version 300.0.0, current version 5026.5.4, weak)",
+    "\t/System/Library/Frameworks/Cocoa.framework/Versions/A/Cocoa (compatibility version 1.0.0, current version 24.0.0)",
+    "\t/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics (compatibility version 64.0.0, current version 1965.5.1)",
+    "\t/System/Library/Frameworks/MetalKit.framework/Versions/A/MetalKit (compatibility version 1.0.0, current version 173.7.0)",
+    "\t/usr/lib/libc++.1.dylib (compatibility version 1.0.0, current version 2100.43.0)",
+    "\t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)",
+    "\t/usr/lib/libobjc.A.dylib (compatibility version 1.0.0, current version 228.0.0)"
+  ],
+  "pid": 6329
+}

@@ -1,0 +1,11 @@
+{
+  "boot": "3B5D9A47-DA77-415A-904F-771D42EA04AC",
+  "boot_time": 1797226457,
+  "sampled": 1797227957,
+  "reports": {
+    "system": [],
+    "user": [
+      "05-perspective-2026-12-13-215326.ips"
+    ]
+  }
+}

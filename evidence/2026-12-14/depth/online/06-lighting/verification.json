@@ -1,0 +1,62 @@
+{
+  "rotation_step": 41,
+  "matched_bgra": "9c924a7334089f9a27c6a605999d7acb67e56e3efe26e4b5bf566cd2c96b5efa",
+  "rgb_sha256": "1dc58007e8f755ad5940cadef2a7261a24d805f598b31dd02abc5647df11e721",
+  "samples": [
+    {
+      "rotation_step": 41,
+      "matched_bgra": "9c924a7334089f9a27c6a605999d7acb67e56e3efe26e4b5bf566cd2c96b5efa",
+      "rgb_sha256": "1dc58007e8f755ad5940cadef2a7261a24d805f598b31dd02abc5647df11e721"
+    },
+    {
+      "rotation_step": 48,
+      "matched_bgra": "6d901980044851f9ce2c303257d06280dcf39afaa756d1c78e77d2eefa162cf6",
+      "rgb_sha256": "bdbcc836b967aa71aced378e516d48998feb5c4216f254b275816f771695774a"
+    },
+    {
+      "rotation_step": 56,
+      "matched_bgra": "6e260c98bc1947de00a917cb85f8185f4aaa886d0f6d0694eaf965172bc06ab3",
+      "rgb_sha256": "682dfe8689a9c0d0e7a5eed196683fb7084a1983f49affafb4fc52d31336ab8b"
+    }
+  ],
+  "depth": {
+    "textures": 1,
+    "states": 1,
+    "passes": 114,
+    "clears": 114,
+    "stores": 0,
+    "less": 114,
+    "writes": 114,
+    "back": 114,
+    "ccw": 114
+  },
+  "geometry": {
+    "indexed": 114,
+    "index_count": 4104,
+    "index_bytes": 8208,
+    "instanced": 114,
+    "instances": 114000
+  },
+  "bulk": [
+    {
+      "buffers": 3,
+      "uploads": 684,
+      "bytes": 43776000
+    }
+  ],
+  "host": {
+    "buffers": 11,
+    "fences": 8,
+    "submits": 114,
+    "upload": 43796904,
+    "readback": 478150656,
+    "gpu_ns": 232528704,
+    "textures": 4,
+    "clears": 114,
+    "libraries": 1,
+    "pipelines": 1,
+    "draws": 114
+  },
+  "client_sha256": "345da829b2c58c389816f9cf97d0c10483c36a67a128cef1f2056dec75a8a555",
+  "bgra_sha256": "2b99e77d690c7a666a901c06832e9e67cd17152a313d511383b802b66cb7b356"
+}

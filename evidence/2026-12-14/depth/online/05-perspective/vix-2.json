@@ -1,0 +1,23 @@
+{
+  "window": {
+    "app_name": "05-perspective",
+    "bounds": {
+      "height": 544.0,
+      "width": 512.0,
+      "x": 40.0,
+      "y": 120.0
+    },
+    "current_space_id": 1,
+    "is_on_screen": true,
+    "layer": 0,
+    "on_current_space": true,
+    "pid": 7124,
+    "space_ids": [
+      1
+    ],
+    "title": "05 - Perspective",
+    "window_id": 98,
+    "z_index": 1
+  },
+  "rgb": "93d625d2ecfa844a5de411915812f41e68a3c5e789c54ec03d3402f85dd46ce9"
+}

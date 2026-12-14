@@ -1,0 +1,3 @@
+compare=1 write=1
+face=0 present=1 compare=7 fail=0 depthFail=0 pass=0 read=ffffffff write=ffffffff
+face=1 present=1 compare=7 fail=0 depthFail=0 pass=0 read=ffffffff write=ffffffff
