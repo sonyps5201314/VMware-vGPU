@@ -1,0 +1,22 @@
+{
+  "60": {
+    "skipped": 12,
+    "within_one": 3777,
+    "different": 692
+  },
+  "61": {
+    "skipped": 32,
+    "within_one": 3898,
+    "different": 551
+  },
+  "62": {
+    "skipped": 34,
+    "within_one": 4447,
+    "different": 0
+  },
+  "63": {
+    "skipped": 16,
+    "within_one": 4349,
+    "different": 116
+  }
+}

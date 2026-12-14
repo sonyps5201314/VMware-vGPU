@@ -1,0 +1,22 @@
+{
+  "boot": "82719D65-9C28-4205-A30B-FB85F1E5F9D4",
+  "driver": "31F0C7E0-37BD-31B8-A65B-306457A10EA5",
+  "removed": true,
+  "signed": {
+    "Contents/Info.plist": "b95577074738cb1393697bcec5634f3fa75256d269bdebf194716ed3837e9ecd",
+    "Contents/MacOS/JKIOGPU": "28c1cadfb9c3e93172f11c64aa9b270eae0563814e2f115b18cc3d0c4d6bf14f",
+    "Contents/_CodeSignature/CodeResources": "6686de10a28a2fe11b36cbb86dcbacc827cfc4ea116b4dabf1845e5aee629e9b"
+  },
+  "controller": false,
+  "controls": [
+    {
+      "IOObjectClass": "JKVgpuDeviceControl",
+      "IOProviderClass": "IOPCIDevice",
+      "IORegistryEntryID": 4294968532,
+      "JKFramebufferID": 4294968464,
+      "JKAcceleratorID": 4294968531,
+      "JKInitFlags": 7,
+      "IOMatchCategory": "JKVgpuDeviceControl"
+    }
+  ]
+}

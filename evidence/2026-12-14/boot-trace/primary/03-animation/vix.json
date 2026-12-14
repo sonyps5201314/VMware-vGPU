@@ -1,0 +1,23 @@
+{
+  "window": {
+    "app_name": "03-animation",
+    "bounds": {
+      "height": 544.0,
+      "width": 512.0,
+      "x": 40.0,
+      "y": 120.0
+    },
+    "current_space_id": 1,
+    "is_on_screen": true,
+    "layer": 0,
+    "on_current_space": true,
+    "pid": 1473,
+    "space_ids": [
+      1
+    ],
+    "title": "03 - Animation",
+    "window_id": 57,
+    "z_index": 1
+  },
+  "rgb": "597c528438b9ebe5cc922322656eba9a6704ac41900f1a9af15709591f392757"
+}

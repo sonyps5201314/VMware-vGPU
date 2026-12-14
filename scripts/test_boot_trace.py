@@ -133,3 +133,110 @@ class BootTrace(unittest.TestCase):
                 )
             self.assertEqual(watch.refresh(None)["boot"], "new")
             decode.assert_called_once_with(watch.folder / "kernel.json")
+
+    def test_real_boot_markers_and_stacks(self):
+        slides = set()
+        for phase in ("cold", "warm", "control-boot"):
+            folder = BASE / phase
+            sample = json.loads((folder / "sample.json").read_bytes())
+            layout = json.loads((folder / "layout.json").read_bytes())
+            trace = json.loads((folder / "frames.json").read_bytes())
+            self.assertTrue(sample["detached"] and trace["same_boot"])
+            self.assertEqual(sample["raw_sha256"], debug.digest(folder / "sample.txt"))
+            self.assertEqual(layout["boot"], trace["boot"])
+            self.assertEqual(layout["kernel_uuid"], trace["kernel_uuid"])
+            self.assertEqual(layout["boot_time"], sample["console"]["boot_time"])
+            kernel = layout["images"]["com.apple.kernel"]
+            self.assertEqual(kernel["collection_base"] - kernel["file_base"], 0xE8000)
+            slides.add(sample["console"]["slide"])
+            self.assertEqual(len(trace["cpus"]), 4)
+            for cpu in trace["cpus"]:
+                self.assertEqual(
+                    [r["symbol"] for r in cpu["trace"]],
+                    ["_machine_idle", "_processor_idle", "_idle_thread", "_call_continuation"],
+                )
+                for i, frame in enumerate(cpu["trace"]):
+                    self.assertEqual(frame["basis"], "function_start")
+                    self.assertEqual(
+                        int(frame["address"], 16)
+                        - int(sample["console"]["slide"], 16)
+                        - kernel["base"]
+                        - int(i > 0),
+                        int(frame["offset"], 16),
+                    )
+            markers = sample["console"]["offsets"]
+            self.assertLess(markers["handoff"], markers["kernel"])
+            self.assertLess(markers["cpu"], markers["catalog"])
+        self.assertEqual(len(slides), 3)
+
+    def test_deploy_and_pre_kernel_capture(self):
+        folder = BASE / "upgrade-141"
+        release = json.loads((folder / "passed.json").read_bytes())
+        (capture,) = (folder / "debug").glob("*[0-9].json")
+        record = json.loads(capture.read_bytes())
+        self.assertTrue(record["detached"])
+        self.assertNotIn("slide", record["console"])
+        self.assertEqual(len(record["threads"]), 4)
+        self.assertTrue(all(cpu["end"] == "outside-kernel" for cpu in record["threads"]))
+        self.assertEqual(release["observations"][-1]["loaded"], release["target"]["uuid"])
+        self.assertEqual(
+            release["observations"][-1]["boot"],
+            json.loads((folder / "debug/loaded.json").read_bytes())["boot"],
+        )
+
+    def test_system_pair_is_not_compositor(self):
+        from tahoe_graphics_control import verify
+        from verify_deferred_metal import verify as hotplug
+        from verify_display_transactions import verify as transactions
+
+        folder = BASE / "primary"
+        proof = verify(folder)
+        self.assertEqual(proof, json.loads((folder / "control.json").read_bytes()))
+        self.assertTrue(proof["paired"])
+        self.assertGreater(proof["ws_display_reads"], 0)
+        self.assertGreater(proof["ws_associations"], 0)
+        self.assertEqual(proof["ws_device_opens"], 0)
+        self.assertGreater(proof["software_events"], 0)
+        self.assertEqual(
+            json.loads((folder / "summary.json").read_bytes()),
+            {"notification": hotplug(folder), "display": transactions(folder)},
+        )
+
+    def test_automatic_attach_before_console(self):
+        folder = BASE / "primary/debug"
+        session = json.loads((folder / "loaded.json").read_bytes())
+        traces = list(folder.glob("*.frames.json"))
+        self.assertGreaterEqual(len(traces), 2)
+        for path in traces:
+            trace = json.loads(path.read_bytes())
+            rec = path.with_suffix("").with_suffix(".json")
+            sample = json.loads(rec.read_bytes())
+            self.assertTrue(sample["detached"] and trace["same_boot"])
+            self.assertEqual(session["boot"], trace["boot"])
+            self.assertEqual(session["console"]["boot_time"], sample["console"]["boot_time"])
+            self.assertEqual(len(trace["cpus"]), 4)
+            self.assertEqual(sample["raw_sha256"], debug.digest(rec.with_suffix(".txt")))
+            self.assertEqual(set(sample["bind"]), {"::1", "127.0.0.1"})
+
+    def test_mixed_capture_is_rejected(self):
+        import re
+
+        from PIL import Image, ImageChops
+        from verify_metalcpp_triangle import depth_frame
+
+        earlier = BASE / "retained/06-lighting"
+        later = BASE / "partial-frame/06-lighting"
+        pattern = rb"^LAYER_COPY surface=(\d+) bytes=4194304 sha256=([0-9a-f]{64})$"
+        first, second = [
+            re.findall(pattern, (p / "client.txt").read_bytes(), re.MULTILINE)
+            for p in (earlier, later)
+        ]
+        self.assertEqual((len(first), len(second)), (176, 178))
+        self.assertEqual([v for _, v in first], [v for _, v in second[:176]])
+        with Image.open(earlier / "frame.png") as a, Image.open(later / "frame.png") as b:
+            self.assertEqual(depth_frame(a, first)["rotation_step"], 61)
+            with self.assertRaises(ValueError):
+                depth_frame(b, second)
+            diff = ImageChops.difference(a, b)
+            self.assertEqual(diff.getbbox(), (214, 210, 767, 252))
+            self.assertEqual(sum(x != (0, 0, 0) for x in diff.get_flattened_data()), 4481)

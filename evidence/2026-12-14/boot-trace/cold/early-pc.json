@@ -1,0 +1,40 @@
+{
+  "boot": "4974ACC4-A9A3-4C3E-8ACE-939B3342E65C",
+  "cpus": [
+    {
+      "pc": "0xffffff8006371af3",
+      "image": "com.apple.kernel",
+      "offset": "0x89af3",
+      "uuid": "28267FD5-3E1E-3686-8A1C-E73E2466FCFB",
+      "symbol": "_lck_rw_done",
+      "delta": 163,
+      "basis": "function_start"
+    },
+    {
+      "pc": "0xffffff8007512ef9",
+      "image": "com.apple.driver.AppleAHCIPort",
+      "offset": "0x6ef9",
+      "uuid": "869D90F0-E296-39B5-8C77-2E5EC8004733",
+      "basis": "module_only"
+    },
+    {
+      "pc": "0xffffff80062eadeb",
+      "image": "com.apple.kernel",
+      "offset": "0x2deb",
+      "uuid": "28267FD5-3E1E-3686-8A1C-E73E2466FCFB",
+      "symbol": "__bcopy",
+      "delta": 11,
+      "basis": "function_start"
+    },
+    {
+      "pc": "0xffffff80062eb400",
+      "image": "com.apple.kernel",
+      "offset": "0x3400",
+      "uuid": "28267FD5-3E1E-3686-8A1C-E73E2466FCFB",
+      "symbol": "_ks_dispatch",
+      "delta": 0,
+      "basis": "function_start"
+    }
+  ],
+  "note": "首次试连的终端仅保留寄存器片段，四核完整采集及脱离见 sample.txt"
+}

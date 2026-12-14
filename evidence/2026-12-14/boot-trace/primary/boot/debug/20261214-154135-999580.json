@@ -1,0 +1,95 @@
+{
+  "pid": 39412,
+  "port": 48864,
+  "bind": [
+    "127.0.0.1",
+    "::1"
+  ],
+  "cpus": 4,
+  "time": "2026-12-14T15:41:38.594316",
+  "console": {
+    "bytes": 1942500,
+    "handoffs": 7,
+    "boot_time": "2026-12-14T07:41:37",
+    "kernel_version": "Darwin Kernel Version 25.6.0: Mon Oct 12 00:33:09 PDT 2026; root:xnu-12377.161.15.701.48~2/RELEASE_X86_64",
+    "offsets": {
+      "handoff": 1922246,
+      "kprintf": 1922318,
+      "serial": 1922339,
+      "kernel": 1922411,
+      "cpu": 1937635
+    },
+    "slide": "0x0000000003a00000",
+    "start": 0,
+    "efi": "2026-12-14T07:40:57"
+  },
+  "raw_sha256": "86b60a4895074e468a04af04e738132fe3658461a2b5d614c33d23f46f63cd4d",
+  "detached": true,
+  "threads": [
+    {
+      "thread": 1,
+      "name": null,
+      "cs": 8,
+      "pc": "0xffffff8003ed7bfe",
+      "sp": "0xffffffab45bdcf00",
+      "fp": "0xffffffab45bdcf10",
+      "frames": [
+        "0xffffff8003d93c82",
+        "0xffffff8003d93f0c",
+        "0xffffff8003ceb19e"
+      ],
+      "end": "frame-boundary"
+    },
+    {
+      "thread": 2,
+      "name": null,
+      "cs": 8,
+      "pc": "0xffffff8003ed7bfe",
+      "sp": "0xfffffff4ca41cf00",
+      "fp": "0xfffffff4ca41cf10",
+      "frames": [
+        "0xffffff8003d93c82",
+        "0xffffff8003d93f0c",
+        "0xffffff8003ceb19e"
+      ],
+      "end": "frame-boundary"
+    },
+    {
+      "thread": 3,
+      "name": null,
+      "cs": 8,
+      "pc": "0xffffff800456a379",
+      "sp": "0xffffffab45c34ae0",
+      "fp": "0xffffffab45c34ae0",
+      "frames": [
+        "0xffffff800456a61a",
+        "0xffffff8003e972a6",
+        "0xffffff8003e96e7d",
+        "0xffffff8003d7ce34",
+        "0xffffff80044886ba",
+        "0xffffff800681c4de",
+        "0xffffff80044d1c13",
+        "0xffffff80044d1418",
+        "0xffffff80044cb73e",
+        "0xffffff80044cad97",
+        "0xffffff8003ceb19e"
+      ],
+      "end": "frame-boundary"
+    },
+    {
+      "thread": 4,
+      "name": null,
+      "cs": 8,
+      "pc": "0xffffff8003ed44a8",
+      "sp": "0xffffffa01015ce90",
+      "fp": "0xffffffa01015ceb0",
+      "frames": [
+        "0xffffff8003ec1fe6",
+        "0xffffff8003d901f3",
+        "0xffffff8003d92519",
+        "0xffffff8003ceb045"
+      ],
+      "end": "frame-boundary"
+    }
+  ]
+}

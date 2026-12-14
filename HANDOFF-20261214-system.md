@@ -2,6 +2,14 @@
 
 原交接的 15 个文件已核对并继承，大图层与 op9 已完成。不再恢复旧补丁。系统默认 Metal 设备和主显示器设备均已在实机上用于绘图。WindowServer 本身的 GPU 合成仍未通过。后文按阶段保留旧记录，旧 UUID、旧命令和旧结论只适用于当时的条件。
 
+## 15:45 启动调试通道及主屏图形控制服务
+
+- **新会话先看[启动调试](scripts/tahoe_debug.md)。** Windows 的 VMware GDB 接口已限制为 `127.0.0.1:48864` 和 `[::1]:48864`。宿主机串口日志在 `F:\Virtual Machines\VMware-vGPU-Tahoe26\jk-tahoe-console.log`。配置和内核索引在 Git 忽略的 `artifacts/tahoe-debug`，原配置已备份。保持通道启用是为了下次偶发故障能在客体网络恢复前采集。只使用本机调试端口，不要开放远程访问。
+- 若再次出现卡住，先核对 `scripts/tahoe_debug.py status`、运行 `sample --count 3` 并对照该轮 EFI、XNU、驱动启动、VMware AHCI 事件和多次各 CPU 栈。若已有交互调试器，使用现有连接。先保留证据，不能仅凭 SSH 超时或工具显示状态断定死机。脚本不会执行硬重置。此前至少两次现象没有当时的调试栈，不能作因果归属。此次 1.14.0 的批准重启发生在通道启用前，正常重启请求失败后硬重置一次，见[恢复记录](evidence/2026-12-14/boot-trace/earlier/recovery.json)。
+- `bf02bbb` 已完成 1.14.1 [实机发布](evidence/2026-12-14/boot-trace/upgrade-141/passed.json)，UUID `31F0C7E0-37BD-31B8-A65B-306457A10EA5`。最终版本在目录驱动开始、注册和控制服务发布与撤销时输出阶段标记。`34563b2` 修正固件样本误报，完整记录见[调试证据](evidence/2026-12-14/boot-trace/README.md)。当前没有匹配的 KDK，使用客体自带符号和实际 BootKC 布局。跨启动的扩展地址不可套用。
+- 当前仍可复用 `system-service-20261214-141615-156235` 的三个用户态产物和宿主机 guest-host.exe。新控制模式用 README 的主屏命令额外指定 `--defer-metal control-metal`。只用于专用测试机，可能在启动与结束时各重启一次。启动注册控制服务时沿用真实 PCI 标识，WindowServer 的 GPUWrangler 已将控制服务和加速器配到同一显示器。系统服务拒绝在线终止控制节点，停服时先按本次发布记录清理插件、启动任务与设备，验证归属后重启回收，不调用其他设备的终止路径。
+- [当前测量](evidence/2026-12-14/boot-trace/primary/control.json)中 WindowServer 读取了显示表，类型 5 设备连接仍为零，CoreDisplay 仍报告找不到显示管线。系统拒载用户态插件，未达到系统桌面 GPU 合成目标。下一步应查清真实显示表查询之后的请求和能力协商，不能从返回值单独推定 0x2001 决定了回退。属性 1 的调用需要区分 0/44 与 44/44，保留未实现的语义和失败证据。不要伪造其他厂商设备标识或降低平台验证。
+
 ## 14:31 kext 自动发布与深度、光照主屏验收
 
 - 已将系统设置的批准和按需重启纳入 `deploy` 和 `resume`。参见[单次升级](evidence/2026-12-14/cua-deploy/deploy.json)、[中途恢复](evidence/2026-12-14/cua-release/README.md)和[使用说明](scripts/tahoe_cua.md)。`ae01dd1` 起在仓库根目录用 `& ".\artifacts\ssh-env\Scripts\python.exe" -X utf8 -u scripts/tahoe_driver.py --driver catalog deploy` 即可。复用已核验的连接配置，密码仍只从终端交互输入。本轮[同版重复发布](evidence/2026-12-14/cua-deploy/repeat.json)重新构建并核对 JKVgpuCatalog 1.13.2，未重新安装或重启。不能据此推断其他驱动首次安装的提示已适配。

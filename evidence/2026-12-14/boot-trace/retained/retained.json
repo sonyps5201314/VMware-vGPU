@@ -1,0 +1,14 @@
+{
+  "boot": "82719D65-9C28-4205-A30B-FB85F1E5F9D4",
+  "controls": [
+    {
+      "IOObjectClass": "JKVgpuDeviceControl",
+      "IOProviderClass": "IOPCIDevice",
+      "IORegistryEntryID": 4294968532,
+      "JKFramebufferID": 4294968464,
+      "JKAcceleratorID": 4294968531,
+      "JKInitFlags": 7,
+      "IOMatchCategory": "JKVgpuDeviceControl"
+    }
+  ]
+}

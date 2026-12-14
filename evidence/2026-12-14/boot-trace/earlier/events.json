@@ -1,0 +1,8 @@
+[
+  "2026-12-14T06:46:07.470Z -INFO vmware-vmx.exe 7612 [ws@4413 threadName=\"vcpu-0\"] Guest: Firmware has transitioned to runtime.",
+  "2026-12-14T06:46:07.903Z -INFO vmware-vmx.exe 7612 [ws@4413 threadName=\"vcpu-0\"] Tools: [RunningStatus] Last heartbeat value 11737 (last received 0s ago)",
+  "2026-12-14T06:46:27.903Z -INFO vmware-vmx.exe 7612 [ws@4413 threadName=\"vcpu-0\"] Tools: Tools heartbeat timeout.",
+  "2026-12-14T06:46:27.903Z -INFO vmware-vmx.exe 7612 [ws@4413 threadName=\"vcpu-0\"] Tools: [RunningStatus] Last heartbeat value 11737 (last received 20s ago)",
+  "2026-12-14T06:54:41.326Z -INFO vmware-vmx.exe 7612 [ws@4413 threadName=\"vmx\"] Vix: [vmxCommands.c:4539]: VMAutomation_Pause: pause = TRUE",
+  "2026-12-14T06:54:43.844Z -INFO vmware-vmx.exe 7612 [ws@4413 threadName=\"vmx\"] Vix: [vmxCommands.c:4539]: VMAutomation_Pause: pause = FALSE"
+]

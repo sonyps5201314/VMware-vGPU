@@ -1,0 +1,31 @@
+{
+  "vmx": 7612,
+  "boot_after": "963A0D0B-9204-4B58-A700-0651186B4D15",
+  "events": [
+    "2026-12-14T06:45:07.587Z -INFO vmware-vmx.exe 7612 [ws@4413 threadName=\"vcpu-3\"] Tools: [AppStatus] Last heartbeat value 11732 (last received 0s ago)",
+    "2026-12-14T06:45:08.581Z -INFO vmware-vmx.exe 7612 [ws@4413 threadName=\"vcpu-0\"] Tools: [AppStatus] Last heartbeat value 11733 (last received 0s ago)",
+    "2026-12-14T06:45:08.581Z -INFO vmware-vmx.exe 7612 [ws@4413 threadName=\"vcpu-0\"] Tools: [AppStatus] Last heartbeat value 11733 (last received 0s ago)",
+    "2026-12-14T06:45:15.471Z -INFO vmware-vmx.exe 7612 [ws@4413 threadName=\"vcpu-0\"] Tools: [RunningStatus] Last heartbeat value 11734 (last received 6s ago)",
+    "2026-12-14T06:45:15.472Z -INFO vmware-vmx.exe 7612 [ws@4413 threadName=\"vcpu-0\"] Tools: [AppStatus] Last heartbeat value 11734 (last received 6s ago)",
+    "2026-12-14T06:45:15.915Z -INFO vmware-vmx.exe 7612 [ws@4413 threadName=\"vcpu-0\"] Tools: [RunningStatus] Last heartbeat value 11735 (last received 0s ago)",
+    "2026-12-14T06:45:28.298Z -INFO vmware-vmx.exe 7612 [ws@4413 threadName=\"vcpu-0\"] Guest: About to do EFI boot: OpenCore",
+    "2026-12-14T06:45:34.244Z -INFO vmware-vmx.exe 7612 [ws@4413 threadName=\"vcpu-0\"] AHCI-VMM:HBA reset issued on sata0.",
+    "2026-12-14T06:45:48.915Z -INFO vmware-vmx.exe 7612 [ws@4413 threadName=\"vcpu-0\"] Tools: Tools heartbeat timeout.",
+    "2026-12-14T06:45:48.915Z -INFO vmware-vmx.exe 7612 [ws@4413 threadName=\"vcpu-0\"] Tools: [RunningStatus] Last heartbeat value 11736 (last received 20s ago)",
+    "2026-12-14T06:46:07.470Z -INFO vmware-vmx.exe 7612 [ws@4413 threadName=\"vcpu-0\"] Guest: Firmware has transitioned to runtime.",
+    "2026-12-14T06:46:07.903Z -INFO vmware-vmx.exe 7612 [ws@4413 threadName=\"vcpu-0\"] Tools: [RunningStatus] Last heartbeat value 11737 (last received 0s ago)",
+    "2026-12-14T06:46:27.903Z -INFO vmware-vmx.exe 7612 [ws@4413 threadName=\"vcpu-0\"] Tools: Tools heartbeat timeout.",
+    "2026-12-14T06:46:27.903Z -INFO vmware-vmx.exe 7612 [ws@4413 threadName=\"vcpu-0\"] Tools: [RunningStatus] Last heartbeat value 11737 (last received 20s ago)",
+    "2026-12-14T06:55:16.383Z -INFO vmware-vmx.exe 7612 [ws@4413 threadName=\"vcpu-0\"] Tools: [AppStatus] Last heartbeat value 11737 (last received 548s ago)",
+    "2026-12-14T06:55:16.903Z -INFO vmware-vmx.exe 7612 [ws@4413 threadName=\"vcpu-0\"] Tools: [RunningStatus] Last heartbeat value 11738 (last received 0s ago)",
+    "2026-12-14T06:55:18.676Z -INFO vmware-vmx.exe 7612 [ws@4413 threadName=\"vcpu-0\"] Guest: About to do EFI boot: OpenCore",
+    "2026-12-14T06:55:19.078Z -INFO vmware-vmx.exe 7612 [ws@4413 threadName=\"vcpu-0\"] AHCI-VMM:HBA reset issued on sata0.",
+    "2026-12-14T06:55:28.094Z -INFO vmware-vmx.exe 7612 [ws@4413 threadName=\"vcpu-0\"] Guest: Firmware has transitioned to runtime.",
+    "2026-12-14T06:55:28.517Z -INFO vmware-vmx.exe 7612 [ws@4413 threadName=\"vcpu-2\"] AHCI-VMM:HBA reset issued on sata0.",
+    "2026-12-14T06:55:29.128Z -INFO vmware-vmx.exe 7612 [ws@4413 threadName=\"vcpu-1\"] AHCI-VMM: sata0:1: Moved to COMRESET state.",
+    "2026-12-14T06:55:57.903Z -INFO vmware-vmx.exe 7612 [ws@4413 threadName=\"vcpu-0\"] Tools: Tools heartbeat timeout.",
+    "2026-12-14T06:55:57.903Z -INFO vmware-vmx.exe 7612 [ws@4413 threadName=\"vcpu-0\"] Tools: [RunningStatus] Last heartbeat value 11743 (last received 21s ago)"
+  ],
+  "seconds_to_controller": 1.034,
+  "pre_reset_seconds": 548.53
+}

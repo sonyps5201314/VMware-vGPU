@@ -1,0 +1,26 @@
+{
+  "route": {
+    "framebuffer": 4294968496,
+    "default": {
+      "entry": 4294968510,
+      "registry": 4294968510,
+      "selector": true,
+      "port": 10291
+    },
+    "display": 1535231424,
+    "screen": {
+      "status": 0,
+      "entry": 4294968510,
+      "index": 0,
+      "port": 10291
+    },
+    "current": 4294968510,
+    "iokit": {
+      "status": 0,
+      "entry": 4294968510,
+      "index": 0,
+      "port": 10291
+    },
+    "pid": 1318
+  }
+}

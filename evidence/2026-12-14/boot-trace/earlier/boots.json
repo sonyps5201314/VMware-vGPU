@@ -1,0 +1,167 @@
+[
+  {
+    "t": "2026-12-14T02:42:29.004",
+    "ahci": 1.512,
+    "heartbeat": 31.902,
+    "latest_heartbeat": 186.902,
+    "tools": 51.997,
+    "disk": 57.572
+  },
+  {
+    "t": "2026-12-14T02:45:47.085",
+    "ahci": 1.088,
+    "disk": 23.87,
+    "heartbeat": 28.827,
+    "latest_heartbeat": 148.821,
+    "tools": 73.909
+  },
+  {
+    "t": "2026-12-14T02:48:27.945",
+    "ahci": 1.193,
+    "disk": 2.522,
+    "heartbeat": 28.961,
+    "latest_heartbeat": 578.972,
+    "tools": 52.681
+  },
+  {
+    "t": "2026-12-14T02:58:24.831",
+    "heartbeat": 0.076,
+    "latest_heartbeat": 209.074,
+    "ahci": 4.781,
+    "disk": 9.377,
+    "tools": 61.638
+  },
+  {
+    "t": "2026-12-14T03:02:05.234",
+    "disk": 0.597,
+    "ahci": 1.199,
+    "heartbeat": 32.681,
+    "latest_heartbeat": 246.672,
+    "tools": 190.4
+  },
+  {
+    "t": "2026-12-14T03:06:22.784",
+    "ahci": 1.125,
+    "disk": 4.216,
+    "heartbeat": 30.122,
+    "latest_heartbeat": 547.126,
+    "tools": 51.919
+  },
+  {
+    "t": "2026-12-14T03:15:45.727",
+    "heartbeat": 0.18,
+    "latest_heartbeat": 272.311,
+    "ahci": 1.106,
+    "disk": 1.894,
+    "tools": 63.094
+  },
+  {
+    "t": "2026-12-14T03:20:43.792",
+    "heartbeat": 0.118,
+    "latest_heartbeat": 178.113,
+    "ahci": 1.121,
+    "disk": 68.399,
+    "tools": 114.835
+  },
+  {
+    "t": "2026-12-14T03:23:53.567",
+    "ahci": 1.055,
+    "disk": 2.97,
+    "heartbeat": 20.34,
+    "latest_heartbeat": 306.338,
+    "tools": 78.846
+  },
+  {
+    "t": "2026-12-14T03:29:10.597",
+    "ahci": 1.062,
+    "disk": 3.166,
+    "heartbeat": 30.308,
+    "latest_heartbeat": 139.308,
+    "tools": 58.774
+  },
+  {
+    "t": "2026-12-14T03:31:33.026",
+    "heartbeat": 0.879,
+    "latest_heartbeat": 145.892,
+    "ahci": 1.102,
+    "disk": 3.736,
+    "tools": 51.938
+  },
+  {
+    "t": "2026-12-14T03:34:14.800",
+    "heartbeat": 0.105,
+    "latest_heartbeat": 1265.119,
+    "ahci": 1.074,
+    "disk": 7.37,
+    "tools": 70.482
+  },
+  {
+    "t": "2026-12-14T03:55:38.114",
+    "heartbeat": 0.792,
+    "latest_heartbeat": 499.792,
+    "ahci": 1.11,
+    "disk": 4.132,
+    "tools": 122.193
+  },
+  {
+    "t": "2026-12-14T04:04:04.132",
+    "heartbeat": 0.773,
+    "latest_heartbeat": 2021.774,
+    "ahci": 1.051,
+    "disk": 3.798,
+    "tools": 99.806
+  },
+  {
+    "t": "2026-12-14T04:38:04.194",
+    "heartbeat": 0.71,
+    "latest_heartbeat": 410.72,
+    "ahci": 1.209,
+    "disk": 6.817,
+    "tools": 177.101
+  },
+  {
+    "t": "2026-12-14T04:45:12.382",
+    "heartbeat": 0.522,
+    "latest_heartbeat": 719.534,
+    "ahci": 1.037,
+    "disk": 7.465,
+    "tools": 172.96
+  },
+  {
+    "t": "2026-12-14T04:57:29.118",
+    "heartbeat": 0.786,
+    "latest_heartbeat": 2189.794,
+    "ahci": 1.097,
+    "disk": 2.242,
+    "tools": 180.397
+  },
+  {
+    "t": "2026-12-14T05:34:16.536",
+    "heartbeat": 0.368,
+    "latest_heartbeat": 2720.381,
+    "ahci": 1.093,
+    "disk": 10.46,
+    "tools": 52.569
+  },
+  {
+    "t": "2026-12-14T06:19:53.913",
+    "heartbeat": 0.99,
+    "latest_heartbeat": 1294.0,
+    "ahci": 1.086,
+    "disk": 5.948,
+    "tools": 172.715
+  },
+  {
+    "t": "2026-12-14T06:41:46.458",
+    "heartbeat": 0.445,
+    "latest_heartbeat": 242.457,
+    "ahci": 1.072,
+    "disk": 6.222,
+    "tools": 157.276
+  },
+  {
+    "t": "2026-12-14T06:46:07.470",
+    "heartbeat": 0.433,
+    "latest_heartbeat": 20.433
+  }
+]

@@ -1,0 +1,7 @@
+The target architecture is set to "i386:x86-64".
+0xffffff800e8d7bfe in ?? ()
+JK_CPU [{"thread": 1, "name": null, "cs": 8, "pc": "0xffffff800e8d7bfe", "sp": "0xffffffffbb438f00", "fp": "0xffffffffbb438f10", "frames": ["0xffffff800e793c82", "0xffffff800e793f0c", "0xffffff800e6eb19e"], "end": "frame-boundary"}, {"thread": 2, "name": null, "cs": 8, "pc": "0xffffff800e8d7bfe", "sp": "0xffffffffbb558f00", "fp": "0xffffffffbb558f10", "frames": ["0xffffff800e793c82", "0xffffff800e793f0c", "0xffffff800e6eb19e"], "end": "frame-boundary"}, {"thread": 3, "name": null, "cs": 8, "pc": "0xffffff800e8d7bfe", "sp": "0xffffffffbbb38f00", "fp": "0xffffffffbbb38f10", "frames": ["0xffffff800e793c82", "0xffffff800e793f0c", "0xffffff800e6eb19e"], "end": "frame-boundary"}, {"thread": 4, "name": null, "cs": 8, "pc": "0xffffff800e8d7bfe", "sp": "0xffffffffbb8f8f00", "fp": "0xffffffffbb8f8f10", "frames": ["0xffffff800e793c82", "0xffffff800e793f0c", "0xffffff800e6eb19e"], "end": "frame-boundary"}]
+[Inferior 1 (Remote target) detached]
+JK_DETACHED
+warning: No executable has been specified and target does not support
+determining executable automatically.  Try using the "file" command.

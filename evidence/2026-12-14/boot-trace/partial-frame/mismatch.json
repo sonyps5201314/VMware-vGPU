@@ -1,0 +1,16 @@
+{
+  "samples": [
+    176,
+    178
+  ],
+  "shared_hashes": 176,
+  "reference_step": 61,
+  "box": [
+    214,
+    210,
+    767,
+    252
+  ],
+  "pixels": 4481,
+  "matched": false
+}

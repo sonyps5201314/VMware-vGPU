@@ -4,6 +4,18 @@
 
 **Intel macOS Tahoe 26.7.3（25G342）已通过系统默认设备和主屏设备两种入口使用 Windows 的 RTX 4060 Laptop GPU。** 主屏路径要求在开机时将加速器挂到 VMware 显示 PCI 设备下，并保持同一节点直到绘制结束。在线新发布的节点只能保证经过实测的默认设备路径。插件临时安装，退出后撤销。普通应用的兼容范围有限，WindowServer 桌面 GPU 合成尚未实现。
 
+### 在启动卡住时附加内核调试器
+
+**专用 Tahoe 已启用 Windows 本机 GDB 调试接口和串口日志。** 卡住时先采样，保留现场。以下命令无须客体 SSH、桌面登录或 VMware Tools。
+
+```powershell
+$python = ".\artifacts\ssh-env\Scripts\python.exe"
+& $python -X utf8 scripts/tahoe_debug.py status
+& $python -X utf8 scripts/tahoe_debug.py sample --count 3
+```
+
+调试器仅监听回环地址的 48864 端口。附加会短暂停住客体，本机其他进程也可能使用该接口。自动部署和主屏重启已接入等待期诊断，采样后脱离，不自动硬复位。参见[交互调试、符号及恢复原配置](scripts/tahoe_debug.md)和[启动现场记录](evidence/2026-12-14/boot-trace/README.md)。原先的两次启动故障没有当时的内核调用栈，仍未查明根因。
+
 ### 在专用 Tahoe 上更新目录驱动
 
 运行 [发布脚本](scripts/tahoe_driver.py)，默认读取本机已核验的 Tahoe 账号和 SSH 公钥指纹。在终端输入一次测试机登录密码。需要批准时，脚本会用客体 Mac 的 CUA 正常操作系统设置，自动批准、重启，再核对安装包、辅助内核集合和内核实际加载的 UUID。[同版本重复发布](evidence/2026-12-14/cua-deploy/repeat.json)核对到驱动已就绪后直接返回，不需要点击或重启。
@@ -15,6 +27,8 @@
 [1.13.1 到 1.13.2 的单次发布记录](evidence/2026-12-14/cua-deploy/deploy.json)包含一次旧驱动仍被持有时的准备重启和一次系统批准后的重启。默认等待 600 秒。中断后可把命令末尾改成 `resume`，用 `--manual-approval` 可保留人工审批。已验证的范围是该机简体中文桌面上的 JKVgpuCatalog 更新。详见[使用说明和中断恢复](scripts/tahoe_cua.md)。
 
 ### 主屏关联的实机结果
+
+1.14.1 新增实验选项 `--defer-metal control-metal`，仅搭配 `--primary --surface-client` 使用。它会重启专用测试机，若系统在停服后仍持有图形控制服务，还会再正常重启一次并检查归属与回收。实测 [GPUWrangler 同组配对](evidence/2026-12-14/boot-trace/primary/control.json)，WindowServer 已能读取显示表，仍未向项目 GPU 提交桌面合成。[普通应用验收](evidence/2026-12-14/boot-trace/primary/stopped.json)在同一主屏设备上完成六个原版示例的 742 帧绘制。
 
 1.13.2 实测中，[五次恒等颜色事务](evidence/2026-12-14/color-linear/results.json)均成功直通，[主屏颜色表](evidence/2026-12-14/color-linear/screen-gamma.json)三通道最大误差为零。五次均未写硬件颜色表，未提交新画面。提前订阅的应用在同一主屏取得设备并提交了三次 GPU 工作。[WindowServer](evidence/2026-12-14/color-linear/boot/composition.json) 仍使用软件合成，[系统日志](evidence/2026-12-14/color-linear/boot/display-service.txt)记录了该进程拒绝加载非平台插件，尚无属于它的 GPU 渲染队列。
 

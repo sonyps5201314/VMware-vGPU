@@ -1,0 +1,14 @@
+{
+  "before": "E9479329-BCD9-4EA5-8295-9C330153BA21",
+  "retained": [
+    {
+      "IOObjectClass": "JKVgpuDeviceControl",
+      "IOProviderClass": "IOPCIDevice",
+      "IORegistryEntryID": 4294968498,
+      "JKFramebufferID": 4294968453,
+      "JKAcceleratorID": 4294968497,
+      "JKInitFlags": 7,
+      "IOMatchCategory": "JKVgpuDeviceControl"
+    }
+  ]
+}

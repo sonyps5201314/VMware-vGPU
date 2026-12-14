@@ -1,0 +1,121 @@
+{
+  "boot": "7C2F0FBF-EE7C-40F7-9254-A09A498F55F0",
+  "ws": 203,
+  "tree": {
+    "pci": 4294967860,
+    "graphics": 4294968493,
+    "framebuffer": 4294968496,
+    "control": 4294968516,
+    "accelerator": 4294968510,
+    "path": "IOService:/AppleACPIPlatformExpert/PCI0@0/AppleACPIPCI/display@F/JKVgpuPublished",
+    "init_flags": 7
+  },
+  "registrations": [
+    {
+      "pci": 4294967860,
+      "agdc": 4294968516,
+      "accel": 4294968510,
+      "fb0:0": 4294968496
+    }
+  ],
+  "paired": true,
+  "description_reads": 7,
+  "init_writes": 1,
+  "display_reads": 4,
+  "ws_display_reads": 1,
+  "ws_associations": 3,
+  "ws_device_opens": 0,
+  "pipe_lookup_errors": 5,
+  "software_events": 2,
+  "plugin_refusals": 4,
+  "attributes": [
+    {
+      "pid": 308,
+      "kind": 17,
+      "key": 1,
+      "result": 0,
+      "first": 1,
+      "count": 1
+    },
+    {
+      "pid": 308,
+      "kind": 17,
+      "key": 2432,
+      "result": 0,
+      "first": 2,
+      "count": 1
+    },
+    {
+      "pid": 0,
+      "kind": 17,
+      "key": 1,
+      "result": 0,
+      "first": 4,
+      "count": 2
+    },
+    {
+      "pid": 0,
+      "kind": 17,
+      "key": 2432,
+      "result": 0,
+      "first": 5,
+      "count": 2
+    },
+    {
+      "pid": 0,
+      "kind": 17,
+      "key": 2369,
+      "result": 3758097095,
+      "first": 9,
+      "count": 1
+    },
+    {
+      "pid": 0,
+      "kind": 17,
+      "key": 1,
+      "result": 3758097095,
+      "first": 11,
+      "count": 1
+    },
+    {
+      "pid": 0,
+      "kind": 17,
+      "key": 3,
+      "result": 0,
+      "first": 14,
+      "count": 1
+    },
+    {
+      "pid": 0,
+      "kind": 18,
+      "key": 3,
+      "result": 0,
+      "first": 15,
+      "count": 1
+    },
+    {
+      "pid": 203,
+      "kind": 17,
+      "key": 1,
+      "result": 0,
+      "first": 16,
+      "count": 4
+    },
+    {
+      "pid": 203,
+      "kind": 18,
+      "key": 8193,
+      "result": 3758097095,
+      "first": 17,
+      "count": 4
+    },
+    {
+      "pid": 203,
+      "kind": 17,
+      "key": 2432,
+      "result": 0,
+      "first": 21,
+      "count": 1
+    }
+  ]
+}

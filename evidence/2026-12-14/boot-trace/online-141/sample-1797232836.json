@@ -1,0 +1,77 @@
+{
+  "boot": "E333B7DA-AEFE-4A48-99D1-90E2DAC3DD70",
+  "ws": "203",
+  "nodes": [],
+  "agdc": [
+    {
+      "IOObjectClass": "JKVgpuDeviceControl",
+      "IOProviderClass": "IOPCIDevice",
+      "IORegistryEntryID": 4294969195,
+      "JKFramebufferID": 4294968479,
+      "JKAcceleratorID": 4294969194,
+      "JKInitFlags": null,
+      "IOMatchCategory": "JKVgpuDeviceControl"
+    }
+  ],
+  "tree": [
+    [
+      "IOPCIDevice",
+      4294967897,
+      [
+        [
+          "VMwareGfx",
+          4294968476,
+          [
+            [
+              "VMwareFramebuffer",
+              4294968479,
+              [
+                [
+                  "AppleMCCSControlModule",
+                  4294968498,
+                  []
+                ],
+                [
+                  "AppleUpstreamUserClientDriver",
+                  4294968499,
+                  []
+                ],
+                [
+                  "AGPM",
+                  4294968568,
+                  []
+                ],
+                [
+                  "IOFramebufferUserClient",
+                  4294968711,
+                  []
+                ],
+                [
+                  "IODisplayConnect",
+                  4294968743,
+                  []
+                ],
+                [
+                  "IOFramebufferSharedUserClient",
+                  4294968831,
+                  []
+                ]
+              ]
+            ],
+            [
+              "VMwareGfxUserClient",
+              4294968586,
+              []
+            ]
+          ]
+        ],
+        [
+          "JKVgpuDeviceControl",
+          4294969195,
+          []
+        ]
+      ]
+    ]
+  ],
+  "clients": []
+}

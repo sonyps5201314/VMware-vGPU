@@ -1,0 +1,14 @@
+{
+  "action": [
+    "C:\\Program Files\\VMware\\VMware Workstation\\vmrun.exe",
+    "-T",
+    "ws",
+    "reset",
+    "F:\\Virtual Machines\\VMware-vGPU-Tahoe26\\macos.vmx",
+    "hard"
+  ],
+  "time": "2026-12-14T14:55:16.449708",
+  "rc": 0,
+  "out": "",
+  "err": ""
+}

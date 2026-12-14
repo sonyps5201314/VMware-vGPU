@@ -1,0 +1,175 @@
+{
+  "same_boot": true,
+  "boot": "4974ACC4-A9A3-4C3E-8ACE-939B3342E65C",
+  "kernel_uuid": "28267FD5-3E1E-3686-8A1C-E73E2466FCFB",
+  "cpus": [
+    {
+      "thread": 1,
+      "end": "frame-boundary",
+      "trace": [
+        {
+          "address": "0xffffff80064d7bfe",
+          "image": "com.apple.kernel",
+          "offset": "0x1efbfe",
+          "uuid": "28267FD5-3E1E-3686-8A1C-E73E2466FCFB",
+          "symbol": "_machine_idle",
+          "delta": 462,
+          "basis": "function_start"
+        },
+        {
+          "address": "0xffffff8006393c82",
+          "image": "com.apple.kernel",
+          "offset": "0xabc81",
+          "uuid": "28267FD5-3E1E-3686-8A1C-E73E2466FCFB",
+          "symbol": "_processor_idle",
+          "delta": 257,
+          "basis": "function_start"
+        },
+        {
+          "address": "0xffffff8006393f0c",
+          "image": "com.apple.kernel",
+          "offset": "0xabf0b",
+          "uuid": "28267FD5-3E1E-3686-8A1C-E73E2466FCFB",
+          "symbol": "_idle_thread",
+          "delta": 91,
+          "basis": "function_start"
+        },
+        {
+          "address": "0xffffff80062eb19e",
+          "image": "com.apple.kernel",
+          "offset": "0x319d",
+          "uuid": "28267FD5-3E1E-3686-8A1C-E73E2466FCFB",
+          "symbol": "_call_continuation",
+          "delta": 45,
+          "basis": "function_start"
+        }
+      ]
+    },
+    {
+      "thread": 2,
+      "end": "frame-boundary",
+      "trace": [
+        {
+          "address": "0xffffff80064d7bfe",
+          "image": "com.apple.kernel",
+          "offset": "0x1efbfe",
+          "uuid": "28267FD5-3E1E-3686-8A1C-E73E2466FCFB",
+          "symbol": "_machine_idle",
+          "delta": 462,
+          "basis": "function_start"
+        },
+        {
+          "address": "0xffffff8006393c82",
+          "image": "com.apple.kernel",
+          "offset": "0xabc81",
+          "uuid": "28267FD5-3E1E-3686-8A1C-E73E2466FCFB",
+          "symbol": "_processor_idle",
+          "delta": 257,
+          "basis": "function_start"
+        },
+        {
+          "address": "0xffffff8006393f0c",
+          "image": "com.apple.kernel",
+          "offset": "0xabf0b",
+          "uuid": "28267FD5-3E1E-3686-8A1C-E73E2466FCFB",
+          "symbol": "_idle_thread",
+          "delta": 91,
+          "basis": "function_start"
+        },
+        {
+          "address": "0xffffff80062eb19e",
+          "image": "com.apple.kernel",
+          "offset": "0x319d",
+          "uuid": "28267FD5-3E1E-3686-8A1C-E73E2466FCFB",
+          "symbol": "_call_continuation",
+          "delta": 45,
+          "basis": "function_start"
+        }
+      ]
+    },
+    {
+      "thread": 3,
+      "end": "frame-boundary",
+      "trace": [
+        {
+          "address": "0xffffff80064d7bfe",
+          "image": "com.apple.kernel",
+          "offset": "0x1efbfe",
+          "uuid": "28267FD5-3E1E-3686-8A1C-E73E2466FCFB",
+          "symbol": "_machine_idle",
+          "delta": 462,
+          "basis": "function_start"
+        },
+        {
+          "address": "0xffffff8006393c82",
+          "image": "com.apple.kernel",
+          "offset": "0xabc81",
+          "uuid": "28267FD5-3E1E-3686-8A1C-E73E2466FCFB",
+          "symbol": "_processor_idle",
+          "delta": 257,
+          "basis": "function_start"
+        },
+        {
+          "address": "0xffffff8006393f0c",
+          "image": "com.apple.kernel",
+          "offset": "0xabf0b",
+          "uuid": "28267FD5-3E1E-3686-8A1C-E73E2466FCFB",
+          "symbol": "_idle_thread",
+          "delta": 91,
+          "basis": "function_start"
+        },
+        {
+          "address": "0xffffff80062eb19e",
+          "image": "com.apple.kernel",
+          "offset": "0x319d",
+          "uuid": "28267FD5-3E1E-3686-8A1C-E73E2466FCFB",
+          "symbol": "_call_continuation",
+          "delta": 45,
+          "basis": "function_start"
+        }
+      ]
+    },
+    {
+      "thread": 4,
+      "end": "frame-boundary",
+      "trace": [
+        {
+          "address": "0xffffff80064d7bfe",
+          "image": "com.apple.kernel",
+          "offset": "0x1efbfe",
+          "uuid": "28267FD5-3E1E-3686-8A1C-E73E2466FCFB",
+          "symbol": "_machine_idle",
+          "delta": 462,
+          "basis": "function_start"
+        },
+        {
+          "address": "0xffffff8006393c82",
+          "image": "com.apple.kernel",
+          "offset": "0xabc81",
+          "uuid": "28267FD5-3E1E-3686-8A1C-E73E2466FCFB",
+          "symbol": "_processor_idle",
+          "delta": 257,
+          "basis": "function_start"
+        },
+        {
+          "address": "0xffffff8006393f0c",
+          "image": "com.apple.kernel",
+          "offset": "0xabf0b",
+          "uuid": "28267FD5-3E1E-3686-8A1C-E73E2466FCFB",
+          "symbol": "_idle_thread",
+          "delta": 91,
+          "basis": "function_start"
+        },
+        {
+          "address": "0xffffff80062eb19e",
+          "image": "com.apple.kernel",
+          "offset": "0x319d",
+          "uuid": "28267FD5-3E1E-3686-8A1C-E73E2466FCFB",
+          "symbol": "_call_continuation",
+          "delta": 45,
+          "basis": "function_start"
+        }
+      ]
+    }
+  ]
+}

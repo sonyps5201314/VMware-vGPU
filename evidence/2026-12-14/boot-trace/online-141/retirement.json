@@ -1,0 +1,20 @@
+{
+  "boot": "E333B7DA-AEFE-4A48-99D1-90E2DAC3DD70",
+  "log": [
+    "2026-12-13 23:20:08.437 Df kernel[0:1a56] (JKVgpuCatalog) JKVgpuDeviceControl publish enter",
+    "2026-12-13 23:20:08.438 Df kernel[0:1a56] (JKVgpuCatalog) JKVgpuDeviceControl publish result=1",
+    "2026-12-13 23:20:08.438 Df kernel[0:1a5c] (IOPCIFamily) [PCIe:0 117379373964 ns] [childPublished()] child JKVgpuDeviceControl(0x10000076b) published",
+    "2026-12-13 23:20:10.235 Df kernel[0:6f] (JKVgpuCatalog) JKVgpuDeviceControl retire accepted=0 inactive=0"
+  ],
+  "controls": [
+    {
+      "IOObjectClass": "JKVgpuDeviceControl",
+      "IOProviderClass": "IOPCIDevice",
+      "IORegistryEntryID": 4294969195,
+      "JKFramebufferID": 4294968479,
+      "JKAcceleratorID": 4294969194,
+      "JKInitFlags": null,
+      "IOMatchCategory": "JKVgpuDeviceControl"
+    }
+  ]
+}
