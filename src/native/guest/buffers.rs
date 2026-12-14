@@ -7,20 +7,25 @@ const SLOTS: usize = 8;
 const SURFACES: usize = 4;
 const START: u64 = RGFX_CONTEXT_ALLOCATIONS_OFFSET + 0x100000;
 const LARGE_START: u64 = START + SLOTS as u64 * SIZE as u64;
+// 四个图层之后的 64 KiB 由布局查询独占。
+const BULK_START: u64 = LARGE_START + SURFACES as u64 * metal_wire::SURFACE_BYTES + SIZE as u64;
 
 fn slot_start(index: usize) -> u64 {
     if index < SLOTS {
         START + index as u64 * SIZE as u64
-    } else {
+    } else if index < SLOTS + SURFACES {
         LARGE_START + (index - SLOTS) as u64 * metal_wire::SURFACE_BYTES
+    } else {
+        BULK_START + (index - SLOTS - SURFACES) as u64 * metal_wire::BULK_BYTES
     }
 }
 
 #[derive(Default)]
 struct Pool {
-    slots: [Option<(u64, u64)>; SLOTS + SURFACES],
+    slots: [Option<(u64, u64)>; SLOTS + SURFACES + SLOTS],
     granted: usize,
     surface_grants: [bool; SURFACES],
+    bulk_grants: [bool; SLOTS],
     serial: u64,
 }
 
@@ -61,6 +66,18 @@ impl Pool {
             .iter()
             .position(|s| s.is_some_and(|(handle, _)| handle == id))
             .ok_or_else(|| "未分配或已归还的缓冲区".into())
+    }
+    fn allocate_bulk(&mut self, slot: usize, id: u64, len: u64) -> Result<(u64, u64, bool)> {
+        if slot >= SLOTS
+            || !(SIZE as u64 + 1..=metal_wire::BULK_BYTES).contains(&len)
+            || self.slots[SLOTS + SURFACES + slot].is_some()
+        {
+            return Err("大缓冲槽位或长度无效".into());
+        }
+        self.slots[SLOTS + SURFACES + slot] = Some((id, len));
+        self.serial += 1;
+        let fresh = !std::mem::replace(&mut self.bulk_grants[slot], true);
+        Ok((id, slot_start(SLOTS + SURFACES + slot), fresh))
     }
     fn release(&mut self, id: u64) -> Result<()> {
         let lane = self.position(id)?;
@@ -203,7 +220,9 @@ impl Native {
     }
 
     fn register_buffer(&mut self, id: u64, offset: u64, length: u64, fresh: bool) -> Result<()> {
-        let capacity = if offset >= LARGE_START {
+        let capacity = if offset >= BULK_START {
+            metal_wire::BULK_BYTES
+        } else if offset >= LARGE_START {
             metal_wire::SURFACE_BYTES
         } else {
             SIZE as u64
@@ -296,6 +315,9 @@ impl Native {
         let mut textures = 0;
         let mut depth_states = 0;
         let mut depth_textures = 0;
+        let mut bulk_count = 0u64;
+        let mut bulk_uploads = 0u64;
+        let mut bulk_bytes = 0u64;
         let mut libraries = 0;
         let mut pipelines = 0;
         let mut queried = false;
@@ -513,6 +535,14 @@ impl Native {
                             metal_wire::surface_slot(b.region_offset, b.length)
                         {
                             pool.allocate_surface(slot, b.obj_id, b.length)?
+                        } else if let Some(slot) = metal_wire::bulk_slot(b.region_offset, b.length)
+                        {
+                            bulk_count += 1;
+                            self.trace(format_args!(
+                                "METAL_BULK_BUFFER object={} slot={slot} bytes={} options={}",
+                                b.obj_id, b.length, b.options
+                            ));
+                            pool.allocate_bulk(slot, b.obj_id, b.length)?
                         } else {
                             pool.allocate_named(b.length, Some(b.obj_id))?
                         };
@@ -556,6 +586,10 @@ impl Native {
                     // 当前连接只在没有在途命令时读写设备共享区，地址由本地槽表解析。
                     if op == 3 {
                         objects.note_upload(id, u64::from(pos), n as u64)?;
+                        if at >= BULK_START as usize {
+                            bulk_uploads += 1;
+                            bulk_bytes += n as u64;
+                        }
                         unsafe {
                             ptr::copy_nonoverlapping(data[12..].as_ptr(), self.base.add(at), n)
                         }
@@ -613,7 +647,9 @@ impl Native {
                     for span in packet.src.iter().chain(packet.dst.iter()) {
                         let extent = u64::from(span.offset) + u64::from(span.len);
                         if !(metal_wire::window_range(span.base, extent)
-                            || (live && metal_wire::surface_slot(span.base, extent).is_some()))
+                            || (live
+                                && (metal_wire::surface_slot(span.base, extent).is_some()
+                                    || metal_wire::bulk_range(span.base, extent).is_some())))
                         {
                             return Err("客体缓冲区位置无效".into());
                         }
@@ -657,6 +693,9 @@ impl Native {
                         gpu_ns += grouped.gpu_ns;
                         let mut total = ring.seq;
                         arguments.report(self);
+                        if bulk_count > 0 {
+                            self.trace(format_args!("METAL_BULK buffers={bulk_count} uploads={bulk_uploads} bytes={bulk_bytes}"));
+                        }
                         let depth = &objects.depth;
                         if depth_states != 0 || depth_textures != 0 {
                             self.trace(format_args!(
@@ -726,6 +765,29 @@ impl Native {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bulk_slots_do_not_overlap_layout_or_surfaces() -> Result<()> {
+        let mut pool = Pool::default();
+        for i in 0..SLOTS {
+            let (id, base, fresh) = pool.allocate_bulk(i, 100 + i as u64, 384000)?;
+            assert!(
+                fresh
+                    && base
+                        >= LARGE_START + SURFACES as u64 * metal_wire::SURFACE_BYTES + SIZE as u64
+            );
+            assert_eq!(pool.range(id, 383996, 4)?, base as usize + 383996);
+            assert_eq!(pool.layer_range(true, id, 0, 384000)?, base as usize);
+            assert!(pool.layer_range(true, id, 0, 383996).is_err());
+            assert!(pool.allocate_bulk(i, 151, 384000).is_err());
+        }
+        pool.release(100)?;
+        let (_, base, fresh) = pool.allocate_bulk(0, 200, metal_wire::BULK_BYTES)?;
+        assert!(!fresh);
+        assert_eq!(base, BULK_START);
+        assert!(pool.range(100, 0, 4).is_err());
+        Ok(())
+    }
 
     #[test]
     fn complete_layer_only_and_exact_short_tail() -> Result<()> {

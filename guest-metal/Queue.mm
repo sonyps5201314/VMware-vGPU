@@ -970,7 +970,8 @@ uint64_t drawLayer(id<MTLCommandQueue> queue, uint8_t seed, unsigned frames) {
 uint64_t drawSession(id<MTLDevice> device, NSBundle *bundle, uint8_t seed, bool present) {
     require(device && [device conformsToProtocol:@protocol(MTLDevice)] &&
                 [NSBundle bundleForClass:device.class] == bundle && device.name.length > 0 &&
-                device.maxBufferLength == capacity && [device supportsTextureSampleCount:1],
+                (device.maxBufferLength == capacity || device.maxBufferLength == 1024 * 1024) &&
+                [device supportsTextureSampleCount:1],
             "设备能力信息错误");
     auto threads = device.maxThreadsPerThreadgroup;
     std::fprintf(stderr, "METAL_DEVICE id=%llu threads_x=%zu threads_y=%zu threads_z=%zu "
@@ -984,7 +985,7 @@ uint64_t drawSession(id<MTLDevice> device, NSBundle *bundle, uint8_t seed, bool 
                 ![device newCommandQueueWithMaxCommandBufferCount:65], "设备在途命令配额");
     if ([[NSBundle.mainBundle objectForInfoDictionaryKey:@"TestDrawable"] boolValue])
         return drawableWork(queue, seed);
-    require(![device newBufferWithLength:capacity + 1 options:MTLResourceStorageModeShared],
+    require(![device newBufferWithLength:device.maxBufferLength + 1 options:MTLResourceStorageModeShared],
             "设备缓冲上限");
     __attribute__((objc_precise_lifetime)) id<MTLBuffer> input = [device newBufferWithLength:capacity options:MTLResourceStorageModeShared];
     __attribute__((objc_precise_lifetime)) id<MTLBuffer> output = [device newBufferWithLength:capacity options:MTLResourceStorageModeShared];

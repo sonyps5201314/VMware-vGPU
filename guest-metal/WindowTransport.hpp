@@ -187,20 +187,30 @@ class WindowTransport {
 
     Region locate(uint64_t id, uint64_t offset, uint64_t length, bool textureRead = false) {
         uint64_t at = resources.resolve(id, offset, length);
-        checkCommand(at && (length <= bufferBytes || (textureRead && at >= JK_WINDOW_SIZE &&
-               length <= WindowResources::surfaceBytes)), "缓冲区范围无效");
+        checkCommand(at && (length <= bufferBytes ||
+               (textureRead && at >= JK_WINDOW_SIZE && at < WindowResources::bulkStart &&
+                length <= WindowResources::surfaceBytes) ||
+               (pooled && at >= WindowResources::bulkStart && length <= WindowResources::bulkBytes)),
+               "缓冲区范围无效");
         return {id, static_cast<uint32_t>(offset), static_cast<uint32_t>(at),
                 static_cast<uint32_t>(length)};
     }
 
     void sendUpload(uint64_t id, uint32_t offset, const uint8_t *bytes, uint32_t length) {
-        ensure(length && length <= bufferBytes, "单次上传越界");
-        const uint32_t header[] = {3, length + 12};
-        sendBytes(header, sizeof(header));
-        sendBytes(&id, sizeof(id));
-        sendBytes(&offset, sizeof(offset));
-        sendBytes(bytes, length);
-        ack(3);
+        ensure(length && (length <= bufferBytes || (pooled && length <= WindowResources::bulkBytes)) &&
+               offset <= UINT32_MAX - length, "上传范围越界");
+        while (length) {
+            const auto n = std::min<uint32_t>(length, bufferBytes);
+            const uint32_t header[] = {3, n + 12};
+            sendBytes(header, sizeof(header));
+            sendBytes(&id, sizeof(id));
+            sendBytes(&offset, sizeof(offset));
+            sendBytes(bytes, n);
+            ack(3);
+            bytes += n;
+            offset += n;
+            length -= n;
+        }
     }
 
     // 仅在表面修改序号变化时复制一次。解除 IOSurface 读锁后才开始网络传输。
@@ -454,7 +464,8 @@ class WindowTransport {
                     uint32_t at, size;
                 } query{job.dst.id, job.dst.offset, 0};
                 const bool wide = job.dst.length > bufferBytes;
-                const bool stream = wide && (!compareReads || commands % 4 == 1 || commands % 4 == 2);
+                const bool stream = wide && !job.dst.offset && resources.whole(job.dst.id, job.dst.length) &&
+                                    (!compareReads || commands % 4 == 1 || commands % 4 == 2);
                 const auto start = std::chrono::steady_clock::now();
                 if (stream) {
                     query.size = job.dst.length;
@@ -861,7 +872,7 @@ class WindowTransport {
             ensure(opened && pooled && n == sizeof(change), "托管缓冲更新消息错误");
             std::memcpy(&change, data, sizeof(change));
             const auto pos = resources.managedOffset(change.obj_id, change.location, change.length);
-            ensure(pos && change.length <= bufferBytes, "托管缓冲更新越界");
+            ensure(pos && change.length <= WindowResources::bulkBytes, "托管缓冲更新越界");
             sendUpload(change.obj_id, static_cast<uint32_t>(change.location), window + pos,
                        static_cast<uint32_t>(change.length));
             uploads += change.length;

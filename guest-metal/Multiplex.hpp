@@ -56,7 +56,7 @@ class Multiplex {
 
     bool connectBackend() {
         uint8_t request[11];
-        std::memcpy(request, live ? "RGFXM5\n" : "RGFXM1\n", 7);
+        std::memcpy(request, live ? "RGFXM6\n" : "RGFXM1\n", 7);
         std::memcpy(request + 7, &count, 4);
         if (!sendAll(host, request, sizeof(request)))
             return false;
@@ -121,7 +121,8 @@ class Multiplex {
             return true;
         }
         if (!std::memcmp(request, "JKDRAW\n", 7) || !std::memcmp(request, "JKDUAL\n", 7) ||
-            !std::memcmp(request, "JKARGS\n", 7) || !std::memcmp(request, "JKDEP1\n", 7)) {
+            !std::memcmp(request, "JKARGS\n", 7) || !std::memcmp(request, "JKDEP1\n", 7) ||
+            !std::memcmp(request, "JKBUF1\n", 7)) {
             const uint8_t enabled = live ? 1 : 0;
             sendAll(fd, &enabled, 1);
             return true;

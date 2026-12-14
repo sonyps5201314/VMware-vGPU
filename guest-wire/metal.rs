@@ -35,7 +35,25 @@ fn texture_bytes(desc: &RgfxTextureDescriptor) -> u64 {
 }
 pub const SURFACE_BYTES: u64 = 16 * 1024 * 1024;
 
-// 大图层回读缓冲独占固定跨度。普通 MTLBuffer 的位置和上限不变。
+pub const BULK_BYTES: u64 = 1024 * 1024;
+const BULK_START: u64 = END + SURFACE_BYTES * MAX_TEXTURES as u64;
+
+pub fn bulk_slot(base: u64, length: u64) -> Option<usize> {
+    if length <= LIMIT {
+        return None;
+    }
+    bulk_range(base, length)
+}
+
+pub fn bulk_range(base: u64, length: u64) -> Option<usize> {
+    let offset = base.checked_sub(BULK_START)?;
+    ((1..=BULK_BYTES).contains(&length)
+        && offset.is_multiple_of(BULK_BYTES)
+        && offset / BULK_BYTES < MAX_BUFFERS as u64)
+        .then_some((offset / BULK_BYTES) as usize)
+}
+
+// 图层槽和较大的普通缓冲槽使用互不相交的逻辑区间。
 pub fn surface_slot(base: u64, length: u64) -> Option<usize> {
     let offset = base.checked_sub(END)?;
     (length > LIMIT
@@ -306,12 +324,15 @@ impl Table {
                 let b = RgfxBufferOverHostMemory::read_from_bytes(data)
                     .map_err(|_| Error::other("无效缓冲区"))?;
                 self.unique(b.obj_id)?;
+                let bulk = self.live && bulk_slot(b.region_offset, b.length).is_some();
                 require(
                     ((window_range(b.region_offset, b.length)
                         && self.buffers.iter().filter(|v| v.length <= LIMIT).count()
                             < MAX_BUFFERS)
+                        || bulk
                         || (self.live && surface_slot(b.region_offset, b.length).is_some()))
-                        && (b.options == 0 || (self.live && b.options == 16 && b.length <= LIMIT))
+                        && (b.options == 0
+                            || (self.live && b.options == 16 && (b.length <= LIMIT || bulk)))
                         && b.reserved_34 == 0
                         && self.buffers.iter().all(|other| {
                             other.region_offset + other.length <= b.region_offset
@@ -1535,13 +1556,40 @@ pub(crate) mod tests {
                 .create(buffer(13, 256, INPUT + 2048).as_bytes())
                 .is_err()
         );
+        assert_eq!(surface_slot(BULK_START, 1048576), None);
+        assert_eq!(bulk_slot(BULK_START, 1048576), Some(0));
         assert!(
             table
-                .create(buffer(13, 1048576, END + 4 * SURFACE_BYTES).as_bytes())
+                .create(buffer(13, BULK_BYTES + 1, BULK_START).as_bytes())
+                .is_err()
+        );
+        assert!(
+            table
+                .create(buffer(13, 65537, BULK_START + 256).as_bytes())
+                .is_err()
+        );
+        assert!(
+            table
+                .create(buffer(13, 65537, BULK_START + 8 * BULK_BYTES).as_bytes())
                 .is_err()
         );
         table.release(QUEUE + 9)?;
         table.create(buffer(13, 1048576, END).as_bytes())?;
+        for i in 0..8 {
+            let mut large = buffer(14 + i, 384000, BULK_START + i * BULK_BYTES);
+            large.options = 16;
+            table.create(large.as_bytes())?;
+        }
+        assert_eq!(table.buffers.len(), 20);
+        assert!(
+            table
+                .create(buffer(22, 384000, BULK_START).as_bytes())
+                .is_err()
+        );
+        table.release(QUEUE + 14)?;
+        table.create(buffer(22, BULK_BYTES, BULK_START).as_bytes())?;
+        assert!(table.span(QUEUE + 22, 0, 4).is_ok());
+        assert!(table.span(QUEUE + 22, 4, BULK_BYTES).is_err());
         Ok(())
     }
 

@@ -366,6 +366,7 @@ struct Discovery {
     io_service_t port = IO_OBJECT_NULL;
     uint64_t endpoint = 0;
     bool pooled = false;
+    bool bulk = false;
     Profile profile{};
     RgfxCaps caps;
 
@@ -649,6 +650,7 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
         if (!_discovery->inspect(port, published ? endpoint : entryID) ||
             (published && !_discovery->pooled))
             return nil;
+        _discovery->bulk = published && jk::ProviderLink().supportsBulk(endpoint);
         _caps = &_discovery->caps;
         _name = [NSString stringWithUTF8String:_caps->name()];
         if (!_name.length)
@@ -741,7 +743,11 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
 - (BOOL)isLowPower { return _caps && _caps->identityFlag(kRgfxIdentityIsLowPower); }
 - (BOOL)isHeadless { return _caps && _caps->identityFlag(kRgfxIdentityIsHeadless); }
 - (BOOL)hasUnifiedMemory { return _caps && _caps->identityFlag(kRgfxIdentityHasUnifiedMemory); }
-- (NSUInteger)maxBufferLength { return _caps ? capacity : 0; }
+- (NSUInteger)maxBufferLength {
+    if (!_caps)
+        return 0;
+    return _discovery && _discovery->bulk ? jk::WindowResources::bulkBytes : capacity;
+}
 - (BOOL)supportsTextureSampleCount:(NSUInteger)n {
     return _caps && n == 1 && _caps->supportsSampleCount(1);
 }
@@ -875,7 +881,7 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
 }
 
 - (id<MTLBuffer>)newBufferWithLength:(NSUInteger)length options:(MTLResourceOptions)options {
-    if (!length || length > capacity ||
+    if (!length || length > self.maxBufferLength ||
         (options != MTLResourceStorageModeShared && options != MTLResourceStorageModeManaged) ||
         ![self jkPrepareResource:"buffer"])
         return nil;
