@@ -47,9 +47,9 @@ def identity(imports):
     )
 
 
-def exercise(g, s, base, folder, primary, renew, monitor, *, full=False):
-    path = base + "/core-animation"
-    out = folder / "animation"
+def exercise(g, s, base, folder, primary, renew, monitor, *, full=False, repeat=False):
+    path = base + ("/repeat-animation" if repeat else "/core-animation")
+    out = folder / ("repeat" if repeat else "animation")
     out.mkdir()
     s.put(str(SOURCE), path + ".m")
     sha = g.read("/usr/bin/shasum", "-a", "256", path + ".m").split()[0]
@@ -237,7 +237,7 @@ def pixels(folder, report, client):
     return result
 
 
-def verify_display_output(folder, run, host, passes, reads, size):
+def verify_display_output(folder, run, host, passes, reads, size, client_pid):
     import json
 
     from tahoe_boot_display import verify as boot
@@ -268,6 +268,51 @@ def verify_display_output(folder, run, host, passes, reads, size):
     )
     frames = records(host, b"OUTPUT_FRAME")
     tables = records(host, b"OUTPUT_TABLE")
+    shared = "--display-launchd" in run["launchd"]["spec"]["ProgramArguments"]
+    if shared:
+        front = (folder / "provider.txt").read_bytes().splitlines()
+        back = (folder / "host.txt").read_bytes().splitlines()
+        check(not tables, "共享屏幕不应重复创建客户端显示器")
+        tables = records(back, b"OUTPUT_CONTROL")
+        responses = records(front, b"OUTPUT_READY")
+        (start,) = [
+            i
+            for i, line in enumerate(front)
+            if line.startswith(b"SYSTEM_QUEUE ")
+            and fields(line, b"SYSTEM_QUEUE")["client"] == client_pid
+        ]
+        check(
+            tables
+            and len(responses) == len(tables)
+            and any(line.startswith(b"OUTPUT_READY ") for line in front[:start]),
+            "合成客户端建立队列前没有独立的显示回执",
+        )
+        for state, ack in zip(tables, responses, strict=True):
+            key = state["generation"], state["hash"]
+            (commit,) = [c for c in commits if (c["key"], c["result"]) == key]
+            (query,) = [q for q in queries if (q["key"], q["result"]) == key]
+            check(
+                commit["first"] < query["first"]
+                and state["entry"] == entry
+                and state["owner"] == ws
+                and all(
+                    ack[k] == state[k]
+                    for k in (
+                        "entry",
+                        "owner",
+                        "generation",
+                        "transaction",
+                        "hash",
+                        "flushes",
+                        "ack",
+                    )
+                )
+                and state["parts"] == (state["entries"] + 255) // 256
+                and state["ack"] > 0
+                and state["storage_w"] == (state["screen_w"] + 63) // 64 * 64
+                and state["storage_h"] == (state["screen_h"] + 1) // 2 * 2,
+                "主屏状态和独立控制应答不一致",
+            )
     check(
         len(frames) == 5
         and tables
@@ -285,7 +330,16 @@ def verify_display_output(folder, run, host, passes, reads, size):
     for row, render, read in zip(frames, passes[1:], reads, strict=True):
         key = (row["generation"], row["hash"])
         if current is None or current["generation"] != row["generation"]:
-            current = next(pending, None)
+            if shared:
+                (current,) = [
+                    t
+                    for t in tables
+                    if (t["generation"], t["hash"]) == key
+                    and (t["screen_w"], t["screen_h"]) == size
+                    and t["ack"] == row["ack"]
+                ]
+            else:
+                current = next(pending, None)
             check(
                 current
                 and current["entries"] in range(2, 1025)
@@ -321,7 +375,7 @@ def verify_display_output(folder, run, host, passes, reads, size):
             "输出的颜色表、刷新代次、绘制目标、应答或尺寸不一致",
         )
         previous = row
-    check(next(pending, None) is None, "存在没有对应画面的宿主颜色事务")
+    check(shared or next(pending, None) is None, "存在没有对应画面的宿主颜色事务")
     return {
         "window_server": ws,
         "provider": provider,
@@ -331,17 +385,18 @@ def verify_display_output(folder, run, host, passes, reads, size):
         "queries": queries,
         "tables": tables,
         "frames": frames,
+        **({"shared": True} if shared else {}),
     }
 
 
-def verify(folder, run):
+def verify(folder, run, *, repeat=False):
     import json
 
     from verify_metalcpp_triangle import queue_records
 
-    out = folder / "animation"
+    out = folder / ("repeat" if repeat else "animation")
     log = out / "client.txt"
-    report = run["animation_client"]
+    report = run["repeat_client" if repeat else "animation_client"]
     size = geometry(report)
     full = bool(run.get("display_output"))
     frame_bytes = ((size[0] * 4 + 255) & ~255) * size[1]
@@ -471,7 +526,9 @@ def verify(folder, run):
     )
     verified = pixels(out, report, client)
     display = (
-        {"output": verify_display_output(folder, run, host, passes, reads, size)} if full else {}
+        {"output": verify_display_output(folder, run, host, passes, reads, size, pid)}
+        if full
+        else {}
     )
     check(
         len({p["target"] for p in passes[1:]}) == 2
@@ -497,3 +554,27 @@ def verify(folder, run):
         "pixels": size[0] * size[1] * len(verified),
         "service": service,
     }
+
+
+def verify_reuse(first, second):
+    check(
+        first["pid"] != second["pid"]
+        and first["queue"]["slot"] != second["queue"]["slot"]
+        and first["entry"] == second["entry"]
+        and first["window_server"] == second["window_server"]
+        and first["output"]["shared"]
+        and second["output"]["shared"]
+        and first["output"]["provider"] == second["output"]["provider"]
+        and first["output"]["tables"] == second["output"]["tables"],
+        "两个进程没有复用同一发布或控制通道",
+    )
+    a = first["output"]["frames"]
+    b = second["output"]["frames"]
+    check(
+        len({(r["entry"], r["transaction"], r["generation"], r["ack"], r["hash"]) for r in a + b})
+        == 1
+        and a[0]["flushes"] < a[-1]["flushes"] <= b[0]["flushes"] < b[-1]["flushes"]
+        and [(v["rgb"], v["bgra"]) for v in first["frames"]]
+        == [(v["rgb"], v["bgra"]) for v in second["frames"]],
+        "主屏状态已更换、刷新未推进或画面不一致",
+    )

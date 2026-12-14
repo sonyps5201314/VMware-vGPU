@@ -247,6 +247,7 @@ def serve(
     verify_depth=False,
     verify_views=False,
     verify_animation=False,
+    verify_output_reuse=False,
     verify_modes=False,
 ):
     extra_samples = verify_arguments or verify_instancing or verify_depth
@@ -485,6 +486,10 @@ def serve(
                     info["animation_client"] = tahoe_core_animation.exercise(
                         g, s, tools, folder, bool(early), renew, monitor, full=info["display_output"]
                     )
+                    if verify_output_reuse:
+                        info["repeat_client"] = tahoe_core_animation.exercise(
+                            g,s,tools,folder,True,renew,monitor,full=True,repeat=True
+                        )
                 if verify_views:
                     info["view_client"] = tahoe_depth.exercise(
                         g, s, tools, folder, renew, probes={"view": "BufferView.m"}
@@ -613,6 +618,11 @@ def serve(
             proof = tahoe_core_animation.verify(folder, info)
             write(folder / "animation" / "verified.json", proof)
             print("系统 CARenderer 五帧合成与 VIX 核验通过，像素", proof["pixels"], flush=True)
+            if verify_output_reuse:
+                repeat = tahoe_core_animation.verify(folder,info,repeat=True)
+                tahoe_core_animation.verify_reuse(proof,repeat)
+                write(folder/"repeat"/"verified.json",repeat)
+                print("第二个进程复用同一主屏颜色事务，五幅图像摘要一致",flush=True)
         if verify_views:
             info["view_execution"] = tahoe_depth.verify_view(folder, info)
             print("线性纹理建立及两次回读核验通过", flush=True)
@@ -727,7 +737,10 @@ if __name__ == "__main__":
         help="控制模式使用已验收构建在登录前启动 GPU 服务并验证提交",
     )
     parser.add_argument("--display-output", action="store_true", help="由本次主屏颜色事务驱动全屏显示输出")
+    parser.add_argument("--verify-output-reuse",action="store_true",help="由两个独立的全屏客户端依次验证同一显示控制应答")
     args = parser.parse_args()
+    check(not args.verify_output_reuse or (args.display_output and args.verify_core_animation),
+          "跨进程验证需要 --display-output 和 --verify-core-animation")
     check(not args.display_output or
           (args.primary and args.surface_client and not args.immediate_metal and not args.preinstall
            and args.defer_metal in (None,"rematch-metal","control-metal")), "显示输出需要主屏表面和匹配模式")
@@ -814,6 +827,7 @@ if __name__ == "__main__":
             verify_depth=args.verify_depth,
             verify_views=args.verify_views,
             verify_animation=args.verify_core_animation,
+            verify_output_reuse=args.verify_output_reuse,
             verify_modes=args.verify_modes,
         )
     if args.defer_metal == "control-metal":
