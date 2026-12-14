@@ -13,6 +13,7 @@ from contextlib import ExitStack, contextmanager, nullcontext
 from datetime import datetime
 
 import tahoe_boot_display as startup
+import tahoe_depth
 import tahoe_device_queues
 import tahoe_hotplug
 import tahoe_isolation
@@ -136,8 +137,9 @@ def serve(
     verify_primitive=False,
     verify_arguments=False,
     verify_instancing=False,
+    verify_depth=False,
 ):
-    extra_samples = verify_arguments or verify_instancing
+    extra_samples = verify_arguments or verify_instancing or verify_depth
     name, bundle, _, target = driver_config("catalog")[:4]
     driver = g.observe(s, name, bundle, target)
     if early:
@@ -210,6 +212,8 @@ def serve(
                     samples = tahoe_primitive.ARGUMENTS if verify_arguments else ()
                     if verify_instancing:
                         samples += (tahoe_primitive.INSTANCING,)
+                    if verify_depth:
+                        samples += tahoe_primitive.DEPTH
                     for sample in samples:
                         (folder / sample).mkdir()
                         s.mkdir(tools + "/" + sample, 0o700)
@@ -304,6 +308,10 @@ def serve(
                     info["isolation"] = tahoe_isolation.exercise(g, s, tools, folder, entry, renew)
                     monitor()
                     print("故障回调、同槽位复用与原队列继续提交通过", flush=True)
+                if verify_depth:
+                    info["depth_client"] = tahoe_depth.exercise(g, s, tools, folder, renew)
+                    monitor()
+                    print("深度读写及大缓冲整块和局部拷贝完成", flush=True)
                 if verify_primitive or extra_samples:
                     write(folder / "route.json", {"route": info["diagnosis"]})
                 if verify_primitive:
@@ -398,12 +406,15 @@ def serve(
             info["queue_execution"] = tahoe_device_queues.verify(folder, info)
         if verify_isolation:
             info["isolation_results"] = tahoe_isolation.verify(folder, info)
+        if verify_primitive or extra_samples:
+            for key in ("host", "provider"):
+                (folder / (key + ".txt")).write_bytes((folder / (key + ".log")).read_bytes())
+        if verify_depth:
+            info["depth_execution"] = tahoe_depth.verify(folder, info)
         write(folder / "stopped.json", info)
         if verify_primitive or extra_samples:
             import verify_metalcpp_triangle
 
-            for key in ("host", "provider"):
-                (folder / (key + ".txt")).write_bytes((folder / (key + ".log")).read_bytes())
             if verify_primitive:
                 proof = verify_metalcpp_triangle.verify(folder)
                 write(folder / "verification.json", proof)
@@ -487,6 +498,11 @@ if __name__ == "__main__":
         action="store_true",
         help="运行 Apple 原版索引实例化绘制并核对三个时刻的 VIX 画面",
     )
+    parser.add_argument(
+        "--verify-depth",
+        action="store_true",
+        help="核对深度读写、大缓冲区和原版透视、光照示例的 VIX 画面",
+    )
     args = parser.parse_args()
     check(
         not args.verify_isolation or (args.slots >= 2 and args.transport != "private"),
@@ -556,4 +572,5 @@ if __name__ == "__main__":
             verify_primitive=args.verify_primitive,
             verify_arguments=args.verify_arguments,
             verify_instancing=args.verify_instancing,
+            verify_depth=args.verify_depth,
         )

@@ -1,4 +1,4 @@
-"""从 VIX 区域、原版示例日志和宿主 GPU 统计复核静态与旋转三角形。"""
+"""从 VIX 区域、原版示例日志和宿主 GPU 统计复核原版 Metal 示例。"""
 
 import argparse
 import hashlib
@@ -257,6 +257,69 @@ def queue_records(folder, run, pid):
     return record
 
 
+def depth_frame(image, copies):
+    width = image.width
+    # 标题栏下的边线和圆角由 AppKit 绘制，仅在计算回读摘要时使用预期清屏颜色。
+    raw = image.convert("RGBA").tobytes("raw", "BGRA")
+    bg = bytes((89, 89, 89, 255))
+    sha = hashlib.sha256()
+    for y in range(width):
+        b = 20 if y < 20 or y >= width - 20 else 1
+        if y in (0, width - 1):
+            sha.update(bg * width)
+        else:
+            sha.update(bg * b + raw[(width * y + b) * 4 : (width * y + width - b) * 4] + bg * b)
+    key = sha.hexdigest()
+    steps = [i for i, (_, v) in enumerate(copies, 1) if v.decode() == key]
+    check(len(steps) == 1, "VIX 画面无法唯一对应回读帧，请检查遮挡或停帧")
+    return {"rotation_step": steps[0], "matched_bgra": key}
+
+
+def depth_stats(rows, host, n, width, lighting):
+    def records(tag):
+        return [fields(row, tag) for row in rows if row.startswith(tag + b" ")]
+
+    (depth,) = records(b"METAL_DEPTH")
+    (geometry,) = records(b"METAL_GEOMETRY")
+    check(
+        depth
+        == {
+            "textures": 1,
+            "states": 1,
+            "passes": n,
+            "clears": n,
+            "stores": 0,
+            "less": n,
+            "writes": n,
+            "back": n,
+            "ccw": n,
+        }
+        and [x["format"] for x in records(b"DEPTH_PIPELINE")] == [250]
+        and [(x["format"], x["width"], x["height"], x["usage"]) for x in records(b"DEPTH_TEXTURE")]
+        == [(250, width, width, 4)]
+        and [(x["compare"], x["write"]) for x in records(b"DEPTH_STATE")] == [(1, 1)]
+        and geometry
+        == {
+            "indexed": n,
+            "index_count": 36 * n,
+            "index_bytes": 72 * n,
+            "instanced": n,
+            "instances": (1000 if lighting else 32) * n,
+        }
+        and host["buffers"] == host["textures"] + 7
+        and 3 <= host["textures"] <= 4,
+        "深度测试、背面剔除、索引或缓冲数量不符",
+    )
+    bulk = records(b"METAL_BULK")
+    check(
+        bulk == ([{"buffers": 3, "uploads": 6 * n, "bytes": 384000 * n}] if lighting else [])
+        and [(r["slot"], r["bytes"], r["options"]) for r in records(b"METAL_BULK_BUFFER")]
+        == ([(i, 384000, 16) for i in range(3)] if lighting else []),
+        "实例缓冲的大块上传计数不符",
+    )
+    return {"depth": depth, "geometry": geometry, "bulk": bulk}
+
+
 def verify(folder, sample="01-primitive"):
     targets = {
         "01-primitive": (
@@ -275,11 +338,23 @@ def verify(folder, sample="01-primitive"):
             "04 - Instancing",
             "3691afb5a80d313aa11a4bd953c0f9683df9f45f58c3bfe56171804c4f3ed23f",
         ),
+        "05-perspective": (
+            "05 - Perspective",
+            "7a88a16b04fb554ef644c8a65222e46bb9482af1e55f7843cd62fc7a30d2565b",
+        ),
+        "06-lighting": (
+            "06 - Lighting",
+            "ed1ba462f9c57f52c85fe4afd7839f412170eccce6794b1818c5a5db58d14ff8",
+        ),
     }
     title, source = targets[sample]
     extra = sample != "01-primitive"
     instances_used = sample == "04-instancing"
-    rotating = sample == "03-animation" or instances_used
+    lighting = sample == "06-lighting"
+    depth = sample == "05-perspective" or lighting
+    rotating = sample == "03-animation" or instances_used or depth
+    width = 1024 if lighting else 512
+    size = width * width * 4
     directory = folder / sample if extra else folder
     stopped = folder / "stopped.json"
     if stopped.is_file():
@@ -322,6 +397,9 @@ def verify(folder, sample="01-primitive"):
     text = client.read_bytes()
     service = counters(client, "METAL_SERVICE")
     n = service["commands"]
+    copies = re.findall(
+        rb"^LAYER_COPY surface=(\d+) bytes=%d sha256=([0-9a-f]{64})$" % size, text, re.MULTILINE
+    )
     images = []
     for i in range(3 if rotating else 1):
         suffix = f"-{i}" if i else ""
@@ -329,17 +407,18 @@ def verify(folder, sample="01-primitive"):
         with Image.open(directory / f"frame{suffix}.png") as image:
             check(
                 image.mode == "RGB"
-                and image.size == (512, 512)
+                and image.size == (width, width)
                 and record["window"] == vix["window"]
                 and vix["window"]["title"] == title
                 and hashlib.sha256(image.tobytes()).hexdigest() == record["rgb"],
                 "VIX 输出与窗口不符",
             )
-            pixels = (
-                instance_sample(image, n)
-                if instances_used
-                else reference(image, n if rotating else None)
-            )
+            if depth:
+                pixels = depth_frame(image, copies)
+            elif instances_used:
+                pixels = instance_sample(image, n)
+            else:
+                pixels = reference(image, n if rotating else None)
             images.append(pixels | {"rgb_sha256": record["rgb"]})
     result = images[0].copy()
     if rotating:
@@ -359,16 +438,22 @@ def verify(folder, sample="01-primitive"):
         for row in (folder / "host.txt").read_bytes().splitlines()
         if row.startswith(prefix + b"RGFX07 ")
     ]
+    upload = {
+        "01-primitive": 96,
+        "02-argbuffers": 112,
+        "03-animation": 112 + 4 * n,
+        "04-instancing": 76 + 7680 * n,
+        "05-perspective": 200 + 7808 * n,
+        "06-lighting": 840 + 384176 * n,
+    }[sample]
     check(
         host["pipelines"] == host["libraries"] == 1
         and host["submits"] == host["clears"] == host["draws"] == n > 2
         and service["created"]
         == service["released"]
-        == host["buffers"] + host["textures"] + host["fences"] + 2
-        and service["upload"]
-        == host["upload"]
-        == (76 + 7680 * n if instances_used else 112 + 4 * n if rotating else 112 if extra else 96)
-        and service["readback"] == host["readback"] == n * 1048576
+        == host["buffers"] + host["textures"] + host["fences"] + 2 + int(depth)
+        and service["upload"] == host["upload"] == upload
+        and service["readback"] == host["readback"] == n * size
         and service["gpu_ns"] == host["gpu_ns"] > 0
         and counters(client, "METAL_EXIT_CLOSE")["commands"] == n
         and counters(client, "METAL_IRQ")["received"] == service["interrupts"],
@@ -377,21 +462,19 @@ def verify(folder, sample="01-primitive"):
     surfaces = [
         fields(x, b"LAYER_SURFACE") for x in text.splitlines() if x.startswith(b"LAYER_SURFACE ")
     ]
-    copies = re.findall(
-        rb"^LAYER_COPY surface=(\d+) bytes=1048576 sha256=([0-9a-f]{64})$", text, re.MULTILINE
-    )
     check(
-        len(surfaces) == host["textures"]
-        and all(x["format"] == 81 and x["width"] == x["height"] == 512 for x in surfaces)
+        len(surfaces) + int(depth) == host["textures"]
+        and all(x["format"] == 81 and x["width"] == x["height"] == width for x in surfaces)
         and {int(x[0]) for x in copies} == {x["id"] for x in surfaces}
         and len(copies) == n
         and len({x[1] for x in copies}) == (n if rotating else 1)
         and counters(client, "LAYER_READS")
-        == {"blocks": n * 2, "bytes": n * 1048576, "chunk": 524288}
+        == {"blocks": n * (size // 524288), "bytes": n * size, "chunk": 524288}
         and [
             int(i)
             for i in re.findall(
-                rb"^LAYER_TRANSFER index=(\d+) op=9 requests=1 bytes=1048576 elapsed_us=[1-9]\d*$",
+                rb"^LAYER_TRANSFER index=(\d+) op=9 requests=1 bytes=%d elapsed_us=[1-9]\d*$"
+                % size,
                 text,
                 re.MULTILINE,
             )
@@ -399,7 +482,14 @@ def verify(folder, sample="01-primitive"):
         == list(range(n)),
         "图层尺寸、回读或内容一致性检查失败",
     )
-    if instances_used:
+    if depth:
+        rows = [
+            row[len(prefix) :]
+            for row in (folder / "host.txt").read_bytes().splitlines()
+            if row.startswith(prefix)
+        ]
+        result.update(depth_stats(rows, host, n, width, lighting))
+    elif instances_used:
         (geometry,) = [
             fields(r[len(prefix) :], b"METAL_GEOMETRY")
             for r in (folder / "host.txt").read_bytes().splitlines()
@@ -465,7 +555,14 @@ if __name__ == "__main__":
     parser.add_argument(
         "--sample",
         default="01-primitive",
-        choices=["01-primitive", "02-argbuffers", "03-animation", "04-instancing"],
+        choices=[
+            "01-primitive",
+            "02-argbuffers",
+            "03-animation",
+            "04-instancing",
+            "05-perspective",
+            "06-lighting",
+        ],
     )
     opts = parser.parse_args()
     print(json.dumps(verify(opts.folder, opts.sample), indent=2))

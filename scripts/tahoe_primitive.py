@@ -16,11 +16,14 @@ REV = "a445632927e036b9e10ffa577c6876028092d9af"
 TARGET = "01-primitive"
 ARGUMENTS = ("02-argbuffers", "03-animation")
 INSTANCING = "04-instancing"
+DEPTH = ("05-perspective", "06-lighting")
 TITLES = {
     TARGET: "01 - Primitive",
     ARGUMENTS[0]: "02 - Argument Buffers",
     ARGUMENTS[1]: "03 - Animation",
     INSTANCING: "04 - Instancing",
+    DEPTH[0]: "05 - Perspective",
+    DEPTH[1]: "06 - Lighting",
 }
 
 
@@ -95,6 +98,7 @@ def build(g, s, base, folder, sample=TARGET):
 
 def exercise(g, s, base, folder, renew, sample=TARGET):
     check(sample in TITLES, "未注册的 Apple 示例")
+    size = 1024 if sample == DEPTH[1] else 512
     app = base + "/Primitive.app"
     log = base + "/primitive.log"
     with s.open(log, "wx"):
@@ -124,13 +128,24 @@ def exercise(g, s, base, folder, renew, sample=TARGET):
         inp.close()
 
         def stable():
+            nonlocal target
             before = None
             deadline = time.monotonic() + 9
             while time.monotonic() < deadline and not out.channel.exit_status_ready():
                 wins = candidates()
                 if len(wins) == 1:
                     w = wins[0]
-                    if (w["bounds"]["width"], w["bounds"]["height"]) == (512, 544) and before == (
+                    if target is None:
+                        check(
+                            g.read("/bin/ps", "-p", str(w["pid"]), "-o", "comm=")
+                            == app + "/Contents/MacOS/" + sample,
+                            "窗口应用路径不符",
+                        )
+                        target = {"pid": w["pid"], "window_id": w["window_id"]}
+                    if (w["bounds"]["width"], w["bounds"]["height"]) == (
+                        size,
+                        size + 32,
+                    ) and before == (
                         w["pid"],
                         w["window_id"],
                         w["bounds"],
@@ -143,20 +158,15 @@ def exercise(g, s, base, folder, renew, sample=TARGET):
         target = None
         try:
             renew()
-            w = stable()
-            check(
-                g.read("/bin/ps", "-p", str(w["pid"]), "-o", "comm=")
-                == app + "/Contents/MacOS/" + sample,
-                "窗口应用路径不符",
-            )
-            target = {"pid": w["pid"], "window_id": w["window_id"]}
-            ui.call("set_window_frame", **target, width=512, height=544, x=40, y=120)
+            stable()
+            ui.call("set_window_frame", **target, width=size, height=size + 32, x=40, y=120)
+            ui.call("bring_to_front", **target)
             time.sleep(0.62)
             renew()
             w = stable()
             check(all(w[k] == v for k, v in target.items()), "窗口已切换")
             x, y = int(w["bounds"]["x"]), int(w["bounds"]["y"]) + 32
-            for i in range(3 if sample in ("03-animation", INSTANCING) else 1):
+            for i in range(3 if sample in ("03-animation", INSTANCING, *DEPTH) else 1):
                 suffix = f"-{i}" if i else ""
                 if i:
                     time.sleep(0.45)
@@ -170,10 +180,10 @@ def exercise(g, s, base, folder, renew, sample=TARGET):
                     )
                 with capture() as image:
                     check(
-                        x >= 0 and y >= 0 and x + 512 <= image.width and y + 512 <= image.height,
+                        x >= 0 and y >= 0 and x + size <= image.width and y + size <= image.height,
                         "窗口越过屏幕",
                     )
-                    region = image.crop((x, y, x + 512, y + 512))
+                    region = image.crop((x, y, x + size, y + size))
                     region.save(folder / f"frame{suffix}.png")
                     write(
                         folder / f"vix{suffix}.json",
