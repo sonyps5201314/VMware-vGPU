@@ -501,6 +501,40 @@ def regression(
     return results
 
 
+def retained_catalog(code, detail, current, known):
+    return (
+        code == 71
+        and detail.strip()
+        == "Kernel request failed: (libkern/kext) kext is in use or retained (cannot unload) (-603946984)"
+        and current["disk"] == current["aux"] == current["loaded"] == known["uuid"]
+        and current["package"] == known
+    )
+
+
+def restart_idle(guest, sftp, user, bundle, prior):
+    from tahoe_boot_display import inspect
+    from tahoe_catalog import exposed, owners
+    from tahoe_launchd import loaded
+    from tahoe_metal import console_ready
+    from tahoe_system_metal import PARENT
+
+    console_ready(guest.ssh)
+    check(
+        guest.read("/usr/bin/stat", "-f", "%Su", "/dev/console") == user
+        and guest.observe(sftp, CATALOG, bundle, prior["package"]) == prior
+        and not loaded(guest)
+        and not inspect(guest)
+        and not guest.read("/bin/ls", "-A", PARENT)
+        and not exposed(guest)
+        and not owners(guest.ssh),
+        "准备重启前桌面、驱动或 GPU 服务状态发生变化",
+    )
+    rc, _, _ = guest.execute(
+        ["/sbin/shutdown", "-r", "now"], admin=True, timeout=15, allow_failure=True
+    )
+    check(rc in (0, -1), "准备重启请求失败")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--user", required=True)
@@ -566,6 +600,7 @@ def main():
     deadline = time.monotonic() + opts.wait
     first = True
     failures = 0
+    retained = None
 
     def disconnected(reason):
         nonlocal failures
@@ -591,7 +626,7 @@ def main():
                 ):
                     raise
                 raise ConnectionError("测试机尚未就绪") from exc
-            compiling = first and opts.action in ("build", "deploy")
+            compiling = first and opts.action in ("build", "deploy") and not retained
             with (
                 session(cfg, opts.user, opts.host_key, login=login) as ssh,
                 ssh.open_sftp() as sftp,
@@ -600,6 +635,18 @@ def main():
                 guest = Guest(ssh, login)
                 facts = guest_info(ssh)
                 report["guest"] = facts
+                if retained:
+                    if guest.boot() == retained["boot"]:
+                        if not report.get("restart_requested"):
+                            report["restart_requested"] = True
+                            write(folder / "progress.json", report)
+                            print("系统仍持有旧目录驱动，核对空闲状态并重启一次", flush=True)
+                            restart_idle(guest, sftp, opts.user, bundle, retained)
+                        raise ConnectionError("等待准备重启完成")
+                    report["restart_boot"] = guest.boot()
+                    retained = None
+                    write(folder / "progress.json", report)
+                    continue
                 if report.get("connectivity", {}).get("state") == "guest_unreachable":
                     report["connectivity"] = {"state": "reconnected", "failed_checks": failures}
                     write(folder / "progress.json", report)
@@ -704,6 +751,19 @@ def main():
                             )
                             report["unload"] = {"code": rc, "detail": (out + err)[:1200]}
                             state, obs = snapshot(last)
+                            if (
+                                automatic
+                                and "retained" not in report
+                                and time.monotonic() < deadline
+                                and retained_catalog(rc, out + err, obs, known)
+                            ):
+                                retained = obs
+                                report["retained"] = {
+                                    "observation": obs,
+                                    "unload": report["unload"],
+                                }
+                                write(folder / "progress.json", report)
+                                continue
                             write(folder / "progress.json", report)
                             check(rc == 0, f"目录驱动仍在使用，未替换磁盘包，见 {folder}")
                             check(not obs["loaded"] and obs["package"] == known, "目录驱动尚未停用")

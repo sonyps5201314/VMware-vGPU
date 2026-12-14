@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import tahoe_approval as approval
+from tahoe_driver import retained_catalog
 
 BUNDLE = "local.jk.JKVgpuCatalog"
 SPEC = {"uuid": "new", "version": "1.13.0"}
@@ -68,6 +69,15 @@ class Replay:
 
 
 class TestApproval(unittest.TestCase):
+    def test_retained_catalog(self):
+        current = OBS | {"aux": "new", "loaded": "new"}
+        msg = "Kernel request failed: (libkern/kext) kext is in use or retained (cannot unload) (-603946984)\n"
+        self.assertTrue(retained_catalog(71, msg, current, SPEC))
+        for code, detail in ((0, msg), (71, "other"), (71, msg + "other")):
+            self.assertFalse(retained_catalog(code, detail, current, SPEC))
+        for key in ("disk", "aux", "package", "loaded"):
+            self.assertFalse(retained_catalog(71, msg, current | {key: None}, SPEC))
+
     def test_target(self):
         self.assertTrue(approval.pending(REQUEST, OBS, BUNDLE, SPEC))
         for bad in (
