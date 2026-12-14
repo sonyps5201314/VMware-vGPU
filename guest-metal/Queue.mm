@@ -980,7 +980,8 @@ uint64_t drawSession(id<MTLDevice> device, NSBundle *bundle, uint8_t seed, bool 
                  [device supportsTextureSampleCount:1]);
     std::fprintf(stderr, "METAL_NAME %s\n", device.name.UTF8String);
     auto queue = [device newCommandQueue];
-    require(queue && queue.device == device && ![device newCommandQueue], "设备队列配额");
+    require(queue && queue.device == device &&
+                ![device newCommandQueueWithMaxCommandBufferCount:65], "设备在途命令配额");
     if ([[NSBundle.mainBundle objectForInfoDictionaryKey:@"TestDrawable"] boolValue])
         return drawableWork(queue, seed);
     require(![device newBufferWithLength:capacity + 1 options:MTLResourceStorageModeShared],

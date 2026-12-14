@@ -47,6 +47,8 @@ int main(void) {
         id<MTLBuffer> b = [d newBufferWithLength:length options:MTLResourceStorageModeShared];
         if (!x || !y || x == y || !a || !b || x.device != d || y.device != d)
             return 3;
+        if ([d newCommandQueue])
+            return 9;
         x.label = @"primary";
         y.label = @"secondary";
         if (![x.label isEqualToString:@"primary"] || ![y.label isEqualToString:@"secondary"])
