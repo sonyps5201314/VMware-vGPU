@@ -78,15 +78,26 @@ class TestApproval(unittest.TestCase):
             return json.loads((root / (name + ".json")).read_bytes())
 
         start, dialog, end = (read(n) for n in ("installed", "dialog", "resumed"))
+        self.assertEqual(dialog["approval"]["stage"], "matched")
+        for key in ("pid", "window", "cua"):
+            self.assertEqual(dialog["approval"][key], end["approval"][key])
+        self.verify_update(start, end, read("loaded"))
+
+    def test_uninterrupted_update(self):
+        root = Path(__file__).resolve().parents[1] / "evidence/2026-12-14/cua-deploy"
+        report = json.loads((root / "deploy.json").read_bytes())
+        self.assertEqual(report["action"], "deploy")
+        self.assertTrue(report["clean_checkout"] and report["restart_requested"])
+        self.verify_update(report, report, json.loads((root / "loaded.json").read_bytes()))
+
+    def verify_update(self, start, end, loaded):
         old = start["retained"]["observation"]
         unload = start["retained"]["unload"]
         self.assertTrue(retained_catalog(unload["code"], unload["detail"], old, old["package"]))
         self.assertEqual(start["build"], end["target"])
         self.assertEqual(start["unload"]["code"], 0)
         approved = end["approval"]
-        self.assertEqual(dialog["approval"]["stage"], "matched")
-        for key in ("pid", "window", "cua"):
-            self.assertEqual(dialog["approval"][key], approved[key])
+        self.assertEqual(approved["stage"], "restarting")
         self.assertNotEqual(approved["sheet"], approved["window"])
         before = approved["before_restart"]
         self.assertTrue(approval.pending(start["request"], before, BUNDLE, end["target"]))
@@ -96,7 +107,7 @@ class TestApproval(unittest.TestCase):
         self.assertEqual(len({old["boot"], before["boot"], current["boot"]}), 3)
         self.assertEqual(current["state"], "running")
         self.assertEqual({current[k] for k in ("disk", "aux", "loaded")}, {end["target"]["uuid"]})
-        loaded = read("loaded")
+        self.assertEqual(end["registry"]["parent"], end["backend_registry"]["parent"])
         self.assertEqual(loaded["boot"], current["boot"])
         self.assertEqual(loaded["drivers"]["catalog"] | {"state": "running"}, current)
 
