@@ -149,6 +149,7 @@ fn read_request(conn: &mut impl Read, size: usize, live: bool) -> io::Result<(Ve
     let op = u32_at(&body);
     if !(matches!(op, 1..=6 | 8)
         || (live && op == 9 && size == 24)
+        || (live && op == 11 && (24..=65552).contains(&size) && size.is_multiple_of(8))
         || (live && op == 10 && (88..=4104).contains(&size) && size.is_multiple_of(8)))
         || u32_at(&body[4..]) as usize != size - 8
         || (op == 6 && size != 8)

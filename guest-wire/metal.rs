@@ -87,6 +87,7 @@ const LIMIT: u64 = 65536;
 const PAINT: &[u8] =
     include_bytes!("../reims-vgpu/crates/reims-vgpu-vulkan/metallibs/depth_denormals.metallib");
 pub const LIBRARY_BYTES: usize = (size_of::<RgfxLibraryCreate>() + PAINT.len()).next_multiple_of(8);
+pub const LIBRARY_LIMIT: usize = 8 * 1024 * 1024;
 pub const PIPELINE_BYTES: usize = (size_of::<RgfxRenderPipelineCreate>() + 10).next_multiple_of(8);
 
 #[derive(Default)]
@@ -100,6 +101,9 @@ struct SecondQueue {
 #[derive(Default)]
 struct Draws {
     count: u64,
+    loads: bool,
+    indexed_count: u64,
+    blended: u64,
     strip: Option<(u64, u64)>,
     bindings: Option<Bindings>,
     instances: u64,
@@ -131,6 +135,16 @@ pub struct Bindings {
     pub pipeline: u64,
     pub vertex: [Option<(u64, u64)>; 8],
     pub reads: BTreeMap<u64, (u64, u64)>,
+    pub indexed: Vec<IndexedDraw>,
+}
+
+pub struct IndexedDraw {
+    pub pipeline: u64,
+    pub buffer: u64,
+    pub offset: u64,
+    pub count: u64,
+    pub width: u64,
+    pub vertices: Vec<(u64, u64, u32)>,
 }
 
 #[derive(Default)]
@@ -147,6 +161,11 @@ pub struct Table {
     libraries: BTreeSet<u64>,
     runtime_library: bool,
     pipelines: BTreeMap<u64, u32>,
+    vertex_layouts: BTreeMap<u64, [u32; 8]>,
+    blended: BTreeSet<u64>,
+    samplers: BTreeSet<u64>,
+    pub composition_draws: u64,
+    pub blended_draws: u64,
     depth_formats: BTreeMap<u64, u32>,
     depth_states: BTreeMap<u64, RgfxDepthStencilCreate>,
     pub depth: DepthStats,
@@ -240,6 +259,38 @@ impl Table {
             RgfxMsgHeader::read_from_prefix(data).map_err(|_| Error::other("缺少创建头"))?;
         require(h.size as usize == data.len(), "创建长度不符")?;
         match h.r#type {
+            RGFX_CMD_SAMPLER_CREATE if self.live => {
+                let (s, tail) = RgfxSamplerCreate::read_from_prefix(data)
+                    .map_err(|_| Error::other("采样器描述不完整"))?;
+                let ext = RgfxSamplerCreateExt::read_from_bytes(tail)
+                    .map_err(|_| Error::other("采样器扩展字段异常"))?;
+                self.unique(s.obj_id)?;
+                let lo = f32::from_bits(s.lod_min_clamp_bits);
+                let hi = f32::from_bits(s.lod_max_clamp_bits);
+                require(
+                    self.fences.len() == 8
+                        && self.samplers.len() < 16
+                        && s.min_filter <= 1
+                        && s.mag_filter <= 1
+                        && s.mip_filter <= 2
+                        && s.s_address_mode <= 5
+                        && s.t_address_mode <= 5
+                        && s.r_address_mode <= 5
+                        && s.border_color <= 2
+                        && s.compare_function <= 7
+                        && (1..=16).contains(&s.max_anisotropy)
+                        && s.flags <= 7
+                        && lo.is_finite()
+                        && hi.is_finite()
+                        && lo <= hi
+                        && ext.reduction_mode == 0
+                        && f32::from_bits(ext.lod_bias_bits).is_finite(),
+                    "采样器描述超出支持范围",
+                )?;
+                self.note_id(s.obj_id);
+                self.samplers.insert(s.obj_id);
+                Ok(None)
+            }
             RGFX_CMD_DEPTH_STENCIL_CREATE if self.live => {
                 let state = RgfxDepthStencilCreate::read_from_bytes(data)
                     .map_err(|_| Error::other("深度状态长度错误"))?;
@@ -366,13 +417,15 @@ impl Table {
             }
         }
         if self.pipelines.remove(&id).is_some() {
+            self.vertex_layouts.remove(&id);
+            self.blended.remove(&id);
             self.depth_formats.remove(&id);
             return Ok(false);
         }
         if self.libraries.remove(&id) || self.depth_states.remove(&id).is_some() {
             return Ok(false);
         }
-        if self.views.remove(&id).is_some() {
+        if self.views.remove(&id).is_some() || self.samplers.remove(&id) {
             return Ok(false);
         }
         if let Some(i) = self.textures.iter().position(|tex| tex.create.obj_id == id) {
@@ -410,9 +463,12 @@ impl Table {
             && self.buffers.is_empty()
             && self.textures.is_empty()
             && self.views.is_empty()
+            && self.samplers.is_empty()
             && self.surfaces.is_empty()
             && self.libraries.is_empty()
             && self.pipelines.is_empty()
+            && self.vertex_layouts.is_empty()
+            && self.blended.is_empty()
             && self.depth_states.is_empty()
             && self.depth_formats.is_empty()
     }
@@ -431,7 +487,7 @@ impl Table {
             ((self.libraries.is_empty() && self.pipelines.is_empty())
                 || (self.live && self.runtime_library && !fixed))
                 && lib.header.r#type == RGFX_CMD_LIBRARY_CREATE
-                && data.len() <= 16384
+                && data.len() <= if self.live { LIBRARY_LIMIT } else { 16384 }
                 && lib.header.size as usize == data.len()
                 && bytes.len() == length.next_multiple_of(8)
                 && lib.flags == 0
@@ -462,6 +518,7 @@ impl Table {
                 && p.header.size as usize == data.len(),
             "管线类型、入口或长度不符",
         )?;
+        let mut strides = [0; 8];
         let expected = if self.runtime_library && self.live {
             let (v, f) = (p.vertex_name_len, p.fragment_name_len);
             require(
@@ -472,11 +529,10 @@ impl Table {
             )?;
             let end = (v + f) as usize;
             require(
-                names.len() == end.next_multiple_of(8)
+                names.len() >= end
                     && names[..end]
                         .iter()
-                        .all(|c| c.is_ascii_alphanumeric() || *c == b'_')
-                    && names[end..].iter().all(|&b| b == 0),
+                        .all(|c| c.is_ascii_alphanumeric() || *c == b'_'),
                 "管线入口名称或填充无效",
             )?;
             let mut desc =
@@ -487,6 +543,7 @@ impl Table {
                 "不支持管线的深度格式",
             )?;
             desc.depth_pixel_format = p.depth_pixel_format;
+            pipeline_tail(&p, &mut desc, &names[end..], &mut strides)?;
             desc
         } else {
             require(
@@ -496,6 +553,12 @@ impl Table {
             paint_descriptor(p.header, p.obj_id, lib)
         };
         require(p == expected, "绘制管线描述不符")?;
+        if strides != [0; 8] {
+            self.vertex_layouts.insert(p.obj_id, strides);
+        }
+        if p.colors[0].blending_enabled == 1 {
+            self.blended.insert(p.obj_id);
+        }
         self.pipelines.insert(p.obj_id, p.colors[0].pixel_format);
         if p.depth_pixel_format != 0 {
             self.depth_formats.insert(p.obj_id, p.depth_pixel_format);
@@ -955,6 +1018,184 @@ impl Table {
         Ok((body, span))
     }
 
+    fn draw_layers<'a>(
+        &self,
+        body: &'a [u8],
+        target: &RgfxTextureDescriptor,
+        target_id: u64,
+    ) -> Result<(&'a [u8], Draws)> {
+        let ([x, y, w, h, z0, z1], mut tail) = args(body, RGFX_OP_RENDER_SET_VIEWPORT)?;
+        let width = u64::from(target.width);
+        let height = u64::from(target.height);
+        require(
+            x == 0
+                && y == 0
+                && f64::from_bits(w) == width as f64
+                && f64::from_bits(h) == height as f64
+                && z0 == 0
+                && f64::from_bits(z1) == 1.0,
+            "视口没有覆盖当前附件",
+        )?;
+        let mut bindings = Bindings::default();
+        let mut draws = Draws::default();
+        let mut indices = 0;
+        let mut bytes = 0;
+        let mut fragments = [None; 8];
+        let mut scissor = false;
+        let mut barrier = false;
+        loop {
+            let (head, _) = ops::RgfxOpHeader::read_from_prefix(tail)
+                .map_err(|_| Error::other("合成绘制缺少结束栅栏"))?;
+            match head.tag {
+                RGFX_OP_RENDER_UPDATE_FENCE => break,
+                RGFX_OP_RENDER_SET_RENDER_PIPELINE_STATE => {
+                    let ([id], rest) = args(tail, head.tag)?;
+                    require(
+                        self.pipelines.get(&id) == Some(&target.pixel_format)
+                            && !self.depth_formats.contains_key(&id),
+                        "合成管线格式或顶点描述不符",
+                    )?;
+                    bindings.pipeline = id;
+                    tail = rest;
+                }
+                RGFX_OP_RENDER_SET_SCISSOR_RECT => {
+                    let ([x, y, w, h], rest) = args(tail, head.tag)?;
+                    require(
+                        x < width
+                            && y < height
+                            && w > 0
+                            && h > 0
+                            && w <= width - x
+                            && h <= height - y,
+                        "裁剪区域越界",
+                    )?;
+                    scissor = true;
+                    tail = rest;
+                }
+                RGFX_OP_RENDER_SET_VERTEX_BUFFER | RGFX_OP_RENDER_SET_FRAGMENT_BUFFER => {
+                    let ([id, offset, slot], rest) = args(tail, head.tag)?;
+                    require(
+                        slot < 8
+                            && self
+                                .buffers
+                                .iter()
+                                .any(|b| b.obj_id == id && b.options == 16),
+                        "合成缓冲未绑定或非托管",
+                    )?;
+                    self.span(id, offset, 4)?;
+                    if head.tag == RGFX_OP_RENDER_SET_VERTEX_BUFFER {
+                        bindings.vertex[slot as usize] = Some((id, offset));
+                    } else {
+                        fragments[slot as usize] = Some((id, offset));
+                    }
+                    tail = rest;
+                }
+                RGFX_OP_RENDER_MEMORY_BARRIER_WITH_SCOPE => {
+                    let (scope, rest) = args(tail, head.tag)?;
+                    require(scope == [4, 2, 2], "合成需要片元阶段的渲染目标屏障")?;
+                    barrier = true;
+                    tail = rest;
+                }
+                RGFX_OP_RENDER_SET_VERTEX_BUFFER_OFFSET
+                | RGFX_OP_RENDER_SET_FRAGMENT_BUFFER_OFFSET => {
+                    let bound = if head.tag == RGFX_OP_RENDER_SET_VERTEX_BUFFER_OFFSET {
+                        &mut bindings.vertex
+                    } else {
+                        &mut fragments
+                    };
+                    let ([offset, slot], rest) = args(tail, head.tag)?;
+                    require(slot < 8, "顶点缓冲槽位错误")?;
+                    let (id, _) =
+                        bound[slot as usize].ok_or_else(|| Error::other("顶点偏移先于绑定"))?;
+                    self.span(id, offset, 4)?;
+                    bound[slot as usize] = Some((id, offset));
+                    tail = rest;
+                }
+                RGFX_OP_RENDER_SET_FRAGMENT_TEXTURE => {
+                    let ([id, slot], rest) = args(tail, head.tag)?;
+                    require(
+                        slot < 4
+                            && ((id == target_id && barrier && slot == 0)
+                                || self.surfaces.iter().any(|t| {
+                                    t.texture == id && t.desc.usage == 1 && t.received == t.size
+                                })),
+                        "合成输入表面尚未同步",
+                    )?;
+                    tail = rest;
+                }
+                RGFX_OP_RENDER_SET_FRAGMENT_SAMPLER_STATES => {
+                    let ([slot, count, id], rest) = args(tail, head.tag)?;
+                    require(
+                        slot < 16 && count == 1 && self.samplers.contains(&id),
+                        "合成采样器未绑定",
+                    )?;
+                    tail = rest;
+                }
+                RGFX_OP_RENDER_DRAW_INDEXED_PRIMITIVES => {
+                    let ([kind, count, ty, buffer, offset], rest) = args(tail, head.tag)?;
+                    require(
+                        fragments.iter().any(Option::is_some)
+                            && scissor
+                            && kind == 3
+                            && (3..=65535).contains(&count)
+                            && count.is_multiple_of(3)
+                            && ty <= 1
+                            && draws.count < 128,
+                        "合成绘制类型或绑定不完整",
+                    )?;
+                    let width = 2 << ty;
+                    let size = width * count;
+                    require(
+                        offset.is_multiple_of(width)
+                            && size <= LIMIT
+                            && self.buffers.iter().any(|b| {
+                                b.obj_id == buffer
+                                    && b.options == 16
+                                    && offset.checked_add(size).is_some_and(|n| n <= b.length)
+                            }),
+                        "合成索引越界",
+                    )?;
+                    let layouts = self
+                        .vertex_layouts
+                        .get(&bindings.pipeline)
+                        .ok_or_else(|| Error::other("合成绘制缺少管线"))?;
+                    let mut vertices = Vec::new();
+                    for (slot, &stride) in layouts.iter().enumerate().filter(|(_, s)| **s != 0) {
+                        let (id, base) = bindings.vertex[slot]
+                            .ok_or_else(|| Error::other("顶点布局没有对应的缓冲"))?;
+                        vertices.push((id, base, stride));
+                    }
+                    bindings.indexed.push(IndexedDraw {
+                        pipeline: bindings.pipeline,
+                        buffer,
+                        offset,
+                        count,
+                        width,
+                        vertices,
+                    });
+                    draws.count += 1;
+                    draws.blended += u64::from(self.blended.contains(&bindings.pipeline));
+                    indices += count;
+                    bytes += size;
+                    tail = rest;
+                    barrier = false;
+                    continue;
+                }
+                _ => {
+                    return Err(Error::other(format!(
+                        "合成管线遇到未支持的操作 {}",
+                        head.tag
+                    )));
+                }
+            }
+        }
+        require(draws.count > 0, "合成编码器没有完成绘制")?;
+        draws.indexed_count = draws.count;
+        draws.indices = Some((indices, bytes));
+        draws.bindings = Some(bindings);
+        Ok((tail, draws))
+    }
+
     fn draw_managed<'a>(&self, body: &'a [u8]) -> Result<(&'a [u8], Draws)> {
         let ([state], mut tail) = args(body, RGFX_OP_RENDER_SET_RENDER_PIPELINE_STATE)?;
         let mut bindings = Bindings {
@@ -962,7 +1203,8 @@ impl Table {
             ..Default::default()
         };
         require(
-            self.pipelines.contains_key(&bindings.pipeline),
+            self.pipelines.contains_key(&bindings.pipeline)
+                && !self.vertex_layouts.contains_key(&bindings.pipeline),
             "绘制管线已释放",
         )?;
         let mut slots = 0u32;
@@ -1132,6 +1374,7 @@ impl Table {
                 indices,
                 raster,
                 depth: None,
+                ..Default::default()
             },
         ))
     }
@@ -1157,12 +1400,14 @@ impl Table {
             }
         }
         self.draws += draws.count;
+        self.composition_draws += draws.indexed_count;
+        self.blended_draws += draws.blended;
         if draws.instances > 1 {
             self.instanced_draws += 1;
             self.instances += draws.instances;
         }
         if let Some((count, bytes)) = draws.indices {
-            self.indexed_draws += 1;
+            self.indexed_draws += draws.indexed_count.max(1);
             self.index_bytes += bytes;
             self.index_count += count;
         }
@@ -1250,6 +1495,13 @@ impl Table {
             0
         };
         require(desc == expected, "渲染目标大小或标志不符")?;
+        let loads = color.load_action == 1
+            && self.live
+            && self.runtime_library
+            && self
+                .textures
+                .iter()
+                .any(|t| t.create.obj_id == tex && t.initialized);
         require(
             color
                 .clear_color_bits
@@ -1259,7 +1511,7 @@ impl Table {
                     == ops::RgfxRenderPassColorAttachment {
                         texture_obj_id: tex,
                         clear_color_bits: color.clear_color_bits,
-                        load_action: 2,
+                        load_action: if loads { 1 } else { 2 },
                         store_action: 1,
                         ..Default::default()
                     },
@@ -1275,6 +1527,14 @@ impl Table {
                 continue;
             }
             if tag == RGFX_OP_RENDER_UPDATE_FENCE
+                && self.live
+                && self.runtime_library
+                && format == 0
+                && tail.starts_with(&RGFX_OP_RENDER_SET_VIEWPORT.to_le_bytes())
+            {
+                (tail, draws) = self.draw_layers(tail, &target, tex)?;
+                draws.loads = loads;
+            } else if tag == RGFX_OP_RENDER_UPDATE_FENCE
                 && tail.starts_with(&RGFX_OP_RENDER_SET_RENDER_PIPELINE_STATE.to_le_bytes())
             {
                 let ([state], _) = args(tail, RGFX_OP_RENDER_SET_RENDER_PIPELINE_STATE)?;
@@ -1301,6 +1561,10 @@ impl Table {
             )?;
             tail = &data[16..];
         }
+        require(
+            !loads || draws.loads,
+            "仅允许已初始化附件参与保留内容的合成",
+        )?;
         require(
             format != 0 || draws.raster.state.is_none(),
             "绑定了深度状态却缺少附件",
@@ -1366,7 +1630,7 @@ impl Table {
             if let Some(q) = self.second.as_mut().filter(|_| secondary) {
                 q.encoders += 1;
             }
-            self.clears += 1;
+            self.clears += u64::from(!draws.loads);
             self.record_draws(draws);
             self.initialized(id);
             return Ok(Submission {
@@ -1443,7 +1707,7 @@ impl Table {
         if let Some(q) = self.second.as_mut().filter(|_| secondary) {
             q.encoders += 1 + u64::from(render);
         }
-        self.clears += u64::from(render);
+        self.clears += u64::from(render && !draws.loads);
         self.empty_blits += u64::from(body.len() == 24);
         self.record_draws(draws);
         if let Some(id) = initialized {
@@ -1479,6 +1743,120 @@ fn valid_metallib(file: &[u8]) -> bool {
                 && offset.checked_add(length).is_some_and(|end| end <= size)
         })
         && word(80) > 0
+}
+
+fn pipeline_tail(
+    p: &RgfxRenderPipelineCreate,
+    expected: &mut RgfxRenderPipelineCreate,
+    mut bytes: &[u8],
+    strides: &mut [u32; 8],
+) -> Result<()> {
+    require(
+        p.label_len <= 128
+            && p.vertex_constant_count <= 128
+            && p.fragment_constant_count <= 128
+            && p.vertex_layout_count <= 8
+            && p.vertex_attribute_count <= 8,
+        "标签、专用常量或顶点布局超过限制",
+    )?;
+    let (label, tail) = bytes
+        .split_at_checked(p.label_len as usize)
+        .ok_or_else(|| Error::other("标签截断"))?;
+    require(
+        std::str::from_utf8(label).is_ok() && !label.contains(&0),
+        "标签编码无效",
+    )?;
+    bytes = tail;
+    expected.label_len = p.label_len;
+    let mut at = expected.label_offset + p.label_len;
+    expected.vertex_constants_offset = at;
+    expected.vertex_constant_count = p.vertex_constant_count;
+    for (stage, count) in [p.vertex_constant_count, p.fragment_constant_count]
+        .into_iter()
+        .enumerate()
+    {
+        if stage == 1 {
+            expected.fragment_constants_offset = at;
+            expected.fragment_constant_count = count;
+        }
+        let mut indices = BTreeSet::new();
+        for _ in 0..count {
+            let (v, tail) = RgfxFunctionConstant::read_from_prefix(bytes)
+                .map_err(|_| Error::other("专用常量截断"))?;
+            let t = v.data_type as usize;
+            let width = match t {
+                3..=6 => 4 * (t - 2),
+                16..=19 => 2 * (t - 15),
+                29..=36 => 4 * (1 + (t - 29) % 4),
+                37..=44 => 2 * (1 + (t - 37) % 4),
+                45..=56 => 1 + (t - 45) % 4,
+                _ => return Err(Error::other(format!("常量类型 {} 未支持", v.data_type))),
+            };
+            require(
+                v.index < 65536
+                    && indices.insert(v.index)
+                    && v.value[width..].iter().all(|b| *b == 0)
+                    && (t < 53 || v.value[..width].iter().all(|b| *b < 2)),
+                "常量格式、编号或填充错误",
+            )?;
+            bytes = tail;
+            at += size_of::<RgfxFunctionConstant>() as u32;
+        }
+    }
+    expected.vertex_layout_count = p.vertex_layout_count;
+    expected.vertex_layouts_offset = at;
+    let mut layouts = BTreeMap::new();
+    for _ in 0..p.vertex_layout_count {
+        let (l, tail) = RgfxVertexBufferLayout::read_from_prefix(bytes)
+            .map_err(|_| Error::other("顶点布局截断"))?;
+        require(
+            l.buffer_index < 8
+                && (1..=256).contains(&l.stride)
+                && l.step_function == 1
+                && l.step_rate == 1
+                && layouts.insert(l.buffer_index, l.stride).is_none(),
+            "顶点布局错误",
+        )?;
+        strides[l.buffer_index as usize] = l.stride;
+        bytes = tail;
+        at += size_of::<RgfxVertexBufferLayout>() as u32;
+    }
+    expected.vertex_attribute_count = p.vertex_attribute_count;
+    expected.vertex_attributes_offset = at;
+    let mut attributes = BTreeSet::new();
+    for _ in 0..p.vertex_attribute_count {
+        let (a, tail) = RgfxVertexAttribute::read_from_prefix(bytes)
+            .map_err(|_| Error::other("顶点属性截断"))?;
+        let size = match a.format {
+            3 | 6 | 9 | 12 | 28 => 4,
+            29 => 8,
+            30 => 12,
+            31 => 16,
+            _ => return Err(Error::other("顶点属性格式未支持")),
+        };
+        require(
+            a.attribute_index < 8
+                && attributes.insert(a.attribute_index)
+                && layouts
+                    .get(&a.buffer_index)
+                    .is_some_and(|stride| a.offset.checked_add(size).is_some_and(|n| n <= *stride)),
+            "属性布局无效或越过顶点",
+        )?;
+        bytes = tail;
+        at += size_of::<RgfxVertexAttribute>() as u32;
+    }
+    expected.vertex_linked_offset = at;
+    expected.fragment_linked_offset = at;
+    require(
+        bytes.len() == (at.next_multiple_of(8) - at) as usize && bytes.iter().all(|b| *b == 0),
+        "绘制管线尾部填充无效",
+    )?;
+    if p.colors[0].blending_enabled == 1 {
+        expected.colors[0].blending_enabled = 1;
+        expected.colors[0].destination_rgb_blend_factor = 5;
+        expected.colors[0].destination_alpha_blend_factor = 5;
+    }
+    Ok(())
 }
 
 fn paint_descriptor(header: RgfxMsgHeader, obj_id: u64, library: u64) -> RgfxRenderPipelineCreate {

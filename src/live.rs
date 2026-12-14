@@ -302,7 +302,7 @@ pub fn run(seed: u8, mut args: impl Iterator<Item = String>) -> Result<(), Box<d
     conn.read_exact(&mut hello)?;
     let isolate = matches!(
         &hello[..7],
-        b"RGFXM3\n" | b"RGFXM4\n" | b"RGFXM5\n" | b"RGFXM6\n"
+        b"RGFXM3\n" | b"RGFXM4\n" | b"RGFXM5\n" | b"RGFXM6\n" | b"RGFXM7\n"
     );
     if (!isolate && &hello[..7] != b"RGFXM2\n") || u32_at(&hello[7..]) != count {
         return Err("持续服务握手不匹配".into());

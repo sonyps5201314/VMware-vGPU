@@ -288,6 +288,86 @@ class WindowTransport {
         return value;
     }
 
+    size_t layerDraws(Job &job, size_t at, uint64_t target) {
+        std::array<uint64_t, 8> fragments{};
+        std::array<uint64_t, 8> slots{};
+        bool pipeline = false;
+        unsigned draws = 0;
+        for (;;) {
+            const auto op = field<RgfxOpHeader>(job, at);
+            checkCommand(!op.flags && op.len && op.len <= job.cmd.header.size - at, "合成操作截断");
+            switch (op.tag) {
+                case RGFX_OP_RENDER_SET_VIEWPORT:
+                    checkCommand(op.len == 56, "视口尺寸错误");
+                    break;
+                case RGFX_OP_RENDER_SET_SCISSOR_RECT:
+                    checkCommand(op.len == 40, "裁剪尺寸错误");
+                    break;
+                case RGFX_OP_RENDER_SET_FRAGMENT_TEXTURE: {
+                    const auto texture = field<uint64_t>(job, at + 8);
+                    const auto slot = field<uint64_t>(job, at + 16);
+                    checkCommand(op.len == 24 && slot < job.sampled.size() && texture &&
+                                 !job.sampled[slot], "合成输入纹理无效");
+                    if (texture != target) {
+                        checkCommand(std::any_of(surfaces.begin(), surfaces.end(), [texture](const SharedSurface &s) {
+                            return !s.target && s.surface && s.texture == texture;
+                        }), "合成输入未登记");
+                        job.sampled[slot] = texture;
+                    }
+                    break;
+                }
+                case RGFX_OP_RENDER_MEMORY_BARRIER_WITH_SCOPE:
+                    checkCommand(op.len == 32, "合成屏障长度错误");
+                    break;
+                case RGFX_OP_RENDER_SET_FRAGMENT_SAMPLER_STATES:
+                    checkCommand(op.len == 32, "片元采样器长度错误");
+                    break;
+                case RGFX_OP_RENDER_SET_RENDER_PIPELINE_STATE:
+                    checkCommand(op.len == 16, "合成管线长度错误");
+                    pipeline = true;
+                    break;
+                case RGFX_OP_RENDER_SET_FRAGMENT_BUFFER:
+                case RGFX_OP_RENDER_SET_VERTEX_BUFFER: {
+                    const auto id = field<uint64_t>(job, at + 8);
+                    const auto offset = field<uint64_t>(job, at + 16);
+                    const auto slot = field<uint64_t>(job, at + 24);
+                    checkCommand(op.len == 32 && slot < slots.size() && !(offset & 3) &&
+                                 resources.managedOffset(id, offset, 4), "合成缓冲绑定错误");
+                    if (op.tag == RGFX_OP_RENDER_SET_VERTEX_BUFFER)
+                        slots[slot] = id;
+                    else
+                        fragments[slot] = id;
+                    break;
+                }
+                case RGFX_OP_RENDER_SET_FRAGMENT_BUFFER_OFFSET:
+                case RGFX_OP_RENDER_SET_VERTEX_BUFFER_OFFSET: {
+                    const auto &bound = op.tag == RGFX_OP_RENDER_SET_VERTEX_BUFFER_OFFSET ? slots : fragments;
+                    const auto offset = field<uint64_t>(job, at + 8);
+                    const auto slot = field<uint64_t>(job, at + 16);
+                    checkCommand(op.len == 24 && slot < slots.size() && !(offset & 3) &&
+                                 resources.managedOffset(bound[slot], offset, 4), "合成缓冲偏移无效");
+                    break;
+                }
+                case RGFX_OP_RENDER_DRAW_INDEXED_PRIMITIVES: {
+                    const auto draw = field<RgfxOpDrawIndexedPrimitives>(job, at + 8);
+                    const uint64_t width = draw.index_type ? 4 : 2;
+                    checkCommand(pipeline && op.len == 48 && draw.index_type <= 1 &&
+                                 draw.index_count <= bufferBytes / width && !(draw.index_buffer_offset % width) &&
+                                 resources.managedOffset(draw.index_buffer_obj_id, draw.index_buffer_offset,
+                                                         draw.index_count * width) && ++draws <= 128,
+                                 "合成索引无效");
+                    break;
+                }
+                case RGFX_OP_RENDER_UPDATE_FENCE:
+                    checkCommand(draws && op.len == 24, "合成栅栏前缺少绘制");
+                    return at;
+                default:
+                    throw Unsupported{"合成绘制操作未支持"};
+            }
+            at += op.len;
+        }
+    }
+
     // 无论逐条或批量，先构造同一份资源访问记录。目标缓冲区缺省表示本次只有 GPU 写入。
     Job decode(const uint8_t *data, uint32_t length, uint64_t seq) {
         Job job{};
@@ -314,7 +394,12 @@ class WindowTransport {
             const auto start = at + first.len + (waits ? 24 : 0);
             const bool draw = field<RgfxOpHeader>(job,start).tag == RGFX_OP_RENDER_SET_RENDER_PIPELINE_STATE;
             size_t end = start;
-            if (draw && runtimeLibrary) {
+            if (runtimeLibrary && field<RgfxOpHeader>(job, start).tag == RGFX_OP_RENDER_SET_VIEWPORT) {
+                const auto color = field<RgfxRenderPassColorAttachment>(
+                    job, at + sizeof(first) + sizeof(RgfxRenderPassDesc));
+                end = layerDraws(job, start, color.texture_obj_id);
+                job.managed = true;
+            } else if (draw && runtimeLibrary) {
                 const auto bind = field<RgfxOpHeader>(job, end);
                 checkCommand(bind.len == 16 && !bind.flags, "绘制管线绑定错误");
                 end += bind.len;
@@ -678,7 +763,29 @@ class WindowTransport {
     }
 
   public:
+    static constexpr uint32_t libraryLimit = 8 * 1024 * 1024;
     bool deviceLost() const { return lost.load(); }
+    bool sampler(uint64_t id, const void *data, uint32_t n, void *reply, uint32_t *received) {
+        std::lock_guard<std::mutex> guard(wire);
+        if (!pooled || !opened || retired || lost.load())
+            return false;
+        try {
+            request(1, data, n);
+            RgfxSamplerState state{};
+            receive(&state, sizeof(state));
+            checkIO(state.header.type == RGFX_EVT_SAMPLER_STATE && state.header.size == sizeof(state) &&
+                    state.header.seqno && !state.reserved_14, "采样器回执错误");
+            if (state.status == RGFX_STATUS_OK) {
+                objects.push_back(id);
+                ++created;
+            }
+            std::memcpy(reply, &state, sizeof(state));
+            *received = sizeof(state);
+            return true;
+        } catch (const Disconnected &) {
+            return false;
+        }
+    }
     bool argumentLayout(const void *data, uint32_t n, void *dst, uint64_t length,
                         void *answer, uint32_t *received) {
         std::lock_guard<std::mutex> guard(wire);
@@ -927,11 +1034,24 @@ class WindowTransport {
                          n == sizeof(RgfxDepthStencilCreate)) ||
                         (pooled && header.type == RGFX_CMD_TEXTURE_FROM_IOSURFACE &&
                          n == sizeof(RgfxTextureFromIOSurface) + sizeof(RgfxSurfaceFacts)) ||
-                        (header.type == RGFX_CMD_LIBRARY_CREATE && n <= (pooled ? 16384u : 8192u)) ||
+                        (header.type == RGFX_CMD_LIBRARY_CREATE && n <= (pooled ? libraryLimit : 8192u)) ||
                         (header.type == RGFX_CMD_RENDER_PIPELINE_CREATE && reflection &&
-                         (n == 512 || (pooled && n <= 1024)))),
+                         (n == 512 || (pooled && n <= 16384)))),
                    "非预期对象");
-            request(1, data, n);
+            if (header.type == RGFX_CMD_LIBRARY_CREATE && n > 16384) {
+                // 一条本地序列化消息分块传送。最后一块等待真实建库结果。
+                for (uint32_t at = 0; at < n;) {
+                    const auto bytes = std::min(n - at, 65536u);
+                    const uint32_t part[] = {11, 8 + bytes, n, at};
+                    sendBytes(part, sizeof(part));
+                    sendBytes(static_cast<const uint8_t *>(data) + at, bytes);
+                    at += bytes;
+                    if (at != n)
+                        ack(11);
+                }
+            } else {
+                request(1, data, n);
+            }
             if (pooled && header.type == RGFX_CMD_LIBRARY_CREATE) {
                 uint8_t code = 0;
                 receive(&code, 1);

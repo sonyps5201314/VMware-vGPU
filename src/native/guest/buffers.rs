@@ -2,6 +2,7 @@ use super::*;
 use std::collections::BTreeSet;
 mod arguments;
 mod batch;
+mod library;
 
 const SLOTS: usize = 8;
 const SURFACES: usize = 4;
@@ -324,6 +325,7 @@ impl Native {
         let mut gpu_ns = 0;
         let mut grouped = batch::Totals::default();
         let mut arguments = arguments::Arguments::default();
+        let mut library = library::Stream::default();
         let mut ring = self.setup_queue_at(0, QUEUE, !metal)?;
         let mut second: Option<(u64, Ring)> = None;
         let mut second_gpu = 0;
@@ -341,6 +343,9 @@ impl Native {
             }
             let mut data = vec![0; len];
             input.read_exact(&mut data)?;
+            if library.pending() && op != 11 {
+                return Err("未传完着色器库时出现其他命令".into());
+            }
             match (op, len) {
                 (10, 80..=4096)
                     if metal
@@ -366,13 +371,27 @@ impl Native {
                     self.register_buffer(id, offset, u64::from(size), fresh)?;
                     out.write_all(&id.to_le_bytes())?;
                 }
-                (1, 152..=16384)
+                (1, 152..=16384) | (11, 16..=65544)
                     if metal
-                        && (live || len == metal_wire::LIBRARY_BYTES)
-                        && data.starts_with(&RGFX_CMD_LIBRARY_CREATE.to_le_bytes()) =>
+                        && ((op == 11 && live && queried)
+                            || (op == 1
+                                && (live || len == metal_wire::LIBRARY_BYTES)
+                                && data.starts_with(&RGFX_CMD_LIBRARY_CREATE.to_le_bytes()))) =>
                 {
+                    if op == 11 {
+                        let Some(whole) = library.accept(&data)? else {
+                            out.write_all(&[11])?;
+                            out.flush()?;
+                            continue;
+                        };
+                        data = whole;
+                    }
                     let id = objects.create_library(&data)?;
-                    let reply = self.call(RGFX_CMD_LIBRARY_CREATE, &data[16..])?;
+                    let reply = if op == 11 {
+                        library.create(self, &data)?
+                    } else {
+                        self.call(RGFX_CMD_LIBRARY_CREATE, &data[16..])?
+                    };
                     let done =
                         RgfxComplete::read_from_bytes(&reply).map_err(|_| "Metal 库回复无效")?;
                     if done.header.r#type != RGFX_EVT_COMPLETE {
@@ -395,11 +414,20 @@ impl Native {
                         _ => return Err(format!("加载客体 Metal 库失败 {done:?}").into()),
                     }
                 }
-                (1, 496..=1024)
+                (1, 496..=16384)
                     if metal
                         && (live || len == metal_wire::PIPELINE_BYTES)
                         && data.starts_with(&RGFX_CMD_RENDER_PIPELINE_CREATE.to_le_bytes()) =>
                 {
+                    let (desc, _) = RgfxRenderPipelineCreate::read_from_prefix(&data)
+                        .map_err(|_| "管线描述不完整")?;
+                    if desc.vertex_layout_count > 0
+                        || desc.vertex_constant_count > 0
+                        || desc.fragment_constant_count > 0
+                        || desc.colors[0].blending_enabled != 0
+                    {
+                        self.trace(format_args!("METAL_PIPELINE_STATE object={} bytes={} layouts={} attributes={} vertex_constants={} fragment_constants={} blend={} flags={} label={}",desc.obj_id,len,desc.vertex_layout_count,desc.vertex_attribute_count,desc.vertex_constant_count,desc.fragment_constant_count,desc.colors[0].blending_enabled,desc.flags,desc.label_len));
+                    }
                     let id = objects.create_pipeline(&data)?;
                     let reply = self.call(RGFX_CMD_RENDER_PIPELINE_CREATE, &data[16..])?;
                     let info = RgfxPipelineReflection::read_from_bytes(&reply)
@@ -449,6 +477,39 @@ impl Native {
                         ));
                     }
                     out.write_all(&[1])?;
+                    out.write_all(&reply)?;
+                }
+                (1, 80)
+                    if live
+                        && metal
+                        && queried
+                        && data.starts_with(&RGFX_CMD_SAMPLER_CREATE.to_le_bytes()) =>
+                {
+                    let (s, _) = RgfxSamplerCreate::read_from_prefix(&data)
+                        .map_err(|_| "采样器描述不完整")?;
+                    objects.create(&data)?;
+                    let reply = self.call(RGFX_CMD_SAMPLER_CREATE, &data[16..])?;
+                    let answer =
+                        RgfxSamplerState::read_from_bytes(&reply).map_err(|_| "采样器回执截断")?;
+                    if answer.header.r#type != RGFX_EVT_SAMPLER_STATE
+                        || answer.header.size as usize != reply.len()
+                        || answer.reserved_14 != 0
+                        || !matches!(answer.status, RGFX_STATUS_OK | RGFX_STATUS_REFUSED)
+                    {
+                        return Err("采样器状态错误".into());
+                    }
+                    if answer.status != RGFX_STATUS_OK {
+                        objects.release(s.obj_id)?;
+                    }
+                    self.trace(format_args!(
+                        "METAL_SAMPLER object={} status={} min={} mag={} mip={} resource={}",
+                        s.obj_id,
+                        answer.status,
+                        s.min_filter,
+                        s.mag_filter,
+                        s.mip_filter,
+                        answer.gpu_resource_id
+                    ));
                     out.write_all(&reply)?;
                 }
                 (1, 80)
@@ -641,7 +702,7 @@ impl Native {
                     validate_blit(&pool, ring.seq + 1, &data)?;
                     self.submit_blit(&mut ring, &data, out, None)?;
                 }
-                (5, 40 | 72 | 88 | 112..=968)
+                (5, 40 | 72 | 88 | 112..=16384)
                     if metal
                         && ((live && len.is_multiple_of(8))
                             || matches!(
@@ -666,6 +727,7 @@ impl Native {
                             )) =>
                 {
                     let seq = ring.seq + second.as_ref().map_or(0, |(_, q)| q.seq) + 1;
+                    let previous = (objects.composition_draws, objects.blended_draws);
                     let packet = objects.decode(seq, &data)?;
                     for span in packet.src.iter().chain(packet.dst.iter()) {
                         let extent = u64::from(span.offset) + u64::from(span.len);
@@ -697,6 +759,12 @@ impl Native {
                         return Err("队列完成序号不符".into());
                     }
                     let elapsed = done.gpu_end_ns - done.gpu_start_ns;
+                    if objects.composition_draws != previous.0 {
+                        let texture = packet.texture.ok_or("合成提交缺少输出纹理")?;
+                        self.trace(format_args!(
+                            "METAL_LAYER_PASS seq={seq} queue={} target={texture} indexed={} blended={} gpu_ns={elapsed}",
+                            header.queue_obj_id,objects.composition_draws-previous.0,objects.blended_draws-previous.1));
+                    }
                     gpu_ns += elapsed;
                     if header.queue_obj_id != QUEUE {
                         second_gpu += elapsed;
@@ -716,6 +784,12 @@ impl Native {
                         gpu_ns += grouped.gpu_ns;
                         let mut total = ring.seq;
                         arguments.report(self);
+                        if objects.composition_draws > 0 {
+                            self.trace(format_args!(
+                                "METAL_COMPOSITION indexed={} blended={}",
+                                objects.composition_draws, objects.blended_draws
+                            ));
+                        }
                         if bulk_count > 0 {
                             self.trace(format_args!("METAL_BULK buffers={bulk_count} uploads={bulk_uploads} bytes={bulk_bytes}"));
                         }

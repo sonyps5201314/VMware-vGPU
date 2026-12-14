@@ -9,7 +9,10 @@
 #import "RgfxBuffer.h"
 #import "RgfxTexture.h"
 #import "RgfxDepthStencilState.h"
+#import "RgfxSampler.h"
 #import "RgfxLibrary.h"
+#import "RgfxLibraryFile.h"
+#include "RgfxAirArguments.hpp"
 #import "RgfxRenderPipelineState.h"
 #import "RgfxCommandObjects.h"
 #include "RgfxObjectModel.hpp"
@@ -263,6 +266,13 @@ class LayoutRegion {
     static bool ask(void *ctx, const void *data, uint32_t n, void *answer, uint32_t capacity,
                     uint32_t *received) {
         auto &self = *static_cast<LayoutRegion *>(ctx);
+        if (data && n == sizeof(RgfxSamplerCreate) + sizeof(RgfxSamplerCreateExt) &&
+            answer && capacity >= sizeof(RgfxSamplerState) && received) {
+            RgfxSamplerCreate desc{};
+            std::memcpy(&desc, data, sizeof(desc));
+            if (desc.header.type == RGFX_CMD_SAMPLER_CREATE && desc.header.size == n)
+                return self.transport->sampler(desc.obj_id, data, n, answer, received);
+        }
         RgfxArgumentLayoutQuery q{};
         if (n < sizeof(q) || n > 4096 || !answer || capacity < sizeof(RgfxComplete) || !received)
             return false;
@@ -318,7 +328,7 @@ struct Context {
 
     Context(Connection &c, Notifications &n, uint8_t *p, const Profile &profile)
         : connection(c), notifications(n), window(p),
-          lifecycle(control, &c, RGFX_CONTROL_RING_DATA_SIZE),
+          lifecycle(control, &c, c.local ? jk::WindowTransport::libraryLimit : RGFX_CONTROL_RING_DATA_SIZE),
           writer(p + JK_SUBMIT, 32768, static_cast<uint32_t>(base + JK_SUBMIT), ring, &c),
           serializer(lifecycle, ids), completions(Notifications::wait, &n) {
         const auto &info = profile.info;
@@ -923,6 +933,15 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
     return buffer;
 }
 
+- (id<MTLSamplerState>)newSamplerStateWithDescriptor:(MTLSamplerDescriptor *)desc {
+    if (!desc || !_discovery || !_discovery->pooled ||
+        !jk::ProviderLink().supportsLibraries(_discovery->endpoint) || ![self jkPrepareResource:"sampler"])
+        return nil;
+    @synchronized(self) {
+        return [RgfxSampler samplerWithDescriptor:desc device:self serializer:&_ctx->serializer];
+    }
+}
+
 - (id<MTLDepthStencilState>)newDepthStencilStateWithDescriptor:(MTLDepthStencilDescriptor *)desc {
     // Tahoe 的默认描述也带有两个模板面。只接受从不改变结果或模板值的设置。
     const auto inert = [](MTLStencilDescriptor *face) {
@@ -1085,6 +1104,22 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
 }
 #endif
 
+#if JK_IOGPU_BASE
+- (id<MTLLibrary>)newLibraryWithURL:(NSURL *)url error:(NSError **)error {
+    NSData *data = RgfxLibraryFileData(RgfxLibraryFilePath(url), error);
+    if (!data)
+        return nil;
+    auto bytes = dispatch_data_create(data.bytes, data.length, nullptr, ^{ (void)data; });
+    RgfxLibrary *library = (RgfxLibrary *)[self newLibraryWithData:bytes error:error];
+    [library rgfxSetMadeFromURL:url];
+    return library;
+}
+
+- (id<MTLLibrary>)newLibraryWithFile:(NSString *)file error:(NSError **)error {
+    return [self newLibraryWithURL:[NSURL fileURLWithPath:file] error:error];
+}
+#endif
+
 - (id<MTLLibrary>)newLibraryWithData:(dispatch_data_t)data error:(NSError **)error {
     static const uint8_t supported[] = {
 #include "build/Paint.inc"
@@ -1093,12 +1128,18 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
     size_t length = 0;
     __attribute__((objc_precise_lifetime)) dispatch_data_t mapping =
         data ? dispatch_data_create_map(data, &bytes, &length) : nil;
+    if (mapping) {
+        const auto *slice = static_cast<const uint8_t *>(bytes);
+        rgfxMetallibAirSlice(slice, length);
+        bytes = slice;
+    }
     const bool fixed = mapping && length == sizeof(supported) && !std::memcmp(bytes, supported, length);
     uint64_t fileLength = 0;
     if (mapping && length >= 88 && !std::memcmp(bytes, "MTLB", 4))
         std::memcpy(&fileLength, static_cast<const uint8_t *>(bytes) + 16, 8);
     const bool candidate = !fixed && _discovery && _discovery->pooled && length >= 88 &&
-        length <= 16384 - sizeof(RgfxLibraryCreate) && fileLength == length;
+        fileLength == length && length <= jk::WindowTransport::libraryLimit - sizeof(RgfxLibraryCreate) &&
+        (length <= 16384 - sizeof(RgfxLibraryCreate) || jk::ProviderLink().supportsLibraries(_discovery->endpoint));
     @synchronized(self) {
         const bool ready = (fixed || candidate) && [self jkPrepareResource:"library"];
         const bool runtime = candidate && ready && _rings &&
@@ -1158,16 +1199,28 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
             const bool depthOK = depth == MTLPixelFormatInvalid ||
                 ((depth == MTLPixelFormatDepth16Unorm || depth == MTLPixelFormatDepth32Float) &&
                  _discovery && _discovery->pooled && jk::ProviderLink().supportsDepth(_discovery->endpoint));
-            simple = !desc.label.length && desc.rasterSampleCount == 1 && depthOK &&
+            auto *a = desc.colorAttachments[0];
+            const bool blend = !a.blendingEnabled ||
+                (a.rgbBlendOperation == MTLBlendOperationAdd && a.alphaBlendOperation == MTLBlendOperationAdd &&
+                 a.sourceRGBBlendFactor == MTLBlendFactorOne && a.sourceAlphaBlendFactor == MTLBlendFactorOne &&
+                 a.destinationRGBBlendFactor == MTLBlendFactorOneMinusSourceAlpha &&
+                 a.destinationAlphaBlendFactor == MTLBlendFactorOneMinusSourceAlpha);
+            simple = [desc.label lengthOfBytesUsingEncoding:NSUTF8StringEncoding] <= 128 &&
+                     desc.rasterSampleCount == 1 && depthOK &&
                      desc.stencilAttachmentPixelFormat == MTLPixelFormatInvalid &&
-                     !desc.colorAttachments[0].blendingEnabled &&
+                     blend &&
                      desc.colorAttachments[0].writeMask == MTLColorWriteMaskAll;
             for (NSUInteger i = 1; i < 8; ++i)
                 simple &= desc.colorAttachments[i].pixelFormat == MTLPixelFormatInvalid;
             // Tahoe 即使未设置顶点布局也会返回描述对象，和 Reims 一样只计实际启用的项目。
             MTLVertexDescriptor *layout = desc.vertexDescriptor;
-            for (NSUInteger i = 0; layout && simple && i < 31; ++i)
-                simple = !layout.layouts[i].stride && layout.attributes[i].format == MTLVertexFormatInvalid;
+            for (NSUInteger i = 0; layout && simple && i < 31; ++i) {
+                if (layout.layouts[i].stride)
+                    simple = i < 8 && layout.layouts[i].stride <= 256 &&
+                             layout.layouts[i].stepFunction == MTLVertexStepFunctionPerVertex && layout.layouts[i].stepRate == 1;
+                if (layout.attributes[i].format)
+                    simple &= i < 8 && layout.attributes[i].bufferIndex < 8;
+            }
         }
         if (!_queue || !_libraryBytes || (_pipeline && !_runtime) || desc.vertexFunction.device != self ||
             desc.fragmentFunction.device != self || !named || !simple ||

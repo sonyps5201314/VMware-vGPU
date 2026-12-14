@@ -208,6 +208,37 @@ impl Arguments {
         pool: &Pool,
         bindings: &metal_wire::Bindings,
     ) -> Result<Vec<Patch>> {
+        if !bindings.indexed.is_empty() {
+            for draw in &bindings.indexed {
+                let f = self
+                    .pipelines
+                    .get(&draw.pipeline)
+                    .ok_or("合成管线已经释放")?;
+                if self.layouts.contains_key(f) || !bindings.reads.is_empty() {
+                    return Err("合成通道不接受间接资源".into());
+                }
+                let bytes = draw.width * draw.count;
+                let pos = pool.range(draw.buffer, draw.offset, bytes)?;
+                // 托管区的内容只由本队列更新。逐条验证实际最大索引，不把索引个数当作顶点数。
+                let indices =
+                    unsafe { std::slice::from_raw_parts(device.base.add(pos), bytes as usize) };
+                let last = indices
+                    .chunks_exact(draw.width as usize)
+                    .map(|v| {
+                        if v.len() == 2 {
+                            u64::from(u16::from_le_bytes([v[0], v[1]]))
+                        } else {
+                            u64::from(u32::from_le_bytes([v[0], v[1], v[2], v[3]]))
+                        }
+                    })
+                    .max()
+                    .ok_or("空索引")?;
+                for &(id, at, stride) in &draw.vertices {
+                    pool.range(id, at, (last + 1) * u64::from(stride))?;
+                }
+            }
+            return Ok(Vec::new());
+        }
         let function = self
             .pipelines
             .get(&bindings.pipeline)
