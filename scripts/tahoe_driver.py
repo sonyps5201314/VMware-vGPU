@@ -627,6 +627,9 @@ def main():
     journal = BASE / (sha((opts.host_key + bundle + target["uuid"]).encode()) + ".json")
     login = getpass.getpass("Tahoe local account: ")
     deadline = time.monotonic() + opts.wait
+    from tahoe_debug import BootWatch
+
+    watcher = BootWatch(folder)
     first = True
     failures = 0
     retained = None
@@ -641,6 +644,11 @@ def main():
             "last_check": datetime.now().astimezone().isoformat(),
         }
         write(folder / "progress.json", report)
+        if automatic and (
+            report.get("restart_requested")
+            or report.get("approval", {}).get("stage") == "restarting"
+        ):
+            watcher.poll()
 
     while True:
         connecting = True
@@ -894,6 +902,10 @@ def main():
                                 "运行时端口与已加载的加速器不符",
                             )
                     check(preflight(require_media=False) == cfg, "验收期间目标或快照链变化")
+                    if release:
+                        trace = watcher.refresh(guest)
+                        if trace:
+                            report["boot_trace"] = trace
                     write(folder / "passed.json", report)
                     print("驱动验收通过", folder, flush=True)
                     return 0

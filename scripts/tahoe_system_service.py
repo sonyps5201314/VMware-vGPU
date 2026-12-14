@@ -86,6 +86,9 @@ def start_session(
         except (EOFError, OSError):
             pass
     deadline = time.monotonic() + (420 if defer else 210)
+    from tahoe_debug import BootWatch
+
+    watcher = BootWatch(folder)
     time.sleep(12)
     while True:
         with ExitStack() as stack:
@@ -111,9 +114,11 @@ def start_session(
             ) as e:
                 if time.monotonic() > deadline:
                     raise RuntimeError(f"等待桌面超时，保留启动任务记录 {early}") from e
+                watcher.poll()
                 time.sleep(3)
                 continue
             try:
+                watcher.refresh(g)
                 yield g, s, current, early
             finally:
                 if not (early / "removed.json").exists():

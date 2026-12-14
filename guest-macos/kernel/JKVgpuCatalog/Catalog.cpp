@@ -282,12 +282,14 @@ static IOService *copyDisplayPCI(IOService *framebuffer) {
 }
 
 bool JKVgpuCatalog::start(IOService *provider) {
+    IOLog("JKVgpuCatalog start enter\n");
     if (!provider || !provider->metaCast(JK_SERVICE) || !number(provider, JK_ABI_KEY, JK_ABI) ||
         !number(provider, JK_SIZE_KEY, JK_WINDOW_SIZE) || !IOService::start(provider))
         return false;
     if (!setProperty(JK_ABI_KEY, JK_ABI, 32) || !setProperty(JK_SIZE_KEY, JK_WINDOW_SIZE, 32))
         return false;
     // 启动时只注册控制服务。没有持有者时不创建图形节点。
+    IOLog("JKVgpuCatalog registering\n");
     registerService();
     IOLog("JKVgpuCatalog ABI 1 ready\n");
     return true;
@@ -432,7 +434,9 @@ bool JKPublicationClient::publish(IOService *bridge, UInt32 type) {
                 child->terminate();
                 device = nullptr;
             } else if (type == JK_CONTROL_METAL) {
+                IOLog("JKVgpuDeviceControl publish enter\n");
                 control = JKVgpuDeviceControl::publish(pci, display, history, child->getRegistryEntryID());
+                IOLog("JKVgpuDeviceControl publish result=%u\n", unsigned(control != nullptr));
                 if (control)
                     device->registerService();
                 else {
