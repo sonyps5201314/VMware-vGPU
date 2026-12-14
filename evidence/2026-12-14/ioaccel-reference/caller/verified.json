@@ -1,0 +1,156 @@
+{
+  "sample": {
+    "entry": 4294969169,
+    "pid": 859,
+    "pixels": 6731,
+    "bytes": 27136,
+    "padding": 212,
+    "reuse": true
+  },
+  "calls": [
+    {
+      "pid": 859,
+      "kind": 1,
+      "key": 0,
+      "result": 0,
+      "first": 23,
+      "count": 2
+    },
+    {
+      "pid": 859,
+      "kind": 8,
+      "key": 10,
+      "result": 0,
+      "first": 25,
+      "count": 3
+    },
+    {
+      "pid": 859,
+      "kind": 7,
+      "key": 7,
+      "result": 0,
+      "first": 26,
+      "count": 2
+    },
+    {
+      "pid": 859,
+      "kind": 7,
+      "key": 7,
+      "result": 3758097093,
+      "first": 28,
+      "count": 1
+    },
+    {
+      "pid": 859,
+      "kind": 9,
+      "key": 1,
+      "result": 1,
+      "first": 29,
+      "count": 2
+    },
+    {
+      "pid": 859,
+      "kind": 7,
+      "key": 17,
+      "result": 3758097090,
+      "first": 30,
+      "count": 1
+    },
+    {
+      "pid": 859,
+      "kind": 7,
+      "key": 3,
+      "result": 3758097112,
+      "first": 31,
+      "count": 1
+    },
+    {
+      "pid": 859,
+      "kind": 7,
+      "key": 17,
+      "result": 0,
+      "first": 33,
+      "count": 2
+    },
+    {
+      "pid": 859,
+      "kind": 7,
+      "key": 3,
+      "result": 0,
+      "first": 34,
+      "count": 1
+    },
+    {
+      "pid": 859,
+      "kind": 7,
+      "key": 0,
+      "result": 3758097109,
+      "first": 35,
+      "count": 1
+    },
+    {
+      "pid": 859,
+      "kind": 7,
+      "key": 17,
+      "result": 3758097109,
+      "first": 36,
+      "count": 1
+    },
+    {
+      "pid": 859,
+      "kind": 7,
+      "key": 1,
+      "result": 3758097112,
+      "first": 37,
+      "count": 1
+    },
+    {
+      "pid": 859,
+      "kind": 7,
+      "key": 4,
+      "result": 0,
+      "first": 38,
+      "count": 1
+    },
+    {
+      "pid": 859,
+      "kind": 7,
+      "key": 0,
+      "result": 0,
+      "first": 39,
+      "count": 1
+    },
+    {
+      "pid": 859,
+      "kind": 7,
+      "key": 1,
+      "result": 0,
+      "first": 40,
+      "count": 1
+    },
+    {
+      "pid": 859,
+      "kind": 9,
+      "key": 1,
+      "result": 0,
+      "first": 41,
+      "count": 1
+    },
+    {
+      "pid": 859,
+      "kind": 10,
+      "key": 1,
+      "result": 3758097122,
+      "first": 43,
+      "count": 1
+    },
+    {
+      "pid": 859,
+      "kind": 7,
+      "key": 0,
+      "result": 3758097122,
+      "first": 44,
+      "count": 1
+    }
+  ]
+}

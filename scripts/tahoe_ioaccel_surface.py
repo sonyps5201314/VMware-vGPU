@@ -35,6 +35,7 @@ def verify(folder):
         and not run["nodes"]
         and not run["clients"]
         and sample["entry"] == node
+        and sample["pid"] != int(run["ws"])
         and sample["reuse"]
         and sample["pixels"] == 127 * 53
         and sample["bytes"] == 512 * 53

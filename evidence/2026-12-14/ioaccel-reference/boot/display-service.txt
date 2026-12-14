@@ -1,0 +1,39 @@
+Timestamp               Ty Process[PID:TID]
+2026-12-13 17:03:29.973 Df WindowServer[203:32c] [com.apple.GPUWrangler:default] (reg) gpu 0xf9ce flags 0x10 (IG) vid.did=15ad.0405 b:d:f=0:15:0
+gpu 0xf9ce        pci 0x100000242 IOService:/AppleACPIPlatformExpert/PCI0@0/AppleACPIPCI/display@F
+gpu 0xf9ce       agdc 0x000000000
+gpu 0xf9ce       gpuc 0x000000000
+gpu 0xf9ce agdpclient 0x000000000
+gpu 0xf9ce      accel 0x1000004b1     /JKVgpuPublished
+gpu 0xf9ce      fb0:0 0x10000049c     /VMwareGfx/VMwareFramebuffer
+2026-12-13 17:03:39.995 E  WindowServer[203:32c] [com.apple.CoreDisplay:default] [ERROR] -
+	0  	    0x7ff81a74d383	std::__1::pair<std::__1::__hash_iterator<std::__1::__hash_node<std::__1::__hash_value_type<unsigned long long, CoreDisplay::DisplayPipe>, void*>*>, bool> std::__1::__hash_table<std::__1::__hash_value_type<unsigned long long, CoreDisplay::DisplayPipe>, std::__1::__unordered_map_hasher<unsigned long long, std::__1::pair<unsigned long long const, CoreDisplay::DisplayPipe>, std::__1::hash<unsigned long long>, std::__1::equal_to<unsigned long long>, true>, std::__1::__unordered_map_equal<unsigned long long, std::__1::pair<unsigned long long const, CoreDisplay::DisplayPipe>, std::__1::equal_to<unsigned long long>, std::__1::hash<unsigned long long>, true>, std::__1::allocator<std::__1::pair<unsigned long long const, CoreDisplay::DisplayPipe>>>::__emplace_unique_impl<std::__1::piecewise_construct_t const&, std::__1::tuple<unsigned long long&>, std::__1::tuple<unsigned long long&>>(std::__1::piecewise_construct_t const&, std::__1::tuple<unsigned long long&>&&, std::__1::tuple<unsigned long long&>&&) + 3859
+	1  	    0x7ff81a828ac0	CoreDisplay::Framebuffer::Framebuffer(unsigned int, unsigned long long, unsigned int, unsigned long long) + 3658
+	2  	    0x7ff81a7b3a70	CoreDisplay::GPU::GPU(__GPUWranglerGPU*, dispatch_queue_s*) + 766
+	3  	    0x7ff81a7c8564	invocation function for block in CoreDisplay::GPUController::GPUController() + 2621
+	4  	    0x7ff82ad9a531	GPUWranglerRegisterEventBlock + 1077
+	5  	    0x7ff81a7ebf51	CGXMappedDisplayStart + 4408
+	6  	    0x7ff81a8169e4	CGXDisplayDriverInitialize + 972
+	7  	    0x7ff81e8fda49	WS::Displays::CoreDisplayManager::initialize() + 43
+	8  	    0x7ff81e9c8fad	WSInitialize + 3956
+	9  	    0x7ff81e6dd6f9	SLXServer + 1016
+	10 	       0x106fc36d1	11  WindowServer                        0x0000000106fc36d1 WindowServer + 1745
+	11 	    0x7ff817ea01d8	start + 3240
+2026-12-13 17:03:39.998 Df WindowServer[203:32c] [com.apple.CoreDisplay:default] [WARN] - GPU: FB: 1 of 1 opened
+Can't get value for key 'AppleIntelFramebuffer'
+Can't get value for key 'AMDFramebuffer'
+Can't get value for key 'AppleParavirtFramebuffer'
+IOFramebufferUserClient = 1
+No property 'FB_Triage', or property isn't a string
+LER:IORegistryEntryCreateCFProperty(...,AAPL,IOGraphics_LER,...) => NULL
+IORegistryEntryCreateCFProperty(...,AAPL,IOGraphics_LER_Busy_2,...) => NULL
+IORegistryEntryCreateCFProperty(...,AAPL,IOGraphics_LER_RegTag_0,...) => NULL
+IORegistryEntryCreateCFProperty(...,AAPL,IOGraphics_LER_RegTag_1,...) => NULL
+
+Can't get value for key 'Triage'
+2026-12-13 17:03:40.084 E  WindowServer[203:32c] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xb403 / 0x10000049c
+2026-12-13 17:03:40.293 E  WindowServer[203:32c] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xb403 / 0x10000049c
+2026-12-13 17:03:42.460 E  WindowServer[203:32c] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xb403 / 0x10000049c
+2026-12-13 17:03:43.260 E  WindowServer[203:32c] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xb403 / 0x10000049c
+2026-12-13 17:03:44.260 E  WindowServer[203:32c] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xb403 / 0x10000049c
+2026-12-13 17:03:52.159 E  WindowServer[203:32c] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xb403 / 0x10000049c

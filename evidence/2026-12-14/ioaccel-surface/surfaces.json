@@ -1,0 +1,38 @@
+{
+  "entry": 4294968516,
+  "ws": 203,
+  "surfaces": 12,
+  "modes": 12,
+  "with_buffer": 16,
+  "without_buffer": 6,
+  "set_shape": 0,
+  "shape_failed": 1610,
+  "stages": [],
+  "locks": {
+    "read": {
+      "requests": 0,
+      "acquired": 0,
+      "released": 0
+    },
+    "write": {
+      "requests": 0,
+      "acquired": 0,
+      "released": 0
+    }
+  },
+  "flushes": {
+    "requests": 0,
+    "success": 0
+  },
+  "metal_opens": 0,
+  "render_queues": [],
+  "rejected_present": 5,
+  "caller": {
+    "entry": 4294969193,
+    "pid": 889,
+    "pixels": 6731,
+    "bytes": 27136,
+    "padding": 212,
+    "reuse": true
+  }
+}
