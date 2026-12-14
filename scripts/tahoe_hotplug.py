@@ -59,7 +59,8 @@ def waiting(g, s, base, folder, state):
     details["binary"] = g.read("/usr/bin/shasum", "-a", "256", exe).split()[0]
     details["imports"] = symbols.splitlines()
     check(not loaded(g) and not owners(g.ssh), "观察程序启动前已有绘图服务")
-    source, out, err = g.ssh.exec_command(shlex.join([exe, "--wait-for-device"]), timeout=18)
+    mode = "--wait-at-boot" if "prelogin" in state else "--wait-for-device"
+    source, out, err = g.ssh.exec_command(shlex.join([exe, mode]), timeout=18)
     data = b""
     try:
         data = out.readline().encode() + out.readline().encode()

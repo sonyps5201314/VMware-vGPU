@@ -18,6 +18,7 @@ import tahoe_device_queues
 import tahoe_graphics_control
 import tahoe_hotplug
 import tahoe_isolation
+import tahoe_prelogin
 from client_test import HOST
 from paramiko import SSHException
 from prepare_tahoe import CACHE, ROOT, check, digest
@@ -52,6 +53,7 @@ def start_session(
     surfaces=False,
     preload=None,
     defer=None,
+    prelogin=False,
 ):
     if not primary:
         with session(cfg, user, host_key, login=login) as ssh, ssh.open_sftp() as s:
@@ -76,10 +78,13 @@ def start_session(
             surfaces=surfaces,
             preload=preload,
             defer=defer,
+            prelogin=prelogin,
         )
         print("已准备一次性主屏节点，正在重启 Tahoe 测试机", flush=True)
         restart_guest(g)
-    with reconnected(cfg, user, host_key, login, folder, info["boot"], 420 if defer else 210) as (
+    with reconnected(
+        cfg, user, host_key, login, folder, info["boot"], 420 if defer else 210, prelogin=prelogin
+    ) as (
         g,
         s,
         current,
@@ -110,7 +115,7 @@ def restart_guest(g):
 
 
 @contextmanager
-def reconnected(cfg, user, host_key, login, folder, previous, timeout):
+def reconnected(cfg, user, host_key, login, folder, previous, timeout, *, prelogin=False):
     deadline = time.monotonic() + timeout
     from tahoe_debug import BootWatch
 
@@ -127,8 +132,14 @@ def reconnected(cfg, user, host_key, login, folder, previous, timeout):
                 ssh = stack.enter_context(session(current, user, host_key, login=login))
                 g = Guest(ssh, login)
                 check(g.boot() != previous, "等待系统重启")
-                console_ready(ssh)
-                check(g.read("/usr/bin/stat", "-f", "%Su", "/dev/console") == user, "等待桌面登录")
+                if prelogin:
+                    check(g.read("/usr/bin/pgrep", "-x", "WindowServer"), "等待窗口服务")
+                    check(exposed(g) or startup.inspect(g), "等待本次启动任务")
+                else:
+                    console_ready(ssh)
+                    check(
+                        g.read("/usr/bin/stat", "-f", "%Su", "/dev/console") == user, "等待桌面登录"
+                    )
                 s = stack.enter_context(ssh.open_sftp())
             except (
                 ValueError,
@@ -143,7 +154,8 @@ def reconnected(cfg, user, host_key, login, folder, previous, timeout):
                 watcher.poll()
                 time.sleep(3)
                 continue
-            watcher.refresh(g)
+            if not prelogin:
+                watcher.refresh(g)
             yield g, s, current
             return
 
@@ -173,6 +185,8 @@ def release_control(g, s, cfg, user, host_key, login, early):
         and records[0]["mode"] == startup.DEFERRED["control-metal"],
         "未核实保留的控制服务归属或仍有活动图形任务",
     )
+    if "prelogin_owner" in json.loads((early / "armed.json").read_bytes()):
+        tahoe_prelogin.wait_owner(g, user)
     console_ready(g.ssh)
     check(g.read("/usr/bin/stat", "-f", "%Su", "/dev/console") == user, "控制台用户已变化")
     write(early / "control-retained.json", report)
@@ -232,6 +246,7 @@ def serve(
     meta = json.loads((early / "armed.json").read_bytes()) if early else {}
     preload = meta.get("preload")
     defer = meta.get("mode") if meta.get("mode") in DEFERRED else None
+    prelogin = "prelogin_owner" in meta
     if defer == "control-metal":
         verify_hotplug = True
     check(not verify_hotplug or defer, "热插拔验收需要延后发布插件")
@@ -255,7 +270,7 @@ def serve(
         "host_binary_sha256": digest(HOST),
         "vmx": cfg["vmx_pids"],
         "backend": node,
-        "console": console_ready(g.ssh),
+        "console": None if prelogin else console_ready(g.ssh),
         "window_server": g.read(*ws),
         "duration_limit": seconds,
         "pci": pci,
@@ -263,6 +278,8 @@ def serve(
         "preinstalled": bool(preload),
         "defer": defer,
     }
+    if prelogin:
+        info["prelogin"] = {"owner": meta["prelogin_owner"], "connected": tahoe_prelogin.seat(g)}
     stop = threading.Event()
     old = signal.signal(signal.SIGINT, lambda *_: stop.set())
     try:
@@ -290,11 +307,14 @@ def serve(
             if defer == "control-metal":
                 query = tahoe_graphics_control.capability_reader(g, s, tools, info)
                 info["pipe_query"]["early"] = query(early_node["IORegistryEntryID"], False)
+
             if verify_primitive or extra_samples:
                 import tahoe_primitive
 
+            def build_samples(keep_alive):
                 if verify_primitive:
                     info["primitive"] = tahoe_primitive.build(g, s, tools, folder)
+                    keep_alive()
                 if extra_samples:
                     info["argument_samples"] = {}
                     samples = tahoe_primitive.ARGUMENTS if verify_arguments else ()
@@ -308,7 +328,14 @@ def serve(
                         info["argument_samples"][sample] = tahoe_primitive.build(
                             g, s, tools + "/" + sample, folder / sample, sample
                         )
-            info["initial"] = aqua(g, s, tools, "before")
+                        keep_alive()
+
+            if prelogin:
+                info["initial"] = json.loads(g.read(tools + "/metal-discovery", "--devices-only"))
+            else:
+                if verify_primitive or extra_samples:
+                    build_samples(lambda: None)
+                info["initial"] = aqua(g, s, tools, "before")
             check(
                 not info["initial"]["devices"] and not info["initial"]["default"],
                 "已存在其他 Metal 设备，未发布",
@@ -351,6 +378,16 @@ def serve(
                     info["display_node"] = early_node
                     early_node = startup.activate(g, s, early_node, defer, early)
                     info["node"] = early_node
+                if prelogin:
+                    submit(entry)
+                    tahoe_prelogin.ready(g, folder, info, monitor, renew, stop)
+                    start = time.monotonic()
+                    from tahoe_debug import BootWatch
+
+                    BootWatch(folder).refresh(g)
+                    renew()
+                    info["prelogin_reports"] = tahoe_prelogin.diagnostics(g, s)
+                    check(not info["prelogin_reports"], "发现图形组件退出，提前撤销本次服务")
                 info["active"] = aqua(g, s, tools, "online")
                 info["route"] = display_link(info["active"], entry)
                 if defer == "control-metal":
@@ -368,7 +405,7 @@ def serve(
                 if early:
                     renew()
                     info["diagnosis"] = diagnose()
-                    if submit:
+                    if submit and not prelogin:
                         submit(entry)
                         renew()
                     write(folder / "activated.json", info)
@@ -416,6 +453,8 @@ def serve(
                         tahoe_graphics_control.exercise_modes(g, s, tools, info, renew, diagnose)
                         write(folder / "modes.json", info["modes"])
                         print("已核对显示模式切换、恢复及同一主屏 GPU 路由", flush=True)
+                if prelogin and (verify_primitive or extra_samples):
+                    build_samples(renew)
                 if verify_queues:
                     info["queue_client"] = tahoe_device_queues.run(g, s, tools, folder, entry)
                     renew()
@@ -505,6 +544,14 @@ def serve(
             clients=owners(g.ssh),
             closed=counters(folder / "provider.log", "MUX_CLOSED"),
         )
+        if prelogin:
+            check(
+                info["final"]["displays"]
+                == [disp | {"gpu": {}} for disp in info["active"]["displays"]],
+                "停服后显示模式未恢复或主屏 GPU 未撤回",
+            )
+            info["prelogin_reports"] = tahoe_prelogin.diagnostics(g, s)
+            check(not info["prelogin_reports"], "登录前发布引发了新的图形组件诊断报告")
         check(
             info["withdrawn"]
             and info["removed"]
@@ -518,7 +565,7 @@ def serve(
             and all(
                 info["initial"][k] == info["final"][k]
                 for k in ("devices", "default", "framebuffers", "displays")
-                if k != "framebuffers" or not early
+                if (k != "framebuffers" or not early) and (k != "displays" or not prelogin)
             )
             and digest(HOST) == info["host_binary_sha256"]
             and preflight(require_media=False) == cfg,
@@ -630,7 +677,16 @@ if __name__ == "__main__":
         action="store_true",
         help="在 control-metal 模式开启显示事务后切换并恢复主屏分辨率",
     )
+    parser.add_argument(
+        "--prelogin",
+        action="store_true",
+        help="控制模式使用已验收构建在登录前启动 GPU 服务并验证提交",
+    )
     args = parser.parse_args()
+    check(
+        not args.prelogin or (args.defer_metal == "control-metal" and args.build),
+        "登录前启动需要 --defer-metal control-metal 和已验收的 --build",
+    )
     check(
         not args.verify_modes or args.defer_metal == "control-metal",
         "切换显示模式需要 control-metal",
@@ -679,6 +735,7 @@ if __name__ == "__main__":
             args.surface_client,
             source if args.preinstall else None,
             args.defer_metal,
+            prelogin=args.prelogin,
         ) as (
             g,
             s,
@@ -710,3 +767,8 @@ if __name__ == "__main__":
         proof = tahoe_graphics_control.verify(folder)
         write(folder / "control.json", proof)
         print("主屏控制服务配对", proof["paired"], "窗口服务读取显示表", proof["ws_display_reads"])
+    if args.prelogin:
+        trace = tahoe_prelogin.verify(folder)
+        write(folder / "boot-gpu.json", trace)
+        check(trace["before_login"], "GPU 服务正常，但未证明在桌面登录之前完成工作")
+        print("已核实登录前提交，早于窗口服务首次打开管线", trace["before_pipe_open"])

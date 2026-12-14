@@ -2,6 +2,8 @@
 #import <Metal/Metal.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <sys/time.h>
 #include <unistd.h>
 
 static int work(id<MTLDevice> device) {
@@ -36,7 +38,7 @@ static int work(id<MTLDevice> device) {
     return 0;
 }
 
-static int observe(void) {
+static int observe(BOOL startup) {
     dispatch_semaphore_t added = dispatch_semaphore_create(0);
     __block id<MTLDevice> announced = nil;
     id<NSObject> observer = nil;
@@ -60,12 +62,22 @@ static int observe(void) {
     if (missed || !announced || !live || devices.count != 1 ||
         announced.registryID != live.registryID || devices.firstObject.registryID != live.registryID)
         return 10;
-    return work(announced);
+    int result = work(announced);
+    if (startup && !result) {
+        struct timeval tv = {};
+        struct stat state = {};
+        if (gettimeofday(&tv, NULL) || stat("/dev/console", &state))
+            return 11;
+        printf("SYSTEM_BOOT_COPY pid=%d time_us=%llu console_uid=%u actor_uid=%u\n",
+               getpid(), (uint64_t)tv.tv_sec * 1000000 + tv.tv_usec, state.st_uid, geteuid());
+    }
+    return result;
 }
 
 int main(int argc, char **argv) {
     @autoreleasepool {
-        const BOOL watching = argc == 2 && !strcmp(argv[1],"--wait-for-device");
+        const BOOL startup = argc == 2 && !strcmp(argv[1],"--wait-at-boot");
+        const BOOL watching = startup || (argc == 2 && !strcmp(argv[1],"--wait-for-device"));
         if (!watching && argc != 1)
             return 1;
         alarm(watching ? 75 : 8);
@@ -73,7 +85,7 @@ int main(int argc, char **argv) {
         printf("SYSTEM_CLIENT pid=%d\n", getpid());
         @try {
             if (watching)
-                return observe();
+                return observe(startup);
             NSArray<id<MTLDevice>> *devices = MTLCopyAllDevices();
             printf("SYSTEM_COUNT devices=%lu\n", (unsigned long)devices.count);
             for (id<MTLDevice> device in devices)

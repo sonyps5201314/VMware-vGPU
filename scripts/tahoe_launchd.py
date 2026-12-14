@@ -85,10 +85,15 @@ def verify_process(g, state):
 @contextmanager
 def activation(g, s, base, cfg, node, state, slots):
     user = g.ssh.get_transport().get_username()
-    check(g.read("/usr/bin/stat", "-f", "%Su", "/dev/console") == user, "当前控制台用户不一致")
     uid = int(g.read("/usr/bin/id", "-u", user))
     display = int(g.read("/usr/bin/id", "-u", "_windowserver"))
     check(uid > 0 and display > 0 and display != uid, "图形账号与控制台账号未分离")
+    if "prelogin" in state:
+        from tahoe_prelogin import authorize
+
+        authorize(g, state, user, uid, display)
+    else:
+        check(g.read("/usr/bin/stat", "-f", "%Su", "/dev/console") == user, "当前控制台用户不一致")
     spec = manifest(user, node["entry"], cfg, slots)
     payload = plistlib.dumps(spec)
     tmp = base + "/service-" + secrets.token_hex(6) + ".plist"

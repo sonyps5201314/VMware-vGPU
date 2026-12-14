@@ -125,6 +125,13 @@ static BOOL sample(NSArray *initial) {
 
 int main(int argc, char **argv) {
     @autoreleasepool {
+        if (argc == 2 && !strcmp(argv[1], "--devices-only")) {
+            alarm(12);
+            NSDictionary *status = @{@"pid": @(getpid()), @"devices": describeAll(MTLCopyAllDevices()),
+                @"default": describe(MTLCreateSystemDefaultDevice())};
+            NSData *json = [NSJSONSerialization dataWithJSONObject:status options:0 error:NULL];
+            return json && fwrite(json.bytes, 1, json.length, stdout) == json.length ? 0 : 1;
+        }
         const BOOL monitor = argc == 2 && !strcmp(argv[1], "--watch");
         if (!monitor && argc != 1)
             return 2;

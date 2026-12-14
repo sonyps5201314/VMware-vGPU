@@ -104,7 +104,12 @@ def arm(
     surfaces=False,
     preload=None,
     defer=None,
+    prelogin=False,
 ):
+    check(
+        not prelogin or (defer == "control-metal" and not preload),
+        "登录前启动需要延后启用事务的主屏控制服务",
+    )
     check(
         not defer or (defer in DEFERRED and surfaces and pci and metal and not preload),
         "延后发布只支持主屏表面且不能预装插件",
@@ -144,6 +149,10 @@ def arm(
         ).strip(),
         "clean_checkout": not subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT),
     }
+    if prelogin:
+        from tahoe_prelogin import owner
+
+        info["prelogin_owner"] = owner(g)
     spec = {
         "Label": LABEL,
         "ProgramArguments": [EXE],
