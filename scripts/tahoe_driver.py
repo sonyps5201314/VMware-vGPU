@@ -786,7 +786,7 @@ def main():
                             "拒绝替换非本实验的驱动",
                         )
                         if name == CATALOG and obs["loaded"]:
-                            from tahoe_catalog import exposed, owners
+                            from tahoe_catalog import exposed, graphics_controls, owners
 
                             check(
                                 obs["loaded"] == obs["aux"] == known["uuid"]
@@ -794,6 +794,26 @@ def main():
                                 and not owners(ssh),
                                 "旧目录驱动状态不一致或仍有活动设备",
                             )
+                            controls = graphics_controls(guest)
+                            if controls:
+                                # 上次显示实验留下的控制节点会拒绝在线卸载。先让系统正常释放。
+                                check(
+                                    automatic
+                                    and "retained" not in report
+                                    and len(controls) == 1
+                                    and time.monotonic() < deadline
+                                    and controls[0]["IOObjectClass"]
+                                    == controls[0]["IOMatchCategory"]
+                                    == "JKVgpuDeviceControl"
+                                    and controls[0]["IOProviderClass"] == "IOPCIDevice"
+                                    and controls[0]["JKFramebufferID"]
+                                    and controls[0]["JKAcceleratorID"],
+                                    "尚有图形控制节点，未在线卸载目录驱动",
+                                )
+                                retained = obs
+                                report["retained"] = {"observation": obs, "control": controls[0]}
+                                write(folder / "progress.json", report)
+                                continue
                             rc, out, err = guest.execute(
                                 ["/usr/bin/kmutil", "unload", "-b", bundle],
                                 admin=True,
