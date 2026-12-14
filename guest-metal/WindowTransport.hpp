@@ -433,8 +433,10 @@ class WindowTransport {
         const size_t body = at + sizeof(op);
         if (op.tag == RGFX_OP_BLIT_COPY_TEXTURE_TO_BUFFER) {
             const auto read = field<RgfxBlitOpCopyTextureToBuffer>(job, body);
-            checkCommand(op.len == 112 && resources.hasTexture(read.source_texture_obj_id) &&
+            const bool view = resources.hasView(read.source_texture_obj_id);
+            checkCommand(op.len == 112 && (view || resources.hasTexture(read.source_texture_obj_id)) &&
                        (!job.texture || read.source_texture_obj_id == job.texture), "纹理回读对象");
+            job.managed |= view;
             job.texture = read.source_texture_obj_id;
             job.dst = locate(read.destination_buffer_obj_id, read.destination_offset,
                              read.destination_bytes_per_image, true);
@@ -919,6 +921,8 @@ class WindowTransport {
             checkCommand(opened &&
                        (header.type == RGFX_CMD_BUFFER_OVER_HOST_MEMORY ||
                         header.type == RGFX_CMD_FENCE_CREATE || header.type == RGFX_CMD_TEXTURE_CREATE ||
+                        (pooled && header.type == RGFX_CMD_TEXTURE_FROM_BUFFER &&
+                         n == sizeof(RgfxTextureFromBuffer)) ||
                         (pooled && header.type == RGFX_CMD_DEPTH_STENCIL_CREATE &&
                          n == sizeof(RgfxDepthStencilCreate)) ||
                         (pooled && header.type == RGFX_CMD_TEXTURE_FROM_IOSURFACE &&
@@ -945,6 +949,7 @@ class WindowTransport {
                 static_assert(offsetof(RgfxBufferOverHostMemory, obj_id) == sizeof(header) &&
                               offsetof(RgfxObjectCreate, obj_id) == sizeof(header) &&
                               offsetof(RgfxTextureCreate, obj_id) == sizeof(header) &&
+                              offsetof(RgfxTextureFromBuffer, obj_id) == sizeof(header) &&
                               offsetof(RgfxDepthStencilCreate, obj_id) == sizeof(header) &&
                               offsetof(RgfxTextureFromIOSurface, obj_id) == sizeof(header) &&
                               offsetof(RgfxLibraryCreate, obj_id) == sizeof(header) &&

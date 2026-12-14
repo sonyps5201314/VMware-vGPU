@@ -321,7 +321,11 @@ def route_diagnostic(g, s, base, state):
     return sample
 
 
-def check_session(folder, log, entry, token, count, draws, upload, readback, *, upstream=False):
+def check_session(
+    folder, log, entry, token, count, draws, upload, readback, *, upstream=False, objects=None
+):
+    if objects is None:
+        objects = 9 if upstream else 15 if draws else 10
     text = log.read_bytes()
     service = counters(log, "METAL_SERVICE")
 
@@ -350,7 +354,7 @@ def check_session(folder, log, entry, token, count, draws, upload, readback, *, 
         and stats["draws"] == draws
         and stats["upload"] == service["upload"] == upload
         and stats["readback"] == service["readback"] == readback
-        and service["created"] == service["released"] == (9 if upstream else 15 if draws else 10)
+        and service["created"] == service["released"] == objects
         and stats["gpu_ns"] == service["gpu_ns"] > 0
         and b"METAL_MISSING " not in text
         and b"METAL_UNRELEASED " not in text

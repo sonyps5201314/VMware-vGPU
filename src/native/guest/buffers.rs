@@ -69,7 +69,7 @@ impl Pool {
     }
     fn allocate_bulk(&mut self, slot: usize, id: u64, len: u64) -> Result<(u64, u64, bool)> {
         if slot >= SLOTS
-            || !(SIZE as u64 + 1..=metal_wire::BULK_BYTES).contains(&len)
+            || !(SIZE as u64..=metal_wire::BULK_BYTES).contains(&len)
             || self.slots[SLOTS + SURFACES + slot].is_some()
         {
             return Err("大缓冲槽位或长度无效".into());
@@ -469,8 +469,19 @@ impl Native {
                     out.write_all(&[1])?;
                 }
                 (1, 104 | 160) if metal && (len == 104 || live) => {
+                    let view = live
+                        && len == 104
+                        && data.starts_with(&RGFX_CMD_TEXTURE_FROM_BUFFER.to_le_bytes());
+                    if view {
+                        let t = RgfxTextureFromBuffer::read_from_bytes(&data)
+                            .map_err(|_| "线性纹理描述截断")?;
+                        self.trace(format_args!("METAL_VIEW_REQUEST object={} buffer={} format={} type={} width={} height={} pitch={} offset={} options={} usage={}",
+                            t.obj_id,t.buffer_obj_id,t.desc.pixel_format,t.desc.texture_type,t.desc.width,t.desc.height,t.bytes_per_row,t.offset,t.desc.options,t.desc.usage));
+                    }
                     objects.create_texture(&data)?;
-                    let kind = if len == 104 {
+                    let kind = if view {
+                        RGFX_CMD_TEXTURE_FROM_BUFFER
+                    } else if len == 104 {
                         RGFX_CMD_TEXTURE_CREATE
                     } else {
                         RGFX_CMD_TEXTURE_FROM_IOSURFACE
@@ -483,7 +494,19 @@ impl Native {
                         };
                         self.control_post(RGFX_CMD_RESOURCE_ID_CHUNK, &claim.as_bytes()[16..])?;
                     }
-                    self.control_post(kind, &data[16..])?;
+                    if view {
+                        let mut t = RgfxTextureFromBuffer::read_from_bytes(&data)
+                            .map_err(|_| "线性纹理描述截断")?;
+                        // 托管写入已由客体逐区间同步，宿主注册的同一份存储为 Shared。
+                        t.desc.options = 0;
+                        self.control_post(kind, &t.as_bytes()[16..])?;
+                        self.trace(format_args!(
+                            "METAL_VIEW object={} resource={} buffer={}",
+                            t.obj_id, t.resource_id, t.buffer_obj_id
+                        ));
+                    } else {
+                        self.control_post(kind, &data[16..])?;
+                    }
                     if kind == RGFX_CMD_TEXTURE_FROM_IOSURFACE {
                         let (m, _) = RgfxTextureFromIOSurface::read_from_prefix(&data)
                             .map_err(|_| "表面属性截断")?;
@@ -491,7 +514,7 @@ impl Native {
                         self.trace(format_args!(
                             "SURFACE_{role} texture={} buffer={} surface={} width={} height={} pitch={}",
                             m.obj_id,m.buffer_obj_id,m.iosurface_id,m.desc.width,m.desc.height,m.bytes_per_row));
-                    } else {
+                    } else if !view {
                         let texture = RgfxTextureCreate::read_from_bytes(&data)
                             .map_err(|_| "纹理创建消息不完整")?;
                         if matches!(texture.desc.pixel_format, 250 | 252) {

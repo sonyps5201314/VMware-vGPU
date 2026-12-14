@@ -39,7 +39,7 @@ pub const BULK_BYTES: u64 = 1024 * 1024;
 const BULK_START: u64 = END + SURFACE_BYTES * MAX_TEXTURES as u64;
 
 pub fn bulk_slot(base: u64, length: u64) -> Option<usize> {
-    if length <= LIMIT {
+    if length < LIMIT {
         return None;
     }
     bulk_range(base, length)
@@ -142,6 +142,7 @@ pub struct Table {
     last: u64,
     pending_commands: BTreeSet<u64>,
     textures: Vec<Texture>,
+    views: BTreeMap<u64, RgfxTextureFromBuffer>,
     surfaces: Vec<SurfaceBinding>,
     libraries: BTreeSet<u64>,
     runtime_library: bool,
@@ -327,7 +328,11 @@ impl Table {
                 let bulk = self.live && bulk_slot(b.region_offset, b.length).is_some();
                 require(
                     ((window_range(b.region_offset, b.length)
-                        && self.buffers.iter().filter(|v| v.length <= LIMIT).count()
+                        && self
+                            .buffers
+                            .iter()
+                            .filter(|v| v.region_offset < END)
+                            .count()
                             < MAX_BUFFERS)
                         || bulk
                         || (self.live && surface_slot(b.region_offset, b.length).is_some()))
@@ -367,6 +372,9 @@ impl Table {
         if self.libraries.remove(&id) || self.depth_states.remove(&id).is_some() {
             return Ok(false);
         }
+        if self.views.remove(&id).is_some() {
+            return Ok(false);
+        }
         if let Some(i) = self.textures.iter().position(|tex| tex.create.obj_id == id) {
             self.textures.swap_remove(i);
             return Ok(false);
@@ -377,8 +385,9 @@ impl Table {
         }
         if let Some(i) = self.buffers.iter().position(|b| b.obj_id == id) {
             require(
-                !self.surfaces.iter().any(|t| t.buffer == id),
-                "共享表面仍占用缓冲区",
+                !self.surfaces.iter().any(|t| t.buffer == id)
+                    && !self.views.values().any(|t| t.buffer_obj_id == id),
+                "仍有纹理引用该缓冲区",
             )?;
             self.buffers.swap_remove(i);
             return Ok(true);
@@ -400,6 +409,7 @@ impl Table {
                 .is_none_or(|q| q.closed && q.fences.is_empty())
             && self.buffers.is_empty()
             && self.textures.is_empty()
+            && self.views.is_empty()
             && self.surfaces.is_empty()
             && self.libraries.is_empty()
             && self.pipelines.is_empty()
@@ -495,6 +505,9 @@ impl Table {
     }
 
     pub fn create_texture(&mut self, data: &[u8]) -> Result<()> {
+        if self.live && data.starts_with(&RGFX_CMD_TEXTURE_FROM_BUFFER.to_le_bytes()) {
+            return self.import_view(data);
+        }
         if self.live && data.starts_with(&RGFX_CMD_TEXTURE_FROM_IOSURFACE.to_le_bytes()) {
             return self.import_surface(data);
         }
@@ -529,6 +542,7 @@ impl Table {
                     .count()
                     < MAX_TEXTURES
                 && !self.surfaces.iter().any(|i| i.resource == t.resource_id)
+                && !self.views.values().any(|i| i.resource_id == t.resource_id)
                 && self.textures.iter().all(|tex| {
                     let prev = tex.create;
                     let prev_end = prev.gpu_address + texture_bytes(&prev.desc);
@@ -573,6 +587,70 @@ impl Table {
         Ok(())
     }
 
+    fn import_view(&mut self, data: &[u8]) -> Result<()> {
+        let t = RgfxTextureFromBuffer::read_from_bytes(data)
+            .map_err(|_| Error::other("缓冲区纹理头截断"))?;
+        self.unique(t.obj_id)?;
+        let d = t.desc;
+        let pixel_bytes = match d.pixel_format {
+            10 | 12 | 13 | 14 => 1,
+            20 | 23 | 24 | 25 | 30 => 2,
+            53 | 55 | 70 | 80 => 4,
+            65 | 115 => 8,
+            125 => 16,
+            _ => {
+                return Err(Error::other(format!(
+                    "未支持的线性纹理格式 {}",
+                    d.pixel_format
+                )));
+            }
+        };
+        let row = u64::from(d.width) * pixel_bytes;
+        require(
+            t.header.size as usize == data.len()
+                && self.fences.len() == 8
+                && self.views.len() < MAX_BUFFERS
+                && (1..=RGFX_RESOURCE_ID_CHUNK).contains(&t.resource_id)
+                && !self.views.values().any(|v| v.resource_id == t.resource_id)
+                && !self
+                    .textures
+                    .iter()
+                    .any(|v| v.create.resource_id == t.resource_id)
+                && !self
+                    .surfaces
+                    .iter()
+                    .any(|v| v.resource == t.resource_id || v.buffer == t.buffer_obj_id)
+                && (1..=4096).contains(&d.height)
+                && ((d.texture_type == 2 && (1..=4096).contains(&d.width))
+                    || (d.texture_type == 9 && d.height == 1 && (1..=65536).contains(&d.width)))
+                && d.depth == 1
+                && d.mipmap_level_count == 1
+                && d.array_length == 1
+                && d.sample_count == 1
+                && d.reserved_2c == 0
+                && d.swizzle == 0x05040302
+                && d.options == 16
+                && matches!(d.usage, 0..=3)
+                && t.offset.is_multiple_of(256)
+                && (row..=BULK_BYTES).contains(&t.bytes_per_row)
+                && t.bytes_per_row.is_multiple_of(256),
+            "缓冲区纹理资源、描述或对齐无效",
+        )?;
+        let bytes = t.bytes_per_row * u64::from(d.height - 1) + row;
+        require(
+            self.buffers.iter().any(|b| {
+                b.obj_id == t.buffer_obj_id
+                    && b.options == 16
+                    && t.offset <= b.length
+                    && bytes <= b.length - t.offset
+            }),
+            "缓冲区纹理超出托管存储",
+        )?;
+        self.note_id(t.obj_id);
+        self.views.insert(t.obj_id, t);
+        Ok(())
+    }
+
     fn import_surface(&mut self, data: &[u8]) -> Result<()> {
         let (m, tail) = RgfxTextureFromIOSurface::read_from_prefix(data)
             .map_err(|_| Error::other("表面输入头截断"))?;
@@ -599,6 +677,7 @@ impl Table {
                 && self.fences.len() == 8
                 && self.surfaces.len() < MAX_TEXTURES
                 && (1..=RGFX_RESOURCE_ID_CHUNK).contains(&m.resource_id)
+                && !self.views.values().any(|v| v.resource_id == m.resource_id)
                 && !self
                     .textures
                     .iter()
@@ -753,20 +832,31 @@ impl Table {
         let (read, end) = RgfxBlitOpCopyTextureToBuffer::read_from_prefix(tail)
             .map_err(|_| Error::other("纹理回读不完整"))?;
         let texture = read.source_texture_obj_id;
-        let current = self.texture(texture)?;
+        let view = self.views.get(&texture);
+        let (desc, initialized) = if let Some(t) = view {
+            require(
+                body.len() == 136
+                    && target.is_none()
+                    && t.desc.texture_type == 2
+                    && matches!(t.desc.pixel_format, 70 | 80)
+                    && t.buffer_obj_id != read.destination_buffer_obj_id,
+                "缓冲区纹理只允许向独立目标回读整幅四通道图像",
+            )?;
+            (t.desc, true)
+        } else {
+            let current = self.texture(texture)?;
+            (current.create.desc, current.initialized)
+        };
         require(target.is_none_or(|id| id == texture), "回读与渲染对象不同")?;
-        let width = u64::from(current.create.desc.width);
-        let height = u64::from(current.create.desc.height);
+        let width = u64::from(desc.width);
+        let height = u64::from(desc.height);
         let pitch = (width * 4).next_multiple_of(256);
         let src = if body.len() == 248 {
             let (span, destination, _) = self.upload(body)?;
             require(destination == texture, "上传和读回纹理不一致")?;
             Some(span)
         } else {
-            require(
-                current.initialized || target.is_some(),
-                "禁止读回未初始化的纹理",
-            )?;
+            require(initialized || target.is_some(), "禁止读回未初始化的纹理")?;
             None
         };
         require(
@@ -1730,6 +1820,82 @@ pub(crate) mod tests {
         );
         append(&mut buf, ops::RGFX_OP_ENCODER_END, &[]);
         buf
+    }
+
+    #[test]
+    fn managed_view_bounds_identity_and_lifetime() -> Result<()> {
+        let mut t = texture_table()?;
+        let view = RgfxTextureFromBuffer {
+            header: header::<RgfxTextureFromBuffer>(RGFX_CMD_TEXTURE_FROM_BUFFER, 0),
+            obj_id: QUEUE + 12,
+            resource_id: 2,
+            buffer_obj_id: QUEUE + 9,
+            offset: 0,
+            bytes_per_row: 512,
+            desc: RgfxTextureDescriptor {
+                usage: 1,
+                options: 16,
+                ..t.textures[0].create.desc
+            },
+        };
+        assert_eq!(
+            size_of::<RgfxTextureCreate>(),
+            size_of::<RgfxTextureFromBuffer>()
+        );
+        assert!(t.create_texture(view.as_bytes()).is_err());
+        t.live = true;
+        assert!(t.create_texture(view.as_bytes()).is_err());
+        t.buffers[0].options = 16;
+        for bad in [
+            RgfxTextureFromBuffer {
+                offset: u64::MAX,
+                ..view
+            },
+            RgfxTextureFromBuffer {
+                offset: 256,
+                ..view
+            },
+            RgfxTextureFromBuffer {
+                bytes_per_row: 256,
+                ..view
+            },
+            RgfxTextureFromBuffer {
+                bytes_per_row: u64::MAX,
+                ..view
+            },
+            RgfxTextureFromBuffer {
+                resource_id: 1,
+                ..view
+            },
+            RgfxTextureFromBuffer {
+                buffer_obj_id: QUEUE + 70,
+                ..view
+            },
+            RgfxTextureFromBuffer {
+                desc: RgfxTextureDescriptor {
+                    usage: 4,
+                    ..view.desc
+                },
+                ..view
+            },
+        ] {
+            assert!(t.create_texture(bad.as_bytes()).is_err());
+        }
+        t.create_texture(view.as_bytes())?;
+        assert!(t.create_texture(view.as_bytes()).is_err());
+        assert!(t.release(view.buffer_obj_id).is_err());
+        let mut op = transfers([0; 4]);
+        let start = 8 + std::mem::offset_of!(RgfxBlitOpCopyTextureToBuffer, source_texture_obj_id);
+        op[start..start + 8].copy_from_slice(&view.obj_id.to_le_bytes());
+        assert!(t.texture_pass(&op, None).is_ok());
+        let start =
+            8 + std::mem::offset_of!(RgfxBlitOpCopyTextureToBuffer, destination_buffer_obj_id);
+        op[start..start + 8].copy_from_slice(&view.buffer_obj_id.to_le_bytes());
+        assert!(t.texture_pass(&op, None).is_err());
+        assert!(!t.release(view.obj_id)?);
+        assert!(t.release(view.buffer_obj_id)?);
+        assert!(t.release(view.obj_id).is_err());
+        Ok(())
     }
 
     #[test]

@@ -18,6 +18,7 @@ class WindowResources {
     static constexpr size_t bulkCount = 8;
     std::array<Binding, smallCount + layerCount + bulkCount> buffers{};
     std::array<uint64_t, 4> textures{};
+    std::array<RgfxTextureFromBuffer, bulkCount> views{};
     std::array<uint64_t, 4> depths{};
     mutable std::mutex lock;
     const bool wide;
@@ -54,19 +55,21 @@ public:
     // 对齐后的最早可用区间。提交和完成环不参与分配。
     uint64_t fit(uint64_t size) const {
         std::lock_guard<std::mutex> guard(lock);
-        if (wide && size > limit && size <= bulkBytes) {
+        auto large = [&]() -> uint64_t {
             for (size_t i = 0; i < bulkCount; ++i)
                 if (!buffers[smallCount + layerCount + i].id)
                     return bulkStart + i * bulkBytes;
             return 0;
-        }
+        };
+        if (wide && size > limit && size <= bulkBytes)
+            return large();
         if (!size || size > limit)
             return 0;
         bool free = false;
         for (size_t i=0; i<smallCount; ++i)
             free |= !buffers[i].id;
         if (!free)
-            return 0;
+            return wide && size == limit ? large() : 0;
         uint64_t at = JK_UPLOAD;
         while (at <= JK_WINDOW_SIZE - size) {
             uint64_t next = at;
@@ -78,7 +81,7 @@ public:
                 return at;
             at = next;
         }
-        return 0;
+        return wide && size == limit ? large() : 0;
     }
 
     uint64_t resolve(uint64_t id, uint64_t position, uint64_t size) const {
@@ -102,6 +105,14 @@ public:
         std::lock_guard<std::mutex> guard(lock);
         for (auto texture : textures)
             if (id && id == texture)
+                return true;
+        return false;
+    }
+
+    bool hasView(uint64_t id) const {
+        std::lock_guard<std::mutex> guard(lock);
+        for (const auto &view : views)
+            if (id && view.obj_id == id)
                 return true;
         return false;
     }
@@ -145,7 +156,7 @@ public:
             const bool surface = wide && msg.length > limit && msg.length <= surfaceBytes &&
                 offset >= JK_WINDOW_SIZE && offset < bulkStart &&
                 (offset - JK_WINDOW_SIZE) % surfaceBytes == 0;
-            const bool bulk = wide && msg.length > limit && msg.length <= bulkBytes &&
+            const bool bulk = wide && msg.length >= limit && msg.length <= bulkBytes &&
                 offset >= bulkStart && offset < privateBytes && (offset - bulkStart) % bulkBytes == 0;
             if ((!regular && !surface && !bulk) ||
                 (msg.options && !((regular || bulk) && wide && msg.options == 16)))
@@ -163,6 +174,21 @@ public:
             for (size_t i = surface ? smallCount : 0; i < (surface ? smallCount + layerCount : smallCount); ++i)
                 if (!buffers[i].id) {
                     buffers[i] = {msg.obj_id, offset, msg.length, msg.options == 16};
+                    return true;
+                }
+            return false;
+        }
+        if (type == RGFX_CMD_TEXTURE_FROM_BUFFER) {
+            RgfxTextureFromBuffer msg{};
+            if (!wide || length != sizeof(msg))
+                return false;
+            std::memcpy(&msg, data, sizeof(msg));
+            for (const auto &view : views)
+                if (view.obj_id == msg.obj_id)
+                    return false;
+            for (auto &view : views)
+                if (!view.obj_id) {
+                    view = msg;
                     return true;
                 }
             return false;
@@ -200,6 +226,9 @@ public:
             for (auto &id : depths)
                 if (id == msg.obj_id)
                     id = 0;
+            for (auto &view : views)
+                if (view.obj_id == msg.obj_id)
+                    view = {};
         }
         return true;
     }

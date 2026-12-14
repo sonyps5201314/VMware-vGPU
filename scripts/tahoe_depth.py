@@ -10,9 +10,9 @@ from verify_metalcpp_triangle import queue_records
 PROBES = {"order": "DepthOrder.m", "bulk": "LargeBuffer.m"}
 
 
-def exercise(g, s, base, folder, renew):
+def exercise(g, s, base, folder, renew, *, probes=PROBES):
     result = {}
-    for name, source in PROBES.items():
+    for name, source in probes.items():
         renew()
         local = ROOT / "guest-metal" / source
         exe = base + "/" + name
@@ -43,9 +43,82 @@ def exercise(g, s, base, folder, renew):
         path = folder / (name + ".txt")
         path.write_bytes((out + err).encode())
         check(rc == 0, f"{name} 失败，返回值 {rc}")
-        result[name] = {"status": rc, "source": sha, "binary": binary, "log": digest(path)}
+        result[name] = {
+            "status": rc,
+            "source": sha,
+            "binary": binary,
+            "log": digest(path),
+        }
         renew()
     return result
+
+
+def verify_view(folder, run):
+    from tahoe_system_metal import check_session
+
+    path = folder / "view.txt"
+    meta = run["view_client"]["view"]
+    rows = path.read_bytes().splitlines()
+    pid = counters(path, "SYSTEM_CLIENT")["pid"]
+    device = run["node"]["IORegistryEntryID"]
+    check(
+        meta["status"] == 0
+        and meta["log"] == digest(path)
+        and meta["source"] == digest(ROOT / "guest-metal/BufferView.m")
+        and re.fullmatch("[a-f0-9]{64}", meta["binary"])
+        and digest(folder / "host.txt") == run["host_sha256"]
+        and digest(folder / "provider.txt") == run["provider_sha256"]
+        and counters(path, "VIEW_RESULT")
+        == {"entry": device, "offset": 256, "row": 512, "pitch": 256}
+        and [
+            fields(row, b"VIEW_PIXELS")
+            for row in rows
+            if row.startswith(b"VIEW_PIXELS ")
+        ]
+        == [dict(width=61, height=41, checked=10004, **{"pass": i}) for i in range(2)],
+        "线性纹理回读或程序身份不符",
+    )
+    peers = [
+        fields(row, b"SYSTEM_QUEUE")
+        for row in (folder / "provider.txt").read_bytes().splitlines()
+        if row.startswith(b"SYSTEM_QUEUE ")
+    ]
+    (peer,) = [r for r in peers if r["client"] == pid]
+    token = peer["slot"]
+    trace = [
+        row.split(b" ", 2)[2]
+        for row in (folder / "host.txt").read_bytes().splitlines()
+        if row.startswith(f"MUX_TRACE slot={token} ".encode())
+    ]
+    (view,) = [
+        fields(row, b"METAL_VIEW") for row in trace if row.startswith(b"METAL_VIEW ")
+    ]
+    (desc,) = [
+        fields(row, b"METAL_VIEW_REQUEST")
+        for row in trace
+        if row.startswith(b"METAL_VIEW_REQUEST ")
+    ]
+    check(
+        peer["uid"] == run["launchd"]["owner"]
+        and view["resource"] > 0
+        and desc
+        == {
+            "object": view["object"],
+            "buffer": view["buffer"],
+            "format": 80,
+            "type": 2,
+            "width": 61,
+            "height": 41,
+            "pitch": 512,
+            "offset": 256,
+            "options": 16,
+            "usage": 1,
+        },
+        "宿主未建立同一托管缓冲区上的纹理视图",
+    )
+    proof = check_session(folder, path, device, token, 2, 0, 86528, 20992, objects=11)
+    check(proof["host"]["textures"] == 1, "视图数量不一致")
+    return proof | {"view": view, "descriptor": desc}
 
 
 def verify(folder, run):

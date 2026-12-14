@@ -243,6 +243,7 @@ def serve(
     verify_arguments=False,
     verify_instancing=False,
     verify_depth=False,
+    verify_views=False,
     verify_modes=False,
 ):
     extra_samples = verify_arguments or verify_instancing or verify_depth
@@ -474,6 +475,11 @@ def serve(
                     info["isolation"] = tahoe_isolation.exercise(g, s, tools, folder, entry, renew)
                     monitor()
                     print("故障回调、同槽位复用与原队列继续提交通过", flush=True)
+                if verify_views:
+                    info["view_client"] = tahoe_depth.exercise(
+                        g, s, tools, folder, renew, probes={"view": "BufferView.m"}
+                    )
+                    monitor()
                 if verify_depth:
                     info["depth_client"] = tahoe_depth.exercise(g, s, tools, folder, renew)
                     monitor()
@@ -585,9 +591,12 @@ def serve(
             info["queue_execution"] = tahoe_device_queues.verify(folder, info)
         if verify_isolation:
             info["isolation_results"] = tahoe_isolation.verify(folder, info)
-        if verify_primitive or extra_samples:
+        if verify_primitive or extra_samples or verify_views:
             for key in ("host", "provider"):
                 (folder / (key + ".txt")).write_bytes((folder / (key + ".log")).read_bytes())
+        if verify_views:
+            info["view_execution"] = tahoe_depth.verify_view(folder, info)
+            print("线性纹理建立及两次回读核验通过", flush=True)
         if verify_depth:
             info["depth_execution"] = tahoe_depth.verify(folder, info)
         write(folder / "stopped.json", info)
@@ -676,6 +685,9 @@ if __name__ == "__main__":
         "--verify-instancing",
         action="store_true",
         help="运行 Apple 原版索引实例化绘制并核对三个时刻的 VIX 画面",
+    )
+    parser.add_argument(
+        "--verify-views", action="store_true", help="验证托管缓冲纹理与修改后的整图回读"
     )
     parser.add_argument(
         "--verify-depth",
@@ -771,6 +783,7 @@ if __name__ == "__main__":
             verify_arguments=args.verify_arguments,
             verify_instancing=args.verify_instancing,
             verify_depth=args.verify_depth,
+            verify_views=args.verify_views,
             verify_modes=args.verify_modes,
         )
     if args.defer_metal == "control-metal":
