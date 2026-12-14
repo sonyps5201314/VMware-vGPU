@@ -81,9 +81,10 @@ def verify(path):
             "直通请求的输入或输出表并非线性",
         )
     if errors:
+        max_rounding = 1 if linear else 0
         check(
             sum(r["count"] for r in errors) == sum(r["count"] for r in decoded if not r["result"])
-            and sum(r["count"] for r in errors if r["result"] <= int(bool(linear)))
+            and sum(r["count"] for r in errors if r["result"] <= max_rounding)
             >= sum(r["count"] for r in kept),
             "输入颜色表偏差统计与直通状态不一致",
         )
@@ -172,6 +173,16 @@ def verify(path):
                 }
                 for r in kept
             ]
+    measurement = path / "screen-gamma.json"
+    if measurement.is_file() or (path / "screen-gamma.c").is_file():
+        reading = json.loads(measurement.read_bytes())
+        check(
+            reading["boot"] == stop["boot_after"]
+            and reading["source"] == digest(path / "screen-gamma.c")
+            and reading["reply"].split()[1:]
+            == ["capacity=256", "rc=0", "n=256", "identity_error=0", "lo=0", "hi=1"],
+            "主屏颜色回读来源或结果不符",
+        )
     return result
 
 

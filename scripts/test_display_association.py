@@ -18,6 +18,42 @@ def read(name):
 
 
 class PipeAccess(unittest.TestCase):
+    def test_rejected_gamma_requests(self):
+        for name in ["display-gamma", "display-passthrough", "color-error"]:
+            with self.subTest(name=name):
+                path = ROOT.parent / name
+                actual = transactions(path)
+                self.assertEqual(
+                    actual, json.loads((path / "results.json").read_bytes())["transactions"]
+                )
+                self.assertEqual(actual["submitted"], actual["rejected"])
+                self.assertEqual(actual["gamma"]["completed"], 0)
+                self.assertEqual(
+                    actual["gamma"]["framebuffer"],
+                    [{"curve": "identity", "status": "0xe00002c7", "count": actual["submitted"]}],
+                )
+                self.assertFalse(actual["render_queues"])
+                self.assertEqual(actual["metal_opens"], 0)
+
+    def test_linear_passthrough(self):
+        path = ROOT.parent / "color-linear"
+        result = transactions(path)
+        self.assertEqual(result, json.loads((path / "results.json").read_bytes())["transactions"])
+        gamma = result["gamma"]
+        n = result["submitted"]
+        self.assertGreater(n, 0)
+        self.assertEqual(result["payloads"], [{"size": 280, "count": n, "fields": ["gamma"]}])
+        self.assertEqual(gamma["source"], [{"different": 6, "max_error_16bit": 1, "count": n}])
+        self.assertEqual(gamma["linear"], [{"source": True, "output": True, "count": n}])
+        self.assertEqual(gamma["unchanged"], n)
+        self.assertEqual(gamma["passthrough"], [{"curve": "identity", "status": "0x0", "count": n}])
+        self.assertFalse(gamma["framebuffer"])
+        self.assertEqual(gamma["completed"], 0)
+        self.assertEqual(result["empty_completed"], 0)
+        self.assertEqual(result["rejected"], 0)
+        self.assertFalse(result["render_queues"])
+        self.assertEqual(result["metal_opens"], 0)
+
     def test_window_server_transaction_payloads(self):
         path = ROOT.parent / "display-transactions"
         report = transactions(path)

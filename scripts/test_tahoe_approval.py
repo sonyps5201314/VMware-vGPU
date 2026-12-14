@@ -179,6 +179,7 @@ class TestApproval(unittest.TestCase):
         with (
             patch.object(approval, "Desktop", return_value=ui),
             patch.object(approval, "console_ready"),
+            patch("builtins.print"),
         ):
             approval.approve(
                 guest,
