@@ -298,6 +298,23 @@ class WindowTransport {
                 uint32_t slots = 0;
                 for (;;) {
                     const auto op = field<RgfxOpHeader>(job, end);
+                    if (op.tag == RGFX_OP_RENDER_USE_RESOURCES ||
+                        op.tag == RGFX_OP_RENDER_USE_RESOURCES_STAGES) {
+                        const bool staged = op.tag == RGFX_OP_RENDER_USE_RESOURCES_STAGES;
+                        const auto count = field<uint64_t>(job, end + 8);
+                        const auto usage = field<uint64_t>(job, end + 16);
+                        const size_t firstResource = staged ? 32 : 24;
+                        checkCommand(!op.flags && count && count <= 8 && usage == 1 &&
+                            op.len == firstResource + count*sizeof(RgfxResourceBinding) &&
+                            (!staged || field<uint64_t>(job,end+24)==1), "间接资源范围或用途不支持");
+                        for (uint64_t i=0; i<count; ++i) {
+                            const auto ref=field<RgfxResourceBinding>(job,end+firstResource+i*sizeof(RgfxResourceBinding));
+                            checkCommand(ref.kind == RGFX_RESOURCE_KIND_BUFFER && !ref.reserved_0c &&
+                                resources.managedOffset(ref.obj_id,0,1),"间接资源不是有效的托管缓冲区");
+                        }
+                        end += op.len;
+                        continue;
+                    }
                     if (op.tag == RGFX_OP_RENDER_SET_FRAGMENT_TEXTURE) {
                         const auto texture = field<uint64_t>(job, end + 8);
                         const auto slot = field<uint64_t>(job, end + 16);
@@ -615,6 +632,29 @@ class WindowTransport {
 
   public:
     bool deviceLost() const { return lost.load(); }
+    bool argumentLayout(const void *data, uint32_t n, void *dst, uint64_t length,
+                        void *answer, uint32_t *received) {
+        std::lock_guard<std::mutex> guard(wire);
+        if (!pooled || !opened || lost.load() || retired || length > 65536)
+            return false;
+        try {
+            request(10,data,n);
+            RgfxComplete done{};
+            receive(&done,sizeof(done));
+            if (done.header.type != RGFX_EVT_COMPLETE || done.header.size != sizeof(done))
+                return false;
+            if (done.status == RGFX_STATUS_OK)
+                receive(dst, length);
+            else if (done.status == RGFX_STATUS_TOO_SMALL)
+                receive(dst, sizeof(uint64_t));
+            std::memcpy(answer,&done,sizeof(done));
+            *received=sizeof(done);
+            std::fprintf(stderr,"METAL_ARGUMENT_LAYOUT status=%u bytes=%llu\n",done.status,length);
+            return true;
+        } catch (const Disconnected &) {
+            return false;
+        }
+    }
     WindowResources resources;
     bool canImport() {
         std::lock_guard<std::mutex> guard(wire);

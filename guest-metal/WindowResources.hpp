@@ -13,7 +13,9 @@ class WindowResources {
         uint64_t id = 0, offset = 0, size = 0;
         bool managed = false;
     };
-    std::array<Binding, 8> buffers{};
+    static constexpr size_t smallCount = 8;
+    static constexpr size_t layerCount = 4;
+    std::array<Binding, smallCount + layerCount> buffers{};
     std::array<uint64_t, 4> textures{};
     mutable std::mutex lock;
     const bool wide;
@@ -26,7 +28,7 @@ public:
     static constexpr uint64_t alignment = 256;
     static constexpr uint64_t limit = 65536;
     static constexpr uint64_t surfaceBytes = 16 * 1024 * 1024;
-    static constexpr uint64_t surfaceCount = 4;
+    static constexpr uint64_t surfaceCount = layerCount;
     static constexpr uint64_t privateBytes = JK_WINDOW_SIZE + surfaceBytes * surfaceCount;
 
     explicit WindowResources(bool privateSpace = false) : wide(privateSpace) {}
@@ -35,11 +37,6 @@ public:
         if (!wide || size <= limit || size > surfaceBytes)
             return 0;
         std::lock_guard<std::mutex> guard(lock);
-        bool free = false;
-        for (const auto &b : buffers)
-            free |= !b.id;
-        if (!free)
-            return 0;
         for (uint64_t pos = JK_WINDOW_SIZE; pos < privateBytes; pos += surfaceBytes) {
             bool used = false;
             for (const auto &b : buffers)
@@ -56,8 +53,8 @@ public:
         if (!size || size > limit)
             return 0;
         bool free = false;
-        for (const auto &b : buffers)
-            free |= !b.id;
+        for (size_t i=0; i<smallCount; ++i)
+            free |= !buffers[i].id;
         if (!free)
             return 0;
         uint64_t at = JK_UPLOAD;
@@ -127,9 +124,9 @@ public:
             for (const auto &b : buffers)
                 if (b.id == msg.obj_id || overlaps(offset, msg.length, b))
                     return false;
-            for (auto &b : buffers)
-                if (!b.id) {
-                    b = {msg.obj_id, offset, msg.length, msg.options == 16};
+            for (size_t i = surface ? smallCount : 0; i < (surface ? buffers.size() : smallCount); ++i)
+                if (!buffers[i].id) {
+                    buffers[i] = {msg.obj_id, offset, msg.length, msg.options == 16};
                     return true;
                 }
             return false;

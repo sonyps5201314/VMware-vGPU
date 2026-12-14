@@ -1,4 +1,4 @@
-"""从锁定的 Apple 原版源码构建 01-primitive，在已发布的系统设备上采集 VIX 画面。"""
+"""从锁定的 Apple 原版源码构建 Metal 程序，在系统设备上采集 VIX 画面。"""
 
 import hashlib
 import plistlib
@@ -14,9 +14,16 @@ from vm_screen import screen
 
 REV = "a445632927e036b9e10ffa577c6876028092d9af"
 TARGET = "01-primitive"
+ARGUMENTS = ("02-argbuffers", "03-animation")
+TITLES = {
+    TARGET: "01 - Primitive",
+    ARGUMENTS[0]: "02 - Argument Buffers",
+    ARGUMENTS[1]: "03 - Animation",
+}
 
 
-def build(g, s, base, folder):
+def build(g, s, base, folder, sample=TARGET):
+    check(sample in TITLES, "未注册的 Apple 示例")
     repo = ROOT / "LearnMetalCPP"
     tar = folder / "sample.tar"
     subprocess.run(
@@ -29,7 +36,7 @@ def build(g, s, base, folder):
             REV,
             "Makefile",
             "LICENSE.txt",
-            "learn-metal/01-primitive",
+            "learn-metal/" + sample,
             "metal-cpp",
             "metal-cpp-extensions",
             "build/readme.txt",
@@ -43,33 +50,32 @@ def build(g, s, base, folder):
         "示例归档传输不符",
     )
     g.read("/usr/bin/tar", "-xf", base + "/sample.tar", "-C", base)
-    result = g.read("/usr/bin/make", "-C", base, "build/" + TARGET)
+    result = g.read("/usr/bin/make", "-C", base, "build/" + sample)
     (folder / "sample-build.txt").write_text(result + "\n", encoding="utf8", newline="\n")
-    exe = base + "/build/" + TARGET
-    s.get(exe, str(folder / TARGET))
+    exe = base + "/build/" + sample
+    s.get(exe, str(folder / sample))
     app = base + "/Primitive.app"
     for branch in ("", "/Contents", "/Contents/MacOS"):
         s.mkdir(app + branch, 0o700)
     info = {
-        "CFBundleIdentifier": "org.learnmetal.Primitive",
-        "CFBundleExecutable": TARGET,
-        "CFBundleName": TARGET,
+        "CFBundleIdentifier": "org.learnmetal." + ("Primitive" if sample == TARGET else sample),
+        "CFBundleExecutable": sample,
+        "CFBundleName": sample,
         "CFBundleVersion": "1",
         "CFBundlePackageType": "APPL",
     }
     with s.open(app + "/Contents/Info.plist", "wx") as f:
         f.write(plistlib.dumps(info))
-    executable = app + "/Contents/MacOS/" + TARGET
+    executable = app + "/Contents/MacOS/" + sample
     g.read("/bin/cp", exe, executable)
     check(
-        digest(folder / TARGET) == g.read("/usr/bin/shasum", "-a", "256", executable).split()[0],
+        digest(folder / sample) == g.read("/usr/bin/shasum", "-a", "256", executable).split()[0],
         "应用内可执行文件与编译结果不同",
     )
-    source = g.read(
-        "/usr/bin/shasum", "-a", "256", base + "/learn-metal/01-primitive/01-primitive.cpp"
-    ).split()[0]
+    src = f"learn-metal/{sample}/{sample}.cpp"
+    source = g.read("/usr/bin/shasum", "-a", "256", base + "/" + src).split()[0]
     check(
-        source == digest(repo / "learn-metal/01-primitive/01-primitive.cpp"),
+        source == digest(repo / src),
         "示例源码与工作目录不同",
     )
     frameworks = g.read("/usr/bin/xcrun", "otool", "-L", exe).splitlines()[1:]
@@ -80,12 +86,13 @@ def build(g, s, base, folder):
         "repo": REV,
         "tar": digest(tar),
         "source_sha256": source,
-        "binary": digest(folder / TARGET),
+        "binary": digest(folder / sample),
         "frameworks": frameworks,
     }
 
 
-def exercise(g, s, base, folder, renew):
+def exercise(g, s, base, folder, renew, sample=TARGET):
+    check(sample in TITLES, "未注册的 Apple 示例")
     app = base + "/Primitive.app"
     log = base + "/primitive.log"
     with s.open(log, "wx"):
@@ -100,8 +107,8 @@ def exercise(g, s, base, folder, renew):
             return [
                 w
                 for w in ui.call("list_windows")["windows"]
-                if w["app_name"] == TARGET
-                and w["title"] == "01 - Primitive"
+                if w["app_name"] == sample
+                and w["title"] == TITLES[sample]
                 and w.get("is_on_screen")
             ]
 
@@ -137,7 +144,7 @@ def exercise(g, s, base, folder, renew):
             w = stable()
             check(
                 g.read("/bin/ps", "-p", str(w["pid"]), "-o", "comm=")
-                == app + "/Contents/MacOS/" + TARGET,
+                == app + "/Contents/MacOS/" + sample,
                 "窗口应用路径不符",
             )
             target = {"pid": w["pid"], "window_id": w["window_id"]}
@@ -147,17 +154,29 @@ def exercise(g, s, base, folder, renew):
             w = stable()
             check(all(w[k] == v for k, v in target.items()), "窗口已切换")
             x, y = int(w["bounds"]["x"]), int(w["bounds"]["y"]) + 32
-            with capture() as image:
-                check(
-                    x >= 0 and y >= 0 and x + 512 <= image.width and y + 512 <= image.height,
-                    "窗口越过屏幕",
-                )
-                region = image.crop((x, y, x + 512, y + 512))
-                region.save(folder / "frame.png")
-                write(
-                    folder / "vix.json",
-                    {"window": w, "rgb": hashlib.sha256(region.tobytes()).hexdigest()},
-                )
+            for i in range(3 if sample == "03-animation" else 1):
+                suffix = f"-{i}" if i else ""
+                if i:
+                    time.sleep(0.45)
+                    check(
+                        any(
+                            v["bounds"] == w["bounds"]
+                            and all(v[k] == val for k, val in target.items())
+                            for v in candidates()
+                        ),
+                        "动画窗口位置变化",
+                    )
+                with capture() as image:
+                    check(
+                        x >= 0 and y >= 0 and x + 512 <= image.width and y + 512 <= image.height,
+                        "窗口越过屏幕",
+                    )
+                    region = image.crop((x, y, x + 512, y + 512))
+                    region.save(folder / f"frame{suffix}.png")
+                    write(
+                        folder / f"vix{suffix}.json",
+                        {"window": w, "rgb": hashlib.sha256(region.tobytes()).hexdigest()},
+                    )
         finally:
             if target and not out.channel.exit_status_ready():
                 ui.call(

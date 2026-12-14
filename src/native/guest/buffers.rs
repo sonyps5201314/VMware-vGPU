@@ -1,5 +1,6 @@
 use super::*;
 use std::collections::BTreeSet;
+mod arguments;
 mod batch;
 
 const SLOTS: usize = 8;
@@ -298,6 +299,7 @@ impl Native {
         let mut queried = false;
         let mut gpu_ns = 0;
         let mut grouped = batch::Totals::default();
+        let mut arguments = arguments::Arguments::default();
         let mut ring = self.setup_queue_at(0, QUEUE, !metal)?;
         let mut second: Option<(u64, Ring)> = None;
         let mut second_gpu = 0;
@@ -316,6 +318,15 @@ impl Native {
             let mut data = vec![0; len];
             input.read_exact(&mut data)?;
             match (op, len) {
+                (10, 80..=4096)
+                    if metal
+                        && live
+                        && queried
+                        && data.starts_with(&RGFX_CMD_ARGUMENT_LAYOUT.to_le_bytes()) =>
+                {
+                    objects.create(&data)?;
+                    arguments.query(self, &data, out)?;
+                }
                 (8, 1..=65536) if metal && queried && second.is_none() => {
                     let jobs = batch::plan(&data, &pool, &mut objects, ring.seq)?;
                     let reply = self.submit_group(&mut ring, &jobs, &mut grouped)?;
@@ -345,6 +356,7 @@ impl Native {
                     }
                     match done.status {
                         RGFX_STATUS_OK => {
+                            arguments.library(id);
                             libraries += 1;
                             out.write_all(&[1])?;
                         }
@@ -391,6 +403,7 @@ impl Native {
                         if live {
                             let (desc, _) = RgfxRenderPipelineCreate::read_from_prefix(&data)
                                 .map_err(|_| "管线库引用不完整")?;
+                            arguments.pipeline(&desc, &data);
                             self.trace(format_args!(
                                 "PIPELINE_SOURCES object={id} vertex={} fragment={} format={}",
                                 desc.vertex_library_obj_id,
@@ -473,6 +486,7 @@ impl Native {
                 }
                 (2, 8) => {
                     let id = u64::from_le_bytes(data[..8].try_into()?);
+                    arguments.release(id);
                     if !metal || (!refused_pipelines.remove(&id) && objects.release(id)?) {
                         pool.release(id)?;
                     }
@@ -557,7 +571,6 @@ impl Native {
                 {
                     let seq = ring.seq + second.as_ref().map_or(0, |(_, q)| q.seq) + 1;
                     let packet = objects.decode(seq, &data)?;
-                    let id = packet.id;
                     for span in packet.src.iter().chain(packet.dst.iter()) {
                         let extent = u64::from(span.offset) + u64::from(span.len);
                         if !(metal_wire::window_range(span.base, extent)
@@ -579,7 +592,7 @@ impl Native {
                             .ok_or("队列未创建")?
                             .1
                     };
-                    self.submit_blit(target, &data, &mut message, Some(id))?;
+                    arguments.submit(self, &pool, &packet, target, &data, &mut message)?;
                     let mut done = RgfxCbComplete::read_from_bytes(&message)
                         .map_err(|_| "Metal 完成消息错误")?;
                     if done.header.seqno != target.seq {
@@ -604,6 +617,7 @@ impl Native {
                         downloaded += grouped.readback;
                         gpu_ns += grouped.gpu_ns;
                         let mut total = ring.seq;
+                        arguments.report(self);
                         if objects.empty_commands != 0 || objects.empty_blits != 0 {
                             self.trace(format_args!(
                                 "METAL_SYNC empty={} blit={}",

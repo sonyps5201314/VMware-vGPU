@@ -15,11 +15,13 @@
 #include "RgfxReplyReader.hpp"
 #include "RgfxRingWriter.hpp"
 #include "RgfxSerializer.hpp"
+#include "RgfxRegion.hpp"
 #include "MappedWindow.h"
 #include "Accelerator.h"
 #include "MetalNode.h"
 #include "Catalog.h"
 #if JK_IOGPU_BASE
+#import "RgfxArgumentEncoder.h"
 #import "RgfxMetalPrivate.h"
 #include "RgfxFeatureProfile.hpp"
 #include <objc/runtime.h>
@@ -224,6 +226,81 @@ struct Notifications {
 
 using jk::Profile;
 
+// Reims 从 region 的分配起点之后读取布局。前段只预留虚拟地址，不映射设备内存。
+class LayoutRegion {
+    static constexpr uint64_t size = 65536;
+    static constexpr uint64_t slots = 4;
+    static constexpr uint64_t floor = RGFX_ALLOCATIONS_OFFSET;
+    static constexpr uint64_t length = floor + slots * size;
+    uint8_t *memory = nullptr;
+    std::unique_ptr<RgfxRegion> region;
+    std::mutex lock;
+    std::array<uint64_t,slots> active{};
+    jk::WindowTransport *transport = nullptr;
+
+    static bool allocate(void *ctx, uint64_t bytes, uint64_t align, uint64_t *offset) {
+        auto &self = *static_cast<LayoutRegion *>(ctx);
+        std::lock_guard<std::mutex> guard(self.lock);
+        if (!bytes || bytes > size || !align || size % align)
+            return false;
+        for (size_t i = 0; i < slots; ++i) {
+            if (self.active[i])
+                continue;
+            self.active[i] = bytes;
+            *offset = floor + i * size;
+            return true;
+        }
+        return false;
+    }
+    static void release(void *ctx, uint64_t offset) {
+        auto &self = *static_cast<LayoutRegion *>(ctx);
+        std::lock_guard<std::mutex> guard(self.lock);
+        require(offset >= floor && offset < length && (offset-floor)%size == 0, "参数布局块编号错误");
+        self.active[(offset-floor)/size] = 0;
+    }
+    static bool ask(void *ctx, const void *data, uint32_t n, void *answer, uint32_t capacity,
+                    uint32_t *received) {
+        auto &self = *static_cast<LayoutRegion *>(ctx);
+        RgfxArgumentLayoutQuery q{};
+        if (n < sizeof(q) || n > 4096 || !answer || capacity < sizeof(RgfxComplete) || !received)
+            return false;
+        std::memcpy(&q, data, sizeof(q));
+        if (q.header.type != RGFX_CMD_ARGUMENT_LAYOUT || q.header.size != n ||
+            q.source != RGFX_ARGUMENT_SOURCE_FUNCTION || q.constant_count || q.buffer_index >= 8 ||
+            q.reply_offset < floor || q.reply_offset >= length || (q.reply_offset-floor)%size ||
+            !q.reply_length || q.reply_length > size)
+            return false;
+        {
+            std::lock_guard<std::mutex> guard(self.lock);
+            if (q.reply_length != self.active[(q.reply_offset-floor)/size])
+                return false;
+        }
+        return self.transport->argumentLayout(data,n,self.memory+q.reply_offset,q.reply_length,
+                                              answer,received);
+    }
+public:
+    ~LayoutRegion() {
+        region.reset();
+        if (memory)
+            munmap(memory,length);
+    }
+    void bind(jk::WindowTransport *link, RgfxSerializer &serializer) {
+        transport = link;
+        serializer.setAsker(ask,this);
+    }
+    RgfxRegion *get() {
+        if (region)
+            return region.get();
+        void *base = mmap(nullptr,length,PROT_READ|PROT_WRITE,MAP_ANON|MAP_PRIVATE,-1,0);
+        if (base == MAP_FAILED)
+            return nullptr;
+        memory = static_cast<uint8_t *>(base);
+        region = std::make_unique<RgfxRegion>(memory,length);
+        region->setBlockSource(allocate,release,this);
+        return region.get();
+    }
+};
+
 struct Context {
     static constexpr uint64_t base = RGFX_CONTEXT_ALLOCATIONS_OFFSET;
     Connection &connection;
@@ -233,6 +310,7 @@ struct Context {
     RgfxIdSpace ids;
     RgfxRingWriter lifecycle;
     RgfxRingWriter writer;
+    LayoutRegion layouts;
     RgfxSerializer serializer;
     RgfxCompletionThread completions;
 
@@ -242,6 +320,8 @@ struct Context {
           writer(p + JK_SUBMIT, 32768, static_cast<uint32_t>(base + JK_SUBMIT), ring, &c),
           serializer(lifecycle, ids), completions(Notifications::wait, &n) {
         const auto &info = profile.info;
+        if (c.local)
+            layouts.bind(c.local, serializer);
         require(profile.valid() && caps.load(info), "宿主设备能力不匹配");
         ids.setBases(2ULL << RGFX_CONTEXT_OBJ_ID_SHIFT, RGFX_CONTEXT_VA_BASE + 2 * RGFX_CONTEXT_VA_SPAN);
         std::fprintf(stderr, "METAL_CAPS version=%u info=%u name_bytes=%u formats=%u families=%u features=%llu\n",
@@ -379,7 +459,7 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
 }
 
 #if JK_IOGPU_BASE
-@interface JKWindowDevice : IOGPUMetalDevice <MTLDevice, MTLDeviceSPI, JKMetalSession, JKRemoteDevice>
+@interface JKWindowDevice : IOGPUMetalDevice <MTLDevice, MTLDeviceSPI, JKMetalSession, JKRemoteDevice, RgfxRegionHolder>
 #else
 @interface JKWindowDevice : NSObject <MTLDevice, JKMetalSession, JKRemoteDevice>
 #endif
@@ -676,6 +756,18 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
 - (id<MTLCommandQueue>)newCommandQueue {
     return [self newCommandQueueWithMaxCommandBufferCount:8];
 }
+
+#if JK_IOGPU_BASE
+- (RgfxRegion *)region {
+    @synchronized(self) {
+        if (!_ctx || !_rings || !_discovery || !_runtime || !_ctx->connection.local ||
+            _ctx->connection.local->deviceLost() ||
+            !jk::ProviderLink().supportsArguments(_discovery->endpoint))
+            return nullptr;
+        return _ctx->layouts.get();
+    }
+}
+#endif
 
 - (id<MTLCommandQueue>)newCommandQueueWithMaxCommandBufferCount:(NSUInteger)count {
     @synchronized(self) {

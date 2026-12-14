@@ -134,6 +134,7 @@ def serve(
     verify_queues=False,
     verify_isolation=False,
     verify_primitive=False,
+    verify_arguments=False,
 ):
     name, bundle, _, target = driver_config("catalog")[:4]
     driver = g.observe(s, name, bundle, target)
@@ -197,10 +198,19 @@ def serve(
             tools = root + "/probes"
             s.mkdir(tools, 0o700)
             info["tools"] = build_probes(g, s, tools, folder)
-            if verify_primitive:
+            if verify_primitive or verify_arguments:
                 import tahoe_primitive
 
-                info["primitive"] = tahoe_primitive.build(g, s, tools, folder)
+                if verify_primitive:
+                    info["primitive"] = tahoe_primitive.build(g, s, tools, folder)
+                if verify_arguments:
+                    info["argument_samples"] = {}
+                    for sample in tahoe_primitive.ARGUMENTS:
+                        (folder / sample).mkdir()
+                        s.mkdir(tools + "/" + sample, 0o700)
+                        info["argument_samples"][sample] = tahoe_primitive.build(
+                            g, s, tools + "/" + sample, folder / sample, sample
+                        )
             info["initial"] = aqua(g, s, tools, "before")
             check(
                 not info["initial"]["devices"] and not info["initial"]["default"],
@@ -211,7 +221,7 @@ def serve(
             lease = publication(
                 g, root, "serve-pci" if pci else "serve-display", info, observe=True
             )
-            if early or verify_primitive:
+            if early or verify_primitive or verify_arguments:
                 diagnose = route_diagnostic(g, s, tools, info)
             if early:
                 info["node"] = early_node
@@ -255,7 +265,7 @@ def serve(
                     write(folder / "activated.json", info)
                 else:
                     access("after_enumeration")
-                    if verify_primitive:
+                    if verify_primitive or verify_arguments:
                         info["diagnosis"] = diagnose()
                 check(
                     info["active"]["default"].get("id") == entry
@@ -289,12 +299,21 @@ def serve(
                     info["isolation"] = tahoe_isolation.exercise(g, s, tools, folder, entry, renew)
                     monitor()
                     print("故障回调、同槽位复用与原队列继续提交通过", flush=True)
-                if verify_primitive:
+                if verify_primitive or verify_arguments:
                     write(folder / "route.json", {"route": info["diagnosis"]})
+                if verify_primitive:
                     info["primitive"]["pid"] = tahoe_primitive.exercise(g, s, tools, folder, renew)
                     monitor()
                     renew()
                     print("已采集 Apple 原版 01-primitive 窗口并关闭应用", flush=True)
+                if verify_arguments:
+                    for sample, metadata in info["argument_samples"].items():
+                        metadata["pid"] = tahoe_primitive.exercise(
+                            g, s, tools + "/" + sample, folder / sample, renew, sample
+                        )
+                        renew()
+                        monitor()
+                        print("已采集 Apple 原版窗口", sample, metadata["pid"], flush=True)
                 count = 0
                 next_check = start
                 reason = "interrupt"
@@ -375,14 +394,19 @@ def serve(
         if verify_isolation:
             info["isolation_results"] = tahoe_isolation.verify(folder, info)
         write(folder / "stopped.json", info)
-        if verify_primitive:
+        if verify_primitive or verify_arguments:
             import verify_metalcpp_triangle
 
             for key in ("host", "provider"):
                 (folder / (key + ".txt")).write_bytes((folder / (key + ".log")).read_bytes())
-            proof = verify_metalcpp_triangle.verify(folder)
-            write(folder / "verification.json", proof)
-            print("Apple 窗口 VIX 核验通过，绘制次数", proof["host"]["draws"], flush=True)
+            if verify_primitive:
+                proof = verify_metalcpp_triangle.verify(folder)
+                write(folder / "verification.json", proof)
+                print("Apple 窗口 VIX 核验通过，绘制次数", proof["host"]["draws"], flush=True)
+            for sample in info.get("argument_samples", {}):
+                proof = verify_metalcpp_triangle.verify(folder, sample)
+                write(folder / sample / "verification.json", proof)
+                print("参数缓冲窗口核验通过", sample, proof["host"]["draws"], flush=True)
         print("系统 Metal 服务已停止", info["stop"], flush=True)
     finally:
         signal.signal(signal.SIGINT, old)
@@ -447,6 +471,11 @@ if __name__ == "__main__":
         "--verify-primitive",
         action="store_true",
         help="启动 Apple 原版 01-primitive 并用客体 CUA 定位，VIX 核验",
+    )
+    parser.add_argument(
+        "--verify-arguments",
+        action="store_true",
+        help="运行 Apple 原版参数缓冲和旋转三角形，检查 VIX 像素",
     )
     args = parser.parse_args()
     check(
@@ -515,4 +544,5 @@ if __name__ == "__main__":
             verify_queues=args.verify_queues,
             verify_isolation=args.verify_isolation,
             verify_primitive=args.verify_primitive,
+            verify_arguments=args.verify_arguments,
         )

@@ -1,8 +1,9 @@
-"""从 VIX 区域、原版示例日志和宿主 GPU 统计复核 01-primitive。"""
+"""从 VIX 区域、原版示例日志和宿主 GPU 统计复核静态与旋转三角形。"""
 
 import argparse
 import hashlib
 import json
+import math
 import re
 import struct
 from collections import Counter
@@ -23,18 +24,82 @@ def srgb(x):
     return round(255 * (12.92 * x if x <= 0.0031308 else 1.055 * x ** (1 / 2.4) - 0.055))
 
 
-def reference(image):
+def f32(x):
+    return struct.unpack("<f", struct.pack("<f", x))[0]
+
+
+def weights(theta, x, y):
+    s, c = theta
+    u, v = (x + 0.5) / 256 - 1, 1 - (y + 0.5) / 256
+    b = (0.8 - (c * u - s * v)) / 1.6
+    z = (s * u + c * v + 0.8) / 1.6 - b * 0.5
+    return 1 - b - z, b, z
+
+
+def rotation(pixels, count):
+    angle = 0
+    fits = []
+    # 以稀疏覆盖掩码识别采样时的角度，随后独立验证完整区域的所有通道。
+    for index in range(1, count + 1):
+        angle = f32(angle + f32(0.01))
+        theta = math.sin(angle), math.cos(angle)
+        missed = sum(
+            (min(weights(theta, x, y)) < 0) != (pixels[x, y] == (255, 0, 0))
+            for x in range(20, 492, 8)
+            for y in range(20, 492, 8)
+        )
+        fits.append((missed, index, theta))
+    fits.sort()
+    check(len(fits) > 1 and fits[0][0] < fits[1][0], "采样角度无法唯一确定")
+    return fits[0][1:]
+
+
+def coverage(theta):
+    s, c = theta
+    vertices = []
+    for px, py in [(-0.8, 0.8), (0, -0.8), (0.8, 0.8)]:
+        x, y = f32(px), f32(py)
+        u = f32(f32(s * x) + f32(c * y))
+        v = f32(f32(c * x) - f32(s * y))
+        vertices.append((round((1 + u) * 65536), round((1 - v) * 65536)))
+
+    def orient(a, b, p):
+        return (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])
+
+    if orient(*vertices) < 0:
+        vertices.reverse()
+    edges = list(zip(vertices, vertices[1:] + vertices[:1], strict=True))
+
+    def inside(x, y):
+        point = (x * 256 + 128, y * 256 + 128)
+        for a, b in edges:
+            side = orient(a, b, point)
+            if side < 0 or (side == 0 and (b[1] > a[1] or (b[1] == a[1] and b[0] < a[0]))):
+                return False
+        return True
+
+    return inside
+
+
+def reference(image, count=None):
     # 原版顶点在 NDC 的 (±0.8,0.8) 和 (0,-0.8)。窗口四角由桌面裁圆。
     colors = [tuple(map(half, c)) for c in [(1, 0.3, 0.2), (0.8, 1, 0), (0.8, 0, 1)]]
     errors = Counter()
     background = Counter()
     pixels = image.load()
+    if count is not None:
+        index, theta = rotation(pixels, count)
+        covered = coverage(theta)
     for y in range(20, 492):
         for x in range(20, 492):
-            b = (y + 0.5 - 51.2) / 409.6
-            c = (x + 0.5 - 51.2) / 409.6 - b * 0.5
-            a = 1 - b - c
-            inside = min(a, b, c) >= 0
+            if count is None:
+                b = (y + 0.5 - 51.2) / 409.6
+                c = (x + 0.5 - 51.2) / 409.6 - b * 0.5
+                a = 1 - b - c
+                inside = min(a, b, c) >= 0
+            else:
+                a, b, c = weights(theta, x, y)
+                inside = covered(x, y)
             expected = (
                 tuple(srgb(a * u + b * v + c * w) for u, v, w in zip(*colors, strict=True))
                 if inside
@@ -43,10 +108,11 @@ def reference(image):
             error = max(abs(p - r) for p, r in zip(pixels[x, y], expected, strict=True))
             (errors if inside else background)[error] += 1
     check(
-        sum(errors.values()) == 84050 and max(errors) <= 1 and background == {0: 138734},
-        "三角形插值或背景不符",
+        errors and max(errors) <= 1 and background and max(background) == 0, "三角形插值或背景不符"
     )
-    return {
+    if count is None:
+        check(sum(errors.values()) == 84050 and background == {0: 138734}, "静态图元覆盖不符")
+    return ({"rotation_step": index} if count is not None else {}) | {
         "region": [20, 20, 472, 472],
         "triangle_max_channel_error": dict(errors),
         "background_max_channel_error": dict(background),
@@ -114,7 +180,25 @@ def queue_records(folder, run, pid):
     return record
 
 
-def verify(folder):
+def verify(folder, sample="01-primitive"):
+    targets = {
+        "01-primitive": (
+            "01 - Primitive",
+            "2979e7750c60772f9ef82136243b7dc33e831ce010d7bcfba0a17f80f692a9e6",
+        ),
+        "02-argbuffers": (
+            "02 - Argument Buffers",
+            "399aa805c8c9f0892fdad6cb6b793a09001c522b09e27b1b4a7157f7bfdbd4a0",
+        ),
+        "03-animation": (
+            "03 - Animation",
+            "160eb39de323b3d0949a1fd10427b9e7d963c642cd8863f8b162f27624ffffd7",
+        ),
+    }
+    title, source = targets[sample]
+    args = sample != "01-primitive"
+    rotating = sample == "03-animation"
+    directory = folder / sample if args else folder
     stopped = folder / "stopped.json"
     if stopped.is_file():
         run = json.loads(stopped.read_bytes())
@@ -131,12 +215,13 @@ def verify(folder):
     else:
         run = json.loads((folder / "report.json").read_bytes())
         check(run["exited"] and run["open_status"] == 0, "应用未正常退出")
-    vix = json.loads((folder / "vix.json").read_bytes())
-    if "primitive" in run:
+    vix = json.loads((directory / "vix.json").read_bytes())
+    if args or "primitive" in run:
+        built = run["argument_samples"][sample] if args else run["primitive"]
         check(
-            run["primitive"]["pid"] == vix["window"]["pid"]
-            and run["primitive"]["source_sha256"]
-            == "2979e7750c60772f9ef82136243b7dc33e831ce010d7bcfba0a17f80f692a9e6",
+            built["pid"] == vix["window"]["pid"]
+            and built["source_sha256"] == source
+            and built["repo"] == "a445632927e036b9e10ffa577c6876028092d9af",
             "Apple 示例源码或运行进程不符",
         )
     entry = run["node"]["IORegistryEntryID"]
@@ -151,19 +236,29 @@ def verify(folder):
     )
     for name in ("host", "provider"):
         check(digest(folder / (name + ".txt")) == run[name + "_sha256"], "日志摘要不符")
-    with Image.open(folder / "frame.png") as image:
-        check(
-            image.mode == "RGB"
-            and image.size == (512, 512)
-            and vix["window"]["title"] == "01 - Primitive"
-            and hashlib.sha256(image.tobytes()).hexdigest() == vix["rgb"],
-            "VIX 输出与窗口不符",
-        )
-        result = reference(image)
-    client = folder / "client.txt"
+    client = directory / "client.txt"
     text = client.read_bytes()
     service = counters(client, "METAL_SERVICE")
     n = service["commands"]
+    images = []
+    for i in range(3 if rotating else 1):
+        suffix = f"-{i}" if i else ""
+        record = json.loads((directory / f"vix{suffix}.json").read_bytes())
+        with Image.open(directory / f"frame{suffix}.png") as image:
+            check(
+                image.mode == "RGB"
+                and image.size == (512, 512)
+                and record["window"] == vix["window"]
+                and vix["window"]["title"] == title
+                and hashlib.sha256(image.tobytes()).hexdigest() == record["rgb"],
+                "VIX 输出与窗口不符",
+            )
+            images.append(reference(image, n if rotating else None) | {"rgb_sha256": record["rgb"]})
+    result = images[0].copy()
+    if rotating:
+        steps = [r["rotation_step"] for r in images]
+        check(steps == sorted(set(steps)), "动画采样停滞或帧顺序不符")
+        result["samples"] = images
     done = queue_records(folder, run, vix["window"]["pid"])
     check(
         done["client"] == vix["window"]["pid"]
@@ -183,7 +278,9 @@ def verify(folder):
         and service["created"]
         == service["released"]
         == host["buffers"] + host["textures"] + host["fences"] + 2
-        and service["upload"] == host["upload"] == 96
+        and service["upload"]
+        == host["upload"]
+        == (112 + 4 * n if rotating else 112 if args else 96)
         and service["readback"] == host["readback"] == n * 1048576
         and service["gpu_ns"] == host["gpu_ns"] > 0
         and counters(client, "METAL_EXIT_CLOSE")["commands"] == n
@@ -201,7 +298,7 @@ def verify(folder):
         and all(x["format"] == 81 and x["width"] == x["height"] == 512 for x in surfaces)
         and {int(x[0]) for x in copies} == {x["id"] for x in surfaces}
         and len(copies) == n
-        and len({x[1] for x in copies}) == 1
+        and len({x[1] for x in copies}) == (n if rotating else 1)
         and counters(client, "LAYER_READS")
         == {"blocks": n * 2, "bytes": n * 1048576, "chunk": 524288}
         and [
@@ -213,8 +310,39 @@ def verify(folder):
             )
         ]
         == list(range(n)),
-        "静态图层的尺寸、回读或内容一致性检查失败",
+        "图层尺寸、回读或内容一致性检查失败",
     )
+    if args:
+        rows = [
+            r[len(prefix) :]
+            for r in (folder / "host.txt").read_bytes().splitlines()
+            if r.startswith(prefix)
+        ]
+
+        def one(tag):
+            (item,) = [fields(r, tag) for r in rows if r.startswith(tag + b" ")]
+            return item
+
+        layout = one(b"ARGUMENT_LAYOUT")
+        usage = one(b"METAL_ARGUMENTS")
+        check(
+            layout
+            == {
+                "library": one(b"PIPELINE_SOURCES")["vertex"],
+                "slot": 0,
+                "size": 16,
+                "alignment": 8,
+                "words": 2,
+            }
+            and usage == {"queries": 1, "draws": n, "references": n * 2}
+            and counters(client, "METAL_ARGUMENT_LAYOUT")["status"] == 0
+            and host["buffers"] == host["textures"] + (6 if rotating else 3)
+            and 2 <= host["textures"] <= 3
+            and b"FAILED" not in text
+            and b"METAL_ABORT" not in text,
+            "参数布局、绑定数量或托管资源不符",
+        )
+        result.update(layout=layout, arguments=usage)
     result.update(
         host=host,
         client_sha256=digest(client),
@@ -227,4 +355,10 @@ def verify(folder):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
-    print(json.dumps(verify(parser.parse_args().folder), indent=2))
+    parser.add_argument(
+        "--sample",
+        default="01-primitive",
+        choices=["01-primitive", "02-argbuffers", "03-animation"],
+    )
+    opts = parser.parse_args()
+    print(json.dumps(verify(opts.folder, opts.sample), indent=2))

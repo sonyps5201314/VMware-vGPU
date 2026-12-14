@@ -92,6 +92,9 @@ pub(super) fn plan<'a>(
         }
         let seq = previous + 1 + jobs.len() as u64;
         let packet = objects.decode(seq, cmd)?;
+        if packet.bindings.is_some() {
+            return Err("运行时管线需要单独提交".into());
+        }
         let source = match (packet.src, upload) {
             (Some(src), Some(data)) if data.len() == 12 + src.len as usize => {
                 Some((range(pool, &src, data)?, &data[12..]))

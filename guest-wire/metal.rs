@@ -64,6 +64,14 @@ struct SecondQueue {
 struct Draws {
     count: u64,
     strip: Option<(u64, u64)>,
+    bindings: Option<Bindings>,
+}
+
+#[derive(Default)]
+pub struct Bindings {
+    pub pipeline: u64,
+    pub vertex: [Option<(u64, u64)>; 8],
+    pub reads: BTreeMap<u64, (u64, u64)>,
 }
 
 #[derive(Default)]
@@ -93,6 +101,7 @@ pub const MAX_COMMANDS: u64 = 2048;
 
 pub struct Submission {
     pub id: u64,
+    pub bindings: Option<Bindings>,
     pub src: Option<Span>,
     pub dst: Option<Span>,
     pub texture: Option<u64>,
@@ -163,6 +172,33 @@ impl Table {
             RgfxMsgHeader::read_from_prefix(data).map_err(|_| Error::other("缺少创建头"))?;
         require(h.size as usize == data.len(), "创建长度不符")?;
         match h.r#type {
+            RGFX_CMD_ARGUMENT_LAYOUT if self.live && self.runtime_library => {
+                let (q, tail) = RgfxArgumentLayoutQuery::read_from_prefix(data)
+                    .map_err(|_| Error::other("参数布局查询头不完整"))?;
+                self.unique(q.obj_id)?;
+                let n = q.name_len as usize;
+                require(
+                    q.source == RGFX_ARGUMENT_SOURCE_FUNCTION
+                        && self.libraries.contains(&q.library_obj_id)
+                        && q.buffer_index < 8
+                        && q.count == 0
+                        && q.descriptors_offset == 0
+                        && q.constant_count == 0
+                        && q.name_offset as usize == size_of::<RgfxArgumentLayoutQuery>()
+                        && (1..=255).contains(&n)
+                        && q.constants_offset == q.name_offset + q.name_len
+                        && tail.len() == n.next_multiple_of(8)
+                        && tail[..n]
+                            .iter()
+                            .all(|c| c.is_ascii_alphanumeric() || *c == b'_')
+                        && tail[n..].iter().all(|c| *c == 0)
+                        && (4096..=LIMIT).contains(&q.reply_length)
+                        && q.reply_length.is_multiple_of(4096),
+                    "不支持的函数参数布局查询",
+                )?;
+                self.note_id(q.obj_id);
+                Ok(None)
+            }
             RGFX_CMD_QUEUE_CREATE if self.live => {
                 let q = RgfxQueueCreate::read_from_bytes(data)
                     .map_err(|_| Error::other("第二条队列布局错误"))?;
@@ -206,9 +242,10 @@ impl Table {
                     .map_err(|_| Error::other("无效缓冲区"))?;
                 self.unique(b.obj_id)?;
                 require(
-                    self.buffers.len() < MAX_BUFFERS
-                        && (window_range(b.region_offset, b.length)
-                            || (self.live && surface_slot(b.region_offset, b.length).is_some()))
+                    ((window_range(b.region_offset, b.length)
+                        && self.buffers.iter().filter(|v| v.length <= LIMIT).count()
+                            < MAX_BUFFERS)
+                        || (self.live && surface_slot(b.region_offset, b.length).is_some()))
                         && (b.options == 0 || (self.live && b.options == 16 && b.length <= LIMIT))
                         && b.reserved_34 == 0
                         && self.buffers.iter().all(|other| {
@@ -722,10 +759,62 @@ impl Table {
 
     fn draw_managed<'a>(&self, body: &'a [u8]) -> Result<(&'a [u8], Draws)> {
         let ([state], mut tail) = args(body, RGFX_OP_RENDER_SET_RENDER_PIPELINE_STATE)?;
-        require(self.pipelines.contains_key(&state), "绘制管线已释放")?;
+        let mut bindings = Bindings {
+            pipeline: state,
+            ..Default::default()
+        };
+        require(
+            self.pipelines.contains_key(&bindings.pipeline),
+            "绘制管线已释放",
+        )?;
         let mut slots = 0u32;
         let mut sampled = 0u32;
         loop {
+            let staged = tail.starts_with(&RGFX_OP_RENDER_USE_RESOURCES_STAGES.to_le_bytes());
+            if staged || tail.starts_with(&RGFX_OP_RENDER_USE_RESOURCES.to_le_bytes()) {
+                let (header, rest) = ops::RgfxOpHeader::read_from_prefix(tail)
+                    .map_err(|_| Error::other("间接资源操作头不完整"))?;
+                let (uses, mut refs) = RgfxOpUseResources::read_from_prefix(rest)
+                    .map_err(|_| Error::other("间接资源数量不完整"))?;
+                let head = if staged { 32 } else { 24 };
+                require(
+                    self.live
+                        && header.flags == 0
+                        && (1..=8).contains(&uses.count)
+                        && uses.usage == 1
+                        && header.len as u64 == head + 16 * uses.count,
+                    "间接资源声明错误",
+                )?;
+                if staged {
+                    require(
+                        refs.starts_with(&1u64.to_le_bytes()),
+                        "仅支持顶点阶段的间接资源",
+                    )?;
+                    refs = &refs[8..];
+                }
+                for _ in 0..uses.count {
+                    let (r, after) = RgfxResourceBinding::read_from_prefix(refs)
+                        .map_err(|_| Error::other("间接资源记录不完整"))?;
+                    require(
+                        r.kind == ops::RGFX_RESOURCE_KIND_BUFFER && r.reserved_0c == 0,
+                        "只支持间接读取缓冲区",
+                    )?;
+                    let b = self
+                        .buffers
+                        .iter()
+                        .find(|b| b.obj_id == r.obj_id && b.options == 16)
+                        .ok_or_else(|| Error::other("间接资源不存在或已释放"))?;
+                    let base = RGFX_CONTEXT_VA_BASE + 2 * RGFX_CONTEXT_VA_SPAN;
+                    require(
+                        (base..=base + RGFX_CONTEXT_VA_SPAN - b.length).contains(&b.gpu_address),
+                        "间接缓冲区不在当前设备地址范围内",
+                    )?;
+                    bindings.reads.insert(r.obj_id, (b.gpu_address, b.length));
+                    refs = after;
+                }
+                tail = refs;
+                continue;
+            }
             if tail.starts_with(&RGFX_OP_RENDER_SET_FRAGMENT_TEXTURE.to_le_bytes()) {
                 let ([id, slot], rest) = args(tail, RGFX_OP_RENDER_SET_FRAGMENT_TEXTURE)?;
                 require(
@@ -756,6 +845,7 @@ impl Table {
             )?;
             self.span(id, offset, 4)?;
             slots |= 1 << slot;
+            bindings.vertex[slot as usize] = Some((id, offset));
             tail = rest;
         }
         let ([primitive, first, count], tail) = args(tail, RGFX_OP_RENDER_DRAW_PRIMITIVES)?;
@@ -770,6 +860,7 @@ impl Table {
             Draws {
                 count: 1,
                 strip: (primitive == 4).then_some((first, count)),
+                bindings: Some(bindings),
             },
         ))
     }
@@ -919,18 +1010,20 @@ impl Table {
             self.empty_commands += 1;
             return Ok(Submission {
                 id: head.cb_obj_id,
+                bindings: None,
                 src: None,
                 dst: None,
                 texture: None,
             });
         }
         let render = ops.starts_with(&ops::RGFX_OP_ENCODER_BEGIN_RENDER.to_le_bytes());
-        let (ops, uniforms, target, draws) = if render {
+        let (ops, uniforms, target, mut draws) = if render {
             let (next, constants, id, n) = self.render_on(ops, index, fences)?;
             (next, constants, Some(id), n)
         } else {
             (ops, None, None, Draws::default())
         };
+        let bindings = draws.bindings.take();
         if let Some(id) = target
             && ops.is_empty()
         {
@@ -944,6 +1037,7 @@ impl Table {
             self.initialized(id);
             return Ok(Submission {
                 id: head.cb_obj_id,
+                bindings,
                 src: uniforms,
                 dst,
                 texture: Some(id),
@@ -1023,6 +1117,7 @@ impl Table {
         }
         Ok(Submission {
             id: head.cb_obj_id,
+            bindings,
             src: uniforms.or(src),
             dst,
             texture: initialized,
@@ -1191,6 +1286,94 @@ pub(crate) mod tests {
         }
         t.create_texture(texture.as_bytes())?;
         Ok(t)
+    }
+
+    #[test]
+    fn wide_readbacks_do_not_consume_small_buffer_slots() -> Result<()> {
+        let mut table = Table {
+            live: true,
+            ..Default::default()
+        };
+        let buffer = |id, size, offset| RgfxBufferOverHostMemory {
+            header: header::<RgfxBufferOverHostMemory>(RGFX_CMD_BUFFER_OVER_HOST_MEMORY, 0),
+            obj_id: QUEUE + id,
+            region_offset: offset,
+            length: size,
+            ..Default::default()
+        };
+        for i in 0u64..8 {
+            table.create(buffer(i + 1, 256, INPUT + i * 256).as_bytes())?;
+        }
+        for i in 0u64..4 {
+            table.create(buffer(9 + i, 1048576, END + i * SURFACE_BYTES).as_bytes())?;
+        }
+        assert!(
+            table
+                .create(buffer(13, 256, INPUT + 2048).as_bytes())
+                .is_err()
+        );
+        assert!(
+            table
+                .create(buffer(13, 1048576, END + 4 * SURFACE_BYTES).as_bytes())
+                .is_err()
+        );
+        table.release(QUEUE + 9)?;
+        table.create(buffer(13, 1048576, END).as_bytes())?;
+        Ok(())
+    }
+
+    #[test]
+    fn argument_layout_checks_owner_and_function_name() -> Result<()> {
+        let mut table = Table {
+            live: true,
+            runtime_library: true,
+            ..Default::default()
+        };
+        table.libraries.insert(QUEUE + 1);
+        let size = size_of::<RgfxArgumentLayoutQuery>() as u32;
+        let q = RgfxArgumentLayoutQuery {
+            header: RgfxMsgHeader {
+                r#type: RGFX_CMD_ARGUMENT_LAYOUT,
+                size: size + 8,
+                seqno: 0,
+            },
+            obj_id: QUEUE + 2,
+            library_obj_id: QUEUE + 1,
+            reply_length: 4096,
+            source: RGFX_ARGUMENT_SOURCE_FUNCTION,
+            name_offset: size,
+            name_len: 6,
+            constants_offset: size + 6,
+            ..Default::default()
+        };
+        let encode = |q: RgfxArgumentLayoutQuery| [q.as_bytes(), b"vertex\0\0"].concat();
+        for bad in [
+            RgfxArgumentLayoutQuery {
+                library_obj_id: QUEUE + 3,
+                ..q
+            },
+            RgfxArgumentLayoutQuery {
+                name_len: u32::MAX,
+                ..q
+            },
+            RgfxArgumentLayoutQuery {
+                constant_count: 1,
+                ..q
+            },
+            RgfxArgumentLayoutQuery {
+                buffer_index: 8,
+                ..q
+            },
+            RgfxArgumentLayoutQuery {
+                reply_length: LIMIT + 4096,
+                ..q
+            },
+        ] {
+            assert!(table.create(&encode(bad)).is_err());
+        }
+        table.create(&encode(q))?;
+        assert!(table.create(&encode(q)).is_err());
+        Ok(())
     }
 
     #[test]

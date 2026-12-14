@@ -74,7 +74,7 @@ fn execute(
     let (poster, cmd, id) = device.receive(seq)?;
     let packet = table.decode(seq, &cmd)?;
     require(
-        packet.id == id && (packet.dst.is_some() || packet.texture.is_some()),
+        packet.id == id && packet.bindings.is_none() && (packet.dst.is_some() || packet.texture.is_some()),
         "完成对象或目标不符",
     )?;
     let (src, dst) = (packet.src, packet.dst);
