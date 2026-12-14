@@ -13,11 +13,16 @@ class JKBootWindow final : public IOUserClient {
     OSDeclareDefaultStructors(JKBootWindow)
     IOBufferMemoryDescriptor *window = nullptr;
     JKCatalogHistory *session = nullptr;
+    task_t windowOwner = nullptr;
+    uid_t windowUid = 0;
 
 public:
     bool bind(task_t owner, JKCatalogHistory *log, IOService *, OSString *, UInt64) {
-        if (!log || current_task() != owner || !log->claimWindow(kauth_getuid()))
+        const auto uid = kauth_getuid();
+        if (!log || current_task() != owner || !log->claimWindow(uid))
             return false;
+        windowOwner = owner;
+        windowUid = uid;
         log->retain();
         session=log;
         window=IOBufferMemoryDescriptor::withOptions(kIOMemoryKernelUserShared | kIODirectionInOut,
@@ -35,8 +40,13 @@ public:
         *options=0;
         if (type!=JK_WINDOW)
             return kIOReturnUnsupported;
-        if (isInactive() || !window || !session || !session->bootInfo(kauth_getuid()))
+        if (isInactive() || !window || !session)
             return kIOReturnNotReady;
+        // IOKit 解除映射也要再次取得同一描述符。停止接受新连接不应截断原进程的清理。
+        if (current_task() != windowOwner || kauth_getuid() != windowUid)
+            return kIOReturnNotPrivileged;
+        session->record(static_cast<UInt32>(proc_selfpid()), JK_ACCESS_BOOT_MEMORY,
+                        session->bootInfo(windowUid) ? 0u : 1u, 0);
         window->retain();
         *memory=window;
         return kIOReturnSuccess;

@@ -225,7 +225,7 @@ def validate_access(report, entry, mode):
             and (
                 row["kind"] in (1, 2)
                 or (
-                    row["kind"] in (17, 18, 19, 20, 21, 22, 23, 24, 25)
+                    row["kind"] in (17, 18, 19, 20, 21, 22, 23, 24, 25, 26)
                     and mode == DEFERRED["control-metal"]
                 )
                 or (
@@ -256,6 +256,7 @@ def validate_access(report, entry, mode):
             and (row["kind"] != 21 or row["key"] in (8, 11))
             and (row["kind"] != 22 or row["key"] in (0, 1))
             and (row["kind"] != 25 or row["key"] == 1)
+            and (row["kind"] != 26 or (row["key"] in (0, 1) and not row["result"]))
             and (row["kind"] != 24 or (row["key"] > 0 and row["result"] > 0))
             and (
                 row["kind"] != 15
