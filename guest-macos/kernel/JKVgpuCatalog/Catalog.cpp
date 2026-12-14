@@ -1,6 +1,7 @@
 #include "Catalog.h"
 #include "BootOwner.hpp"
 #include "Pipe.hpp"
+#include "DisplayOutput.hpp"
 #include "MetalNode.h"
 #include "Window.h"
 #include <IOKit/IOLib.h>
@@ -21,6 +22,7 @@ class JKCatalogHistory final : public OSObject {
     bool passthrough = true;
     bool metalOpened = false;
     JKBootOwner launch;
+    JKDisplayOutput *output = nullptr;
     JKAccessSnapshot data{};
     JKAccessSnapshot *frozen = nullptr;
     struct SurfaceId {
@@ -48,6 +50,57 @@ public:
         IOLockUnlock(lock);
     }
     bool controlMode() const { return data.mode == JK_CONTROL_METAL; }
+    IOReturn armOutput() {
+        if (!controlMode() && data.mode != JK_REMATCH_METAL)
+            return kIOReturnUnsupported;
+        auto *state = IONewZero(JKDisplayOutput, 1);
+        if (!state)
+            return kIOReturnNoMemory;
+        IOLockLock(lock);
+        const bool allowed = !output && data.entry;
+        if (allowed)
+            output = state;
+        IOLockUnlock(lock);
+        if (!allowed)
+            IODelete(state, JKDisplayOutput, 1);
+        return allowed ? kIOReturnSuccess : kIOReturnBusy;
+    }
+    bool wantsOutput(task_t owner) {
+        IOLockLock(lock);
+        const bool enabled = output && pipeCount && pipeOwner == owner;
+        IOLockUnlock(lock);
+        return enabled;
+    }
+    void flushed(task_t owner, UInt32 pid, UInt32 width, UInt32 height, UInt32 stride) {
+        IOLockLock(lock);
+        if (output && pipeCount && pipeOwner == owner)
+            output->flushed(pid, width, height, stride);
+        IOLockUnlock(lock);
+    }
+    void colorCommitted(task_t owner, UInt32 pid, UInt32 tx, const OSData *table) {
+        UInt32 generation = 0, checksum = 0;
+        IOLockLock(lock);
+        if (output && pipeCount && pipeOwner == owner &&
+            output->commit(data.entry, pid, tx, table ? table->getBytesNoCopy() : nullptr,
+                           table ? table->getLength() : 0)) {
+            generation = output->header.generation;
+            checksum = output->header.checksum;
+        }
+        IOLockUnlock(lock);
+        if (generation)
+            record(pid, JK_ACCESS_OUTPUT_COMMIT, generation, checksum);
+    }
+    OSData *copyOutput() {
+        IOLockLock(lock);
+        auto *value = output && pipeCount && output->size()
+            ? OSData::withBytes(output, output->size()) : nullptr;
+        const auto generation = value ? output->header.generation : 0;
+        const auto hash = value ? output->header.checksum : 0;
+        IOLockUnlock(lock);
+        if (value)
+            record(static_cast<UInt32>(proc_selfpid()), JK_ACCESS_OUTPUT_READ, generation, hash);
+        return value;
+    }
     bool setBootOwner(UInt64 uid) {
         IOLockLock(lock);
         const bool ok = controlMode() && launch.assign(uid);
@@ -78,6 +131,8 @@ public:
         return found;
     }
     void free() override {
+        if (output)
+            IODelete(output, JKDisplayOutput, 1);
         if (frozen)
             IODelete(frozen, JKAccessSnapshot, 1);
         if (colorLock)
@@ -143,8 +198,11 @@ public:
     }
     void detachPipe(task_t owner) {
         IOLockLock(lock);
-        if (owner == pipeOwner && pipeCount && !--pipeCount)
+        if (owner == pipeOwner && pipeCount && !--pipeCount) {
             pipeOwner = nullptr;
+            if (output)
+                output->reset();
+        }
         IOLockUnlock(lock);
     }
     bool hasPipe(task_t owner) {
@@ -590,6 +648,18 @@ IOReturn JKPublicationClient::externalMethod(uint32_t selector, IOExternalMethod
                                              IOExternalMethodDispatch *, OSObject *, void *) {
     if (!history || isInactive())
         return kIOReturnNotReady;
+    if (selector == JK_CATALOG_OUTPUT) {
+        if (!args || args->asyncWakePort || args->scalarInputCount || args->scalarOutputCount ||
+            args->structureInputSize || args->structureOutputSize ||
+            args->structureInputDescriptor || args->structureOutputDescriptor)
+            return kIOReturnBadArgument;
+        if (clientHasPrivilege(current_task(), kIOClientPrivilegeAdministrator) != kIOReturnSuccess)
+            return kIOReturnNotPrivileged;
+        IOLockLock(activation);
+        const auto status = staged && !isInactive() ? history->armOutput() : kIOReturnNotReady;
+        IOLockUnlock(activation);
+        return status;
+    }
     if (selector == JK_CATALOG_BOOT_OWNER) {
         if (!args || args->asyncWakePort || !args->scalarInput || args->scalarInputCount != 1 ||
             args->scalarOutputCount || args->structureInputSize || args->structureOutputSize ||
@@ -678,18 +748,24 @@ void JKVgpuPublished::noteKey(const char *key, bool found) const {
 }
 
 OSObject *JKVgpuPublished::copyProperty(const OSSymbol *key) const {
+    if (history && key && key->isEqualTo(JK_OUTPUT_KEY))
+        return history->copyOutput();
     auto *value = IOAccelerator::copyProperty(key);
     noteKey(key ? key->getCStringNoCopy() : nullptr, value != nullptr);
     return value;
 }
 
 OSObject *JKVgpuPublished::copyProperty(const OSString *key) const {
+    if (history && key && key->isEqualTo(JK_OUTPUT_KEY))
+        return history->copyOutput();
     auto *value = IOAccelerator::copyProperty(key);
     noteKey(key ? key->getCStringNoCopy() : nullptr, value != nullptr);
     return value;
 }
 
 OSObject *JKVgpuPublished::copyProperty(const char *key) const {
+    if (history && key && !strcmp(key, JK_OUTPUT_KEY))
+        return history->copyOutput();
     auto *value = IOAccelerator::copyProperty(key);
     noteKey(key, value != nullptr);
     return value;
@@ -706,6 +782,7 @@ class JKDisplayPipe final : public IOUserClient {
     bool associated = false;
     task_t pipeTask = nullptr;
     JKPipeState transactions;
+    OSData *stagedColor = nullptr;
     bool negotiated = false;
     OSAsyncReference64 completionRef{};
     bool registered = false;
@@ -803,6 +880,13 @@ class JKDisplayPipe final : public IOUserClient {
             input = copy;
         }
         const auto result = transactions.stage(input, static_cast<UInt32>(length), selector);
+        if (result == JKPostGamma::Decode::Stage) {
+            OSSafeReleaseNULL(stagedColor);
+            if (transactions.post.unchanged(true) && transactions.post.count >= 2 &&
+                transactions.post.count <= JK_OUTPUT_LIMIT && history->wantsOutput(pipeTask))
+                stagedColor = OSData::withBytes(input + kRgfxGammaHeaderSize,
+                                                transactions.post.count * kRgfxGammaEntrySize);
+        }
         if (copy)
             IODelete(copy, UInt8, length);
         const UInt32 entries = result == JKPostGamma::Decode::Stage ? transactions.post.count : 0;
@@ -851,6 +935,7 @@ class JKDisplayPipe final : public IOUserClient {
             if (a->scalarOutputCount != 1 || !a->scalarOutput || a->structureInputSize ||
                 a->structureInputDescriptor)
                 return kIOReturnBadArgument;
+            OSSafeReleaseNULL(stagedColor);
             a->scalarOutput[0] = transactions.begin();
             return kIOReturnSuccess;
         }
@@ -891,6 +976,8 @@ class JKDisplayPipe final : public IOUserClient {
         history->record(pid, JK_ACCESS_TX_DIRTY, static_cast<UInt32>(desc.dirty),
                         static_cast<UInt32>(desc.dirty >> 32));
         const auto result = status == JKPipeState::Status::ApplyGamma ? applyGamma(pid) : reply(status);
+        if (status == JKPipeState::Status::ApplyGamma && result == kIOReturnSuccess)
+            history->colorCommitted(pipeTask, pid, desc.id, stagedColor);
         return result == kIOReturnSuccess ? completed(desc, static_cast<UInt32>(length), pid) : result;
     }
 
@@ -1028,6 +1115,7 @@ public:
 
     void free() override {
         unsubscribe();
+        OSSafeReleaseNULL(stagedColor);
         OSSafeReleaseNULL(route);
         OSSafeReleaseNULL(display);
         OSSafeReleaseNULL(history);

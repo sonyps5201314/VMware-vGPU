@@ -1,6 +1,7 @@
 #include "Pipe.hpp"
 #include "DeviceControl.hpp"
 #include "BootOwner.hpp"
+#include "DisplayOutput.hpp"
 #include <cassert>
 #include <cstdio>
 #include <cstring>
@@ -157,6 +158,26 @@ static void gammaCheck(uint32_t size) {
 }
 
 int main() {
+    JKDisplayOutput output{};
+    uint32_t samples[1024][4]{};
+    for (unsigned i = 0; i < 1024; ++i)
+        samples[i][0] = samples[i][1] = samples[i][2] = bits(i * (1.0f / 1023));
+    assert(!output.size() && !output.flushed(12, 2059, 1372, 8192));
+    assert(output.commit(42,12,8,samples,sizeof(samples)) && !output.size());
+    assert(!output.flushed(9,2059,1372,8448));
+    assert(output.flushed(12,2059,1372,8448));
+    assert(output.size()==16432 && output.header.generation==1 && output.header.transaction==8);
+    assert(!output.commit(42,9,1,samples,sizeof(samples)) && output.size());
+    assert(!output.commit(42,12,9,samples,sizeof(samples)-1) && !output.size());
+    samples[10][2]++;
+    assert(!output.commit(42,12,9,samples,sizeof(samples)) && !output.size());
+    --samples[10][2];
+    assert(output.commit(42,12,10,samples,sizeof(samples)) && output.header.generation==2);
+    output.reset();
+    assert(!output.size() && !output.header.owner && !output.header.flushes);
+    assert(output.flushed(9,1920,1080,7680) && !output.size());
+    assert(output.commit(42,9,1,samples,sizeof(samples)) && output.header.generation==3);
+    std::puts("JK_OUTPUT paired=1 reset=1 bounds=1");
     JKBootOwner boot{};
     assert(!boot.info(501) && !boot.open(501));
     for (uint64_t uid : {0ull, 88ull, 500ull, 0x80000000ull, 0x1000001f5ull})

@@ -224,6 +224,8 @@ def validate_access(report, entry, mode):
             key not in unique
             and (
                 row["kind"] in (1, 2)
+                or (row["kind"] in (27, 28) and row["key"] > 0
+                    and mode in (DEFERRED["rematch-metal"], DEFERRED["control-metal"]))
                 or (
                     row["kind"] in (17, 18, 19, 20, 21, 22, 23, 24, 25, 26)
                     and mode == DEFERRED["control-metal"]

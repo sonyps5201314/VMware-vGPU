@@ -7,6 +7,15 @@
 #define JK_PLUGIN_CLASS "JKIOGPUDevice"
 #define JK_METAL_BACKEND "JKMetalBackend"
 #define JK_BOOT_WINDOW 0x4A4B2001u
+#define JK_OUTPUT_KEY "JKDisplayOutput"
+#define JK_OUTPUT_VERSION 1u
+#define JK_OUTPUT_LIMIT 1024u
+
+typedef struct {
+    uint64_t entry;
+    uint32_t version, owner, transaction, entries, generation, checksum;
+    uint32_t width, height, stride, flushes;
+} JKOutputHeader;
 
 enum {
     JK_ATTACH_ONLY = 0x4A4B1000,
@@ -31,6 +40,7 @@ enum {
     JK_CATALOG_ACTIVATE = 4,
     JK_CATALOG_TRANSACTIONS = 5,
     JK_CATALOG_BOOT_OWNER = 6,
+    JK_CATALOG_OUTPUT = 7,
     JK_ACCESS_LIMIT = JK_ACCESS_PAGE * JK_ACCESS_PAGES,
     JK_ACCESS_CLIENT = 1,
     JK_ACCESS_PROPERTY = 2,
@@ -58,6 +68,8 @@ enum {
     JK_ACCESS_DISPLAY_GEOMETRY = 24,
     JK_ACCESS_PIPE_ENABLE = 25,
     JK_ACCESS_BOOT_MEMORY = 26,
+    JK_ACCESS_OUTPUT_COMMIT = 27,
+    JK_ACCESS_OUTPUT_READ = 28,
     JK_KEY_METAL = 1,
     JK_KEY_DEVICE_CLASS = 2,
     JK_KEY_ACCELERATOR_PROPERTIES = 3,

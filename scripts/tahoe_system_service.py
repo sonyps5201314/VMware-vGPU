@@ -54,6 +54,7 @@ def start_session(
     preload=None,
     defer=None,
     prelogin=False,
+    display_output=False,
 ):
     if not primary:
         with session(cfg, user, host_key, login=login) as ssh, ssh.open_sftp() as s:
@@ -79,6 +80,7 @@ def start_session(
             preload=preload,
             defer=defer,
             prelogin=prelogin,
+            display_output=display_output,
         )
         print("已准备一次性主屏节点，正在重启 Tahoe 测试机", flush=True)
         restart_guest(g)
@@ -723,7 +725,11 @@ if __name__ == "__main__":
         action="store_true",
         help="控制模式使用已验收构建在登录前启动 GPU 服务并验证提交",
     )
+    parser.add_argument("--display-output", action="store_true", help="由本次主屏颜色事务驱动全屏显示输出")
     args = parser.parse_args()
+    check(not args.display_output or
+          (args.primary and args.surface_client and not args.immediate_metal and not args.preinstall
+           and args.defer_metal in (None,"rematch-metal","control-metal")), "显示输出需要主屏表面和匹配模式")
     check(not args.verify_core_animation or args.transport != "private", "Core Animation 验证需要系统域服务")
     check(not args.verify_views or args.transport != "private", "线性纹理验证需要系统域服务")
     check(
@@ -779,6 +785,7 @@ if __name__ == "__main__":
             source if args.preinstall else None,
             args.defer_metal,
             prelogin=args.prelogin,
+            display_output=args.display_output,
         ) as (
             g,
             s,

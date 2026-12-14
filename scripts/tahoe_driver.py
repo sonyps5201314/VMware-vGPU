@@ -93,6 +93,7 @@ def driver_config(kind):
                 "PipeCheck.cpp",
                 "Surface.hpp",
                 "DeviceControl.hpp",
+                "DisplayOutput.hpp",
                 "BootChannel.hpp",
                 "BootOwner.hpp",
             )
@@ -406,6 +407,7 @@ def build(guest, sftp, base, name, bundle, files, folder):
     )
     source = base + f"/build/{name}.kext"
     if name == CATALOG:
+        check("JK_OUTPUT paired=1 reset=1 bounds=1" in stdout.splitlines(), "显示输出来源或范围检查失败")
         check("JK_BOOT owner=1 window=1 retired=1" in stdout.splitlines(), "启动窗口所有权验证失败")
         check("JK_PIPE sizes=264,280 declined=536" in stdout.splitlines(), "显示管线状态检查未通过")
         check(
@@ -775,6 +777,7 @@ def main():
                                     "1.15.1",
                                     "1.15.2",
                                     "1.16.0",
+                                    "1.16.1",
                                 ),
                                 "未知的目录驱动版本",
                             )

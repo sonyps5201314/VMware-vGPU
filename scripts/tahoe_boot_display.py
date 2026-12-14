@@ -66,6 +66,7 @@ def compile_study(
     surfaces=False,
     defer=None,
     boot_uid=None,
+    display_output=False,
 ):
     sources = {}
     for src in [ROOT / "guest-metal/CatalogControl.c", CATALOG_HEADER]:
@@ -89,6 +90,7 @@ def compile_study(
         "-Werror",
         f"-DJK_BOOT_DISPLAY={mode}",
         *([f"-DJK_BOOT_OWNER={boot_uid}"] if boot_uid is not None else []),
+        *(["-DJK_BOOT_OUTPUT=1"] if display_output else []),
         base + "/CatalogControl.c",
         "-framework",
         "IOKit",
@@ -115,7 +117,9 @@ def arm(
     preload=None,
     defer=None,
     prelogin=False,
+    display_output=False,
 ):
+    check(not display_output or defer in ("rematch-metal", "control-metal"), "显示输出需要延后发布的主屏管线")
     check(
         not prelogin or (defer == "control-metal" and not preload),
         "登录前启动需要延后启用事务的主屏控制服务",
@@ -163,6 +167,8 @@ def arm(
         from tahoe_prelogin import owner
 
         info["prelogin_owner"] = owner(g)
+    if display_output:
+        info["display_output"] = True
     spec = {
         "Label": LABEL,
         "ProgramArguments": [EXE],
@@ -198,6 +204,7 @@ def arm(
             surfaces,
             defer,
             info.get("prelogin_owner", {}).get("uid"),
+            display_output,
         )
         with s.open(base + "/job.plist", "wx") as f:
             f.write(data)
@@ -270,6 +277,10 @@ def verify(folder):
         "启动身份或关闭状态错误",
     )
     (opened,) = [r for r in rows if r.get("status") == 0]
+    if info.get("display_output"):
+        (enabled,) = [r for r in rows if "output_status" in r]
+        check(enabled["output_status"] == 0 and enabled["time_us"] >= opened["end_us"],
+              "主屏颜色输出未开启")
     snaps = [r for r in rows if "entry" in r]
     metal = info.get("mode") in ("serve-pci", "serve-pipe", "serve-surfaces", *DEFERRED)
     check(2 <= len(snaps) <= 54 if metal else len(snaps) == 17, "驱动快照缺失")

@@ -19,6 +19,7 @@ class JKDisplaySurface final : public IOUserClient {
     UInt32 held = 0;
     IOMemoryMap *reference = nullptr;
     bool pendingFlush = false;
+    UInt32 screenWidth = 0, screenHeight = 0, screenStride = 0;
 
     IOReturn setMode(const UInt64 *args) {
         if (!args[0] || args[0] > UINT32_MAX || args[1] > UINT32_MAX)
@@ -121,6 +122,9 @@ class JKDisplaySurface final : public IOUserClient {
             return kIOReturnNotReady;
         }
         reference = map;
+        screenWidth = pixels.activeWidth;
+        screenHeight = pixels.activeHeight;
+        screenStride = pixels.bytesPerRow;
         info.address[0] = base + offset;
         info.rowBytes = pixels.bytesPerRow;
         return kIOReturnSuccess;
@@ -177,6 +181,7 @@ class JKDisplaySurface final : public IOUserClient {
             // 像素已经写入调用者原有的扫描输出映射，只需保证存储顺序。此处不产生 GPU 完成事件。
             __atomic_thread_fence(__ATOMIC_SEQ_CST);
             pendingFlush = false;
+            history->flushed(task, pid, screenWidth, screenHeight, screenStride);
             return kIOReturnSuccess;
         }
         if (a->scalarInputCount != 1 || a->structureInputSize)
