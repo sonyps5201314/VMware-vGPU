@@ -1,0 +1,215 @@
+{
+  "producer": 5434,
+  "inputs": [
+    {
+      "texture": 2199023255574,
+      "buffer": 2199023255573,
+      "surface": 27,
+      "width": 511,
+      "height": 317,
+      "pitch": 2048
+    },
+    {
+      "texture": 2199023255576,
+      "buffer": 2199023255575,
+      "surface": 49,
+      "width": 511,
+      "height": 317,
+      "pitch": 2048
+    }
+  ],
+  "upload_bytes": [
+    1298432,
+    649216,
+    0,
+    649216,
+    649216
+  ],
+  "writer": {
+    "targets": [
+      {
+        "texture": 2199023255568,
+        "buffer": 2199023255567,
+        "surface": 27,
+        "width": 511,
+        "height": 317,
+        "pitch": 2048
+      },
+      {
+        "texture": 2199023255580,
+        "buffer": 2199023255579,
+        "surface": 49,
+        "width": 511,
+        "height": 317,
+        "pitch": 2048
+      }
+    ],
+    "host": {
+      "buffers": 3,
+      "fences": 16,
+      "submits": 5,
+      "upload": 80,
+      "readback": 3246080,
+      "gpu_ns": 320768,
+      "textures": 2,
+      "clears": 5,
+      "libraries": 2,
+      "pipelines": 2,
+      "draws": 5
+    },
+    "producer_samples": [
+      {
+        "index": 0,
+        "entry": 4294970574,
+        "gpu_ns": 128544
+      },
+      {
+        "index": 1,
+        "entry": 4294970574,
+        "gpu_ns": 192160
+      },
+      {
+        "index": 2,
+        "entry": 4294970574,
+        "gpu_ns": 192160
+      },
+      {
+        "index": 3,
+        "entry": 4294970574,
+        "gpu_ns": 255872
+      },
+      {
+        "index": 4,
+        "entry": 4294970574,
+        "gpu_ns": 320768
+      }
+    ]
+  },
+  "sources": [
+    {
+      "object": 2199023255564,
+      "vertex": 2199023255563,
+      "fragment": 2199023255563,
+      "format": 80
+    },
+    {
+      "object": 2199023255566,
+      "vertex": 2199023255563,
+      "fragment": 2199023255565,
+      "format": 80
+    }
+  ],
+  "app_queues": {
+    "rings": {
+      "queue": 2199023255564,
+      "primary_sq": 138412032,
+      "primary_cq": 138543104,
+      "sq": 138936320,
+      "cq": 139067392
+    },
+    "queues": {
+      "primary": 2199023255553,
+      "secondary": 2199023255564,
+      "first_count": 3,
+      "second_count": 2,
+      "first_gpu_ns": 228960,
+      "second_gpu_ns": 152448
+    }
+  },
+  "producer_queues": {
+    "rings": {
+      "queue": 2199023255569,
+      "primary_sq": 138412032,
+      "primary_cq": 138543104,
+      "sq": 138936320,
+      "cq": 139067392
+    },
+    "queues": {
+      "primary": 2199023255553,
+      "secondary": 2199023255569,
+      "first_count": 2,
+      "second_count": 3,
+      "first_gpu_ns": 129248,
+      "second_gpu_ns": 191520
+    }
+  },
+  "strips": [
+    {
+      "draws": 5,
+      "vertices": 20,
+      "first_sum": 5
+    },
+    {
+      "draws": 5,
+      "vertices": 20,
+      "first_sum": 5
+    }
+  ],
+  "pixels": [
+    {
+      "index": 0,
+      "rgb": "1d6e5d1ffdc189cb0b808cf0b2569e564bc97551e8b9505458670e8b2ae6f816",
+      "bgra": "d4283d2d64211aea4f7bd3eadd3239279874b216eb09a0fe98afa812b43a64e3",
+      "drawable": 50
+    },
+    {
+      "index": 1,
+      "rgb": "8a9e8d931518bca83f51438a1e96b9b7642e1434639a4d3a69ad9e9f95bc24fc",
+      "bgra": "5823a12904b5f4d75dd9e9129e8025d26627e7d77ce6725087ccaf92d20a3dc9",
+      "drawable": 51
+    },
+    {
+      "index": 2,
+      "rgb": "8a9e8d931518bca83f51438a1e96b9b7642e1434639a4d3a69ad9e9f95bc24fc",
+      "bgra": "5823a12904b5f4d75dd9e9129e8025d26627e7d77ce6725087ccaf92d20a3dc9",
+      "drawable": 50
+    },
+    {
+      "index": 3,
+      "rgb": "16c4a511ada1bce51e42a3e888c82834d21f0d0f3685f700ddaa2fe7f936bcec",
+      "bgra": "78847850a0e60990dce8ee2c423c3b9e99f2ed4c7a19a03d9a2fc8640e94d1f2",
+      "drawable": 51
+    },
+    {
+      "index": 4,
+      "rgb": "c29e5c527d1b4badc70ce25361b752f35b70dde4574f84c5c270202c5a25a636",
+      "bgra": "962d9a4cdcbb2892410570470815c2d13a7d162448830237538f68f90ba07818",
+      "drawable": 50
+    }
+  ],
+  "total_pixels": 809935,
+  "app": {
+    "pid": 5432,
+    "entry": 4294970574
+  },
+  "host": {
+    "buffers": 4,
+    "fences": 16,
+    "submits": 5,
+    "upload": 3246080,
+    "readback": 3246080,
+    "gpu_ns": 381408,
+    "textures": 4,
+    "clears": 5,
+    "libraries": 1,
+    "pipelines": 1,
+    "draws": 5
+  },
+  "service": {
+    "commands": 5,
+    "created": 27,
+    "released": 27,
+    "upload": 3246080,
+    "readback": 3246080,
+    "bells": 5,
+    "interrupts": 5,
+    "submit_bytes": 2800,
+    "complete_bytes": 240,
+    "gpu_ns": 381408
+  },
+  "pci": {
+    "entry": 4294970574,
+    "pci": 4294967874,
+    "endpoint": 4294968490
+  }
+}

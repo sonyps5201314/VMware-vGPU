@@ -1,0 +1,18 @@
+{
+  "boot": "A0446576-3F1C-4277-9048-861BBC60B560",
+  "ws": "203",
+  "logs": [
+    "2026-12-13 20:48:04.889 E  WindowServer[203:327] [com.apple.CoreDisplay:default] [ERROR] -",
+    "2026-12-13 20:48:04.903 E  WindowServer[203:327] [com.apple.CoreDisplay:default] [ERROR] - GetThermalCompensationAttributes: can't get framebuffer red gamma scaling factor on port 12571 (e00002ce)",
+    "2026-12-13 20:48:04.903 E  WindowServer[203:327] [com.apple.CoreDisplay:default] [ERROR] - GetThermalCompensationAttributes: can't get framebuffer green gamma scaling factor on port 12571 (e00002ce)",
+    "2026-12-13 20:48:04.903 E  WindowServer[203:327] [com.apple.CoreDisplay:default] [ERROR] - GetThermalCompensationAttributes: can't get framebuffer blue gamma scaling factor on port 12571 (e00002ce)",
+    "2026-12-13 20:48:04.979 Df WindowServer[203:327] [com.apple.SkyLight:default] Software compositor activated.",
+    "2026-12-13 20:48:04.979 Df WindowServer[203:327] [com.apple.SkyLight:default] Software compositor activated.",
+    "2026-12-13 20:48:05.000 E  WindowServer[203:327] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xbc03 / 0x10000047b",
+    "2026-12-13 20:48:05.166 E  WindowServer[203:327] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xbc03 / 0x10000047b",
+    "2026-12-13 20:48:05.183 E  WindowServer[203:327] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xbc03 / 0x10000047b",
+    "2026-12-13 20:48:06.400 E  WindowServer[203:327] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xbc03 / 0x10000047b",
+    "2026-12-13 20:48:08.167 E  WindowServer[203:327] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xbc03 / 0x10000047b",
+    "2026-12-13 20:48:09.133 E  WindowServer[203:327] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xbc03 / 0x10000047b"
+  ]
+}
