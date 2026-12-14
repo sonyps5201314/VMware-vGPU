@@ -2,6 +2,17 @@
 
 原交接的 15 个文件已核对并继承，大图层与 op9 已完成。不再恢复旧补丁。系统默认 Metal 设备和主显示器设备均已在实机上用于绘图。WindowServer 本身的 GPU 合成仍未通过。后文按阶段保留旧记录，旧 UUID、旧命令和旧结论只适用于当时的条件。
 
+## 目录驱动现在由发布脚本完成系统批准
+
+- [脚本用法](scripts/tahoe_cua.md)和[自动批准](scripts/tahoe_approval.py)已接入 `tahoe_driver.py --driver catalog deploy`。命令需要 `--user` 及 `--host-key`，首次终端认证后不再逐个点控件。默认等待 600 秒。无需单独运行 MCP。新版本仍须在客体编译、核对源文件及产物清单、保留上一版 build-版本.json。已知旧目录版本由 `tahoe_driver.py` 检查。
+- [1.13.1 实机记录](evidence/2026-12-14/cua-release/README.md)保留了首次卸载被拒绝、SSH 先于登录恢复和无标题过渡窗口导致的中断。两次 resume 续接原批准请求。现在只在完整匹配 kmutil 71、旧构建一致且服务空闲时执行一次准备重启。等待控制台和 CUA 初始化，在同一系统设置进程的唯一授权表单上操作。命令中断时先查 progress.json、当前启动及磁盘状态，用 resume 续接。已发出的凭据和重启不会自动重发。保留 `--manual-approval` 和 `--wait 0` 用于定位问题。
+- `866045d` 在 Tahoe 26.7.3 / CUA 0.73.7 上从 1.13.1 升级到 1.13.2，[一次 deploy](evidence/2026-12-14/cua-deploy/deploy.json) 完成两次重启。启动会话依次为 CA06A274、9176653D 和 4F74A6CA。驱动 UUID `CFA09A56-4A12-3964-B4D1-D52FA6FF9108`，磁盘文件、AuxKC、已加载的内核和 [四个驱动的独立复查](evidence/2026-12-14/cua-deploy/loaded.json)均通过。发布目录 `artifacts/tahoe-driver/20261214-112825-561833`。自动化记录和回放用 `scripts/test_tahoe_approval.py`。没有修改其他虚拟机、合并快照或保存登录输入。
+- [1.12.0](evidence/2026-12-14/display-gamma/results.json) 收到 5 次颜色请求，VMwareFramebuffer 返回 0xe00002c7。1.13.0 [七路会话](evidence/2026-12-14/display-passthrough/stopped.json) 实测四路上游提交 6,151 次，Apple 原版 [134 帧与 VIX 核验](evidence/2026-12-14/display-passthrough/verification.json) 通过，Reims 原版动态窗口 [49 次 presentedTime 均为零](evidence/2026-12-14/display-passthrough/present-output.txt)，不能根据程序退出码推断显示成功。1.13.0 的六次颜色请求仍失败。[1.13.1 统计](evidence/2026-12-14/color-error/results.json)定位到每张 1,024 项 RGB 源表有 6 个通道值在量化为 16 位时相差一个单位。1.13.2 用整数直接比较原始 binary32 值，按满幅绝对误差 2^-23、通道相同、端点准确和 256 项输出完全一致判定直通，保留原始误差统计。
+- [1.13.2 主屏复测](evidence/2026-12-14/color-linear/results.json)来自 `artifacts/system-service-20261214-113306-620244`，使用 `--primary --surface-client --verify-hotplug --seconds 24 --build system-service-20261214-110552-154255`。主屏和默认设备均为 4294968496。进程 927 收到通知，Windows 端确认三次提交和 49,152 字节回读。WindowServer 203 绑定三次，五次事务均为恒等表，五次直通成功，硬件写表计数为零。[停服后主屏](evidence/2026-12-14/color-linear/screen-gamma.json)读回三通道各 256 项，最大误差为零。用 `scripts/verify_deferred_metal.py` 和 `scripts/verify_display_transactions.py` 各自传入 `evidence/2026-12-14/color-linear` 离线复核。
+- [系统组合日志](evidence/2026-12-14/color-linear/boot/composition.json)仍明确记录软件合成，[加载记录](evidence/2026-12-14/color-linear/boot/display-service.txt)仍有 WindowServer 拒载非平台插件。该进程没有打开 Metal 连接，没有可归属的渲染队列。系统批准 kext 的流程自动化只覆盖内核扩展。继续系统集成须解决平台进程正式支持的驱动加载和渲染提交路径，保持系统验证设置，不能把恒等表、CPU 刷新或其他应用的 GPU 计数记到桌面合成。
+- [本次运行结束](evidence/2026-12-14/color-linear/after.json)启动会话 A143C661-748B-44C8-8593-071442F569A0，无遗留发布、客户端、系统任务和临时插件。[诊断清单](evidence/2026-12-14/color-linear/diagnostics.json)没有本次启动以来的系统或用户崩溃报告。VMX PID 7612，磁盘链尾号 000021，本轮没有新增或合并快照。F 盘空间波动，曾低于 1 GiB，对 `target/debug`、`target/reims/debug` 和 `target/guest/debug` 启用了 NTFS 压缩。检查结束时 F 盘约 6.60 GiB 可用，重新操作前复查现场。
+- 干净源码 `5e722be` 通过 [Windows 和运行态检查](evidence/2026-12-14/cua-deploy/final/build.json)，命令为 `scripts/verify.ps1 -Loops 100 -CheckRunningTahoe`，VS 项目用 devenv.com 重建。[批准相关 10 项](evidence/2026-12-14/cua-deploy/final/approval.txt)已接入检查，另有 [Python 全部 79 项](evidence/2026-12-14/cua-deploy/final/python.txt)。
+
 ## 10:33 延后发布的两次主屏启动已核验
 
 - 先前通过离线能力让应用提前枚举的方案触发了 [6 份 RenderBox 崩溃报告](evidence/2026-12-14/early-discovery-failure/README.md)，已在 `38b6a6b` 撤下。沿用真实后端就绪后的发布和匹配，保留系统加载检查。

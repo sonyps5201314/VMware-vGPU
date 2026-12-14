@@ -4,7 +4,20 @@
 
 **Intel macOS Tahoe 26.7.3（25G342）已通过系统默认设备和主屏设备两种入口使用 Windows 的 RTX 4060 Laptop GPU。** 主屏路径要求在开机时将加速器挂到 VMware 显示 PCI 设备下，并保持同一节点直到绘制结束。在线新发布的节点只能保证经过实测的默认设备路径。插件临时安装，退出后撤销。普通应用的兼容范围有限，WindowServer 桌面 GPU 合成尚未实现。
 
+### 在专用 Tahoe 上更新目录驱动
+
+运行 [发布脚本](scripts/tahoe_driver.py)，在终端输入一次测试机登录密码。脚本会用客体 Mac 的 CUA 正常操作系统设置，自动批准并重启，然后核对安装包、辅助内核集合和内核实际加载的 UUID。
+
+```powershell
+$cfg = Get-Content -Raw -LiteralPath '.\artifacts\cua-guest\connection.json' | ConvertFrom-Json
+& ".\artifacts\ssh-env\Scripts\python.exe" -X utf8 -u scripts/tahoe_driver.py --user $cfg.user --host-key $cfg.host_key --driver catalog deploy
+```
+
+[1.13.1 到 1.13.2 的单次发布记录](evidence/2026-12-14/cua-deploy/deploy.json)包含一次旧驱动仍被持有时的准备重启和一次系统批准后的重启。默认等待 600 秒。中断后可把命令末尾改成 `resume`，用 `--manual-approval` 可保留人工审批。已验证的范围是该机简体中文桌面上的 JKVgpuCatalog 更新。详见[使用说明和中断恢复](scripts/tahoe_cua.md)。
+
 ### 主屏关联的实机结果
+
+1.13.2 实测中，[五次恒等颜色事务](evidence/2026-12-14/color-linear/results.json)均成功直通，[主屏颜色表](evidence/2026-12-14/color-linear/screen-gamma.json)三通道最大误差为零。五次均未写硬件颜色表，未提交新画面。提前订阅的应用在同一主屏取得设备并提交了三次 GPU 工作。[WindowServer](evidence/2026-12-14/color-linear/boot/composition.json) 仍使用软件合成，[系统日志](evidence/2026-12-14/color-linear/boot/display-service.txt)记录了该进程拒绝加载非平台插件，尚无属于它的 GPU 渲染队列。
 
 [主屏应用](evidence/2026-12-14/primary/observed.json)只使用 `CGDirectDisplayCopyCurrentMetalDevice(CGMainDisplayID())` 选取绘图设备。另一进程使用 `MTLCreateSystemDefaultDevice`。两者与独立的 Aqua 和端口查询返回相同的注册表编号 4294968515。诊断进程内 IOKit、SkyLight 和 Metal 的端口均为 9755。两个进程通过独立队列完成[五帧合成和 809,935 像素核验](evidence/2026-12-14/primary/verified.json)。[Windows 宿主记录](evidence/2026-12-14/primary/host.txt)可与[队列归属](evidence/2026-12-14/primary/provider.txt)对应。[启动记录](evidence/2026-12-14/primary/boot/study.json)中 WindowServer 的类型 0 和类型 4 打开均返回不支持，没有自己的 GPU 队列。
 
