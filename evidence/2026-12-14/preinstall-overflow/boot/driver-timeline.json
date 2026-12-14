@@ -1,0 +1,16 @@
+{
+  "boot": "244C3268-145A-407C-96AF-EF466C12DCBF",
+  "events": [
+    "2026-12-13 17:21:27.062 Df kernel[0:648] (VMwareGfx) gfx: Loaded com.vmware.kext.VMwareGfx Version 2248.42.50 Build 22484250 (Sep 22 2023 11:41:51)",
+    "2026-12-13 17:21:27.147 Df kernel[0:64a] (JKVgpuBridge) JKVgpuBridge ABI 1 ready",
+    "2026-12-13 17:21:27.150 Df kernel[0:67b] (IOPCIFamily) [PCIe:0 5548680945 ns] [childPublished()] child VMwareFramebuffer(0x100000499) published",
+    "2026-12-13 17:21:27.151 Df kernel[0:67c] (IOPCIFamily) [PCIe:0 5548981599 ns] [childPublished()] child VMwareGfx(0x100000496) published",
+    "2026-12-13 17:21:27.159 Df kernel[0:67a] (JKVgpuAccelerator) JKVgpuAccelerator ABI 1 attached",
+    "2026-12-13 17:21:27.159 Df kernel[0:67a] (JKVgpuCatalog) JKVgpuCatalog ABI 1 ready",
+    "2026-12-13 17:21:27.159 Df kernel[0:67a] (JKVgpuMetal) JKVgpuMetal ABI 1 attached",
+    "2026-12-13 17:21:27.358 Df kernel[0:6c7] (IOPCIFamily) [PCIe:0 5756400171 ns] [childPublished()] child JKVgpuPublished(0x1000004ce) published",
+    "2026-12-13 17:21:29.812 Df kernel[0:706] KextLog: AuxKC bundle com.vmware.kext.VMwareGfx marked as loadable",
+    "2026-12-13 17:21:30.048 Df kernel[0:631] (VMwareGfx) gfx: fb: VMwareFramebufferGetLastCustomResolution: Last custom resolution: 2063x1334",
+    "2026-12-13 17:23:00.149 E  kernel[0:1c3f] [com.apple.sandbox.reporting:violation] Sandbox: mediaanalysisd(720) deny(1) network-outbound /Library/Application Support/local.jk.JKVgpuService/gpu-1000004ad.sock"
+  ]
+}

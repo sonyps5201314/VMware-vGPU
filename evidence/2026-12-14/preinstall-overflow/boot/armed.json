@@ -1,0 +1,55 @@
+{
+  "boot": "C639A9EA-3059-450C-B7F1-6CD119EBEB4D",
+  "vmx": [
+    12320
+  ],
+  "driver": {
+    "boot": "C639A9EA-3059-450C-B7F1-6CD119EBEB4D",
+    "disk": "977377D0-3B36-3F76-ACDB-26F81FD0D515",
+    "package": {
+      "version": "1.9.0",
+      "uuid": "977377D0-3B36-3F76-ACDB-26F81FD0D515",
+      "sha256": {
+        "Contents/Info.plist": "637572b2301e56ec2e3f42f3a0c8df4383008ff500b7e47066ef505f4605117c",
+        "Contents/MacOS/JKVgpuCatalog": "15ade8e63f8709a47c51df9e57b410ad5d753ee0ac0d65ff73944cd46c7e066e"
+      }
+    },
+    "aux": "977377D0-3B36-3F76-ACDB-26F81FD0D515",
+    "loaded": "977377D0-3B36-3F76-ACDB-26F81FD0D515"
+  },
+  "revision": "aba3d973a43c2e29667a00fb3e451ccc86cd6b0a",
+  "clean_checkout": true,
+  "mode": "serve-surfaces",
+  "sources": {
+    "CatalogControl.c": "631dbea60b9a98e67e0fb302121689f9386b65d49e441871f1d912949db125de",
+    "Catalog.h": "6f5a2f1a917cd216d7992131f9ff38f9be0a7d3c72ee30071e966b78e7127b22"
+  },
+  "spec": {
+    "Label": "local.jk.JKBootDisplay",
+    "ProgramArguments": [
+      "/Library/Application Support/local.jk.JKBootDisplay/display"
+    ],
+    "RunAtLoad": true,
+    "KeepAlive": false,
+    "Umask": 63
+  },
+  "executable": "d97c23ba790952b9f287ed3da6c96c01b43cdbbd27dd54b55bb6099d7d2ce48a",
+  "config": "da1965b5a531919bf8400ab10e8440a007070cf22a243d287c61b794df6753c5",
+  "preload": {
+    "baseline": "5a3a9cf912f231d1e2e240aa31b903692885ab03",
+    "binaries": {
+      "gpu-provider": "9077ae8389abae3cc84bba21b3069b79b77bb3d411957f3ac1ffc5d95e456750",
+      "JKIOGPU.bundle/Contents/Info.plist": "b95577074738cb1393697bcec5634f3fa75256d269bdebf194716ed3837e9ecd",
+      "JKIOGPU.bundle/Contents/MacOS/JKIOGPU": "f44c84ddda9ce552cb109a2d756e9e5f15897e114ec8f9bafb3ecaa86a97f323"
+    },
+    "sources": {
+      "CatalogControl.c": "631dbea60b9a98e67e0fb302121689f9386b65d49e441871f1d912949db125de",
+      "Catalog.h": "6f5a2f1a917cd216d7992131f9ff38f9be0a7d3c72ee30071e966b78e7127b22"
+    },
+    "signed": {
+      "Contents/Info.plist": "b95577074738cb1393697bcec5634f3fa75256d269bdebf194716ed3837e9ecd",
+      "Contents/MacOS/JKIOGPU": "dd89954bcfdd2e27bfc6a13862a203097d13dde3879758fd3f93b68ce3b961cc",
+      "Contents/_CodeSignature/CodeResources": "6686de10a28a2fe11b36cbb86dcbacc827cfc4ea116b4dabf1845e5aee629e9b"
+    }
+  }
+}
