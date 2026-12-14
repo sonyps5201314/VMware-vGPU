@@ -1,0 +1,2 @@
+2026-12-14 02:02:26.834 Df runningboardd[214:1486] [com.apple.runningboard:ttl] [xpcservice<com.apple.dock.extra([osservice<com.apple.Dock.agent(501)>:1219])(501)>{vt hash: 0}{definition:com.apple.dock.extra[standard][client]}:1336:1336] termination reported by launchd (0, 0, 1536)
+2026-12-14 02:02:37.027 Df runningboardd[214:1486] [com.apple.runningboard:ttl] [osservice<com.apple.Spotlight(501)>:1337] termination reported by launchd (0, 0, 1536)

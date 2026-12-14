@@ -1,0 +1,50 @@
+{
+  "prior": 18,
+  "prior_with_retries": 0,
+  "attempts_at_capture": 100150,
+  "message": "Lilu       dev: @ failed to obtain model information, retrying...",
+  "epoch": "2026-12-14T09:13:37",
+  "module": "as.vit9696.Lilu",
+  "version": "1.7.2",
+  "image_sha256": "ff98508b40a1eb5fb477029db8886412520f8e39965279ea331c99e3d2e3b274",
+  "uuid": "C2A303B8-6D22-3163-A905-5DB8E340D285",
+  "base_unslid": "0xffffff8004179000",
+  "base_loaded": "0xffffff8016379000",
+  "identifiers": {
+    "model": true,
+    "board": false
+  },
+  "samples": [
+    {
+      "source": "manual",
+      "name": "20261214-171401-979087.json",
+      "lilu_calls": [
+        "0x14510",
+        "0x9283"
+      ]
+    },
+    {
+      "source": "manual",
+      "name": "20261214-171405-698025.json",
+      "lilu_calls": []
+    },
+    {
+      "source": "automatic",
+      "name": "20261214-171504-156721.json",
+      "lilu_calls": []
+    },
+    {
+      "source": "automatic",
+      "name": "20261214-171523-430382.json",
+      "lilu_calls": []
+    },
+    {
+      "source": "automatic",
+      "name": "20261214-171541-915945.json",
+      "lilu_calls": [
+        "0x14510",
+        "0x9283"
+      ]
+    }
+  ]
+}

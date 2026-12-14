@@ -1,0 +1,164 @@
+{
+  "time": "2026-12-14T17:18:23.864698",
+  "marker": {
+    "bytes": 12639880,
+    "handoffs": 19,
+    "boot_time": "2026-12-14T09:13:37",
+    "kernel_version": "Darwin Kernel Version 25.6.0: Mon Oct 12 00:33:09 PDT 2026; root:xnu-12377.161.15.701.48~2/RELEASE_X86_64",
+    "offsets": {
+      "handoff": 5922423,
+      "kprintf": 5922495,
+      "serial": 5922516,
+      "kernel": 5922588
+    },
+    "slide": "0x0000000012200000",
+    "start": 0,
+    "efi": "2026-12-14T09:13:27",
+    "sata_ports": 0
+  },
+  "serial_digest": "ae022ac8039620cac770ee0e99ca939865f30464b980259a4111ad63a55a2f1b",
+  "length": 6724281,
+  "events": [
+    "2026-12-14T09:13:27.890Z -INFO vmware-vmx.exe 39412 [ws@4413 threadName=\"vcpu-0\"] Guest: About to do EFI boot: OpenCore",
+    "2026-12-14T09:13:37.536Z -INFO vmware-vmx.exe 39412 [ws@4413 threadName=\"vcpu-0\"] Guest: Firmware has transitioned to runtime.",
+    "2026-12-14T09:13:57.901Z -INFO vmware-vmx.exe 39412 [ws@4413 threadName=\"vcpu-0\"] Tools: [RunningStatus] Last heartbeat value 4734 (last received 20s ago)",
+    "2026-12-14T09:14:04.598Z -WARNING vmware-vmx.exe 39412 [ws@4413 threadName=\"vmx\"] Debug stub: Remote connection accepted from 127.0.0.1",
+    "2026-12-14T09:14:04.598Z -INFO vmware-vmx.exe 39412 [ws@4413 threadName=\"vcpu-0\"] Vix: [vmxCommands.c:4539]: VMAutomation_Pause: pause = TRUE",
+    "2026-12-14T09:14:04.638Z -INFO vmware-vmx.exe 39412 [ws@4413 threadName=\"vmx\"] Vix: [vmxCommands.c:4539]: VMAutomation_Pause: pause = FALSE",
+    "2026-12-14T09:14:08.312Z -WARNING vmware-vmx.exe 39412 [ws@4413 threadName=\"vmx\"] Debug stub: Remote connection accepted from 127.0.0.1",
+    "2026-12-14T09:14:08.312Z -INFO vmware-vmx.exe 39412 [ws@4413 threadName=\"vcpu-0\"] Vix: [vmxCommands.c:4539]: VMAutomation_Pause: pause = TRUE",
+    "2026-12-14T09:14:08.329Z -INFO vmware-vmx.exe 39412 [ws@4413 threadName=\"vmx\"] Vix: [vmxCommands.c:4539]: VMAutomation_Pause: pause = FALSE",
+    "2026-12-14T09:15:07.421Z -WARNING vmware-vmx.exe 39412 [ws@4413 threadName=\"vmx\"] Debug stub: Remote connection accepted from 127.0.0.1",
+    "2026-12-14T09:15:07.421Z -INFO vmware-vmx.exe 39412 [ws@4413 threadName=\"vcpu-0\"] Vix: [vmxCommands.c:4539]: VMAutomation_Pause: pause = TRUE",
+    "2026-12-14T09:15:07.441Z -INFO vmware-vmx.exe 39412 [ws@4413 threadName=\"vmx\"] Vix: [vmxCommands.c:4539]: VMAutomation_Pause: pause = FALSE",
+    "2026-12-14T09:15:25.892Z -WARNING vmware-vmx.exe 39412 [ws@4413 threadName=\"vmx\"] Debug stub: Remote connection accepted from 127.0.0.1",
+    "2026-12-14T09:15:25.892Z -INFO vmware-vmx.exe 39412 [ws@4413 threadName=\"vcpu-0\"] Vix: [vmxCommands.c:4539]: VMAutomation_Pause: pause = TRUE",
+    "2026-12-14T09:15:25.925Z -INFO vmware-vmx.exe 39412 [ws@4413 threadName=\"vmx\"] Vix: [vmxCommands.c:4539]: VMAutomation_Pause: pause = FALSE",
+    "2026-12-14T09:15:44.542Z -WARNING vmware-vmx.exe 39412 [ws@4413 threadName=\"vmx\"] Debug stub: Remote connection accepted from 127.0.0.1",
+    "2026-12-14T09:15:44.542Z -INFO vmware-vmx.exe 39412 [ws@4413 threadName=\"vcpu-0\"] Vix: [vmxCommands.c:4539]: VMAutomation_Pause: pause = TRUE",
+    "2026-12-14T09:15:44.562Z -INFO vmware-vmx.exe 39412 [ws@4413 threadName=\"vmx\"] Vix: [vmxCommands.c:4539]: VMAutomation_Pause: pause = FALSE",
+    "2026-12-14T09:16:12.383Z -WARNING vmware-vmx.exe 39412 [ws@4413 threadName=\"vmx\"] Debug stub: Remote connection accepted from 127.0.0.1",
+    "2026-12-14T09:16:12.383Z -INFO vmware-vmx.exe 39412 [ws@4413 threadName=\"vcpu-0\"] Vix: [vmxCommands.c:4539]: VMAutomation_Pause: pause = TRUE",
+    "2026-12-14T09:16:12.417Z -INFO vmware-vmx.exe 39412 [ws@4413 threadName=\"vmx\"] Vix: [vmxCommands.c:4539]: VMAutomation_Pause: pause = FALSE",
+    "2026-12-14T09:18:06.520Z -WARNING vmware-vmx.exe 39412 [ws@4413 threadName=\"vmx\"] Debug stub: Remote connection accepted from 127.0.0.1",
+    "2026-12-14T09:18:06.520Z -INFO vmware-vmx.exe 39412 [ws@4413 threadName=\"vcpu-0\"] Vix: [vmxCommands.c:4539]: VMAutomation_Pause: pause = TRUE",
+    "2026-12-14T09:18:06.544Z -INFO vmware-vmx.exe 39412 [ws@4413 threadName=\"vmx\"] Vix: [vmxCommands.c:4539]: VMAutomation_Pause: pause = FALSE"
+  ],
+  "boots": [
+    {
+      "time": "2026-12-14T07:06:37",
+      "retries": 0,
+      "project": 1,
+      "cpu": 4
+    },
+    {
+      "time": "2026-12-14T07:18:09",
+      "retries": 0,
+      "project": 1,
+      "cpu": 4
+    },
+    {
+      "time": "2026-12-14T07:23:11",
+      "retries": 0,
+      "project": 1,
+      "cpu": 4
+    },
+    {
+      "time": "2026-12-14T07:28:29",
+      "retries": 0,
+      "project": 1,
+      "cpu": 4
+    },
+    {
+      "time": "2026-12-14T07:32:22",
+      "retries": 0,
+      "project": 1,
+      "cpu": 4
+    },
+    {
+      "time": "2026-12-14T07:35:22",
+      "retries": 0,
+      "project": 1,
+      "cpu": 4
+    },
+    {
+      "time": "2026-12-14T07:41:37",
+      "retries": 0,
+      "project": 1,
+      "cpu": 4
+    },
+    {
+      "time": "2026-12-14T08:00:28",
+      "retries": 0,
+      "project": 1,
+      "cpu": 4
+    },
+    {
+      "time": "2026-12-14T08:04:39",
+      "retries": 0,
+      "project": 1,
+      "cpu": 4
+    },
+    {
+      "time": "2026-12-14T08:14:19",
+      "retries": 0,
+      "project": 1,
+      "cpu": 4
+    },
+    {
+      "time": "2026-12-14T08:16:54",
+      "retries": 0,
+      "project": 1,
+      "cpu": 4
+    },
+    {
+      "time": "2026-12-14T08:21:44",
+      "retries": 0,
+      "project": 1,
+      "cpu": 4
+    },
+    {
+      "time": "2026-12-14T08:24:36",
+      "retries": 0,
+      "project": 1,
+      "cpu": 4
+    },
+    {
+      "time": "2026-12-14T08:31:56",
+      "retries": 0,
+      "project": 1,
+      "cpu": 4
+    },
+    {
+      "time": "2026-12-14T08:36:57",
+      "retries": 0,
+      "project": 1,
+      "cpu": 4
+    },
+    {
+      "time": "2026-12-14T08:43:11",
+      "retries": 0,
+      "project": 1,
+      "cpu": 4
+    },
+    {
+      "time": "2026-12-14T08:47:51",
+      "retries": 0,
+      "project": 1,
+      "cpu": 4
+    },
+    {
+      "time": "2026-12-14T08:55:20",
+      "retries": 0,
+      "project": 1,
+      "cpu": 4
+    },
+    {
+      "time": "2026-12-14T09:13:37",
+      "retries": 100150,
+      "project": 0,
+      "cpu": 0
+    }
+  ],
+  "pid": 39412
+}

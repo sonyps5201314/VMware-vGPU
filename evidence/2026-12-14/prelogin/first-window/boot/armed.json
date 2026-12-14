@@ -1,0 +1,45 @@
+{
+  "boot": "D4238FB2-8BFB-4C19-9AEC-8D888FF543C4",
+  "vmx": [
+    39412
+  ],
+  "driver": {
+    "boot": "D4238FB2-8BFB-4C19-9AEC-8D888FF543C4",
+    "disk": "A9347F26-7911-3A72-A7C3-C3E94771AAA2",
+    "package": {
+      "version": "1.16.0",
+      "uuid": "A9347F26-7911-3A72-A7C3-C3E94771AAA2",
+      "sha256": {
+        "Contents/Info.plist": "68c125cc2218c2705a3a754b5433926993dbfc4b10bdf72bf7a498d71f7da9fb",
+        "Contents/MacOS/JKVgpuCatalog": "5aa5eae25e115088ef851e8555e1aa2b25e76218bbb1dca4067ca0aa4fefe9a3"
+      }
+    },
+    "aux": "A9347F26-7911-3A72-A7C3-C3E94771AAA2",
+    "loaded": "A9347F26-7911-3A72-A7C3-C3E94771AAA2"
+  },
+  "revision": "2ff91e371ac1b989bfa5fc84f9e43dc532707831",
+  "clean_checkout": true,
+  "prelogin_owner": {
+    "user": "jk",
+    "uid": 501,
+    "boot": "D4238FB2-8BFB-4C19-9AEC-8D888FF543C4"
+  },
+  "mode": "control-metal",
+  "activation_signal": "ready",
+  "transaction_signal": "transactions",
+  "sources": {
+    "CatalogControl.c": "618927d1c3f6ad9ce6530a677b099cb18904ba2f6c23e093a18b30a738c2fe91",
+    "Catalog.h": "f2c75a2765df06599ac7c7360e83dfb96bf1ac64409e7376350c0fd0a88592a1"
+  },
+  "spec": {
+    "Label": "local.jk.JKBootDisplay",
+    "ProgramArguments": [
+      "/Library/Application Support/local.jk.JKBootDisplay/display"
+    ],
+    "RunAtLoad": true,
+    "KeepAlive": false,
+    "Umask": 63
+  },
+  "executable": "0f1c68693350259169f64fb1c143a041bffb53ac5a94ec4cdc4b1a9dc10a1a41",
+  "config": "da1965b5a531919bf8400ab10e8440a007070cf22a243d287c61b794df6753c5"
+}

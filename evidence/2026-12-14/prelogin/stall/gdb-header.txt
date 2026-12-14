@@ -1,0 +1,7 @@
+The target architecture is set to "i386:x86-64".
+0xffffff8012d6a38b in ?? ()
+Mach-O 0xfeedfacf (6, 1224)
+UUID C2A303B8-6D22-3163-A905-5DB8E340D285
+[Inferior 1 (Remote target) detached]
+warning: No executable has been specified and target does not support
+determining executable automatically.  Try using the "file" command.

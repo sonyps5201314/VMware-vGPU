@@ -1,0 +1,8 @@
+{
+  "boot": "619490B1-809A-4BD0-9BD1-D98E4A8AA2C7",
+  "board": "440BX Desktop Reference Platform",
+  "efi_board": true,
+  "model_matches": true,
+  "efi_model_sha256": "fb028b163c771c88f604503d655f98852ffcea07e3b0d3e9d17a6b4d81d41205",
+  "root_board_sha256": "b5266cffd04e290c5a3095be87191bd89647d26eaf4dcbc097ea50411035b15d"
+}

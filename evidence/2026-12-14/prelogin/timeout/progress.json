@@ -1,0 +1,86 @@
+{
+  "boot": "B4188DC3-44B8-4389-B27C-0816373CF72F",
+  "guest": {
+    "ProductName": "macOS",
+    "ProductVersion": "26.7.3",
+    "BuildVersion": "25G342",
+    "arch": "x86_64"
+  },
+  "driver": {
+    "boot": "B4188DC3-44B8-4389-B27C-0816373CF72F",
+    "disk": "FAF8E12B-9F76-33E6-8F10-B168D2B83A22",
+    "package": {
+      "version": "1.16.1",
+      "uuid": "FAF8E12B-9F76-33E6-8F10-B168D2B83A22",
+      "sha256": {
+        "Contents/Info.plist": "5dc8d048dc55616bebec771b98e481ade2df9090cac5e0ab8858e97610b6fd16",
+        "Contents/MacOS/JKVgpuCatalog": "9a13d3b501fea19688c43b558747b246e384df30dffb796327ecdfd0fa959fd1"
+      }
+    },
+    "aux": "FAF8E12B-9F76-33E6-8F10-B168D2B83A22",
+    "loaded": "FAF8E12B-9F76-33E6-8F10-B168D2B83A22"
+  },
+  "revision": "14dc9d79df735aef013a87ce90844baee0edc1a2",
+  "clean_checkout": true,
+  "host_binary_sha256": "82ed640cf2d1e7c3bdb3ae640569491f658386855b315e3c5263cb9ce2ad542d",
+  "vmx": [
+    39412
+  ],
+  "backend": {
+    "class": "JKVgpuMetal",
+    "entry": 4294968499,
+    "parent": 4294968467,
+    "abi": 1,
+    "window": 393216
+  },
+  "console": {
+    "logged_in": true,
+    "locked": false
+  },
+  "window_server": "203",
+  "duration_limit": 16,
+  "pci": true,
+  "primary": false,
+  "preinstalled": false,
+  "defer": null,
+  "build": {
+    "reims": "d06718de7bf23fa45668bd84c056a1ec6045c893",
+    "log_sha256": "ab6f7f0587d75e240e59916c0f7a28f2d12d00c69cc51d715cba8d58dd9ec982",
+    "archive_sha256": "a1a987fb5492fc53eaf2ce064055c058c8da983702a68f8adaa617e5dca99221"
+  },
+  "binaries": {
+    "gpu-provider": "51ca42df2b3fbec414040f8d5d3d7820a89d316cfd0c87e5eacaa41c326a3021",
+    "JKIOGPU.bundle/Contents/Info.plist": "b95577074738cb1393697bcec5634f3fa75256d269bdebf194716ed3837e9ecd",
+    "JKIOGPU.bundle/Contents/MacOS/JKIOGPU": "05cebbe3526f1e0ec89af659d6f3fb89fa5545e971219eb179a69ea864517b73"
+  },
+  "sources": {
+    "CatalogControl.c": "618927d1c3f6ad9ce6530a677b099cb18904ba2f6c23e093a18b30a738c2fe91",
+    "Catalog.h": "5132e8f765d79485b497edad8675fa77bc30e5ea2d5978bc4d937cef0b139c05"
+  },
+  "signed": {
+    "Contents/Info.plist": "b95577074738cb1393697bcec5634f3fa75256d269bdebf194716ed3837e9ecd",
+    "Contents/MacOS/JKIOGPU": "95aba5a403a7fe899c84b7c34ccf3eb4568f4509b954924fd418c4981e2b1a68",
+    "Contents/_CodeSignature/CodeResources": "6686de10a28a2fe11b36cbb86dcbacc827cfc4ea116b4dabf1845e5aee629e9b"
+  },
+  "transport": "launchd",
+  "tools": {
+    "catalog-control": "557fbb20be75af9baea6508e2fc66574c68f56068434c870a866a91ee6abe00d",
+    "metal-discovery": "eb3369b045dc90d978e06ff0dee965f6bce0a279a440dde3384c30a2cc2c48c4"
+  },
+  "primitive": {
+    "repo": "a445632927e036b9e10ffa577c6876028092d9af",
+    "tar": "cc7297347fc640259ab299aa725e101f94a1f71c9f0e9def395e42a7140de214",
+    "source_sha256": "2979e7750c60772f9ef82136243b7dc33e831ce010d7bcfba0a17f80f692a9e6",
+    "binary": "1f9d37ef28c8ec7775802b7ac6e5f891df79ef7b89f5844fda9b8dc27b472725",
+    "frameworks": [
+      "\t/System/Library/Frameworks/Metal.framework/Versions/A/Metal (compatibility version 1.0.0, current version 373.2.0)",
+      "\t/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation (compatibility version 300.0.0, current version 5026.5.4, weak)",
+      "\t/System/Library/Frameworks/Cocoa.framework/Versions/A/Cocoa (compatibility version 1.0.0, current version 24.0.0)",
+      "\t/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics (compatibility version 64.0.0, current version 1965.5.1)",
+      "\t/System/Library/Frameworks/MetalKit.framework/Versions/A/MetalKit (compatibility version 1.0.0, current version 173.7.0)",
+      "\t/usr/lib/libc++.1.dylib (compatibility version 1.0.0, current version 2100.43.0)",
+      "\t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)",
+      "\t/usr/lib/libobjc.A.dylib (compatibility version 1.0.0, current version 228.0.0)"
+    ]
+  }
+}

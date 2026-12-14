@@ -41,6 +41,18 @@ $python = ".\artifacts\ssh-env\Scripts\python.exe"
 | `JKVgpuDeviceControl publish` 和 `retire` | 由显式发布控制服务的客户端触发。常规启动不应有这些标记。 |
 | 多次样本落在同一调用链 | 结合各 CPU 的状态及最后阶段定位停滞。全部 CPU 停在空闲栈可能是正常等待。需要结合其他证据才能判断竞态、死锁或等待设备。 |
 
+## 已复现的机型信息等待
+
+[2026-12-14 的故障记录](../evidence/2026-12-14/prelogin/stall/summary.json)中，XNU 已开始执行，Lilu 1.7.2 在启动期反复读取机型信息。内存中的扩展 UUID 与已安装文件相同。两个相隔约 100 秒的 CPU 样本经过同一对调用点，读取到 Model，尚未读取到 board-id。现场快照有 100,150 行重试信息，尚未出现主盘和自研驱动启动阶段。此前两次类似故障没有调用栈，不能据此追溯定因。
+
+该机正常启动后设备树根节点已有 `440BX Desktop Reference Platform`。现已用 [OpenCore DataHub](https://github.com/acidanthera/OpenCorePkg/blob/master/Docs/Configuration.tex#L5180-L5186) 将相同字段提前发布到 `/efi/platform`，适应 [Lilu 1.7.2 的读取时序](https://github.com/acidanthera/Lilu/blob/1.7.2/Lilu/Sources/kern_devinfo.cpp#L509-L589)。保留原机型、SMBIOS 和启动策略。使用以下命令核对当前已启动会话，`efi_board` 和 `model_matches` 应均为真。
+
+```powershell
+& $python -X utf8 scripts/tahoe_debug.py board-status
+```
+
+`board-on` 写入该机的早期主板字段，`board-off` 单独撤回。两者都要求已登录、没有图形试验在运行且配置与本机备份或已知组合完全一致。命令只改下一次引导配置，正常重启后再查 `board-status`。执行 `guest-off` 会保留主板设置，单独执行 `board-off` 也会保留当前日志设置。若要同时恢复原有客体配置，先执行 `board-off` 再执行 `guest-off`，宿主调试开关按下节在关机时恢复。
+
 ## 配置与恢复
 
 备份在本机 `artifacts/tahoe-debug/original.plist` 和 `original.vmx`。启用只修改引导日志、串口和调试开关，保留原有启动策略和磁盘链。[OpenCore 配置说明](https://github.com/acidanthera/OpenCorePkg/blob/master/Docs/Configuration.tex)中的日志目标置为 9。XNU 的 [串口模式](https://github.com/apple-oss-distributions/xnu/blob/main/osfmk/console/serial_protos.h)使用只输出的 `serial=1`，另加 `-v debug=0x8` 启用[早期内核输出](https://github.com/apple-oss-distributions/xnu/blob/main/pexpert/i386/pe_kprintf.c)。`boot-args` 由本机的 OpenCore 配置在每次引导时写入。切换流程如下。

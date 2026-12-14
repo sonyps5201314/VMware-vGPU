@@ -1,0 +1,8 @@
+{
+  "when": "2026-12-14T17:18:43.086393",
+  "rc": 0,
+  "vmx": "VMware-vGPU-Tahoe26",
+  "pid": 39412,
+  "mode": "hard",
+  "cause": "Lilu board-id wait before AP startup and SATA"
+}

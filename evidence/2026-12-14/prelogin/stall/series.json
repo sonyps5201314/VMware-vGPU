@@ -1,0 +1,212 @@
+[
+  {
+    "boot_time": "2026-12-14T07:06:37",
+    "lilu_model_retries": 0,
+    "index": 1,
+    "catalog": true,
+    "board_enabled": false
+  },
+  {
+    "boot_time": "2026-12-14T07:18:09",
+    "lilu_model_retries": 0,
+    "index": 2,
+    "catalog": true,
+    "board_enabled": false
+  },
+  {
+    "boot_time": "2026-12-14T07:23:11",
+    "lilu_model_retries": 0,
+    "index": 3,
+    "catalog": true,
+    "board_enabled": false
+  },
+  {
+    "boot_time": "2026-12-14T07:28:29",
+    "lilu_model_retries": 0,
+    "index": 4,
+    "catalog": true,
+    "board_enabled": false
+  },
+  {
+    "boot_time": "2026-12-14T07:32:22",
+    "lilu_model_retries": 0,
+    "index": 5,
+    "catalog": true,
+    "board_enabled": false
+  },
+  {
+    "boot_time": "2026-12-14T07:35:22",
+    "lilu_model_retries": 0,
+    "index": 6,
+    "catalog": true,
+    "board_enabled": false
+  },
+  {
+    "boot_time": "2026-12-14T07:41:37",
+    "lilu_model_retries": 0,
+    "index": 7,
+    "catalog": true,
+    "board_enabled": false
+  },
+  {
+    "boot_time": "2026-12-14T08:00:28",
+    "lilu_model_retries": 0,
+    "index": 8,
+    "catalog": true,
+    "board_enabled": false
+  },
+  {
+    "boot_time": "2026-12-14T08:04:39",
+    "lilu_model_retries": 0,
+    "index": 9,
+    "catalog": true,
+    "board_enabled": false
+  },
+  {
+    "boot_time": "2026-12-14T08:14:19",
+    "lilu_model_retries": 0,
+    "index": 10,
+    "catalog": true,
+    "board_enabled": false
+  },
+  {
+    "boot_time": "2026-12-14T08:16:54",
+    "lilu_model_retries": 0,
+    "index": 11,
+    "catalog": true,
+    "board_enabled": false
+  },
+  {
+    "boot_time": "2026-12-14T08:21:44",
+    "lilu_model_retries": 0,
+    "index": 12,
+    "catalog": true,
+    "board_enabled": false
+  },
+  {
+    "boot_time": "2026-12-14T08:24:36",
+    "lilu_model_retries": 0,
+    "index": 13,
+    "catalog": true,
+    "board_enabled": false
+  },
+  {
+    "boot_time": "2026-12-14T08:31:56",
+    "lilu_model_retries": 0,
+    "index": 14,
+    "catalog": true,
+    "board_enabled": false
+  },
+  {
+    "boot_time": "2026-12-14T08:36:57",
+    "lilu_model_retries": 0,
+    "index": 15,
+    "catalog": true,
+    "board_enabled": false
+  },
+  {
+    "boot_time": "2026-12-14T08:43:11",
+    "lilu_model_retries": 0,
+    "index": 16,
+    "catalog": true,
+    "board_enabled": false
+  },
+  {
+    "boot_time": "2026-12-14T08:47:51",
+    "lilu_model_retries": 0,
+    "index": 17,
+    "catalog": true,
+    "board_enabled": false
+  },
+  {
+    "boot_time": "2026-12-14T08:55:20",
+    "lilu_model_retries": 0,
+    "index": 18,
+    "catalog": true,
+    "board_enabled": false
+  },
+  {
+    "boot_time": "2026-12-14T09:13:37",
+    "lilu_model_retries": 107447,
+    "index": 19,
+    "catalog": false,
+    "board_enabled": false
+  },
+  {
+    "boot_time": "2026-12-14T09:18:55",
+    "lilu_model_retries": 0,
+    "index": 20,
+    "catalog": true,
+    "board_enabled": false
+  },
+  {
+    "boot_time": "2026-12-14T09:20:02",
+    "lilu_model_retries": 0,
+    "index": 21,
+    "catalog": true,
+    "board_enabled": false
+  },
+  {
+    "boot_time": "2026-12-14T09:24:25",
+    "lilu_model_retries": 0,
+    "index": 22,
+    "catalog": true,
+    "board_enabled": true
+  },
+  {
+    "boot_time": "2026-12-14T09:33:17",
+    "lilu_model_retries": 0,
+    "index": 23,
+    "catalog": true,
+    "board_enabled": true
+  },
+  {
+    "boot_time": "2026-12-14T09:39:15",
+    "lilu_model_retries": 0,
+    "index": 24,
+    "catalog": true,
+    "board_enabled": true
+  },
+  {
+    "boot_time": "2026-12-14T09:42:46",
+    "lilu_model_retries": 0,
+    "index": 25,
+    "catalog": true,
+    "board_enabled": true
+  },
+  {
+    "boot_time": "2026-12-14T09:49:36",
+    "lilu_model_retries": 0,
+    "index": 26,
+    "catalog": true,
+    "board_enabled": true
+  },
+  {
+    "boot_time": "2026-12-14T10:00:29",
+    "lilu_model_retries": 0,
+    "index": 27,
+    "catalog": true,
+    "board_enabled": true
+  },
+  {
+    "boot_time": "2026-12-14T10:03:57",
+    "lilu_model_retries": 0,
+    "index": 28,
+    "catalog": true,
+    "board_enabled": true
+  },
+  {
+    "boot_time": "2026-12-14T10:12:04",
+    "lilu_model_retries": 0,
+    "index": 29,
+    "catalog": true,
+    "board_enabled": true
+  },
+  {
+    "boot_time": "2026-12-14T10:15:37",
+    "lilu_model_retries": 0,
+    "index": 30,
+    "catalog": true,
+    "board_enabled": true
+  }
+]

@@ -1,0 +1,65 @@
+VMNET_READY address=192.168.31.139 port=49152 host=192.168.31.1
+MUX_READY pid=561 entry=4294968503 type=1246437377 abi=1 bytes=393216 stride=98304 slots=4
+SYSTEM_READY pid=561 owner=501 display=88
+SYSTEM_QUEUE client=491 uid=501 slot=1
+MUX_ACTIVE slot=1 client=491 seed=36 live=1 offset=0
+MUX_DONE slot=1 client=491 frames=32 up=50235 down=61017 staged=99908 overlapping=0 after_cancel=0
+SYSTEM_QUEUE client=1277 uid=501 slot=5
+MUX_ACTIVE slot=5 client=1277 seed=53 live=1 offset=0
+MUX_CANCEL slot=5 client=1277 frames=15 up=67007 down=11701 staged=67148 overlapping=0 after_cancel=0
+SYSTEM_QUEUE client=1279 uid=501 slot=9
+MUX_ACTIVE slot=9 client=1279 seed=70 live=1 offset=0
+SYSTEM_QUEUE client=1415 uid=501 slot=2
+MUX_ACTIVE slot=2 client=1415 seed=53 live=2 offset=98304
+MUX_CANCEL slot=2 client=1415 frames=15 up=67007 down=11701 staged=67148 overlapping=0 after_cancel=0
+MUX_CANCEL slot=9 client=1279 frames=15 up=67007 down=11701 staged=67148 overlapping=0 after_cancel=0
+SYSTEM_QUEUE client=1436 uid=501 slot=13
+MUX_ACTIVE slot=13 client=1436 seed=87 live=1 offset=0
+MUX_CANCEL slot=13 client=1436 frames=15 up=67007 down=11701 staged=67148 overlapping=0 after_cancel=0
+SYSTEM_QUEUE client=1465 uid=501 slot=17
+MUX_ACTIVE slot=17 client=1465 seed=36 live=1 offset=0
+MUX_CANCEL slot=17 client=1465 frames=15 up=67007 down=11701 staged=67148 overlapping=0 after_cancel=0
+SYSTEM_QUEUE client=1481 uid=501 slot=21
+MUX_ACTIVE slot=21 client=1481 seed=53 live=1 offset=0
+MUX_CANCEL slot=21 client=1481 frames=15 up=67007 down=11701 staged=67148 overlapping=0 after_cancel=0
+SYSTEM_QUEUE client=1491 uid=501 slot=25
+MUX_ACTIVE slot=25 client=1491 seed=70 live=1 offset=0
+MUX_CANCEL slot=25 client=1491 frames=15 up=67007 down=11701 staged=67148 overlapping=0 after_cancel=0
+SYSTEM_QUEUE client=1492 uid=501 slot=29
+MUX_ACTIVE slot=29 client=1492 seed=87 live=1 offset=0
+MUX_CANCEL slot=29 client=1492 frames=15 up=67007 down=11701 staged=67148 overlapping=0 after_cancel=0
+SYSTEM_QUEUE client=1520 uid=501 slot=33
+MUX_ACTIVE slot=33 client=1520 seed=36 live=1 offset=0
+SYSTEM_QUEUE client=1508 uid=501 slot=6
+MUX_ACTIVE slot=6 client=1508 seed=70 live=2 offset=98304
+MUX_CANCEL slot=6 client=1508 frames=15 up=67007 down=11701 staged=67148 overlapping=0 after_cancel=0
+SYSTEM_QUEUE client=1522 uid=501 slot=10
+MUX_ACTIVE slot=10 client=1522 seed=87 live=2 offset=98304
+MUX_CANCEL slot=10 client=1522 frames=15 up=67007 down=11701 staged=67148 overlapping=0 after_cancel=0
+MUX_DONE slot=33 client=1520 frames=1267 up=106943 down=2547866 staged=2658285 overlapping=9 after_cancel=612
+SYSTEM_QUEUE client=1525 uid=501 slot=37
+MUX_ACTIVE slot=37 client=1525 seed=53 live=1 offset=0
+MUX_CANCEL slot=37 client=1525 frames=15 up=67007 down=11701 staged=67148 overlapping=0 after_cancel=0
+SYSTEM_QUEUE client=1538 uid=501 slot=41
+MUX_ACTIVE slot=41 client=1538 seed=70 live=1 offset=0
+MUX_CANCEL slot=41 client=1538 frames=15 up=67007 down=11701 staged=67148 overlapping=0 after_cancel=0
+SYSTEM_QUEUE client=1550 uid=501 slot=45
+MUX_ACTIVE slot=45 client=1550 seed=87 live=1 offset=0
+MUX_CANCEL slot=45 client=1550 frames=15 up=67007 down=11701 staged=67148 overlapping=0 after_cancel=0
+SYSTEM_QUEUE client=1555 uid=501 slot=49
+MUX_ACTIVE slot=49 client=1555 seed=36 live=1 offset=0
+SYSTEM_QUEUE client=1559 uid=501 slot=14
+MUX_ACTIVE slot=14 client=1559 seed=36 live=2 offset=98304
+MUX_CANCEL slot=49 client=1555 frames=15 up=67007 down=11701 staged=67148 overlapping=0 after_cancel=0
+SYSTEM_QUEUE client=1561 uid=501 slot=53
+MUX_ACTIVE slot=53 client=1561 seed=53 live=2 offset=0
+MUX_CANCEL slot=53 client=1561 frames=15 up=67007 down=11701 staged=67148 overlapping=0 after_cancel=0
+SYSTEM_QUEUE client=1566 uid=501 slot=57
+MUX_ACTIVE slot=57 client=1566 seed=70 live=2 offset=0
+MUX_CANCEL slot=57 client=1566 frames=15 up=67007 down=11701 staged=67148 overlapping=0 after_cancel=0
+SYSTEM_QUEUE client=1573 uid=501 slot=61
+MUX_ACTIVE slot=61 client=1573 seed=87 live=2 offset=0
+MUX_CANCEL slot=61 client=1573 frames=15 up=67007 down=11701 staged=67148 overlapping=0 after_cancel=0
+MUX_DONE slot=14 client=1559 frames=443 up=96935 down=140527432 staged=140616347 overlapping=9 after_cancel=134
+LIVE_DRAIN active=0
+LIVE_STOP sessions=20 pings=8

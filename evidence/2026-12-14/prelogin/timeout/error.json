@@ -1,0 +1,7 @@
+{
+  "cmd": "--pci --verify-queues --verify-primitive --seconds 16 --slots 4",
+  "exit": 1,
+  "error": "TimeoutError: before 未完成枚举或未退出",
+  "stage": "tahoe_catalog.aqua",
+  "timeout_s": 10
+}

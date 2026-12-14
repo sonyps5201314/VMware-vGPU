@@ -1,0 +1,59 @@
+{
+  "exit": 1,
+  "reason": "monitor",
+  "trigger": {
+    "slot": 5,
+    "client": 1336,
+    "op": 3,
+    "bytes": 65548,
+    "submits": 0
+  },
+  "copy": {
+    "pid": 481,
+    "host": {
+      "buffers": 2,
+      "fences": 8,
+      "submits": 3,
+      "upload": 49152,
+      "readback": 49152,
+      "gpu_ns": 26176,
+      "textures": 0,
+      "clears": 0,
+      "libraries": 0,
+      "pipelines": 0,
+      "draws": 0
+    },
+    "completion": {
+      "slot": 1,
+      "client": 481,
+      "frames": 32,
+      "up": 50235,
+      "down": 61017,
+      "staged": 99908,
+      "overlapping": 0,
+      "after_cancel": 0
+    },
+    "service": {
+      "commands": 3,
+      "created": 10,
+      "released": 10,
+      "upload": 49152,
+      "readback": 49152,
+      "bells": 3,
+      "interrupts": 3,
+      "submit_bytes": 360,
+      "complete_bytes": 144,
+      "gpu_ns": 26176
+    }
+  },
+  "host_sha256": "633b8f21b872492dc11aa143ca6818d83b4b69e05aba37b41c12b28ca0d91bee",
+  "provider_sha256": "41770eb3fc986f0bb5a9bb92695f864359aa60671dad1c19c2766730af170186",
+  "display_sha256": "2c3a732888f72ac2073cf9ab9f445f9e480a91cb262b6ce3cf34dc0808748146",
+  "closed": {
+    "active": 1,
+    "inflight": 1,
+    "queries": 11,
+    "guards": 1,
+    "released": 1
+  }
+}

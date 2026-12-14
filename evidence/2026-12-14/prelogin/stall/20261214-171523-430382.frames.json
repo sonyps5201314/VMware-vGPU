@@ -1,0 +1,68 @@
+{
+  "same_boot": false,
+  "boot": null,
+  "kernel_uuid": "28267FD5-3E1E-3686-8A1C-E73E2466FCFB",
+  "cpus": [
+    {
+      "thread": 1,
+      "end": "frame-boundary",
+      "trace": [
+        {
+          "address": "0xffffff80126d7bfe",
+          "image": "com.apple.kernel",
+          "offset": "0x1efbfe",
+          "uuid": "28267FD5-3E1E-3686-8A1C-E73E2466FCFB",
+          "symbol": "_machine_idle",
+          "delta": 462,
+          "basis": "function_start",
+          "provisional": true
+        },
+        {
+          "address": "0xffffff8012593c82",
+          "image": "com.apple.kernel",
+          "offset": "0xabc81",
+          "uuid": "28267FD5-3E1E-3686-8A1C-E73E2466FCFB",
+          "symbol": "_processor_idle",
+          "delta": 257,
+          "basis": "function_start",
+          "provisional": true
+        },
+        {
+          "address": "0xffffff8012593f0c",
+          "image": "com.apple.kernel",
+          "offset": "0xabf0b",
+          "uuid": "28267FD5-3E1E-3686-8A1C-E73E2466FCFB",
+          "symbol": "_idle_thread",
+          "delta": 91,
+          "basis": "function_start",
+          "provisional": true
+        },
+        {
+          "address": "0xffffff80124eb19e",
+          "image": "com.apple.kernel",
+          "offset": "0x319d",
+          "uuid": "28267FD5-3E1E-3686-8A1C-E73E2466FCFB",
+          "symbol": "_call_continuation",
+          "delta": 45,
+          "basis": "function_start",
+          "provisional": true
+        }
+      ]
+    },
+    {
+      "thread": 2,
+      "end": "outside-kernel",
+      "trace": []
+    },
+    {
+      "thread": 3,
+      "end": "outside-kernel",
+      "trace": []
+    },
+    {
+      "thread": 4,
+      "end": "outside-kernel",
+      "trace": []
+    }
+  ]
+}

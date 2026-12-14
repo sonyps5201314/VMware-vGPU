@@ -1,0 +1,419 @@
+{
+  "boot": "E127B6F0-A46F-4F33-93E7-F04B5642B644",
+  "guest": {
+    "ProductName": "macOS",
+    "ProductVersion": "26.7.3",
+    "BuildVersion": "25G342",
+    "arch": "x86_64"
+  },
+  "driver": {
+    "boot": "E127B6F0-A46F-4F33-93E7-F04B5642B644",
+    "disk": "FAF8E12B-9F76-33E6-8F10-B168D2B83A22",
+    "package": {
+      "version": "1.16.1",
+      "uuid": "FAF8E12B-9F76-33E6-8F10-B168D2B83A22",
+      "sha256": {
+        "Contents/Info.plist": "5dc8d048dc55616bebec771b98e481ade2df9090cac5e0ab8858e97610b6fd16",
+        "Contents/MacOS/JKVgpuCatalog": "9a13d3b501fea19688c43b558747b246e384df30dffb796327ecdfd0fa959fd1"
+      }
+    },
+    "aux": "FAF8E12B-9F76-33E6-8F10-B168D2B83A22",
+    "loaded": "FAF8E12B-9F76-33E6-8F10-B168D2B83A22"
+  },
+  "revision": "403e4d8ef5089bbb0ed15a67bdf331732458e003",
+  "clean_checkout": true,
+  "host_binary_sha256": "82ed640cf2d1e7c3bdb3ae640569491f658386855b315e3c5263cb9ce2ad542d",
+  "vmx": [
+    39412
+  ],
+  "backend": {
+    "class": "JKVgpuMetal",
+    "entry": 4294968512,
+    "parent": 4294968502,
+    "abi": 1,
+    "window": 393216
+  },
+  "console": {
+    "logged_in": true,
+    "locked": false
+  },
+  "window_server": "203",
+  "duration_limit": 32,
+  "pci": true,
+  "primary": true,
+  "preinstalled": false,
+  "defer": "control-metal",
+  "prelogin": {
+    "owner": {
+      "user": "jk",
+      "uid": 501,
+      "boot": "B4188DC3-44B8-4389-B27C-0816373CF72F"
+    },
+    "connected": {
+      "uid": 0,
+      "logged": 0,
+      "locked": false,
+      "second": 1797242447
+    },
+    "activation_seat": {
+      "uid": 0,
+      "logged": 0,
+      "locked": false,
+      "second": 1797242451
+    },
+    "copy": {
+      "pid": 481,
+      "time_us": 1797242455481250,
+      "console_uid": 0,
+      "actor_uid": 501
+    },
+    "after_copy": {
+      "uid": 0,
+      "logged": 0,
+      "locked": false,
+      "second": 1797242455
+    },
+    "desktop": {
+      "uid": 501,
+      "logged": 1,
+      "locked": false,
+      "second": 1797242544
+    }
+  },
+  "baseline": "403e4d8ef5089bbb0ed15a67bdf331732458e003",
+  "binaries": {
+    "gpu-provider": "51ca42df2b3fbec414040f8d5d3d7820a89d316cfd0c87e5eacaa41c326a3021",
+    "JKIOGPU.bundle/Contents/Info.plist": "b95577074738cb1393697bcec5634f3fa75256d269bdebf194716ed3837e9ecd",
+    "JKIOGPU.bundle/Contents/MacOS/JKIOGPU": "05cebbe3526f1e0ec89af659d6f3fb89fa5545e971219eb179a69ea864517b73"
+  },
+  "sources": {
+    "CatalogControl.c": "618927d1c3f6ad9ce6530a677b099cb18904ba2f6c23e093a18b30a738c2fe91",
+    "Catalog.h": "5132e8f765d79485b497edad8675fa77bc30e5ea2d5978bc4d937cef0b139c05",
+    "DisplayRoute.m": "d6ba280d1ffa21c9a698f47cf3c9d1ebbd6b5efaca74f5b17ea42226bcba5bc5"
+  },
+  "signed": {
+    "Contents/Info.plist": "b95577074738cb1393697bcec5634f3fa75256d269bdebf194716ed3837e9ecd",
+    "Contents/MacOS/JKIOGPU": "95aba5a403a7fe899c84b7c34ccf3eb4568f4509b954924fd418c4981e2b1a68",
+    "Contents/_CodeSignature/CodeResources": "6686de10a28a2fe11b36cbb86dcbacc827cfc4ea116b4dabf1845e5aee629e9b"
+  },
+  "transport": "launchd",
+  "tools": {
+    "catalog-control": "557fbb20be75af9baea6508e2fc66574c68f56068434c870a866a91ee6abe00d",
+    "metal-discovery": "eb3369b045dc90d978e06ff0dee965f6bce0a279a440dde3384c30a2cc2c48c4"
+  },
+  "pipe_query": {
+    "source": "8a12b9eb3b93e837ad350979af9ec879f7cc207f1719e0bfc28e64a54bb2bd42",
+    "binary": "754543caa7979ffd9fa2bca80825e4e13d4cea4b27af015fce96f0e2071086a8",
+    "early": {
+      "pid": 463,
+      "entry": 4294968517,
+      "property_mask": 12,
+      "opens": [
+        {
+          "type": 4,
+          "result": 0,
+          "handle": 1,
+          "capabilities": 0,
+          "enabled": 0,
+          "disabled": 1,
+          "pipe_supported": 1
+        }
+      ]
+    }
+  },
+  "initial": {
+    "pid": 464,
+    "devices": [],
+    "default": {}
+  },
+  "route_binary_sha256": "a70ffd08fe1b48ac43c650fc98f12aae685539a4377549be2bd27e4c5bf46b12",
+  "node": {
+    "IOObjectClass": "JKVgpuPublished",
+    "IORegistryEntryID": 4294968517,
+    "IOProviderClass": "IOPCIDevice",
+    "JKMetalBackend": 4294968512,
+    "JKPublicationMode": 1246433291,
+    "IOMatchCategory": "IOAccelerator",
+    "MetalPluginName": "JKIOGPU",
+    "MetalPluginClassName": "JKIOGPUDevice",
+    "JKWindowABI": 1,
+    "JKWindowSize": 393216
+  },
+  "waiting_client": {
+    "src": "17485ba590865da95f62534ba6c91efadd21f6a1b5d1b1a6b19856eef1936414",
+    "binary": "77bae11d3cc0cb61e348b95c6504bb4a3d1b4402f60187b91457a9e138946e2c",
+    "imports": [
+      "_MTLCopyAllDevices",
+      "_MTLCopyAllDevicesWithObserver",
+      "_MTLCreateSystemDefaultDevice",
+      "_MTLDeviceWasAddedNotification",
+      "_MTLRemoveDeviceObserver",
+      "_OBJC_EHTYPE_$_NSException",
+      "__Block_object_assign",
+      "__Block_object_dispose",
+      "__NSConcreteStackBlock",
+      "__Unwind_Resume",
+      "___objc_personality_v0",
+      "___stack_chk_fail",
+      "___stack_chk_guard",
+      "___stderrp",
+      "___stdoutp",
+      "_alarm",
+      "_dispatch_semaphore_create",
+      "_dispatch_semaphore_signal",
+      "_dispatch_semaphore_wait",
+      "_dispatch_time",
+      "_fprintf",
+      "_getchar",
+      "_geteuid",
+      "_getpid",
+      "_gettimeofday",
+      "_memcmp",
+      "_memset",
+      "_objc_autoreleasePoolPop",
+      "_objc_autoreleasePoolPush",
+      "_objc_begin_catch",
+      "_objc_end_catch",
+      "_objc_enumerationMutation",
+      "_objc_msgSend",
+      "_objc_release",
+      "_objc_retain",
+      "_objc_retainAutorelease",
+      "_objc_retainAutoreleasedReturnValue",
+      "_objc_storeStrong",
+      "_printf",
+      "_setbuf",
+      "_stat$INODE64",
+      "_strcmp"
+    ],
+    "pid": 481,
+    "status": 0,
+    "log": "8bf52919e98e65242fd517e1e94060cb0871f8e82f317035ef3fb56c8f02642b",
+    "added": {
+      "pid": 481,
+      "announced": 4294968517,
+      "current": 4294968517,
+      "count": 1
+    }
+  },
+  "launchd": {
+    "label": "local.jk.JKVgpuService",
+    "owner": 501,
+    "display_uid": 88,
+    "sockets": {
+      "Graphics": {
+        "path": "/Library/Application Support/local.jk.JKVgpuService/gpu-1000004c0.sock",
+        "mode": 384,
+        "acl": [
+          " 0: user:_windowserver allow read,write",
+          " 1: user:jk allow read,write"
+        ]
+      },
+      "Control": {
+        "path": "/Library/Application Support/local.jk.JKVgpuService/control.sock",
+        "mode": 384,
+        "acl": [
+          " 0: user:jk allow read,write"
+        ]
+      }
+    },
+    "spec": {
+      "Label": "local.jk.JKVgpuService",
+      "ProgramArguments": [
+        "/Library/Application Support/local.jk.JKVgpuService/gpu-provider",
+        "192.168.31.139",
+        "192.168.31.1",
+        "4",
+        "--launchd",
+        "4294968517"
+      ],
+      "UserName": "jk",
+      "Umask": 63,
+      "ProcessType": "Interactive",
+      "Sockets": {
+        "Graphics": {
+          "SockPathName": "/Library/Application Support/local.jk.JKVgpuService/gpu-1000004c0.sock",
+          "SockType": "stream",
+          "SockPathMode": 384
+        },
+        "Control": {
+          "SockPathName": "/Library/Application Support/local.jk.JKVgpuService/control.sock",
+          "SockType": "stream",
+          "SockPathMode": 384
+        }
+      }
+    },
+    "process": {
+      "pid": 555,
+      "owner": 501,
+      "display": 88
+    },
+    "verified": {
+      "pid": 555,
+      "parent": 1,
+      "uid": 501,
+      "executable": "/Library/Application Support/local.jk.JKVgpuService/gpu-provider"
+    },
+    "removed": true
+  },
+  "ready": {
+    "pid": 555,
+    "entry": 4294968512,
+    "type": 1246437377,
+    "abi": 1,
+    "bytes": 393216,
+    "stride": 98304,
+    "slots": 4
+  },
+  "windows_pid": 48900,
+  "display_node": {
+    "IOObjectClass": "JKVgpuPublished",
+    "IORegistryEntryID": 4294968517,
+    "IOProviderClass": "IOPCIDevice",
+    "JKMetalBackend": 4294968512,
+    "JKPublicationMode": 1246433291,
+    "IOMatchCategory": "IOAccelerator",
+    "MetalPluginName": null,
+    "MetalPluginClassName": null,
+    "JKWindowABI": 1,
+    "JKWindowSize": 393216
+  },
+  "prelogin_reports": [],
+  "active": {
+    "default": {
+      "id": 4294968517,
+      "bundle": "local.jk.JKIOGPU",
+      "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+      "class": "JKIOGPUDevice"
+    },
+    "initial": [
+      {
+        "id": 4294968517,
+        "bundle": "local.jk.JKIOGPU",
+        "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+        "class": "JKIOGPUDevice"
+      }
+    ],
+    "events": [
+      {
+        "event": "match",
+        "id": 4294968517
+      }
+    ],
+    "framebuffers": [
+      {
+        "lookup": {
+          "status": 0,
+          "accelerator": 4294968517,
+          "index": 0
+        },
+        "parent": 4294968464,
+        "IOAccelTypes": "IOService:/AppleACPIPlatformExpert/PCI0@0/AppleACPIPCI/display@F/JKVgpuPublished",
+        "id": 4294968469,
+        "IOAccelIndex": 0,
+        "class": "VMwareFramebuffer",
+        "path": "IOService:/AppleACPIPlatformExpert/PCI0@0/AppleACPIPCI/display@F/VMwareGfx/VMwareFramebuffer"
+      }
+    ],
+    "display_status": 0,
+    "displays": [
+      {
+        "id": 1535231424,
+        "main": 1,
+        "gpu": {
+          "id": 4294968517,
+          "bundle": "local.jk.JKIOGPU",
+          "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+          "class": "JKIOGPUDevice"
+        },
+        "width": 2059,
+        "height": 1372,
+        "framebuffer": 4294968469
+      }
+    ],
+    "iogpu": [],
+    "accelerators": [
+      {
+        "MetalPluginClassName": "JKIOGPUDevice",
+        "parent": 4294967860,
+        "IOMatchCategory": "IOAccelerator",
+        "id": 4294968517,
+        "IOAccelIndex": 0,
+        "class": "JKVgpuPublished",
+        "MetalPluginName": "JKIOGPU",
+        "path": "IOService:/AppleACPIPlatformExpert/PCI0@0/AppleACPIPCI/display@F/JKVgpuPublished"
+      }
+    ],
+    "devices": [
+      {
+        "id": 4294968517,
+        "bundle": "local.jk.JKIOGPU",
+        "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+        "class": "JKIOGPUDevice"
+      }
+    ],
+    "pid": 1458
+  },
+  "route": {
+    "screen": 1535231424,
+    "framebuffer": 4294968469,
+    "accelerator": 4294968517,
+    "index": 0
+  },
+  "control": {
+    "IOObjectClass": "JKVgpuDeviceControl",
+    "IOProviderClass": "IOPCIDevice",
+    "IORegistryEntryID": 4294968518,
+    "JKFramebufferID": 4294968469,
+    "JKAcceleratorID": 4294968517,
+    "JKInitFlags": 7,
+    "IOMatchCategory": "JKVgpuDeviceControl"
+  },
+  "before_transactions": {
+    "pci": 4294967860,
+    "graphics": 4294968464,
+    "framebuffer": 4294968469,
+    "control": 4294968518,
+    "accelerator": 4294968517,
+    "path": "IOService:/AppleACPIPlatformExpert/PCI0@0/AppleACPIPCI/display@F/JKVgpuPublished",
+    "init_flags": 7,
+    "capabilities": {
+      "DisplayPipeSupported": true,
+      "TransactionsSupported": false
+    }
+  },
+  "diagnosis": {
+    "framebuffer": 4294968469,
+    "default": {
+      "entry": 4294968517,
+      "registry": 4294968517,
+      "selector": true,
+      "port": 8739
+    },
+    "display": 1535231424,
+    "screen": {
+      "status": 0,
+      "entry": 4294968517,
+      "index": 0,
+      "port": 8739
+    },
+    "current": 4294968517,
+    "iokit": {
+      "status": 0,
+      "entry": 4294968517,
+      "index": 0,
+      "port": 8739
+    },
+    "pid": 1498
+  },
+  "main_device": 4294968517,
+  "startup_disconnect": {
+    "slot": 5,
+    "client": 1336,
+    "op": 3,
+    "bytes": 65548,
+    "submits": 0
+  },
+  "withdrawn": true,
+  "removed": true
+}

@@ -14,7 +14,9 @@ $python = ".\artifacts\ssh-env\Scripts\python.exe"
 & $python -X utf8 scripts/tahoe_debug.py sample --count 3
 ```
 
-调试器仅监听回环地址的 48864 端口。附加会短暂停住客体，本机其他进程也可能使用该接口。自动部署和主屏重启已接入等待期诊断，采样后脱离，不自动硬复位。参见[交互调试、符号及恢复原配置](scripts/tahoe_debug.md)和[启动现场记录](evidence/2026-12-14/boot-trace/README.md)。原先的两次启动故障没有当时的内核调用栈，仍未查明根因。
+调试器仅监听回环地址的 48864 端口。附加会短暂停住客体，本机其他进程也可能使用该接口。自动部署和主屏重启已接入等待期诊断，采样后脱离，不自动硬复位。参见[交互调试、符号及恢复原配置](scripts/tahoe_debug.md)和[启动现场记录](evidence/2026-12-14/boot-trace/README.md)。
+
+本次已抓到[真实的启动停滞](evidence/2026-12-14/prelogin/README.md)。XNU 已运行，Lilu 1.7.2 在等待主板信息。用 OpenCore DataHub 提前提供同一台 VMware 的原始主板值后，已多次正常重启。可用 `board-status` 核对，`board-off` 单独撤回，详见[调试说明](scripts/tahoe_debug.md)。不能用本次调用栈给以前两次未采样的故障归因。
 
 ### 在专用 Tahoe 上更新目录驱动
 
@@ -26,11 +28,25 @@ $python = ".\artifacts\ssh-env\Scripts\python.exe"
 
 [1.13.1 到 1.13.2 的单次发布记录](evidence/2026-12-14/cua-deploy/deploy.json)包含一次旧驱动仍被持有时的准备重启和一次系统批准后的重启。默认等待 600 秒。中断后可把命令末尾改成 `resume`，用 `--manual-approval` 可保留人工审批。已验证的范围是该机简体中文桌面上的 JKVgpuCatalog 更新。详见[使用说明和中断恢复](scripts/tahoe_cua.md)。
 
+### 登录前的 Metal 服务试验
+
+目录驱动 **1.16.1** 增加了仅属于一次启动发布的服务窗口。已用正常系统批准流程更新并核对实际加载的 UUID。[实验记录](evidence/2026-12-14/prelogin/README.md)包含登录前设备通知和实际 GPU 拷贝、登录时后台组件的拒绝点、窗口服务日志和清理结果。
+
+`--prelogin` 只用于这台专用测试机，需要 `--primary --surface-client --defer-metal control-metal` 和已验收的 `--build`。默认仍在桌面登录后上线。该实验会重启测试机，在登录前暴露系统 Metal 设备，可能使登录项提前退出，发现异常时会撤销服务。它不改变系统的插件加载策略。独立在线回归可用以下命令，无需重启。
+
+```powershell
+$python = '.\artifacts\ssh-env\Scripts\python.exe'
+$config = Get-Content -LiteralPath '.\artifacts\cua-guest\connection.json' -Raw | ConvertFrom-Json
+& $python -X utf8 -u scripts/tahoe_system_service.py --user $config.user --host-key $config.host_key --pci --slots 4 --verify-views --verify-primitive --verify-queues --seconds 12
+```
+
+`--verify-views` 使用独立的普通程序核对托管缓冲区上的纹理视图。[两次源数据变化和回读](evidence/2026-12-14/prelogin/view/view.txt)均已在 Windows GPU 上核验。
+
 ### 主屏关联的实机结果
 
-当前目录驱动 **1.15.2** 在 `control-metal` 模式先关联主屏，等普通应用从同一系统 Metal 设备完成实际 GPU 拷贝后，再由持有发布连接的进程启用事务能力。加上 `--verify-modes` 会切换并恢复这台测试机的主屏分辨率。实机复现可采用下方带 `--primary --surface-client` 的系统服务命令，附加 `--defer-metal control-metal --verify-modes`。该模式在停服后可能再重启一次，回收系统保留的 AGDC 节点。
+目录驱动从 **1.15.2** 起 在 `control-metal` 模式先关联主屏，等普通应用从同一系统 Metal 设备完成实际 GPU 拷贝后，再由持有发布连接的进程启用事务能力。加上 `--verify-modes` 会切换并恢复这台测试机的主屏分辨率。实机复现可采用下方带 `--primary --surface-client` 的系统服务命令，附加 `--defer-metal control-metal --verify-modes`。该模式在停服后可能再重启一次，回收系统保留的 AGDC 节点。
 
-见[各版本的实机对照](evidence/2026-12-14/display-completions/README.md)。两个早期版本在 Metal 设备就绪前创建了事务型显示对象，引发 WindowServer 的设备创建断言，**不要部署 1.15.0 或 1.15.1**。最新测试已核对[能力切换顺序](evidence/2026-12-14/display-completions/primary/control.json)和[实际主屏模式](evidence/2026-12-14/display-completions/primary/modes.json)。六个原版应用合计绘制 766 帧，像素和资源核验通过。现有 WindowServer 没有在能力开启后重新查询，系统仍拒载该进程所需的用户态插件，桌面使用软件合成。
+见[各版本的实机对照](evidence/2026-12-14/display-completions/README.md)。两个早期版本在 Metal 设备就绪前创建了事务型显示对象，引发 WindowServer 的设备创建断言，**不要部署 1.15.0 或 1.15.1**。该版已核对[能力切换顺序](evidence/2026-12-14/display-completions/primary/control.json)和[实际主屏模式](evidence/2026-12-14/display-completions/primary/modes.json)。六个原版应用合计绘制 766 帧，像素和资源核验通过。现有 WindowServer 没有在能力开启后重新查询，系统仍拒载该进程所需的用户态插件，桌面使用软件合成。
 
 1.14.1 新增实验选项 `--defer-metal control-metal`，仅搭配 `--primary --surface-client` 使用。它会重启专用测试机，若系统在停服后仍持有图形控制服务，还会再正常重启一次并检查归属与回收。实测 [GPUWrangler 同组配对](evidence/2026-12-14/boot-trace/primary/control.json)，WindowServer 已能读取显示表，仍未向项目 GPU 提交桌面合成。[普通应用验收](evidence/2026-12-14/boot-trace/primary/stopped.json)在同一主屏设备上完成六个原版示例的 742 帧绘制。
 
@@ -93,8 +109,8 @@ $config = Get-Content -LiteralPath '.\artifacts\cua-guest\connection.json' -Raw 
 在上述启动命令后加 `--verify-hotplug --verify-queues --verify-isolation` 可按顺序完成设备通知、双队列和错误隔离验收。`--verify-primitive` 运行 01，`--verify-arguments` 运行 02 和 03，`--verify-instancing` 运行 04，`--verify-depth` 运行深度与大缓冲独立对照以及 05 和 06。窗口定位用客体 CUA，实际像素用 VIX。已退出且核验通过的系统服务构建可用 `--build` 复用，省略该参数可重新编译。下面两条实机命令都会重启测试机，最后两条只读取已存结果。
 
 ```powershell
-& $python -X utf8 -u scripts/tahoe_system_service.py --user $config.user --host-key $config.host_key --primary --surface-client --verify-hotplug --verify-queues --verify-isolation --verify-primitive --verify-arguments --verify-instancing --verify-depth --slots 2 --seconds 70 --build system-service-20261214-141615-156235
-& $python -X utf8 -u scripts/tahoe_surface_mix.py --user $config.user --host-key $config.host_key --primary --dual-queues --triangle-strip --build system-service-20261214-141615-156235
+& $python -X utf8 -u scripts/tahoe_system_service.py --user $config.user --host-key $config.host_key --primary --surface-client --verify-hotplug --verify-queues --verify-isolation --verify-primitive --verify-arguments --verify-instancing --verify-depth --slots 2 --seconds 70 --build system-service-20261214-182032-606061
+& $python -X utf8 -u scripts/tahoe_surface_mix.py --user $config.user --host-key $config.host_key --primary --dual-queues --triangle-strip --build system-service-20261214-182032-606061
 & $python -X utf8 scripts/tahoe_surface_mix.py --verify evidence/2026-12-14/queue-isolation/primary
 & $python -X utf8 scripts/verify_metalcpp_triangle.py evidence/2026-12-14/depth/primary --sample 06-lighting
 ```

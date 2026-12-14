@@ -1,0 +1,37 @@
+{
+  "owner": {
+    "user": "jk",
+    "uid": 501,
+    "boot": "A6A73930-7551-461E-BD76-9DD57CA87165"
+  },
+  "connected": {
+    "uid": 0,
+    "logged": 0,
+    "locked": false,
+    "second": 1797243160
+  },
+  "activation_seat": {
+    "uid": 0,
+    "logged": 0,
+    "locked": false,
+    "second": 1797243166
+  },
+  "copy": {
+    "pid": 492,
+    "time_us": 1797243171659415,
+    "console_uid": 0,
+    "actor_uid": 501
+  },
+  "after_copy": {
+    "uid": 0,
+    "logged": 0,
+    "locked": false,
+    "second": 1797243171
+  },
+  "desktop": {
+    "uid": 501,
+    "logged": 1,
+    "locked": false,
+    "second": 1797243247
+  }
+}

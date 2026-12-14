@@ -1,0 +1,26 @@
+{
+  "boot": "F6235322-0D55-40CF-B924-A41908AE2D58",
+  "status": 0,
+  "events": [
+    "2026-12-14 02:14:09.573 E  com.apple.dock.extra[1249:1911] (JKIOGPU) JKGPU_CONTROL_DECLINED operation=非预期对象 type=520 bytes=104",
+    "2026-12-14 02:14:09.574 E  com.apple.dock.extra[1249:1911] (JKIOGPU) JKGPU_BUFFER_DECLINED bytes=65536 options=16",
+    "2026-12-14 02:14:09.575 E  com.apple.dock.extra[1249:1911] (JKIOGPU) JKGPU_BUFFER_DECLINED bytes=65536 options=16",
+    "2026-12-14 02:14:09.575 E  com.apple.dock.extra[1249:1911] (JKIOGPU) JKGPU_BUFFER_DECLINED bytes=65536 options=16",
+    "2026-12-14 02:14:09.578 E  com.apple.dock.extra[1249:1911] (JKIOGPU) JKGPU_BUFFER_DECLINED bytes=65536 options=16",
+    "2026-12-14 02:14:09.578 E  com.apple.dock.extra[1249:1911] (JKIOGPU) JKGPU_BUFFER_DECLINED bytes=65536 options=16",
+    "2026-12-14 02:14:09.579 E  com.apple.dock.extra[1249:1911] (JKIOGPU) JKGPU_BUFFER_DECLINED bytes=65536 options=16",
+    "2026-12-14 02:14:09.580 E  com.apple.dock.extra[1249:1911] (JKIOGPU) JKGPU_BUFFER_DECLINED bytes=65536 options=16",
+    "2026-12-14 02:14:19.994 E  Spotlight[1250:1e33] (JKIOGPU) JKGPU_CONTROL_DECLINED operation=非预期对象 type=520 bytes=104",
+    "2026-12-14 02:14:19.994 E  Spotlight[1250:1e33] (JKIOGPU) JKGPU_BUFFER_DECLINED bytes=65536 options=16",
+    "2026-12-14 02:14:19.995 E  Spotlight[1250:1e33] (JKIOGPU) JKGPU_BUFFER_DECLINED bytes=65536 options=16",
+    "2026-12-14 02:14:19.995 E  Spotlight[1250:1e33] (JKIOGPU) JKGPU_BUFFER_DECLINED bytes=65536 options=16",
+    "2026-12-14 02:14:19.996 E  Spotlight[1250:1e51] (JKIOGPU) JKGPU_BUFFER_DECLINED bytes=65536 options=16",
+    "2026-12-14 02:14:19.996 E  Spotlight[1250:1e51] (JKIOGPU) JKGPU_BUFFER_DECLINED bytes=65536 options=16",
+    "2026-12-14 02:14:19.997 E  Spotlight[1250:1e51] (JKIOGPU) JKGPU_BUFFER_DECLINED bytes=65536 options=16",
+    "2026-12-14 02:14:19.997 E  Spotlight[1250:1e51] (JKIOGPU) JKGPU_BUFFER_DECLINED bytes=65536 options=16",
+    "2026-12-14 02:14:31.292 E  Spotlight[1250:1e51] (JKIOGPU) JKGPU_BUFFER_DECLINED bytes=65536 options=16",
+    "2026-12-14 02:14:31.293 E  Spotlight[1250:1e51] (JKIOGPU) JKGPU_BUFFER_DECLINED bytes=65536 options=16",
+    "2026-12-14 02:14:31.293 E  Spotlight[1250:1e51] (JKIOGPU) JKGPU_BUFFER_DECLINED bytes=65536 options=16",
+    "2026-12-14 02:14:31.294 E  Spotlight[1250:1e51] (JKIOGPU) JKGPU_BUFFER_DECLINED bytes=65536 options=16"
+  ]
+}

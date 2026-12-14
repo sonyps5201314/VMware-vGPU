@@ -1,0 +1,2 @@
+VMNET_READY address=192.168.31.139 port=49152 host=192.168.31.1
+IOServiceOpen 0xe00002c1

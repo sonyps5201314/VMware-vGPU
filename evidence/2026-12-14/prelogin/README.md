@@ -1,0 +1,36 @@
+# Tahoe 启动等待与登录前 GPU 提交
+
+本目录按同一台 Intel Tahoe 的启动 UUID、串口交接时间和进程编号核对。VMX 进程为 39412。串口引导时间按 UTC 记录，Windows 文件名按 UTC+8，客体统一日志为 UTC−8。所有原始目录位于本机 Git 忽略的 `artifacts` 下。未归档完整串口、用户配置、第三方二进制、原始崩溃文件或应用缓冲内容。
+
+## 17:13 发生的停滞
+
+- `system-service-20261214-171304-956000` 的一次暖重启中，串口显示交接时间 09:13:37 UTC。[冻结记录](stall/halt.json)中 XNU 已输出内核版本，宿主尚未记录任何 SATA 端口恢复。连续 18 次交接没有出现相同重试。第 19 次在快照时有 100,150 条 Lilu 机型信息重试，至复位前总计 107,447 条。完整串口按引导边界统计见[时间线](stall/series.json)。CPU、主盘等标记偶有串口缺行，单条缺失不能归因。
+- [五次采样清单](stall/summary.json)中两次来自手动采样，三次来自自动等待流程。每次均取得 4 个 vCPU 的状态并脱离。[17:14:01](stall/20261214-171401-979087.frames.json) 与 [17:15:41](stall/20261214-171541-915945.frames.json) 两份独立记录有同一对 Lilu 返回点，归一化调用点偏移为 `0x14510`、`0x9283`。[现场只读核对](stall/gdb-check.txt)确认装入的 Mach-O UUID 与磁盘 Lilu 1.7.2 一致，机型字段有值，主板字段缺失。调用链和串口消息共同指向 [BaseDeviceInfo::updateModelInfo](https://github.com/acidanthera/Lilu/blob/1.7.2/Lilu/Sources/kern_devinfo.cpp#L509-L589) 等待主板信息。没有项目 kext 已进入 start 的迹象。无法用这组证据断言此前两次没有现场的故障相同，也不能用其他启动的 kext 地址替代本轮地址。
+- 调试器只读采样。确认停滞、保留现场后在 17:18:43 对专用测试机[手工硬复位一次](stall/reset.json)。[恢复后](stall/healthy-board.json)设备树根节点具有 VMware 原始主板型号，EFI 早期节点缺该字段。[变更](stall/board-on.json)只在 OpenCore 的 [DataHub](https://github.com/acidanthera/OpenCorePkg/blob/master/Docs/Configuration.tex#L5180-L5186) 提前发布同一个主板值，未改机型及 SMBIOS。[首次重启](stall/post-board.json)和[最新记录](stall/final-board.json)均能读到，根主板与机型摘要不变。见[调试与单独撤回](../../../scripts/tahoe_debug.md)。
+- [重启恢复后的首次服务尝试](before/provider.txt)由 launchd 使用普通账号运行，登录前开启原窗口返回 `0xe00002c1`。这发生在系统已经能够 SSH 连接时，与此前的机型重试分属两个阶段。
+
+## 一次性窗口
+
+[1.16.0](driver/passed.json) 和 [1.16.1](driver-161/passed.json) 都在这台专用机通过标准部署流程。[驱动](../../../guest-macos/kernel/JKVgpuCatalog/BootChannel.hpp)限制为本次管理连接预先登记的普通账号，只分配一个独立窗口。只读查询连接不持有窗口。停止启动授权后不再接受新启动连接。1.16.1 仍允许原任务、原账号在同一个连接上取得原描述符以解除映射。可对照 [XNU 的解除映射路径](https://github.com/apple-oss-distributions/xnu/blob/main/iokit/Kernel/IOUserClient.cpp#L4622-L4650)。
+
+| 试验 | 结论 |
+| --- | --- |
+| [1.16.0 在线](online-160/stopped.json) | `system-service-20261214-173623-017591`，双队列和原版 01 窗口像素通过，106 帧。 |
+| [1.16.0 跨登录](first-window/progress.json) | `system-service-20261214-173753-988447`，登录前 PID 491 完成 3 次 GPU 提交，读写各 49,152 字节。登录后在同一设备 4294968522 绘制 134 帧。缺少最终 MUX_CLOSED，服务验收失败。 |
+| [1.16.1 首次在线尝试](timeout/error.json) | `system-service-20261214-175351-399207`，编译成功，Aqua 首次枚举超过旧的 10 秒等待。没有足够证据区分启动慢与退出慢。 |
+| [1.16.1 在线](online-161/stopped.json) | `system-service-20261214-175800-755125`，等待上限改为 45 秒，保留完整输出和进程退出两个条件。双队列及 91 帧绘图通过。 |
+| [1.16.1 保护性停服](guard/partial.json) | `system-service-20261214-175926-478548`，非零退出。普通程序 PID 481 已在桌面登录前提交。登录时有两个客户端提前断开，未激活事务。窗口释放且保护区正确。 |
+| [独立 Swift 客户端](swift/stopped.json) | `system-service-20261214-180646-858033`，两个 SwiftUI 窗口和一次 852,978 字节托管上传都正常退出，未复现登录期断开。三个空提交的 GPU 计时都是 0，不能据此认定 SwiftUI 进行了 GPU 绘制。 |
+| [1.16.1 队列隔离](isolation/stopped.json) | `system-service-20261214-180927-550611`，两种失败及同槽位复用、原队列存活、双队列和 96 帧绘图通过。 |
+
+[第一轮跨登录](first-window/others.json)中 17 次取消对应 Dock 附加组件及 Spotlight，均记录到相同退出状态。没有这些 PID 的崩溃报告。另一个 Spotlight 进程的 SIGABRT 不能据此算作这 17 次的死因。第二轮[保护性停服](guard/provider.txt)中，两次最后一条已接受请求均为操作 3、65,548 字节、0 次提交。[两个退出状态](guard/terminated.txt)和 [0 份对应报告](guard/app-reports.json)单独保留。退出状态与传输层的退出码 6 相容，不能单凭此确定执行位置。
+
+[控制服务拓扑](guard/online-status.json)和[显示服务日志](guard/display-service.txt)表明，同一主屏加速器已被配对。观察进程的类型 5 打开在访问记录第 31 个事件，窗口服务的类型 4 打开在第 42 个。WindowServer PID 203 未打开类型 5，系统拒绝其加载非平台插件，且有[软件合成记录](guard/composition.json)。本轮只验证了启动授权仍有效时窗口的映射与解除，未覆盖授权收回后的解除。脚本原先在失败清理中继续检查事务信号，最后的异常掩盖了最先发生的连线中断。现将失败清理与成功验收分开，仍要求回收无残留，失败绝不输出通过回执。
+
+## 线性纹理的首个拒绝点
+
+`system-service-20261214-181048-303305` 在 [1.16.1 跨登录复查](control-decline/partial.json)中以 PID 492 完成三次登录前 GPU 提交，随后按保护条件停止。两位消费者的[统一日志](control-decline/client-events.json)先后出现 `JKGPU_CONTROL_DECLINED type=520 bytes=104` 和申请 65,536 字节托管缓冲失败。后者出现在连接已失效之后。类型 520 是 [Reims 的 RGFX_CMD_TEXTURE_FROM_BUFFER](../../../reims-vgpu/crates/reims-vgpu-graphics/include/reims_graphics_wire.h#L8841-L8862)，长度和私有纹理创建消息相同。旧版传输层只接受后一种类型。该记录证明当前一轮的拒绝点，早前没有同级日志的进程仍无法逐个确认。
+
+`468d02f` 在 Mac 上保留 Reims 的 MTLBuffer 纹理创建入口，Windows 按消息类型校验源对象、描述、资源号、偏移、行跨度及生命周期，再交给 Reims。托管内存更新经原有同步路径送到 Windows，后端实际注册的是共享存储。受理单层、非多重采样的部分托管纹理。整图回读限 BGRA8/RGBA8 二维纹理，目标缓冲区必须独立。并未实现完整 Metal 采样、渲染目标或其他线性纹理形式。
+
+[独立回归](view/stopped.json) `system-service-20261214-182032-606061` 使用 [BufferView.m](../../../guest-metal/BufferView.m)，直接从系统设备的托管缓冲建立纹理。先整块更新再创建视图，第二次只更新源图区域，保持同一视图。源偏移 256，行跨度 512，目标行跨度 256。两次分别核对 61 × 41 个 BGRA 像素，即各 10,004 个有效字节。包含行填充的回读共 20,992 字节，上传共 86,528 字节。11 个对象全部释放，宿主与应用 GPU 计时同为 16,704 ns。双队列回归和未改动的 Apple 原版 01 绘制 109 帧、VIX 核色通过。两组数据对应不同进程。

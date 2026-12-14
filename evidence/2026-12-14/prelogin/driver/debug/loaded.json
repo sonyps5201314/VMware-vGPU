@@ -1,0 +1,31 @@
+{
+  "boot": "D4238FB2-8BFB-4C19-9AEC-8D888FF543C4",
+  "kernel_uuid": "28267FD5-3E1E-3686-8A1C-E73E2466FCFB",
+  "matched_boot_modules": 100,
+  "console": {
+    "bytes": 14158483,
+    "handoffs": 23,
+    "lilu_model_retries": 0,
+    "boot_time": "2026-12-14T09:33:17",
+    "kernel_version": "Darwin Kernel Version 25.6.0: Mon Oct 12 00:33:09 PDT 2026; root:xnu-12377.161.15.701.48~2/RELEASE_X86_64",
+    "offsets": {
+      "handoff": 13988404,
+      "kprintf": 13988476,
+      "serial": 13988497,
+      "kernel": 13988569,
+      "cpu": 13995964,
+      "root": 14023103,
+      "graphics": 14117661,
+      "bridge": 14126920,
+      "accelerator": 14128843,
+      "catalog": 14128931,
+      "catalog_enter": 14128877,
+      "catalog_register": 14128904,
+      "metal": 14128958
+    },
+    "slide": "0x000000001e000000",
+    "start": 0,
+    "efi": "2026-12-14T09:33:07",
+    "sata_ports": 14
+  }
+}
