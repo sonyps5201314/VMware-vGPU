@@ -166,6 +166,8 @@ def arm(
         )
         if defer:
             info["activation_signal"] = "ready"
+        if defer == "control-metal":
+            info["transaction_signal"] = "transactions"
         info["sources"] = compile_study(g, s, base, folder, pci, metal, pipe, surfaces, defer)
         with s.open(base + "/job.plist", "wx") as f:
             f.write(data)
@@ -261,6 +263,14 @@ def verify(folder):
                 len(renewals) == 1
                 and opened["end_us"] <= renewals[0]["time_us"] < activations[0]["time_us"],
                 "初始保活与 Metal 激活时序不符",
+            )
+        if info.get("transaction_signal") == "transactions":
+            signals = [r for r in rows if "transactions" in r]
+            check(
+                len(signals) == 1
+                and signals[0]["transactions"] == 0
+                and activations[0]["time_us"] < signals[0]["time_us"] <= rows[-1]["time_us"],
+                "显示事务未在 Metal 激活后单独启用",
             )
     for r in snaps:
         validate_access(r, entry, (MODES | PCI_MODES | SYSTEM_MODES)[mode])
@@ -384,6 +394,32 @@ def activate(g, s, node, mode, folder):
             return active
         time.sleep(0.15)
     raise TimeoutError("开机节点没有进入 Metal 就绪状态")
+
+
+def enable_transactions(g, s, node):
+    check(
+        node["JKPublicationMode"] == DEFERRED["control-metal"]
+        and node["MetalPluginName"]
+        and node["MetalPluginClassName"]
+        and "transactions" not in s.listdir(BASE),
+        "显示事务启用的设备或时序不符",
+    )
+    renew(g, s, node)
+    g.read("/bin/mkdir", "-m", "700", BASE + "/transactions", admin=True)
+    owned(s, BASE + "/transactions", stat.S_ISDIR)
+    deadline = time.monotonic() + 7
+    while time.monotonic() < deadline:
+        records = g.read("/usr/bin/tail", "-n", "16", LOG, admin=True)
+        for line in records.splitlines():
+            if line.startswith('{"transactions":'):
+                ack = json.loads(line)
+                check(
+                    ack["transactions"] == 0 and exposed(g) == [node],
+                    "显示事务开启失败或发布节点变化",
+                )
+                return ack
+        time.sleep(0.15)
+    raise TimeoutError("未收到启用显示事务的回执")
 
 
 def collect(g, s, folder):

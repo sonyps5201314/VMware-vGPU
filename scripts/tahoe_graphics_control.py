@@ -4,10 +4,57 @@ import json
 import plistlib
 import re
 
-from prepare_tahoe import check, digest
+from prepare_tahoe import ROOT, check, digest
 from tahoe_catalog import DEFERRED, graphics_controls, validate_access
 from tahoe_driver import write
 from tahoe_ssh import command
+
+
+def capability_reader(g, s, tools, info):
+    source = ROOT / "guest-metal/DisplayOpen.c"
+    src = tools + "/DisplayOpen.c"
+    exe = tools + "/pipe-query"
+    s.put(str(source), src)
+    check(
+        digest(source) == g.read("/usr/bin/shasum", "-a", "256", src).split()[0],
+        "能力查询程序传输错误",
+    )
+    g.read(
+        "/usr/bin/xcrun",
+        "clang",
+        "-arch",
+        "x86_64",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        src,
+        "-framework",
+        "CoreFoundation",
+        "-framework",
+        "IOKit",
+        "-o",
+        exe,
+    )
+    info["pipe_query"] = {
+        "source": digest(source),
+        "binary": g.read("/usr/bin/shasum", "-a", "256", exe).split()[0],
+    }
+
+    def read(entry, expected):
+        detail = json.loads(g.read(exe, str(entry), "--capabilities"))
+        (result,) = detail["opens"]
+        check(
+            detail["entry"] == entry
+            and result["type"] == 4
+            and result["result"] == result["capabilities"] == 0
+            and result["pipe_supported"] == 1
+            and result["enabled"] == int(expected)
+            and result["disabled"] == int(not expected),
+            "独立查询得到的事务能力不符",
+        )
+        return detail
+
+    return read
 
 
 def parse_tree(roots, control):
@@ -226,11 +273,11 @@ def verify(folder):
         "plugin_refusals": lines.count("library_validation_failure"),
         "attributes": [r for r in rows if r["kind"] in (17, 18)],
     }
-    if run["driver"]["package"]["version"] in ("1.15.0", "1.15.1"):
+    if run["driver"]["package"]["version"] in ("1.15.0", "1.15.1", "1.15.2"):
         check("capabilities" in tree, "缺少本次属性协商的注册表证据")
     if "capabilities" in tree:
         events = [row for row in rows if row["pid"] == ws and row["kind"] in (20, 21, 22)]
-        reads = calls(22, 1, owner=ws)
+        reads = calls(22, 1, owner=ws) + calls(22, 0, owner=ws)
         completion_count = calls(21, 8, owner=ws) + calls(21, 11, owner=ws)
         subscriptions = calls(20, 1, owner=ws)
         check(
@@ -247,6 +294,50 @@ def verify(folder):
             "callbacks": completion_count,
             "events": events,
         }
+        if "transaction_enable" in run:
+            before = run["before_transactions"]
+            queries = run["pipe_query"]
+            events = [
+                json.loads(line) for line in (early / "boot.ndjson").read_bytes().splitlines()
+            ]
+            enabled = [e for e in events if "transactions" in e]
+            check(
+                enabled == [run["transaction_enable"]]
+                and not enabled[0]["transactions"]
+                and before["capabilities"]
+                == {"DisplayPipeSupported": True, "TransactionsSupported": False}
+                and before | {"capabilities": tree["capabilities"]} == tree
+                and run["waiting_client"]["status"] == 0
+                and run["waiting_client"]["added"]["current"] == entry
+                and run["waiting_execution"]["pid"] == run["waiting_client"]["pid"]
+                and run["waiting_execution"]["host"]["submits"] == 3
+                and run["waiting_execution"]["host"]["readback"] == 49152,
+                "同一设备的事务切换记录不一致",
+            )
+
+            def first(pid, kind, key):
+                (match,) = [
+                    r
+                    for r in rows
+                    if r["pid"] == pid and r["kind"] == kind and r["key"] == key and not r["result"]
+                ]
+                return match["first"]
+
+            order = [
+                first(queries["early"]["pid"], 22, 0),
+                first(run["waiting_client"]["pid"], 1, 5),
+                first(events[0]["pid"], 25, 1),
+                first(queries["ready"]["pid"], 22, 1),
+            ]
+            check(
+                order == sorted(set(order))
+                and calls(25, 1) == 1
+                and queries["early"]["entry"] == queries["ready"]["entry"] == entry,
+                "事务激活未遵守实际 Metal 客户端的打开顺序",
+            )
+            report["transactions"].update(
+                order=order, ws_before=calls(22, 0, owner=ws), ws_after=calls(22, 1, owner=ws)
+            )
         ws_rows = [r for r in rows if r["pid"] == ws]
         dims = [
             {"width": r["key"], "height": r["result"], "count": r["count"]}

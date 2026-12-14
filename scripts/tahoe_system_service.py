@@ -231,6 +231,8 @@ def serve(
     meta = json.loads((early / "armed.json").read_bytes()) if early else {}
     preload = meta.get("preload")
     defer = meta.get("mode") if meta.get("mode") in DEFERRED else None
+    if defer == "control-metal":
+        verify_hotplug = True
     check(not verify_hotplug or defer, "热插拔验收需要延后发布插件")
     check(
         driver["loaded"] == driver["aux"] == target["uuid"]
@@ -284,6 +286,9 @@ def serve(
             tools = root + "/probes"
             s.mkdir(tools, 0o700)
             info["tools"] = build_probes(g, s, tools, folder)
+            if defer == "control-metal":
+                query = tahoe_graphics_control.capability_reader(g, s, tools, info)
+                info["pipe_query"]["early"] = query(early_node["IORegistryEntryID"], False)
             if verify_primitive or extra_samples:
                 import tahoe_primitive
 
@@ -349,7 +354,12 @@ def serve(
                 info["route"] = display_link(info["active"], entry)
                 if defer == "control-metal":
                     (info["control"],) = graphics_controls(g)
-                    info["graphics"] = tahoe_graphics_control.topology(g)
+                    info["before_transactions"] = tahoe_graphics_control.topology(g)
+                    check(
+                        info["before_transactions"]["capabilities"]["TransactionsSupported"]
+                        is False,
+                        "系统应用未提交前已有事务能力",
+                    )
                     check(
                         info["control"]["JKAcceleratorID"] == entry,
                         "系统图形控制服务未关联本次发布",
@@ -388,6 +398,19 @@ def serve(
                     f"应用默认 Metal 设备 {entry}，主屏 Metal 设备 {info['main_device'] or '未关联'}，可用队列 {slots}，接入方式 {transport}。按 Q 停止。",
                     flush=True,
                 )
+                if defer == "control-metal":
+                    check(
+                        info["waiting_client"]["status"] == 0
+                        and info["waiting_client"]["added"]["current"] == entry,
+                        "观察应用未收到同一设备的实际拷贝回执",
+                    )
+                    info["transaction_enable"] = startup.enable_transactions(g, s, early_node)
+                    info["graphics"] = tahoe_graphics_control.topology(g)
+                    info["pipe_query"]["ready"] = query(entry, True)
+                    renew()
+                    monitor()
+                    write(folder / "transactions.json", info)
+                    print("已验证同一主屏设备在 GPU 提交后开启显示事务", flush=True)
                 if verify_queues:
                     info["queue_client"] = tahoe_device_queues.run(g, s, tools, folder, entry)
                     renew()
