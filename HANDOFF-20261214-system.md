@@ -2,6 +2,16 @@
 
 原交接的 15 个文件已核对并继承，大图层与 op9 已完成。不再恢复旧补丁。系统默认 Metal 设备和主显示器设备均已在实机上用于绘图。WindowServer 本身的 GPU 合成仍未通过。后文按阶段保留旧记录，旧 UUID、旧命令和旧结论只适用于当时的条件。
 
+## 13:05 系统图形会话隔离、启动时序和主屏应用
+
+- [本轮记录与试验目录](evidence/2026-12-14/queue-isolation/README.md)。当前可复用的服务构建为 `system-service-20261214-125025-746284`，客体和宿主功能提交 `5b17926`。重建后 guest-host.exe 的 SHA-256 仍为 `bc7ddcf65a2b7e734e09795989150da4a11b24704e411679ddf2aefa18f24b77`，包内两个文件和 GPU 提供程序也逐一匹配。开机控制程序独立编译，使用 `c1b64f4` 的两阶段激活。旧的 `system-service-20261214-120304-591315` 不能和当前宿主混用。未修改 kext。
+- `daf1a52` 引入 RGFXM3。每个应用的设备处理失败后先释放该设备，再通知客体关闭对应的连接。故障后的命令收到 MTLCommandBufferStatusError，没有写入新的图像。共享链路、初始化或握手失败仍会影响服务。当前没有同一进程内重建失败设备的功能。测试中的直线图元和同一拷贝编码器连续两次填充仍不支持。前者触发 Windows 拒绝，后者在 Mac 端识别，两个进程均正常接到错误回调。请勿把所有应用兼容性问题都归为已解决。
+- `a9cc0ff` 支持从非零顶点开始绘制三角形及条带。两个进程各用两条队列进行图层生产和合成，每轮 809,935 个 VIX 像素与原单三角形模式逐帧一致。[在线](evidence/2026-12-14/queue-isolation/online/verified.json)及[主屏](evidence/2026-12-14/queue-isolation/primary/verified.json)证据来自该版宿主、插件和提供程序，不能当作后续版本的独立验收。
+- 首轮[启动超时及提前激活](evidence/2026-12-14/queue-isolation/early-activation/README.md)已保留。原来首次调用 renew 就会触发插件发布。现在 live 仅用于保活，等后端上线再通过 ready 明确激活。主屏合成、系统服务两次记录中首次保活与激活相隔 24.064、15.778 秒，全程保留各自的节点编号。延后发布时等候桌面上限 420 秒。中断后先查是否已有 removed.json。仍未激活的合成测试节点可以通过 `--boot-publication surface-mix-目录名/boot` 续接，清理入口 `tahoe_boot_display.py --collect` 也接受该目录。
+- 最新一次用 `scripts/tahoe_system_service.py --primary --surface-client --verify-hotplug --verify-queues --verify-isolation --verify-primitive --slots 2 --seconds 30 --build system-service-20261214-125025-746284` 加测试机参数启动。[同一次主屏会话](evidence/2026-12-14/queue-isolation/desktop/stopped.json)中使用注册表编号 4294968525，七个客户端分别作提前订阅、双队列、保留会话、宿主拒绝、客体拒绝、复用槽位及 Apple 绘制。槽位编号 2、6、10 对应同一段内存的三次使用，原客户端在故障后仍有 36 次提交。空命令与空拷贝编码器都通过了宿主回执检查。[原版 01-primitive](evidence/2026-12-14/queue-isolation/desktop/verification.json)在前述故障后由 PID 1285 运行，共绘制 106 帧。实际 VIX 采样一幅，中央 222,784 个像素通过既有背景和三角形判据。首次启用开关时漏传选项的[无窗口记录](evidence/2026-12-14/queue-isolation/no-window/stopped.json)没有计为通过。
+- [WindowServer](evidence/2026-12-14/queue-isolation/desktop/summary.json)仍没有类型 5 连接或 GPU 渲染队列。[系统启动日志](evidence/2026-12-14/queue-isolation/desktop/boot/composition.json)是软件合成，[加载记录](evidence/2026-12-14/queue-isolation/desktop/boot/display-service.txt)仍见平台库验证拒载。上游 Reims 开发环境有额外的系统信任前提，本项目没有采用其改变平台信任判定的做法。系统级目标仍未完成。继续关注能由平台正式加载的驱动路径以及普通应用的图元、编码器与设备恢复兼容性。
+- `98dc5e5` 的[最终构建](evidence/2026-12-14/queue-isolation/final/build.json)使用 devenv.com 及 `verify.ps1 -Loops 100 -CheckRunningTahoe -CheckDisplay`，包含[五项隔离回归](evidence/2026-12-14/queue-isolation/final/isolation.txt)。另运行 [Python 全部 91 项](evidence/2026-12-14/queue-isolation/final/python.txt)。[独立复查](evidence/2026-12-14/queue-isolation/final/guest.json)确认启动会话 B8E10393-E1E6-40BC-A263-6B3DC9570FFD、VMX PID 7612、WindowServer PID 203、四个驱动、解锁桌面及完整清理。[诊断清单](evidence/2026-12-14/queue-isolation/final/diagnostics.json)没有新增崩溃。时间和编号都是本轮观测值，再次操作前需重新读取。
+
 ## 12:19 同一设备双队列、主屏合成应用与动态显示
 
 - `f67febc` 把两条队列接入同一系统设备。客体通过 JKDUAL 查询服务支持，复用 Reims 的命令对象、线程安全提交环、完成分发器和资源空间，Windows 为第二个队列编号分配单独的提交与完成环，各有八个栅栏。仍只在同一进程的传输通道内串行执行。应用线程并发发出请求和实际 GPU 同时执行是不同的判据。兼容性边界包括每个设备会话最多创建两条队列、普通缓冲容量及编码器支持范围。没有改第三方仓库。

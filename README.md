@@ -25,6 +25,10 @@ $cfg = Get-Content -Raw -LiteralPath '.\artifacts\cua-guest\connection.json' | C
 
 ## 运行系统 Metal 前台服务
 
+在 [同一次主屏会话](evidence/2026-12-14/queue-isolation/desktop/stopped.json) 中，七个进程先后取得同一个系统设备。客体在首个保活信号到达时仍只发布显示节点，等插件和后端就绪再单独激活。两个进程分别遇到 Windows 后端和客体传输层暂不支持的操作时，服务只撤销对应的应用会话。该应用的在途命令会收到 [Metal 错误状态](https://developer.apple.com/documentation/metal/mtlcommandbufferstatus/error)，不写回失败的图像。其他应用可继续提交，新进程可复用槽位。原版 Apple 01-primitive 在故障后完成 [106 次绘制](evidence/2026-12-14/queue-isolation/desktop/verification.json)。这不包括同进程重建设备，也不包括全局网络故障的恢复。
+
+系统设备还可向 Windows 提交没有编码器的命令缓冲和空拷贝编码器，分别维护提交序号和栅栏轮转。运行时着色器可绘制三角形及三角形条带，并可从非零顶点开始。[双进程条带绘制](evidence/2026-12-14/queue-isolation/primary/verified.json)中，每个进程都使用两条队列，五次屏幕采样与原三角形路径逐幅相同。详见[实机记录及失败对照](evidence/2026-12-14/queue-isolation/README.md)。
+
 1.11.0 起，`--primary --surface-client` 默认先建立主屏关联，等真实 GPU 服务就绪后再在同一设备上发布 Metal 插件属性。支持 Metal 设备通知的程序可提前启动。只在启动时查询一次设备的程序仍应等服务就绪。加上 `--verify-hotplug` 可验证在服务启动前订阅的应用会收到设备加入通知，并直接使用该设备完成真实 GPU 提交。可用 `--immediate-metal` 保留原有发布顺序。
 
 [同一观察进程](evidence/2026-12-14/deferred/report.json)最初未发现 GPU，随后收到了 Metal 设备加入和移除通知。另一[独立应用](evidence/2026-12-14/deferred/waiting.txt)收到通知后复制了 49,152 字节，默认和主屏 GPU 都是 4294968496。四路上游程序合计提交 6,418 次，Apple 原版窗口绘制 [138 帧](evidence/2026-12-14/deferred/verification.json)，[VIX 区域](evidence/2026-12-14/deferred/frame.png)通过未改动的像素判据。[这一启动会话](evidence/2026-12-14/deferred/diagnostics.json)未见新增系统和用户崩溃报告。曾尝试提前提供离线设备能力，但 [RenderBox 申请资源时发生崩溃](evidence/2026-12-14/early-discovery-failure/README.md)，该路径已经撤下。
@@ -63,14 +67,16 @@ $config = Get-Content -LiteralPath '.\artifacts\cua-guest\connection.json' -Raw 
 & $python -X utf8 -u scripts/tahoe_system_service.py --user $config.user --host-key $config.host_key --primary --surface-client
 ```
 
-在上述启动命令后加 `--verify-hotplug --verify-queues --seconds 30` 可验证提前订阅、[跨队列延后提交及 612 次回调](evidence/2026-12-14/device-queues/delayed/queues.txt)。已退出且核验通过的系统服务构建可复用于下列绘图验收。第一条会重启测试机，第二条只读取已存结果。
+在上述启动命令后加 `--verify-hotplug --verify-queues --verify-isolation --verify-primitive --slots 2 --seconds 30` 可按顺序完成设备通知、双队列、错误隔离和原版 GUI 应用验收。`--verify-primitive` 使用客体 CUA 操作测试窗口，VIX 读取真实桌面。已退出且核验通过的系统服务构建可用 `--build` 复用。下面两条实机命令都会重启测试机，最后两条只读取已存结果。
 
 ```powershell
-& $python -X utf8 -u scripts/tahoe_surface_mix.py --user $config.user --host-key $config.host_key --primary --dual-queues --build system-service-20261214-120304-591315
-& $python -X utf8 scripts/tahoe_surface_mix.py --verify evidence/2026-12-14/primary-queues
+& $python -X utf8 -u scripts/tahoe_system_service.py --user $config.user --host-key $config.host_key --primary --surface-client --verify-hotplug --verify-queues --verify-isolation --verify-primitive --slots 2 --seconds 30 --build system-service-20261214-125025-746284
+& $python -X utf8 -u scripts/tahoe_surface_mix.py --user $config.user --host-key $config.host_key --primary --dual-queues --triangle-strip --build system-service-20261214-125025-746284
+& $python -X utf8 scripts/tahoe_surface_mix.py --verify evidence/2026-12-14/queue-isolation/primary
+& $python -X utf8 scripts/verify_metalcpp_triangle.py evidence/2026-12-14/queue-isolation/desktop
 ```
 
-**上面的 `--primary` 会重启专用 Tahoe 虚拟机。** 启动前先保存工作。服务安装一次性 launchd 任务，重启后等待原用户的桌面，验证 SSH 主机密钥和主屏关联，随后接受普通应用。可追加 `--seconds 65` 定时关闭。省略 `--primary` 可在不重启的情况下只验证应用默认设备。单独传 `--pci` 可验证在线挂接，不保证现有桌面重新分配设备。每次主屏运行需要重新启动，因为已结束的设备端口可能被当前图形会话保留。前台客户端按 Q 后等待正常清理。启动时四分钟内没有续期，或者开始续期后约二十秒未收到新心跳，启动节点会退出。异常中断后先核对启动目录、临时插件和任务状态。
+**上面的 `--primary` 会重启专用 Tahoe 虚拟机。** 启动前先保存工作。服务安装一次性 launchd 任务，重启后等待原用户的桌面，验证 SSH 主机密钥和主屏关联，随后接受普通应用。可追加 `--seconds 65` 定时关闭。省略 `--primary` 可在不重启的情况下只验证应用默认设备。单独传 `--pci` 可验证在线挂接，不保证现有桌面重新分配设备。每次主屏运行需要重新启动，因为已结束的设备端口可能被当前图形会话保留。前台客户端按 Q 后等待正常清理。延后发布时，控制器最多等候桌面 420 秒，开机节点最多等待激活 480 秒。激活后约二十秒未收到新心跳会撤销节点。异常中断后先核对启动目录、临时插件和任务状态。主屏合成测试也可用 `--boot-publication surface-mix-运行目录名/boot` 接续尚未激活的节点。
 
 若只想验证默认设备，省略 `--primary` 时还需省略 `--surface-client` 和 `--display-pipe`。实验选项 `--preinstall` 只用于核对启动加载顺序，须配合 `--primary` 和 `--build`。发生中断且已完成重启时，可用原账号与主机指纹调用 `scripts/tahoe_boot_display.py --collect system-service-运行目录名/boot`，其中路径相对于 `artifacts`。该命令会校验文件归属、签名和摘要，撤销项目启动任务及预装插件。常规实机运行不需要此选项。
 
