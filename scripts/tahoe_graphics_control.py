@@ -64,7 +64,7 @@ def topology(g):
         any(x["IORegistryEntryID"] == control["IORegistryEntryID"] for x in agdc),
         "控制节点没有匹配图形设备控制基类",
     )
-    data = command(g.ssh, ["/usr/sbin/ioreg", "-a", "-r", "-c", "IOPCIDevice", "-d", "4"])
+    data = command(g.ssh, ["/usr/sbin/ioreg", "-a", "-r", "-l", "-c", "IOPCIDevice", "-d", "4"])
     return parse_tree(plistlib.loads(data), control)
 
 
@@ -147,7 +147,6 @@ def verify(folder):
         and run["withdrawn"]
         and not run["nodes"]
         and not run["clients"]
-        and not run["remaining_controls"]
         and run["boot"] == run["boot_after"]
         and ws == int(run["ws_after"]) == run["boot_study"]["ws"]["pid"]
         and entry
@@ -160,6 +159,17 @@ def verify(folder):
         and digest(path) == run["display_log"],
         "控制服务、显示器、日志或清理状态不符",
     )
+    if run["remaining_controls"]:
+        release = json.loads((early / "control-release.json").read_bytes())
+        check(
+            release["before"] == run["boot"] != release["after"]
+            and release["retained"] == run["remaining_controls"] == [run["control"]]
+            and not release["controls"]
+            and not release["nodes"]
+            and not release["clients"]
+            and release["driver"] == run["driver"]["loaded"],
+            "未核实重启后图形控制节点已经回收",
+        )
     validate_access(snap, entry, DEFERRED["control-metal"])
     rows = snap["rows"]
     check(not snap["dropped"] and not snap["pending"], "显示访问记录不完整")

@@ -320,10 +320,15 @@ def published(g, s, folder):
 def stop_publication(g, s, folder):
     if not exposed(g):
         return
-    published(g, s, folder)
+    node = published(g, s, folder)
     if "done" not in s.listdir(BASE):
         g.read("/bin/mkdir", "-m", "700", BASE + "/done", admin=True)
-    wait_node(g, None)
+    retiring = (
+        node["IORegistryEntryID"]
+        if node["JKPublicationMode"] == DEFERRED["control-metal"]
+        else None
+    )
+    wait_node(g, None, retiring=retiring)
 
 
 def renew(g, s, node):

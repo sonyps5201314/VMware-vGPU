@@ -153,12 +153,16 @@ def graphics_controls(g):
     ]
 
 
-def wait_node(g, mode):
+def wait_node(g, mode, *, retiring=None):
     limit = time.monotonic() + 6
     while True:
         present = exposed(g)
-        if not present and not mode and not graphics_controls(g):
-            return None
+        if not present and not mode:
+            remaining = graphics_controls(g)
+            if not remaining or (
+                retiring and len(remaining) == 1 and remaining[0]["JKAcceleratorID"] == retiring
+            ):
+                return None
         if present and mode:
             check(len(present) == 1 and present[0]["IOObjectClass"] == PUBLIC, "临时设备不唯一")
             item = present[0]

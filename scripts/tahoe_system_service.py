@@ -78,14 +78,34 @@ def start_session(
             defer=defer,
         )
         print("已准备一次性主屏节点，正在重启 Tahoe 测试机", flush=True)
+        restart_guest(g)
+    with reconnected(cfg, user, host_key, login, folder, info["boot"], 420 if defer else 210) as (
+        g,
+        s,
+        current,
+    ):
         try:
-            rc, _, _ = g.execute(
-                ["/sbin/shutdown", "-r", "now"], admin=True, timeout=15, allow_failure=True
-            )
-            check(rc in (0, -1), "系统重启请求失败")
-        except (EOFError, OSError):
-            pass
-    deadline = time.monotonic() + (420 if defer else 210)
+            yield g, s, current, early
+        finally:
+            if not (early / "removed.json").exists():
+                startup.collect(g, s, early)
+            if defer == "control-metal" and graphics_controls(g):
+                release_control(g, s, cfg, user, host_key, login, early)
+
+
+def restart_guest(g):
+    try:
+        rc, _, _ = g.execute(
+            ["/sbin/shutdown", "-r", "now"], admin=True, timeout=15, allow_failure=True
+        )
+        check(rc in (0, -1), "系统重启请求失败")
+    except (EOFError, OSError):
+        pass
+
+
+@contextmanager
+def reconnected(cfg, user, host_key, login, folder, previous, timeout):
+    deadline = time.monotonic() + timeout
     from tahoe_debug import BootWatch
 
     watcher = BootWatch(folder)
@@ -100,7 +120,7 @@ def start_session(
                 )
                 ssh = stack.enter_context(session(current, user, host_key, login=login))
                 g = Guest(ssh, login)
-                check(g.boot() != info["boot"], "等待系统重启")
+                check(g.boot() != previous, "等待系统重启")
                 console_ready(ssh)
                 check(g.read("/usr/bin/stat", "-f", "%Su", "/dev/console") == user, "等待桌面登录")
                 s = stack.enter_context(ssh.open_sftp())
@@ -113,17 +133,66 @@ def start_session(
                 subprocess.SubprocessError,
             ) as e:
                 if time.monotonic() > deadline:
-                    raise RuntimeError(f"等待桌面超时，保留启动任务记录 {early}") from e
+                    raise RuntimeError(f"等待桌面超时，保留启动任务记录 {folder}") from e
                 watcher.poll()
                 time.sleep(3)
                 continue
-            try:
-                watcher.refresh(g)
-                yield g, s, current, early
-            finally:
-                if not (early / "removed.json").exists():
-                    startup.collect(g, s, early)
+            watcher.refresh(g)
+            yield g, s, current
             return
+
+
+def release_control(g, s, cfg, user, host_key, login, early):
+    from tahoe_launchd import loaded
+
+    end = json.loads((early / "removed.json").read_bytes())
+    report = {"before": g.boot(), "retained": graphics_controls(g)}
+    (control,) = report["retained"]
+    records = [
+        json.loads(line)
+        for line in (early / "boot.ndjson").read_bytes().splitlines()
+        if line.startswith(b'{"version":')
+    ]
+    check(
+        end["boot"] == report["before"]
+        and end["removed"]
+        and not end["job"]
+        and not startup.inspect(g)
+        and not loaded(g)
+        and not exposed(g)
+        and not owners(g.ssh)
+        and not g.read("/bin/ls", "-A", startup.PLUGINS)
+        and records
+        and records[0]["entry"] == control["JKAcceleratorID"]
+        and records[0]["mode"] == startup.DEFERRED["control-metal"],
+        "未核实保留的控制服务归属或仍有活动图形任务",
+    )
+    console_ready(g.ssh)
+    check(g.read("/usr/bin/stat", "-f", "%Su", "/dev/console") == user, "控制台用户已变化")
+    write(early / "control-retained.json", report)
+    print("系统仍持有本次图形控制节点，服务和插件已撤销，正在重启测试机回收", flush=True)
+    restart_guest(g)
+    with reconnected(cfg, user, host_key, login, early, report["before"], 420) as (after, files, _):
+        name, bundle, _, target, _ = driver_config("catalog")
+        driver = after.observe(files, name, bundle, target)
+        report.update(
+            after=after.boot(),
+            controls=graphics_controls(after),
+            nodes=exposed(after),
+            clients=owners(after.ssh),
+            driver=driver["loaded"],
+        )
+        check(
+            not report["controls"]
+            and not report["nodes"]
+            and not report["clients"]
+            and not loaded(after)
+            and not startup.inspect(after)
+            and driver["loaded"] == driver["disk"] == driver["aux"] == target["uuid"],
+            "控制服务或目录驱动的最终状态不符",
+        )
+        write(early / "control-release.json", report)
+        print("重启后已核实控制节点撤销和驱动加载", flush=True)
 
 
 def serve(
@@ -375,7 +444,6 @@ def serve(
             info["boot_study"] = startup.collect(g, s, early)
             if defer == "control-metal":
                 info["remaining_controls"] = graphics_controls(g)
-                check(not info["remaining_controls"], "图形设备控制节点仍存在")
                 info["display_log"] = tahoe_graphics_control.capture(
                     g, early, info["window_server"]
                 )
@@ -432,16 +500,6 @@ def serve(
         if verify_depth:
             info["depth_execution"] = tahoe_depth.verify(folder, info)
         write(folder / "stopped.json", info)
-        if defer == "control-metal":
-            control_result = tahoe_graphics_control.verify(folder)
-            write(folder / "control.json", control_result)
-            print(
-                "主屏控制服务配对",
-                control_result["paired"],
-                "窗口服务读取显示表",
-                control_result["ws_display_reads"],
-                flush=True,
-            )
         if verify_primitive or extra_samples:
             import verify_metalcpp_triangle
 
@@ -495,7 +553,7 @@ if __name__ == "__main__":
     publication_options.add_argument(
         "--defer-metal",
         choices=tuple(DEFERRED),
-        help="待 Windows 后端就绪后再注册 Metal 插件，需要 --primary --surface-client",
+        help="待后端就绪后再注册插件，需要 --primary --surface-client。control-metal 在停服后可能再重启一次以回收 AGDC",
     )
     publication_options.add_argument(
         "--immediate-metal", action="store_true", help="保留在启动时一并发布插件属性的旧模式"
@@ -604,3 +662,7 @@ if __name__ == "__main__":
             verify_instancing=args.verify_instancing,
             verify_depth=args.verify_depth,
         )
+    if args.defer_metal == "control-metal":
+        proof = tahoe_graphics_control.verify(folder)
+        write(folder / "control.json", proof)
+        print("主屏控制服务配对", proof["paired"], "窗口服务读取显示表", proof["ws_display_reads"])
