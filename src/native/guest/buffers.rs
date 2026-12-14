@@ -604,6 +604,12 @@ impl Native {
                         downloaded += grouped.readback;
                         gpu_ns += grouped.gpu_ns;
                         let mut total = ring.seq;
+                        if objects.strips > 0 {
+                            self.trace(format_args!(
+                                "METAL_STRIPS draws={} vertices={} first_sum={}",
+                                objects.strips, objects.strip_vertices, objects.strip_starts
+                            ));
+                        }
                         if let Some((id, other)) = second {
                             total += other.seq;
                             self.trace(format_args!(

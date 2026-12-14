@@ -61,6 +61,12 @@ struct SecondQueue {
 }
 
 #[derive(Default)]
+struct Draws {
+    count: u64,
+    strip: Option<(u64, u64)>,
+}
+
+#[derive(Default)]
 pub struct Table {
     pub live: bool,
     buffers: Vec<RgfxBufferOverHostMemory>,
@@ -76,6 +82,9 @@ pub struct Table {
     extra_encoders: u64,
     pub clears: u64,
     pub draws: u64,
+    pub strips: u64,
+    pub strip_vertices: u64,
+    pub strip_starts: u64,
 }
 
 pub const MAX_COMMANDS: u64 = 2048;
@@ -709,7 +718,7 @@ impl Table {
         Ok((body, span))
     }
 
-    fn draw_managed<'a>(&self, body: &'a [u8]) -> Result<&'a [u8]> {
+    fn draw_managed<'a>(&self, body: &'a [u8]) -> Result<(&'a [u8], Draws)> {
         let ([state], mut tail) = args(body, RGFX_OP_RENDER_SET_RENDER_PIPELINE_STATE)?;
         require(self.pipelines.contains_key(&state), "绘制管线已释放")?;
         let mut slots = 0u32;
@@ -749,10 +758,27 @@ impl Table {
         }
         let ([primitive, first, count], tail) = args(tail, RGFX_OP_RENDER_DRAW_PRIMITIVES)?;
         require(
-            primitive == 3 && first == 0 && (3..=65535).contains(&count) && count.is_multiple_of(3),
-            "只支持从起点开始的完整三角形",
+            (3..=65535).contains(&count)
+                && first <= 65536 - count
+                && ((primitive == 3 && count.is_multiple_of(3)) || primitive == 4),
+            "只支持给定顶点范围内的三角形和三角形条带",
         )?;
-        Ok(tail)
+        Ok((
+            tail,
+            Draws {
+                count: 1,
+                strip: (primitive == 4).then_some((first, count)),
+            },
+        ))
+    }
+
+    fn record_draws(&mut self, draws: Draws) {
+        self.draws += draws.count;
+        if let Some((first, count)) = draws.strip {
+            self.strips += 1;
+            self.strip_vertices += count;
+            self.strip_starts += first;
+        }
     }
 
     #[cfg(test)]
@@ -760,7 +786,7 @@ impl Table {
         &self,
         ops: &'a [u8],
         encoder: u64,
-    ) -> Result<(&'a [u8], Option<Span>, u64, u64)> {
+    ) -> Result<(&'a [u8], Option<Span>, u64, Draws)> {
         self.render_on(ops, encoder, &self.fences)
     }
 
@@ -769,7 +795,7 @@ impl Table {
         ops: &'a [u8],
         encoder: u64,
         fences: &[u64],
-    ) -> Result<(&'a [u8], Option<Span>, u64, u64)> {
+    ) -> Result<(&'a [u8], Option<Span>, u64, Draws)> {
         let slot = (encoder % 8) as usize;
         let pass = op(ops, ops::RGFX_OP_ENCODER_BEGIN_RENDER, 248)?;
         let (desc, pass) = ops::RgfxRenderPassDesc::read_from_prefix(pass)
@@ -819,7 +845,7 @@ impl Table {
             "颜色附件、清除值或保留动作错误",
         )?;
         let mut uniforms = None;
-        let mut draws = 0;
+        let mut draws = Draws::default();
         for tag in [
             ops::render::RGFX_OP_RENDER_WAIT_FOR_FENCE,
             ops::render::RGFX_OP_RENDER_UPDATE_FENCE,
@@ -836,14 +862,13 @@ impl Table {
                     "绘制管线与颜色附件格式不同",
                 )?;
                 if self.runtime_library {
-                    tail = self.draw_managed(tail)?;
-                    draws = 1;
+                    (tail, draws) = self.draw_managed(tail)?;
                 } else {
                     let (rest, span) =
                         self.draw(tail, target.width.into(), target.height.into())?;
                     uniforms = Some(span);
                     tail = rest;
-                    draws = 4;
+                    draws.count = 4;
                 }
             }
             let data = op(tail, tag, 24)?;
@@ -891,7 +916,7 @@ impl Table {
             let (next, constants, id, n) = self.render_on(ops, index, fences)?;
             (next, constants, Some(id), n)
         } else {
-            (ops, None, None, 0)
+            (ops, None, None, Draws::default())
         };
         if let Some(id) = target
             && ops.is_empty()
@@ -902,7 +927,7 @@ impl Table {
                 q.encoders += 1;
             }
             self.clears += 1;
-            self.draws += draws;
+            self.record_draws(draws);
             self.initialized(id);
             return Ok(Submission {
                 id: head.cb_obj_id,
@@ -977,7 +1002,7 @@ impl Table {
             q.encoders += 1 + u64::from(render);
         }
         self.clears += u64::from(render);
-        self.draws += draws;
+        self.record_draws(draws);
         if let Some(id) = initialized {
             self.initialized(id);
         }
@@ -1519,13 +1544,13 @@ pub(crate) mod tests {
             assert!(table.note_upload(buffer, offset, length).is_err());
         }
         table.note_upload(buffer, 65536, n - 65536)?;
-        assert!(table.draw_managed(&render)?.is_empty());
+        assert!(table.draw_managed(&render)?.0.is_empty());
         assert!(table.draw_managed(&sample(0, true)).is_err());
         assert!(table.draw_managed(&sample(4, false)).is_err());
         table.note_upload(buffer, 0, 4)?;
         assert!(table.draw_managed(&render).is_err());
         table.note_upload(buffer, 4, n - 4)?;
-        assert!(table.draw_managed(&render)?.is_empty());
+        assert!(table.draw_managed(&render)?.0.is_empty());
         assert!(table.output_span(texture).is_err());
         assert!(table.note_readback(buffer, 0, n).is_err());
         table.release(texture)?;
@@ -1700,7 +1725,30 @@ pub(crate) mod tests {
         for b in &mut table.buffers {
             b.options = 16;
         }
-        assert!(table.draw_managed(&data)?.is_empty());
+        assert!(table.draw_managed(&data)?.0.is_empty());
+        let primitive = |kind: u64, first: u64, count: u64| {
+            let mut bytes = draw(0, 1, count);
+            let at = bytes.len() - 24;
+            bytes[at..].copy_from_slice([kind, first, count].as_bytes());
+            bytes
+        };
+        let (_, strip) = table.draw_managed(&primitive(4, 1, 4))?;
+        assert_eq!(strip.strip, Some((1, 4)));
+        assert!(table.draw_managed(&primitive(3, 1, 3)).is_ok());
+        for args in [
+            (4, 0, 2),
+            (4, 65533, 4),
+            (4, u64::MAX, 4),
+            (4, 1, u64::MAX),
+            (3, 0, 4),
+            (1, 0, 2),
+        ] {
+            assert!(
+                table
+                    .draw_managed(&primitive(args.0, args.1, args.2))
+                    .is_err()
+            );
+        }
         for body in [
             draw(0, 0, 3),
             draw(0, 8, 3),

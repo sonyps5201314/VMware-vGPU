@@ -43,7 +43,16 @@ FRAMES = 5
 
 
 def compile_app(
-    g, s, root, folder, gpu_producer, retry=False, multiple=False, primary=False, dual=False
+    g,
+    s,
+    root,
+    folder,
+    gpu_producer,
+    retry=False,
+    multiple=False,
+    primary=False,
+    dual=False,
+    strip=False,
 ):
     app = root + "/SurfaceMix.app"
     helper = app + "/Contents/XPCServices/SurfaceProducer.xpc"
@@ -97,6 +106,7 @@ def compile_app(
             f"-DMIX_MULTIPLE={int(multiple)}",
             f"-DMIX_PRIMARY={int(primary)}",
             f"-DMIX_DUAL={int(dual)}",
+            f"-DMIX_STRIP={int(strip)}",
             remote,
             "-o",
             exe,
@@ -427,6 +437,16 @@ def verify(folder):
             result["producer_queues"] = tahoe_device_queues.measure(output_rows, 2, 3)
         if run.get("retry"):
             result["recovery"] = verify_recovery(output_rows)
+    if run.get("strip"):
+        steps = [rows, output_rows] if gpu_producer else [rows]
+        result["strips"] = []
+        for stream in steps:
+            items = [fields(r, b"METAL_STRIPS") for r in stream if r.startswith(b"METAL_STRIPS ")]
+            check(
+                items == [{"draws": FRAMES, "vertices": 4 * FRAMES, "first_sum": FRAMES}],
+                "三角形条带的顶点范围不符",
+            )
+            result["strips"].extend(items)
     for slot in slots:
         check(
             releases[slot]["cancelled"] == 0
@@ -562,6 +582,7 @@ def run(
     retry=False,
     multiple=False,
     dual=False,
+    strip=False,
     pci=False,
     early=None,
 ):
@@ -599,6 +620,7 @@ def run(
         "retry": retry,
         "multiple": multiple,
         "dual": dual,
+        "strip": strip,
         "pci": pci,
         "boot_publication": early.name if early else None,
         "backend": node,
@@ -612,7 +634,7 @@ def run(
         with staging(g.ssh, s) as root:
             prepare(g, s, root, source, info, service=True, folder=folder)
             app, info["applications"] = compile_app(
-                g, s, root, folder, gpu_producer, retry, multiple, early is not None, dual
+                g, s, root, folder, gpu_producer, retry, multiple, early is not None, dual, strip
             )
             study = DisplayStudy(g, s, root, folder, info) if probe_display else None
             close = None
@@ -692,6 +714,9 @@ if __name__ == "__main__":
     parser.add_argument("--pci", action="store_true", help="将发布节点挂接到 VMware 显示控制器")
     parser.add_argument("--primary", action="store_true", help="重启并自动接续开机主屏节点")
     parser.add_argument(
+        "--triangle-strip", action="store_true", help="从第二个顶点开始以三角形条带绘制全屏四边形"
+    )
+    parser.add_argument(
         "--boot-publication",
         help="使用本次开机保留的 PCI 节点，从主屏 API 取设备，结束时撤销和清理",
     )
@@ -765,6 +790,7 @@ if __name__ == "__main__":
                 retry=args.retry_shaders,
                 multiple=args.multiple_pipelines or args.dual_queues,
                 dual=args.dual_queues,
+                strip=args.triangle_strip,
                 pci=args.pci,
                 early=automatic or early,
             )

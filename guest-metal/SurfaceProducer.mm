@@ -45,7 +45,17 @@ struct Layers {
             using namespace metal;
             struct Out { float4 p [[position]]; float2 params; };
             vertex Out screen(uint i [[vertex_id]], device const float4 *args [[buffer(0)]]) {
+        )"
+#if MIX_STRIP
+        R"(
+                const float2 p[] = {float2(0),float2(-1,-1),float2(1,-1),float2(-1,1),float2(1,1)};
+        )"
+#else
+        R"(
                 const float2 p[] = {float2(-1,-1),float2(3,-1),float2(-1,3)};
+        )"
+#endif
+        R"(
                 return {float4(p[i],0,1),args[0].xy};
             }
             fragment float4 paintLayer(Out v [[stage_in]]) {
@@ -173,7 +183,11 @@ struct Layers {
         [render setRenderPipelineState:pipeline];
 #endif
         [render setVertexBuffer:parameters offset:0 atIndex:0];
+#if MIX_STRIP
+        [render drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:1 vertexCount:4];
+#else
         [render drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+#endif
         [render endEncoding];
         [command commit];
         [command waitUntilCompleted];

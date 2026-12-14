@@ -32,7 +32,17 @@ bool compose(id<MTLDevice> device, CAMetalLayer *layer, NSWindow *window, xpc_co
         #include <metal_stdlib>
         using namespace metal;
         vertex float4 canvas(uint i [[vertex_id]]) {
+    )"
+#if MIX_STRIP
+    R"(
+            const float2 p[] = {float2(0),float2(-1,-1),float2(1,-1),float2(-1,1),float2(1,1)};
+    )"
+#else
+    R"(
             const float2 p[] = {float2(-1,-1),float2(3,-1),float2(-1,3)};
+    )"
+#endif
+    R"(
             return float4(p[i],0,1);
         }
         fragment float4 composeLayers(float4 p [[position]],
@@ -130,7 +140,11 @@ bool compose(id<MTLDevice> device, CAMetalLayer *layer, NSWindow *window, xpc_co
             [encoder setRenderPipelineState:state];
             [encoder setFragmentTexture:textures[0] atIndex:0];
             [encoder setFragmentTexture:textures[1] atIndex:1];
+#if MIX_STRIP
+            [encoder drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:1 vertexCount:4];
+#else
             [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+#endif
             [encoder endEncoding];
             [command presentDrawable:drawable];
             [command commit];
