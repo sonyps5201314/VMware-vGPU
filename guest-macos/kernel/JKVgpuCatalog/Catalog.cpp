@@ -178,6 +178,9 @@ public:
 
 class JKPublicationClient final : public IOUserClient {
     OSDeclareDefaultStructors(JKPublicationClient)
+    IOLock *activation = nullptr;
+    bool staged = false;
+    IOReturn activate();
     JKVgpuPublished *device = nullptr;
     JKCatalogHistory *history = nullptr;
     IOService *display = nullptr;
@@ -209,9 +212,13 @@ static bool number(IOService *service, const char *key, UInt32 value) {
     return ok;
 }
 
+static bool stagedMode(UInt32 type) {
+    return type == JK_STAGE_METAL || type == JK_REMATCH_METAL;
+}
+
 static bool pciMode(UInt32 type) {
     return type == JK_PUBLISH_PCI_DISPLAY || type == JK_PUBLISH_PCI_METAL ||
-           type == JK_PUBLISH_PIPE || type == JK_PUBLISH_SURFACES;
+           type == JK_PUBLISH_PIPE || type == JK_PUBLISH_SURFACES || stagedMode(type);
 }
 
 static bool pciValue(IOService *device, const char *name, UInt32 expected) {
@@ -299,7 +306,8 @@ IOReturn JKVgpuCatalog::newUserClient(task_t owner, void *security, UInt32 type,
 }
 
 bool JKPublicationClient::start(IOService *provider) {
-    return IOUserClient::start(provider) && provider->open(this);
+    activation = IOLockAlloc();
+    return activation && IOUserClient::start(provider) && provider->open(this);
 }
 
 static IOService *findBackend(IOService *bridge) {
@@ -397,10 +405,11 @@ bool JKPublicationClient::publish(IOService *bridge, UInt32 type) {
             device = child;
             // IORegistry 在首次附加后才分配编号。
             history->bind(child->getRegistryEntryID());
-            if (link && !linkDisplay(type == JK_PUBLISH_PIPE || type == JK_PUBLISH_SURFACES)) {
+            staged = stagedMode(type);
+            if (link && !linkDisplay(type == JK_PUBLISH_PIPE || type == JK_PUBLISH_SURFACES || staged)) {
                 child->terminate();
                 device = nullptr;
-            } else if (type != JK_ATTACH_ONLY) {
+            } else if (type != JK_ATTACH_ONLY && type != JK_STAGE_METAL) {
                 device->registerService();
             }
         } else {
@@ -416,6 +425,35 @@ bool JKPublicationClient::publish(IOService *bridge, UInt32 type) {
     return device != nullptr;
 }
 
+IOReturn JKPublicationClient::activate() {
+    // 仅由持有本次发布的管理连接执行。先装入两个插件属性，再让 IOKit 匹配该节点。
+    IOLockLock(activation);
+    if (!staged || isInactive()) {
+        IOLockUnlock(activation);
+        return kIOReturnNotReady;
+    }
+    auto *target = device;
+    if (!target || target->isInactive() || !display ||
+        display->isInactive() || display->getProperty("IOAccelTypes") != path ||
+        display->getProperty("IOAccelIndex") != index) {
+        IOLockUnlock(activation);
+        return kIOReturnNotReady;
+    }
+    if (!target->setProperty("MetalPluginClassName", JK_PLUGIN_CLASS) ||
+        !target->setProperty("MetalPluginName", JK_PLUGIN_NAME)) {
+        target->removeProperty("MetalPluginClassName");
+        IOLockUnlock(activation);
+        return kIOReturnNoMemory;
+    }
+    staged = false;
+    target->retain();
+    IOLockUnlock(activation);
+    target->registerService();
+    const auto status = target->isInactive() ? kIOReturnNotAttached : kIOReturnSuccess;
+    target->release();
+    return status;
+}
+
 IOReturn JKPublicationClient::clientClose() {
     if (!isInactive())
         terminate();
@@ -423,6 +461,11 @@ IOReturn JKPublicationClient::clientClose() {
 }
 
 void JKPublicationClient::stop(IOService *provider) {
+    if (activation) {
+        IOLockLock(activation);
+        staged = false;
+        IOLockUnlock(activation);
+    }
     unlinkDisplay();
     if (device && !device->isInactive())
         device->terminate();
@@ -433,6 +476,8 @@ void JKPublicationClient::stop(IOService *provider) {
 }
 
 void JKPublicationClient::free() {
+    if (activation)
+        IOLockFree(activation);
     OSSafeReleaseNULL(history);
     IOUserClient::free();
 }
@@ -441,6 +486,13 @@ IOReturn JKPublicationClient::externalMethod(uint32_t selector, IOExternalMethod
                                              IOExternalMethodDispatch *, OSObject *, void *) {
     if (!history || isInactive())
         return kIOReturnNotReady;
+    if (selector == JK_CATALOG_ACTIVATE) {
+        if (!args || args->asyncWakePort || args->scalarInputCount || args->scalarOutputCount ||
+            args->structureInputSize || args->structureOutputSize ||
+            args->structureInputDescriptor || args->structureOutputDescriptor)
+            return kIOReturnBadArgument;
+        return activate();
+    }
     if (selector >= JK_CATALOG_SNAPSHOT + JK_ACCESS_PAGES)
         return kIOReturnUnsupported;
     if (!args || args->asyncWakePort || args->scalarInputCount || args->scalarOutputCount ||
@@ -456,7 +508,7 @@ bool JKVgpuPublished::configure(UInt32 type, JKCatalogHistory *log, IOService *e
         return false;
     endpoint->retain();
     backend = endpoint;
-    surfaceMode = type == JK_PUBLISH_SURFACES;
+    surfaceMode = type == JK_PUBLISH_SURFACES || stagedMode(type);
     log->retain();
     history = log;
     setName(JK_PUBLISHED);
@@ -467,7 +519,7 @@ bool JKVgpuPublished::configure(UInt32 type, JKCatalogHistory *log, IOService *e
         !setProperty("JKPublicationMode", type, 32) ||
         !setProperty(JK_ABI_KEY, JK_ABI, 32) || !setProperty(JK_SIZE_KEY, JK_WINDOW_SIZE, 32))
         return false;
-    return (type != JK_PUBLISH_METAL && type != JK_PUBLISH_METAL_DISPLAY &&
+    return stagedMode(type) || (type != JK_PUBLISH_METAL && type != JK_PUBLISH_METAL_DISPLAY &&
             type != JK_PUBLISH_PCI_METAL && type != JK_PUBLISH_PIPE && !surfaceMode) ||
            (setProperty("MetalPluginName", JK_PLUGIN_NAME) &&
             setProperty("MetalPluginClassName", JK_PLUGIN_CLASS));
