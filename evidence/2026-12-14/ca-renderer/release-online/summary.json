@@ -1,0 +1,16 @@
+{
+  "entry": 4294969719,
+  "draws": {
+    "01-primitive": 92,
+    "02-argbuffers": 89,
+    "03-animation": 126,
+    "04-instancing": 133,
+    "05-perspective": 122,
+    "06-lighting": 170
+  },
+  "total": 732,
+  "animation": {
+    "indexed": 21,
+    "blended": 15
+  }
+}

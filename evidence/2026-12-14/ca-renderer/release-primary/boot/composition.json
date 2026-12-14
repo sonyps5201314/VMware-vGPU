@@ -1,0 +1,12 @@
+{
+  "boot": "42FA1B5A-6377-4DC6-9931-24BDA7501642",
+  "ws": "203",
+  "logs": [
+    "2026-12-14 03:35:28.416 E  WindowServer[203:331] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xb503 / 0x100000491",
+    "2026-12-14 03:35:28.418 Df WindowServer[203:331] [com.apple.SkyLight:default] Software compositor activated.",
+    "2026-12-14 03:35:28.418 Df WindowServer[203:331] [com.apple.SkyLight:default] Software compositor activated.",
+    "2026-12-14 03:35:31.049 E  WindowServer[203:331] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xb503 / 0x100000491",
+    "2026-12-14 03:35:31.849 E  WindowServer[203:331] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xb503 / 0x100000491",
+    "2026-12-14 03:35:32.849 E  WindowServer[203:331] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xb503 / 0x100000491"
+  ]
+}

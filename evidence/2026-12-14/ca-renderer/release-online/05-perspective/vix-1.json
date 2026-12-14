@@ -1,0 +1,26 @@
+{
+  "window": {
+    "app_name": "05-perspective",
+    "bounds": {
+      "height": 544.0,
+      "width": 512.0,
+      "x": 40.0,
+      "y": 120.0
+    },
+    "current_space_id": 1,
+    "is_on_screen": true,
+    "layer": 0,
+    "on_current_space": true,
+    "pid": 2274,
+    "space_ids": [
+      1
+    ],
+    "title": "05 - Perspective",
+    "window_id": 111,
+    "z_index": 2
+  },
+  "copies_before": 61,
+  "vix_ns": 144305600,
+  "copies_after": 65,
+  "rgb": "bd94f236ec012baffc3ecc190ec8d9d28cffae9023ed2faabb69623d8b6f35d1"
+}

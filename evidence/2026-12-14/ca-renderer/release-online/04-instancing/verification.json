@@ -1,0 +1,132 @@
+{
+  "rotation_step": 50,
+  "region": [
+    20,
+    20,
+    472,
+    472
+  ],
+  "instance_max_channel_error": {
+    "0": 10910,
+    "1": 3102
+  },
+  "background_max_channel_error": {
+    "0": 208772
+  },
+  "center": [
+    188,
+    188,
+    0
+  ],
+  "capture": {
+    "copies_before": 47,
+    "copies_after": 53,
+    "vix_ns": 196005900
+  },
+  "rgb_sha256": "d59051c2893d7a774cacb532f2677047a0a2aaa85d71cc3ef1702e0e065f8cb7",
+  "samples": [
+    {
+      "rotation_step": 50,
+      "region": [
+        20,
+        20,
+        472,
+        472
+      ],
+      "instance_max_channel_error": {
+        "0": 10910,
+        "1": 3102
+      },
+      "background_max_channel_error": {
+        "0": 208772
+      },
+      "center": [
+        188,
+        188,
+        0
+      ],
+      "capture": {
+        "copies_before": 47,
+        "copies_after": 53,
+        "vix_ns": 196005900
+      },
+      "rgb_sha256": "d59051c2893d7a774cacb532f2677047a0a2aaa85d71cc3ef1702e0e065f8cb7"
+    },
+    {
+      "rotation_step": 70,
+      "region": [
+        20,
+        20,
+        472,
+        472
+      ],
+      "instance_max_channel_error": {
+        "0": 12940,
+        "1": 1943
+      },
+      "background_max_channel_error": {
+        "0": 207901
+      },
+      "center": [
+        255,
+        0,
+        0
+      ],
+      "capture": {
+        "copies_before": 68,
+        "copies_after": 75,
+        "vix_ns": 214312400
+      },
+      "rgb_sha256": "70c9d1a1ba48cc1979cf46c3fcd58028608e25827afec8e7d9649e826b847f38"
+    },
+    {
+      "rotation_step": 91,
+      "region": [
+        20,
+        20,
+        472,
+        472
+      ],
+      "instance_max_channel_error": {
+        "0": 11860,
+        "1": 2191
+      },
+      "background_max_channel_error": {
+        "0": 208733
+      },
+      "center": [
+        255,
+        0,
+        0
+      ],
+      "capture": {
+        "copies_before": 89,
+        "copies_after": 96,
+        "vix_ns": 215156100
+      },
+      "rgb_sha256": "4764a647ad46162fdfe43872daf7aab9295638ae66b36a5555a64f6c5ada6eeb"
+    }
+  ],
+  "geometry": {
+    "indexed": 133,
+    "index_count": 798,
+    "index_bytes": 1596,
+    "instanced": 133,
+    "instances": 4256
+  },
+  "host": {
+    "buffers": 8,
+    "fences": 8,
+    "submits": 133,
+    "upload": 1021516,
+    "readback": 139460608,
+    "gpu_ns": 15199392,
+    "textures": 3,
+    "clears": 133,
+    "libraries": 1,
+    "pipelines": 1,
+    "draws": 133
+  },
+  "client_sha256": "a819bb2d224a41e8afb9a41f993d98653d898ad4344da176744815ab462e0914",
+  "bgra_sha256": "9c638182c0324c7442d8073afa570117ab59b841d15c9a6760ef5f5f85dc0a8a"
+}

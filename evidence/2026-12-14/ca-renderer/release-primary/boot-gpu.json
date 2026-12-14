@@ -1,0 +1,45 @@
+{
+  "boot": "42FA1B5A-6377-4DC6-9931-24BDA7501642",
+  "before_login": true,
+  "copy": {
+    "pid": 483,
+    "time_us": 1797248101242430,
+    "console_uid": 0,
+    "actor_uid": 501
+  },
+  "before_pipe_open": true,
+  "observer_open": 31,
+  "first_ws_pipe": 42,
+  "entry": 4294968514,
+  "mapping": {
+    "pid": 550,
+    "kind": 1,
+    "key": 1246437377,
+    "result": 0,
+    "first": 27,
+    "count": 1
+  },
+  "memory": [
+    {
+      "pid": 550,
+      "kind": 26,
+      "key": 0,
+      "result": 0,
+      "first": 28,
+      "count": 1
+    },
+    {
+      "pid": 550,
+      "kind": 26,
+      "key": 1,
+      "result": 0,
+      "first": 2575,
+      "count": 1
+    }
+  ],
+  "provider_pid": 550,
+  "window_server": 203,
+  "gpu_ns": 25888,
+  "ws_device_opens": 0,
+  "plugin_refusals": 56
+}

@@ -1,0 +1,189 @@
+{
+  "boot": "42FA1B5A-6377-4DC6-9931-24BDA7501642",
+  "ws": 203,
+  "tree": {
+    "pci": 4294967860,
+    "graphics": 4294968462,
+    "framebuffer": 4294968465,
+    "control": 4294968515,
+    "accelerator": 4294968514,
+    "path": "IOService:/AppleACPIPlatformExpert/PCI0@0/AppleACPIPCI/display@F/JKVgpuPublished",
+    "init_flags": 7,
+    "capabilities": {
+      "DisplayPipeSupported": true,
+      "TransactionsSupported": true
+    }
+  },
+  "registrations": [
+    {
+      "pci": 4294967860,
+      "agdc": 4294968515,
+      "accel": 4294968514,
+      "fb0:0": 4294968465
+    }
+  ],
+  "paired": true,
+  "description_reads": 8,
+  "init_writes": 1,
+  "display_reads": 4,
+  "ws_display_reads": 1,
+  "ws_associations": 4,
+  "ws_device_opens": 0,
+  "pipe_lookup_errors": 4,
+  "software_events": 2,
+  "plugin_refusals": 56,
+  "attributes": [
+    {
+      "pid": 309,
+      "kind": 17,
+      "key": 1,
+      "result": 0,
+      "first": 1,
+      "count": 1
+    },
+    {
+      "pid": 309,
+      "kind": 17,
+      "key": 2432,
+      "result": 0,
+      "first": 2,
+      "count": 1
+    },
+    {
+      "pid": 0,
+      "kind": 17,
+      "key": 1,
+      "result": 0,
+      "first": 4,
+      "count": 3
+    },
+    {
+      "pid": 0,
+      "kind": 17,
+      "key": 3,
+      "result": 0,
+      "first": 5,
+      "count": 1
+    },
+    {
+      "pid": 0,
+      "kind": 18,
+      "key": 3,
+      "result": 0,
+      "first": 6,
+      "count": 1
+    },
+    {
+      "pid": 0,
+      "kind": 17,
+      "key": 2432,
+      "result": 0,
+      "first": 8,
+      "count": 2
+    },
+    {
+      "pid": 0,
+      "kind": 17,
+      "key": 2369,
+      "result": 3758097095,
+      "first": 12,
+      "count": 1
+    },
+    {
+      "pid": 203,
+      "kind": 17,
+      "key": 1,
+      "result": 0,
+      "first": 32,
+      "count": 4
+    },
+    {
+      "pid": 203,
+      "kind": 18,
+      "key": 8193,
+      "result": 3758097095,
+      "first": 33,
+      "count": 4
+    },
+    {
+      "pid": 203,
+      "kind": 17,
+      "key": 2432,
+      "result": 0,
+      "first": 37,
+      "count": 1
+    }
+  ],
+  "transactions": {
+    "reads": 1,
+    "subscriptions": 0,
+    "callbacks": 0,
+    "events": [
+      {
+        "pid": 203,
+        "kind": 22,
+        "key": 0,
+        "result": 0,
+        "first": 45,
+        "count": 1
+      }
+    ],
+    "order": [
+      23,
+      31,
+      1038,
+      1151
+    ],
+    "ws_before": 1,
+    "ws_after": 0
+  },
+  "presentment": {
+    "objects": 0,
+    "capability_errors": 0,
+    "no_devices": 0,
+    "dimensions": [],
+    "queries": [],
+    "attributes": [
+      {
+        "pid": 203,
+        "kind": 17,
+        "key": 1,
+        "result": 0,
+        "first": 32,
+        "count": 4
+      },
+      {
+        "pid": 203,
+        "kind": 18,
+        "key": 8193,
+        "result": 3758097095,
+        "first": 33,
+        "count": 4
+      },
+      {
+        "pid": 203,
+        "kind": 19,
+        "key": 8193,
+        "result": 262144,
+        "first": 34,
+        "count": 4
+      },
+      {
+        "pid": 203,
+        "kind": 17,
+        "key": 2432,
+        "result": 0,
+        "first": 37,
+        "count": 1
+      },
+      {
+        "pid": 203,
+        "kind": 19,
+        "key": 2432,
+        "result": 220,
+        "first": 38,
+        "count": 1
+      }
+    ]
+  }
+}

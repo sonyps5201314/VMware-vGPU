@@ -212,3 +212,61 @@ class QuartzCore(unittest.TestCase):
         self.assertEqual(max(map(int, first["scanlines"])), 356)
         self.assertEqual(min(map(int, second["scanlines"])), 359)
         self.assertEqual(read(folder / "exit.json")["exit"], 1)
+
+    def test_release_on_default_and_primary(self):
+        import tahoe_depth
+
+        online = read(BASE / "release-online/stopped.json")
+        for key in ("release-online", "release-primary"):
+            folder = BASE / key
+            run = read(folder / "stopped.json")
+            self.assertTrue(run["clean_checkout"])
+            self.assertEqual(run["host_binary_sha256"], online["host_binary_sha256"])
+            self.assertEqual(run["binaries"], online["binaries"])
+            proof = ca.verify(folder, run)
+            self.assertEqual(proof, read(folder / "animation/verified.json"))
+            self.assertEqual(
+                [row["rgb"] for row in proof["frames"]],
+                [row["rgb"] for row in read(BASE / "primary/animation/verified.json")["frames"]],
+            )
+            self.assertEqual(queues(folder, run), run["queue_execution"])
+            self.assertEqual(verify_view(folder, run), run["view_execution"])
+            self.assertEqual(
+                json.loads(json.dumps(original(folder))), read(folder / "verification.json")
+            )
+            if key == "release-primary":
+                result = prelogin(folder)
+                self.assertTrue(result["before_login"] and result["before_pipe_open"])
+                self.assertEqual(result["entry"], proof["entry"])
+                self.assertEqual(result["ws_device_opens"], 0)
+                self.assertGreater(result["plugin_refusals"], 0)
+                self.assertTrue(graphics(folder)["paired"])
+            else:
+                self.assertEqual(tahoe_depth.verify(folder, run), run["depth_execution"])
+                self.assertEqual(isolated(folder, run), run["isolation_results"])
+                summary = read(folder / "summary.json")
+                for sample in run["argument_samples"]:
+                    self.assertEqual(
+                        original(folder, sample)["host"]["draws"], summary["draws"][sample]
+                    )
+                self.assertEqual(sum(summary["draws"].values()), summary["total"])
+
+    def test_retired_queues_do_not_count_as_window_server(self):
+        from tahoe_prelogin import retired_clients
+
+        folder = BASE / "release-primary"
+        run = read(folder / "stopped.json")
+        peers = retired_clients(folder, run)
+        self.assertEqual(run["retired_clients"], peers)
+        self.assertEqual({p["name"] for p in peers}, {"com.apple.dock.extra", "Spotlight"})
+        for p in peers:
+            self.assertNotEqual(p["start"]["client"], int(run["window_server"]))
+            self.assertEqual(p["activity"]["layers"], 0)
+            self.assertEqual(p["activity"]["draws"], 0)
+            self.assertEqual(p["activity"]["completed"], p["start"]["submits"])
+            self.assertEqual(p["activity"]["empty"], p["activity"]["completed"])
+            self.assertEqual(p["activity"]["gpu_ns"], 0)
+            self.assertEqual(p["activity"]["libraries"], 1)
+        changed = [p | {"uid": 88} for p in run["live_clients"]]
+        with self.assertRaises(ValueError):
+            retired_clients(folder, run | {"live_clients": changed})
