@@ -1,0 +1,23 @@
+{
+  "window": {
+    "app_name": "01-primitive",
+    "bounds": {
+      "height": 544.0,
+      "width": 512.0,
+      "x": 690.0,
+      "y": 250.0
+    },
+    "current_space_id": 1,
+    "is_on_screen": true,
+    "layer": 0,
+    "on_current_space": true,
+    "pid": 1630,
+    "space_ids": [
+      1
+    ],
+    "title": "01 - Primitive",
+    "window_id": 49,
+    "z_index": 1
+  },
+  "rgb": "077ed326f736f37ff60e62b241edc4f4d859d82ec5881e4def5ff830460f58f4"
+}

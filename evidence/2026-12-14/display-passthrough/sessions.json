@@ -1,0 +1,162 @@
+[
+  {
+    "index": 0,
+    "slot": 3,
+    "pid": 1619,
+    "host": {
+      "buffers": 1,
+      "fences": 8,
+      "submits": 1675,
+      "upload": 0,
+      "readback": 26800,
+      "gpu_ns": 10532000,
+      "textures": 0,
+      "clears": 0,
+      "libraries": 0,
+      "pipelines": 0,
+      "draws": 0
+    },
+    "completion": {
+      "slot": 3,
+      "client": 1619,
+      "frames": 3371,
+      "up": 268359,
+      "down": 118916,
+      "staged": 415999,
+      "overlapping": 1673,
+      "after_cancel": 0
+    },
+    "service": {
+      "commands": 1675,
+      "created": 9,
+      "released": 9,
+      "upload": 0,
+      "readback": 26800,
+      "bells": 1675,
+      "interrupts": 1675,
+      "submit_bytes": 214272,
+      "complete_bytes": 80464,
+      "gpu_ns": 10532000
+    }
+  },
+  {
+    "index": 1,
+    "slot": 2,
+    "pid": 1618,
+    "host": {
+      "buffers": 1,
+      "fences": 8,
+      "submits": 1531,
+      "upload": 0,
+      "readback": 24496,
+      "gpu_ns": 9584768,
+      "textures": 0,
+      "clears": 0,
+      "libraries": 0,
+      "pipelines": 0,
+      "draws": 0
+    },
+    "completion": {
+      "slot": 2,
+      "client": 1618,
+      "frames": 3083,
+      "up": 245319,
+      "down": 109700,
+      "staged": 380287,
+      "overlapping": 1531,
+      "after_cancel": 0
+    },
+    "service": {
+      "commands": 1531,
+      "created": 9,
+      "released": 9,
+      "upload": 0,
+      "readback": 24496,
+      "bells": 1531,
+      "interrupts": 1531,
+      "submit_bytes": 195840,
+      "complete_bytes": 73552,
+      "gpu_ns": 9584768
+    }
+  },
+  {
+    "index": 2,
+    "slot": 4,
+    "pid": 1620,
+    "host": {
+      "buffers": 1,
+      "fences": 8,
+      "submits": 1454,
+      "upload": 0,
+      "readback": 23264,
+      "gpu_ns": 9061152,
+      "textures": 0,
+      "clears": 0,
+      "libraries": 0,
+      "pipelines": 0,
+      "draws": 0
+    },
+    "completion": {
+      "slot": 4,
+      "client": 1620,
+      "frames": 2929,
+      "up": 232999,
+      "down": 104772,
+      "staged": 361191,
+      "overlapping": 1454,
+      "after_cancel": 0
+    },
+    "service": {
+      "commands": 1454,
+      "created": 9,
+      "released": 9,
+      "upload": 0,
+      "readback": 23264,
+      "bells": 1454,
+      "interrupts": 1454,
+      "submit_bytes": 185984,
+      "complete_bytes": 69856,
+      "gpu_ns": 9061152
+    }
+  },
+  {
+    "index": 3,
+    "slot": 5,
+    "pid": 1617,
+    "host": {
+      "buffers": 1,
+      "fences": 8,
+      "submits": 1491,
+      "upload": 0,
+      "readback": 23856,
+      "gpu_ns": 9322272,
+      "textures": 0,
+      "clears": 0,
+      "libraries": 0,
+      "pipelines": 0,
+      "draws": 0
+    },
+    "completion": {
+      "slot": 5,
+      "client": 1617,
+      "frames": 3003,
+      "up": 238919,
+      "down": 107140,
+      "staged": 370367,
+      "overlapping": 1491,
+      "after_cancel": 0
+    },
+    "service": {
+      "commands": 1491,
+      "created": 9,
+      "released": 9,
+      "upload": 0,
+      "readback": 23856,
+      "bells": 1491,
+      "interrupts": 1491,
+      "submit_bytes": 190720,
+      "complete_bytes": 71632,
+      "gpu_ns": 9322272
+    }
+  }
+]

@@ -1,0 +1,99 @@
+{
+  "notification": {
+    "boot": "A06D91E9-4FC6-4F1A-A5D7-39BF0AEC66D2",
+    "mode": "rematch-metal",
+    "entry": 4294968531,
+    "client": {
+      "pid": 1447,
+      "host": {
+        "buffers": 2,
+        "fences": 8,
+        "submits": 3,
+        "upload": 49152,
+        "readback": 49152,
+        "gpu_ns": 25088,
+        "textures": 0,
+        "clears": 0,
+        "libraries": 0,
+        "pipelines": 0,
+        "draws": 0
+      },
+      "completion": {
+        "slot": 1,
+        "client": 1447,
+        "frames": 32,
+        "up": 50235,
+        "down": 61017,
+        "staged": 99908,
+        "overlapping": 0,
+        "after_cancel": 0
+      },
+      "service": {
+        "commands": 3,
+        "created": 10,
+        "released": 10,
+        "upload": 49152,
+        "readback": 49152,
+        "bells": 3,
+        "interrupts": 3,
+        "submit_bytes": 360,
+        "complete_bytes": 144,
+        "gpu_ns": 25088
+      }
+    },
+    "window_server": 203
+  },
+  "transactions": {
+    "ws": 203,
+    "entry": 4294968531,
+    "connections": 3,
+    "associated": 3,
+    "begin": 6,
+    "submitted": 6,
+    "empty_completed": 0,
+    "rejected": 6,
+    "surface_attempts": 12,
+    "surface_opens": 12,
+    "metal_opens": 0,
+    "render_queues": [],
+    "payloads": [
+      {
+        "size": 280,
+        "count": 6,
+        "fields": [
+          "gamma"
+        ]
+      }
+    ],
+    "dirty": [
+      {
+        "mask": "0x0",
+        "count": 6
+      }
+    ],
+    "gamma": {
+      "requests": [
+        {
+          "selector": 7,
+          "bytes": 16408,
+          "count": 6
+        }
+      ],
+      "decoded": [
+        {
+          "entries": 1024,
+          "action": "stage",
+          "count": 6
+        }
+      ],
+      "framebuffer": [
+        {
+          "curve": "identity",
+          "status": "0xe00002c7",
+          "count": 6
+        }
+      ],
+      "completed": 0
+    }
+  }
+}

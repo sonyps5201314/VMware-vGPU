@@ -1,0 +1,2 @@
+JK_PIPE sizes=264,280 declined=536
+JK_GAMMA sizes=264,280 linear=6 unorm16=65536

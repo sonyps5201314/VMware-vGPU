@@ -1,0 +1,20 @@
+{
+  "revision": "d06718de7bf23fa45668bd84c056a1ec6045c893",
+  "sha256": "37a4a337f8e05585ddd0cb6388f3648a18b740d464399152264f8c9cdc91e873",
+  "exe": "7bc7afcfd53bbe23649136e3b220fd38473457120da266ef5bdd30bb7892cc01",
+  "args": [
+    "-w",
+    "640x480",
+    "-t",
+    "2",
+    "-f",
+    "24",
+    "-v",
+    "2"
+  ],
+  "boot": "A06D91E9-4FC6-4F1A-A5D7-39BF0AEC66D2",
+  "rc": 0,
+  "error": "",
+  "log": "8edf6cc9ef5a9173ac486c6a34ddc38f26f6e5c94d0d558f7e64ad016837ca66",
+  "out": "5104e1a74001b6d1947909b95c8536751f13859cbf4204fd9d249767c5738f16"
+}
