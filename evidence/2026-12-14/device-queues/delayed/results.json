@@ -1,0 +1,115 @@
+{
+  "notification": {
+    "boot": "FE6E9170-5023-4791-B07E-01D2EEC5868D",
+    "mode": "rematch-metal",
+    "entry": 4294968529,
+    "client": {
+      "pid": 1408,
+      "host": {
+        "buffers": 2,
+        "fences": 8,
+        "submits": 3,
+        "upload": 49152,
+        "readback": 49152,
+        "gpu_ns": 24960,
+        "textures": 0,
+        "clears": 0,
+        "libraries": 0,
+        "pipelines": 0,
+        "draws": 0
+      },
+      "completion": {
+        "slot": 1,
+        "client": 1408,
+        "frames": 32,
+        "up": 50235,
+        "down": 61017,
+        "staged": 99908,
+        "overlapping": 0,
+        "after_cancel": 0
+      },
+      "service": {
+        "commands": 3,
+        "created": 10,
+        "released": 10,
+        "upload": 49152,
+        "readback": 49152,
+        "bells": 3,
+        "interrupts": 3,
+        "submit_bytes": 360,
+        "complete_bytes": 144,
+        "gpu_ns": 24960
+      }
+    },
+    "window_server": 203
+  },
+  "transactions": {
+    "ws": 203,
+    "entry": 4294968529,
+    "connections": 2,
+    "associated": 2,
+    "begin": 4,
+    "submitted": 4,
+    "empty_completed": 0,
+    "rejected": 0,
+    "surface_attempts": 12,
+    "surface_opens": 12,
+    "metal_opens": 0,
+    "render_queues": [],
+    "payloads": [
+      {
+        "size": 280,
+        "count": 4,
+        "fields": [
+          "gamma"
+        ]
+      }
+    ],
+    "dirty": [
+      {
+        "mask": "0x0",
+        "count": 4
+      }
+    ],
+    "gamma": {
+      "requests": [
+        {
+          "selector": 7,
+          "bytes": 16408,
+          "count": 4
+        }
+      ],
+      "decoded": [
+        {
+          "entries": 1024,
+          "action": "stage",
+          "count": 4
+        }
+      ],
+      "framebuffer": [],
+      "completed": 0,
+      "source": [
+        {
+          "different": 6,
+          "max_error_16bit": 1,
+          "count": 4
+        }
+      ],
+      "linear": [
+        {
+          "source": true,
+          "output": true,
+          "count": 4
+        }
+      ],
+      "unchanged": 4,
+      "passthrough": [
+        {
+          "curve": "identity",
+          "status": "0x0",
+          "count": 4
+        }
+      ]
+    }
+  }
+}

@@ -10,6 +10,7 @@ from tahoe_device_queues import measure, verify
 from tahoe_metal import counters
 from tahoe_surface_mix import verify as verify_mix
 from verify_deferred_metal import same_device
+from verify_deferred_metal import verify as verify_hotplug
 
 BASE = Path(__file__).resolve().parents[1] / "evidence/2026-12-14"
 DEVICE = BASE / "device-queues"
@@ -30,6 +31,25 @@ def trace(folder, slot):
 
 
 class DeviceQueues(unittest.TestCase):
+    def test_held_across_96_submissions(self):
+        path = DEVICE / "delayed"
+        state = read(path / "stopped.json")
+        old = DEVICE / "delayed-failure"
+        self.assertEqual(read(old / "delay.json")["rc"], 6)
+        self.assertIn("Metal 对象编号无效或重复", (old / "host.txt").read_text(encoding="utf8"))
+        self.assertEqual(digest(old / "Delayed.m"), state["queue_client"]["source"])
+        self.assertEqual(state["queue_client"]["delayed"], 96)
+        accepted = verify(path, state)
+        self.assertEqual(state["queue_execution"], accepted)
+        self.assertEqual(accepted["queues"]["first_count"], 258)
+        self.assertEqual(accepted["queues"]["second_count"], 354)
+        online = verify_hotplug(path)
+        self.assertEqual(online["entry"], accepted["client"]["entry"])
+        self.assertEqual(
+            len({online["client"]["pid"], online["window_server"], accepted["client"]["pid"]}), 3
+        )
+        self.assertEqual(state["boot"], read(path / "after.json")["boot"])
+
     def test_parallel(self):
         state = read(DEVICE / "stopped.json")
         self.assertEqual(verify(DEVICE, state), state["queue_execution"])
