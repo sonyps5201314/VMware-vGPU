@@ -86,20 +86,7 @@ def compile_study(g, s, base, folder, pci=False, metal=False, pipe=False, surfac
     return sources
 
 
-def arm(
-    g,
-    s,
-    cfg,
-    folder,
-    *,
-    pci=False,
-    metal=False,
-    pipe=False,
-    surfaces=False,
-    preload=None,
-    early_discovery=False,
-):
-    check(not early_discovery or preload is not None, "启动前发现需要预装插件")
+def arm(g, s, cfg, folder, *, pci=False, metal=False, pipe=False, surfaces=False, preload=None):
     check(preload is None or (pci and metal), "启动前安装插件只适用于主屏模式")
     pipe = pipe or surfaces
     check(not pipe or (pci and metal), "管线绑定需要启用 PCI 主屏模式")
@@ -191,16 +178,7 @@ def arm(
                 plugin = base + "/plugin"
                 s.mkdir(plugin, 0o700)
                 info["preload"] = {}
-                prepare(
-                    g,
-                    s,
-                    plugin,
-                    preload,
-                    info["preload"],
-                    service=True,
-                    folder=folder,
-                    early_discovery=early_discovery,
-                )
+                prepare(g, s, plugin, preload, info["preload"], service=True, folder=folder)
                 with install_plugin(g, s, plugin, info["preload"], hold=True):
                     write(folder / "armed.json", info)
             else:

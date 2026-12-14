@@ -13,7 +13,6 @@ from contextlib import ExitStack, contextmanager, nullcontext
 from datetime import datetime
 
 import tahoe_boot_display as startup
-import tahoe_early
 from client_test import HOST
 from paramiko import SSHException
 from prepare_tahoe import CACHE, ROOT, check, digest
@@ -36,16 +35,7 @@ from tahoe_system_metal import existing_build, installed, prepare, route_diagnos
 
 @contextmanager
 def start_session(
-    cfg,
-    user,
-    host_key,
-    login,
-    folder,
-    primary,
-    pipe=False,
-    surfaces=False,
-    preload=None,
-    early_discovery=False,
+    cfg, user, host_key, login, folder, primary, pipe=False, surfaces=False, preload=None
 ):
     if not primary:
         with session(cfg, user, host_key, login=login) as ssh, ssh.open_sftp() as s:
@@ -60,16 +50,7 @@ def start_session(
             g.read("/usr/bin/stat", "-f", "%Su", "/dev/console") == user, "控制台与登录用户不一致"
         )
         info = startup.arm(
-            g,
-            s,
-            cfg,
-            early,
-            pci=True,
-            metal=True,
-            pipe=pipe,
-            surfaces=surfaces,
-            preload=preload,
-            early_discovery=early_discovery,
+            g, s, cfg, early, pci=True, metal=True, pipe=pipe, surfaces=surfaces, preload=preload
         )
         print("已准备一次性主屏节点，正在重启 Tahoe 测试机", flush=True)
         try:
@@ -116,18 +97,7 @@ def start_session(
 
 
 def serve(
-    g,
-    s,
-    cfg,
-    folder,
-    source,
-    seconds=0,
-    slots=4,
-    transport="auto",
-    *,
-    pci=False,
-    early=None,
-    verify_early=False,
+    g, s, cfg, folder, source, seconds=0, slots=4, transport="auto", *, pci=False, early=None
 ):
     name, bundle, _, target = driver_config("catalog")[:4]
     driver = g.observe(s, name, bundle, target)
@@ -135,8 +105,6 @@ def serve(
         pci = True
         early_node = startup.published(g, s, early)
     preload = json.loads((early / "armed.json").read_bytes()).get("preload") if early else None
-    measured = bool(preload and "boot_profile" in preload)
-    check(not verify_early or measured, "缺少启动前 GPU 能力")
     check(
         driver["loaded"] == driver["aux"] == target["uuid"]
         and driver["package"] == target
@@ -168,12 +136,10 @@ def serve(
     old = signal.signal(signal.SIGINT, lambda *_: stop.set())
     try:
         with staging(g.ssh, s) as root:
-            prepare(g, s, root, source, info, service=True, folder=folder, early_discovery=measured)
+            prepare(g, s, root, source, info, service=True, folder=folder)
             if preload:
                 check(
-                    preload["signed"] == info["signed"]
-                    and preload["binaries"] == info["binaries"]
-                    and preload.get("boot_profile") == info.get("boot_profile"),
+                    preload["signed"] == info["signed"] and preload["binaries"] == info["binaries"],
                     "启动前后的 GPU 插件摘要不同",
                 )
                 startup.boot_files(g, s, info["signed"])
@@ -191,19 +157,10 @@ def serve(
             s.mkdir(tools, 0o700)
             info["tools"] = build_probes(g, s, tools, folder)
             info["initial"] = aqua(g, s, tools, "before")
-            if measured:
-                boot_id = early_node["IORegistryEntryID"]
-                check(
-                    tahoe_early.same_device(info["initial"], boot_id)
-                    and info["initial"]["displays"][0]["gpu"].get("id") == boot_id,
-                    "启动前设备发现或主屏关联未通过",
-                )
-                print(f"绘图服务启动前已通过主屏枚举，设备 {boot_id}", flush=True)
-            else:
-                check(
-                    not info["initial"]["devices"] and not info["initial"]["default"],
-                    "已存在其他 Metal 设备，未发布",
-                )
+            check(
+                not info["initial"]["devices"] and not info["initial"]["default"],
+                "已存在其他 Metal 设备，未发布",
+            )
             check(not stop.is_set(), "已取消启动")
             close = None
             lease = publication(
@@ -222,9 +179,6 @@ def serve(
 
                 lease = nullcontext((early_node["IORegistryEntryID"], keep, None))
             with (
-                tahoe_early.retained(g, s, tools, folder, info)
-                if verify_early
-                else nullcontext() as resume,
                 activation(g, s, root, cfg, node, info, slots)
                 if transport == "launchd"
                 else nullcontext() as control,
@@ -237,9 +191,6 @@ def serve(
                 if control:
                     verify_process(g, info)
                 start = time.monotonic()
-                if resume:
-                    renew()
-                    resume()
                 info["active"] = aqua(g, s, tools, "online")
                 info["route"] = display_link(info["active"], entry)
                 if early:
@@ -297,8 +248,6 @@ def serve(
                 print("撤销发布，等待已连接应用退出", flush=True)
                 if early:
                     close()
-            if verify_early:
-                info["early_execution"] = tahoe_early.verify_execution(folder, info)
             info["final"] = aqua(g, s, tools, "after")
         if early:
             info["boot_study"] = startup.collect(g, s, early)
@@ -326,15 +275,6 @@ def serve(
             clients=owners(g.ssh),
             closed=counters(folder / "provider.log", "MUX_CLOSED"),
         )
-        if measured:
-            check(
-                not info["final"]["devices"]
-                and not info["final"]["default"]
-                and len(info["final"]["displays"]) == 1
-                and not info["final"]["displays"][0]["gpu"]
-                and (info["initial"]["displays"][0] | {"gpu": {}}) == info["final"]["displays"][0],
-                "启动前设备未完全撤销",
-            )
         check(
             info["withdrawn"]
             and info["removed"]
@@ -345,13 +285,10 @@ def serve(
             and not info["clients"]
             and info["boot_after"] == info["boot"]
             and info["ws_after"] == info["window_server"]
-            and (
-                measured
-                or all(
-                    info["initial"][k] == info["final"][k]
-                    for k in ("devices", "default", "framebuffers", "displays")
-                    if k != "framebuffers" or not early
-                )
+            and all(
+                info["initial"][k] == info["final"][k]
+                for k in ("devices", "default", "framebuffers", "displays")
+                if k != "framebuffers" or not early
             )
             and digest(HOST) == info["host_binary_sha256"]
             and preflight(require_media=False) == cfg,
@@ -396,19 +333,7 @@ if __name__ == "__main__":
         action="store_true",
         help="在重启前临时安装已通过验收的 GPU 插件，需要 --primary 和 --build",
     )
-    parser.add_argument(
-        "--early-discovery",
-        action="store_true",
-        help="随预装插件附带本轮实体 GPU 能力，允许应用在队列上线前枚举设备",
-    )
-    parser.add_argument(
-        "--verify-early",
-        action="store_true",
-        help="在队列上线前保留系统设备，并在同一进程提交实机复制",
-    )
     args = parser.parse_args()
-    check(not args.early_discovery or args.preinstall, "启动前发现需要 --preinstall")
-    check(not args.verify_early or args.early_discovery, "跨启动验收需要 --early-discovery")
     check(
         not args.preinstall or (args.primary and args.build), "启动前安装需要 --primary 和 --build"
     )
@@ -437,7 +362,6 @@ if __name__ == "__main__":
             args.display_pipe,
             args.surface_client,
             source if args.preinstall else None,
-            args.early_discovery,
         ) as (
             g,
             s,
@@ -456,5 +380,4 @@ if __name__ == "__main__":
             args.transport,
             pci=args.pci,
             early=early,
-            verify_early=args.verify_early,
         )

@@ -7,7 +7,6 @@ import json
 import plistlib
 import re
 import stat
-import struct
 import subprocess
 import time
 from contextlib import contextmanager
@@ -70,20 +69,7 @@ def existing_build(source):
     return baseline
 
 
-def physical_profile():
-    request = b"RGFX07\n" + struct.pack("<4I", 7, 0, 6, 0)
-    result = subprocess.run(
-        [HOST, "36", "--stdio"], input=request, capture_output=True, timeout=20, check=True
-    )
-    wire = result.stdout
-    check(
-        len(wire) == 11698 and wire[:5] == b"\x24RGFX" and wire[-9:] == b"RGFXPASS\n",
-        "实体 GPU 的能力回复无效",
-    )
-    return wire[1:-9]
-
-
-def prepare(g, s, base, source, state, *, service=False, folder=None, early_discovery=False):
+def prepare(g, s, base, source, state, *, service=False, folder=None):
     if source is None:
         out = make_guest(g.ssh, s, base, folder, service=True)
         state["build"] = {
@@ -144,38 +130,6 @@ def prepare(g, s, base, source, state, *, service=False, folder=None, early_disc
         base + "/catalog-control",
     )
     bundle = base + "/JKIOGPU.bundle"
-    if early_discovery:
-        check(
-            service
-            and source is not None
-            and b"JKBootProfile" in (source / "JKIOGPU.bundle" / EXE).read_bytes(),
-            "需要支持启动前设备发现的已验证插件",
-        )
-        uid = int(g.read("/usr/bin/id", "-u"))
-        check(0 < uid < 2**32, "启动用户无效")
-        caps = physical_profile()
-        meta = plistlib.loads((source / "JKIOGPU.bundle" / PLIST).read_bytes())
-        check(
-            meta["CFBundleIdentifier"] == "local.jk.JKIOGPU"
-            and not {"JKBootOwner", "JKBootProfile"} & meta.keys(),
-            "启动插件配置不符",
-        )
-        meta.update(JKBootOwner=uid, JKBootProfile=caps)
-        payload = plistlib.dumps(meta)
-        with s.open(bundle + "/" + PLIST, "wb") as f:
-            f.write(payload)
-        digest_plist = hashlib.sha256(payload).hexdigest()
-        check(
-            g.read("/usr/bin/shasum", "-a", "256", bundle + "/" + PLIST).split()[0] == digest_plist,
-            "启动前 GPU 能力页传输失败",
-        )
-        state["boot_profile"] = {
-            "uid": uid,
-            "sha256": hashlib.sha256(caps).hexdigest(),
-            "bytes": len(caps),
-            "host": digest(HOST),
-            "plist": digest_plist,
-        }
     g.read("/usr/bin/codesign", "--sign", "-", bundle)
     g.read("/usr/bin/codesign", "--verify", "--strict", bundle)
     state["signed"] = {

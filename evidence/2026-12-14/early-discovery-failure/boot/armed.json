@@ -1,0 +1,62 @@
+{
+  "boot": "7FC2E986-E854-45AC-9352-0AC17F00884E",
+  "vmx": [
+    4772
+  ],
+  "driver": {
+    "boot": "7FC2E986-E854-45AC-9352-0AC17F00884E",
+    "disk": "7EBD8AF9-5C9B-312E-8A02-068FDFD57464",
+    "package": {
+      "version": "1.10.0",
+      "uuid": "7EBD8AF9-5C9B-312E-8A02-068FDFD57464",
+      "sha256": {
+        "Contents/Info.plist": "9480e3ea553104cb7b411589758fdfe11e06ee45b6f8ded9bf2761e09d9a801d",
+        "Contents/MacOS/JKVgpuCatalog": "74a7ab70a4e218fc302ec0c2e7e92a18ca944426771b825117e16b4eddca59db"
+      }
+    },
+    "aux": "7EBD8AF9-5C9B-312E-8A02-068FDFD57464",
+    "loaded": "7EBD8AF9-5C9B-312E-8A02-068FDFD57464"
+  },
+  "revision": "521197318463310b48cdf505e0dd96d336a272f5",
+  "clean_checkout": true,
+  "mode": "serve-surfaces",
+  "sources": {
+    "CatalogControl.c": "671d646eb9a9e993ac8c61d82ebacafa83cc2d52255baf9470d4e9385880aeaf",
+    "Catalog.h": "a2d560a2631e7de8208a6fb9dabd87d9a0c58e3430b958ae1d06ef44e08faeca"
+  },
+  "spec": {
+    "Label": "local.jk.JKBootDisplay",
+    "ProgramArguments": [
+      "/Library/Application Support/local.jk.JKBootDisplay/display"
+    ],
+    "RunAtLoad": true,
+    "KeepAlive": false,
+    "Umask": 63
+  },
+  "executable": "d6eba92ddfc1091b12871ded87c8cebbcc33d7ce728e07610b306541dc7a13ba",
+  "config": "da1965b5a531919bf8400ab10e8440a007070cf22a243d287c61b794df6753c5",
+  "preload": {
+    "baseline": "521197318463310b48cdf505e0dd96d336a272f5",
+    "binaries": {
+      "gpu-provider": "1e89ad648a6c159a8065123cc8dcd43114c7372d00ee3b71d7b35771a11d4e64",
+      "JKIOGPU.bundle/Contents/Info.plist": "b95577074738cb1393697bcec5634f3fa75256d269bdebf194716ed3837e9ecd",
+      "JKIOGPU.bundle/Contents/MacOS/JKIOGPU": "75ff9d7bd80d788d0f6bcb008a6fab5bffd16d08b1f315c42921bd407981856f"
+    },
+    "sources": {
+      "CatalogControl.c": "671d646eb9a9e993ac8c61d82ebacafa83cc2d52255baf9470d4e9385880aeaf",
+      "Catalog.h": "a2d560a2631e7de8208a6fb9dabd87d9a0c58e3430b958ae1d06ef44e08faeca"
+    },
+    "boot_profile": {
+      "uid": 501,
+      "sha256": "c3c356d4fce44889a8f6fda8a566f111f47df99fd5c9e6005ec9628f91f1a329",
+      "bytes": 11688,
+      "host": "1a8fe5bf2e37789bd0a0eac976cafd2362216bbbe0d4c2d6c2d57db68d7327e4",
+      "plist": "c2c2b6811cd24215cf448c93289c034afb22be420b894d3feb256ab03ae3b4cb"
+    },
+    "signed": {
+      "Contents/Info.plist": "c2c2b6811cd24215cf448c93289c034afb22be420b894d3feb256ab03ae3b4cb",
+      "Contents/MacOS/JKIOGPU": "95419a50992eb4a29f90dd96aa0481678ed8b0cdc402a302c6071fb4e1d6b1ba",
+      "Contents/_CodeSignature/CodeResources": "6686de10a28a2fe11b36cbb86dcbacc827cfc4ea116b4dabf1845e5aee629e9b"
+    }
+  }
+}

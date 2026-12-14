@@ -1,0 +1,482 @@
+[
+  {
+    "pid": 521,
+    "proc": "iconservicesagent",
+    "time": "2026-12-13 17:57:15.5362 -0800",
+    "jk": true,
+    "type": "EXC_CRASH",
+    "termination": "SIGNAL",
+    "frames": [
+      [
+        "libsystem_kernel.dylib",
+        "__pthread_kill",
+        30686
+      ],
+      [
+        "libsystem_pthread.dylib",
+        "pthread_kill",
+        23131
+      ],
+      [
+        "libsystem_c.dylib",
+        "abort",
+        522068
+      ],
+      [
+        "RenderBox",
+        "RB::precondition_failure(char const*, ...)",
+        1110467
+      ],
+      [
+        "RenderBox",
+        "RB::Device::make_index_buffer() (.cold.1)",
+        1414457
+      ],
+      [
+        "RenderBox",
+        "RB::Device::make_index_buffer()",
+        866032
+      ],
+      [
+        "RenderBox",
+        "RB::Device::Device(RBDevice*, id<MTLDevice>)::$_7::__invoke(void*)",
+        899879
+      ],
+      [
+        "libdispatch.dylib",
+        "_dispatch_client_callout",
+        96434
+      ],
+      [
+        "libdispatch.dylib",
+        "_dispatch_lane_serial_drain",
+        33271
+      ],
+      [
+        "libdispatch.dylib",
+        "_dispatch_lane_invoke",
+        35909
+      ],
+      [
+        "libdispatch.dylib",
+        "_dispatch_root_queue_drain_deferred_wlh",
+        72179
+      ],
+      [
+        "libdispatch.dylib",
+        "_dispatch_workloop_worker_thread",
+        70581
+      ],
+      [
+        "libsystem_pthread.dylib",
+        "_pthread_wqthread",
+        10271
+      ],
+      [
+        "libsystem_pthread.dylib",
+        "start_wqthread",
+        6171
+      ]
+    ]
+  },
+  {
+    "pid": 635,
+    "proc": "com.apple.dock.extra",
+    "time": "2026-12-13 17:57:15.5393 -0800",
+    "jk": true,
+    "type": "EXC_CRASH",
+    "termination": "SIGNAL",
+    "frames": [
+      [
+        "libsystem_kernel.dylib",
+        "__pthread_kill",
+        30686
+      ],
+      [
+        "libsystem_pthread.dylib",
+        "pthread_kill",
+        23131
+      ],
+      [
+        "libsystem_c.dylib",
+        "abort",
+        522068
+      ],
+      [
+        "RenderBox",
+        "RB::precondition_failure(char const*, ...)",
+        1110467
+      ],
+      [
+        "RenderBox",
+        "RB::Device::make_index_buffer() (.cold.1)",
+        1414457
+      ],
+      [
+        "RenderBox",
+        "RB::Device::make_index_buffer()",
+        866032
+      ],
+      [
+        "RenderBox",
+        "RB::Device::Device(RBDevice*, id<MTLDevice>)::$_7::__invoke(void*)",
+        899879
+      ],
+      [
+        "libdispatch.dylib",
+        "_dispatch_client_callout",
+        96434
+      ],
+      [
+        "libdispatch.dylib",
+        "_dispatch_lane_serial_drain",
+        33271
+      ],
+      [
+        "libdispatch.dylib",
+        "_dispatch_lane_invoke",
+        35909
+      ],
+      [
+        "libdispatch.dylib",
+        "_dispatch_root_queue_drain_deferred_wlh",
+        72179
+      ],
+      [
+        "libdispatch.dylib",
+        "_dispatch_workloop_worker_thread",
+        70581
+      ],
+      [
+        "libsystem_pthread.dylib",
+        "_pthread_wqthread",
+        10271
+      ],
+      [
+        "libsystem_pthread.dylib",
+        "start_wqthread",
+        6171
+      ]
+    ]
+  },
+  {
+    "pid": 600,
+    "proc": "com.apple.dock.extra",
+    "time": "2026-12-13 17:57:15.5363 -0800",
+    "jk": true,
+    "type": "EXC_CRASH",
+    "termination": "SIGNAL",
+    "frames": [
+      [
+        "libsystem_kernel.dylib",
+        "__pthread_kill",
+        30686
+      ],
+      [
+        "libsystem_pthread.dylib",
+        "pthread_kill",
+        23131
+      ],
+      [
+        "libsystem_c.dylib",
+        "abort",
+        522068
+      ],
+      [
+        "RenderBox",
+        "RB::precondition_failure(char const*, ...)",
+        1110467
+      ],
+      [
+        "RenderBox",
+        "RB::Device::make_index_buffer() (.cold.1)",
+        1414457
+      ],
+      [
+        "RenderBox",
+        "RB::Device::make_index_buffer()",
+        866032
+      ],
+      [
+        "RenderBox",
+        "RB::Device::Device(RBDevice*, id<MTLDevice>)::$_7::__invoke(void*)",
+        899879
+      ],
+      [
+        "libdispatch.dylib",
+        "_dispatch_client_callout",
+        96434
+      ],
+      [
+        "libdispatch.dylib",
+        "_dispatch_lane_serial_drain",
+        33271
+      ],
+      [
+        "libdispatch.dylib",
+        "_dispatch_lane_invoke",
+        35909
+      ],
+      [
+        "libdispatch.dylib",
+        "_dispatch_root_queue_drain_deferred_wlh",
+        72179
+      ],
+      [
+        "libdispatch.dylib",
+        "_dispatch_workloop_worker_thread",
+        70581
+      ],
+      [
+        "libsystem_pthread.dylib",
+        "_pthread_wqthread",
+        10271
+      ],
+      [
+        "libsystem_pthread.dylib",
+        "start_wqthread",
+        6171
+      ]
+    ]
+  },
+  {
+    "pid": 626,
+    "proc": "com.apple.dock.extra",
+    "time": "2026-12-13 17:57:15.5367 -0800",
+    "jk": true,
+    "type": "EXC_CRASH",
+    "termination": "SIGNAL",
+    "frames": [
+      [
+        "libsystem_kernel.dylib",
+        "__pthread_kill",
+        30686
+      ],
+      [
+        "libsystem_pthread.dylib",
+        "pthread_kill",
+        23131
+      ],
+      [
+        "libsystem_c.dylib",
+        "abort",
+        522068
+      ],
+      [
+        "RenderBox",
+        "RB::precondition_failure(char const*, ...)",
+        1110467
+      ],
+      [
+        "RenderBox",
+        "RB::Device::make_index_buffer() (.cold.1)",
+        1414457
+      ],
+      [
+        "RenderBox",
+        "RB::Device::make_index_buffer()",
+        866032
+      ],
+      [
+        "RenderBox",
+        "RB::Device::Device(RBDevice*, id<MTLDevice>)::$_7::__invoke(void*)",
+        899879
+      ],
+      [
+        "libdispatch.dylib",
+        "_dispatch_client_callout",
+        96434
+      ],
+      [
+        "libdispatch.dylib",
+        "_dispatch_lane_serial_drain",
+        33271
+      ],
+      [
+        "libdispatch.dylib",
+        "_dispatch_lane_invoke",
+        35909
+      ],
+      [
+        "libdispatch.dylib",
+        "_dispatch_root_queue_drain_deferred_wlh",
+        72179
+      ],
+      [
+        "libdispatch.dylib",
+        "_dispatch_workloop_worker_thread",
+        70581
+      ],
+      [
+        "libsystem_pthread.dylib",
+        "_pthread_wqthread",
+        10271
+      ],
+      [
+        "libsystem_pthread.dylib",
+        "start_wqthread",
+        6171
+      ]
+    ]
+  },
+  {
+    "pid": 1041,
+    "proc": "com.apple.dock.extra",
+    "time": "2026-12-13 17:57:52.2880 -0800",
+    "jk": true,
+    "type": "EXC_CRASH",
+    "termination": "SIGNAL",
+    "frames": [
+      [
+        "libsystem_kernel.dylib",
+        "__pthread_kill",
+        30686
+      ],
+      [
+        "libsystem_pthread.dylib",
+        "pthread_kill",
+        23131
+      ],
+      [
+        "libsystem_c.dylib",
+        "abort",
+        522068
+      ],
+      [
+        "RenderBox",
+        "RB::precondition_failure(char const*, ...)",
+        1110467
+      ],
+      [
+        "RenderBox",
+        "RB::Device::make_index_buffer() (.cold.1)",
+        1414457
+      ],
+      [
+        "RenderBox",
+        "RB::Device::make_index_buffer()",
+        866032
+      ],
+      [
+        "RenderBox",
+        "RB::Device::Device(RBDevice*, id<MTLDevice>)::$_7::__invoke(void*)",
+        899879
+      ],
+      [
+        "libdispatch.dylib",
+        "_dispatch_client_callout",
+        96434
+      ],
+      [
+        "libdispatch.dylib",
+        "_dispatch_lane_serial_drain",
+        33271
+      ],
+      [
+        "libdispatch.dylib",
+        "_dispatch_lane_invoke",
+        35909
+      ],
+      [
+        "libdispatch.dylib",
+        "_dispatch_root_queue_drain_deferred_wlh",
+        72179
+      ],
+      [
+        "libdispatch.dylib",
+        "_dispatch_workloop_worker_thread",
+        70581
+      ],
+      [
+        "libsystem_pthread.dylib",
+        "_pthread_wqthread",
+        10271
+      ],
+      [
+        "libsystem_pthread.dylib",
+        "start_wqthread",
+        6171
+      ]
+    ]
+  },
+  {
+    "pid": 1035,
+    "proc": "com.apple.dock.extra",
+    "time": "2026-12-13 17:57:52.0581 -0800",
+    "jk": true,
+    "type": "EXC_CRASH",
+    "termination": "SIGNAL",
+    "frames": [
+      [
+        "libsystem_kernel.dylib",
+        "__pthread_kill",
+        30686
+      ],
+      [
+        "libsystem_pthread.dylib",
+        "pthread_kill",
+        23131
+      ],
+      [
+        "libsystem_c.dylib",
+        "abort",
+        522068
+      ],
+      [
+        "RenderBox",
+        "RB::precondition_failure(char const*, ...)",
+        1110467
+      ],
+      [
+        "RenderBox",
+        "RB::Device::make_index_buffer() (.cold.1)",
+        1414457
+      ],
+      [
+        "RenderBox",
+        "RB::Device::make_index_buffer()",
+        866032
+      ],
+      [
+        "RenderBox",
+        "RB::Device::Device(RBDevice*, id<MTLDevice>)::$_7::__invoke(void*)",
+        899879
+      ],
+      [
+        "libdispatch.dylib",
+        "_dispatch_client_callout",
+        96434
+      ],
+      [
+        "libdispatch.dylib",
+        "_dispatch_lane_serial_drain",
+        33271
+      ],
+      [
+        "libdispatch.dylib",
+        "_dispatch_lane_invoke",
+        35909
+      ],
+      [
+        "libdispatch.dylib",
+        "_dispatch_root_queue_drain_deferred_wlh",
+        72179
+      ],
+      [
+        "libdispatch.dylib",
+        "_dispatch_workloop_worker_thread",
+        70581
+      ],
+      [
+        "libsystem_pthread.dylib",
+        "_pthread_wqthread",
+        10271
+      ],
+      [
+        "libsystem_pthread.dylib",
+        "start_wqthread",
+        6171
+      ]
+    ]
+  }
+]
