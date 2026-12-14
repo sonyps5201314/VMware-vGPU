@@ -593,6 +593,7 @@ def run(
         )
         pci = True
         early_node = boot_display.published(g, s, early)
+        boot_display.stage(g, s, early_node, early)
         mode = json.loads((early / "armed.json").read_bytes())["mode"]
     check(not dual or multiple, "双队列模式需要多管线生产者")
     check(
@@ -669,7 +670,7 @@ def run(
                 if early is not None:
                     if mode in boot_display.DEFERRED:
                         info["display_node"] = early_node
-                        early_node = boot_display.activate(g, s, early_node, mode)
+                        early_node = boot_display.activate(g, s, early_node, mode, early)
                         info["node"] = early_node
                     renew()
                     info["route"] = diagnose()
@@ -752,7 +753,18 @@ if __name__ == "__main__":
         source = (CACHE / args.build).resolve() if args.build else None
         early = (CACHE / args.boot_publication).resolve() if args.boot_publication else None
         if early:
-            check(early.parent == CACHE.resolve() and early.is_dir(), "开机任务目录错误")
+            nested = (
+                early.name == "boot"
+                and early.parent.name.startswith("surface-mix-")
+                and early.parent.parent == CACHE.resolve()
+            )
+            check(
+                (early.parent == CACHE.resolve() or nested)
+                and early.is_dir()
+                and (early / "armed.json").is_file()
+                and not (early / "removed.json").exists(),
+                "开机任务目录错误或已经回收",
+            )
         if source is not None:
             check(source.parent == CACHE.resolve() and source.is_dir(), "构建目录错误")
         if args.primary:

@@ -164,6 +164,8 @@ def arm(
             if pci
             else "display"
         )
+        if defer:
+            info["activation_signal"] = "ready"
         info["sources"] = compile_study(g, s, base, folder, pci, metal, pipe, surfaces, defer)
         with s.open(base + "/job.plist", "wx") as f:
             f.write(data)
@@ -252,6 +254,13 @@ def verify(folder):
             and opened["end_us"] <= activations[0]["time_us"] <= rows[-1]["time_us"],
             "启动设备未成功激活",
         )
+        if info.get("activation_signal") == "ready":
+            renewals = [r for r in rows if r.get("staged_renewal")]
+            check(
+                len(renewals) == 1
+                and opened["end_us"] <= renewals[0]["time_us"] < activations[0]["time_us"],
+                "初始保活与 Metal 激活时序不符",
+            )
     for r in snaps:
         validate_access(r, entry, (MODES | PCI_MODES | SYSTEM_MODES)[mode])
     final = snaps[-1]
@@ -324,12 +333,38 @@ def renew(g, s, node):
     owned(s, BASE + "/live", stat.S_ISREG)
 
 
-def activate(g, s, node, mode):
+def stage(g, s, node, folder):
+    meta = json.loads((folder / "armed.json").read_bytes())
+    if meta.get("activation_signal") != "ready":
+        return
+    check(
+        meta["mode"] in DEFERRED
+        and "ready" not in s.listdir(BASE)
+        and not node["MetalPluginName"]
+        and not node["MetalPluginClassName"],
+        "启动节点已激活，不能再次接续",
+    )
+    renew(g, s, node)
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        records = g.read("/usr/bin/tail", "-n", "12", LOG, admin=True)
+        if any(x.startswith('{"staged_renewal":true,') for x in records.splitlines()):
+            check(exposed(g) == [node], "初始保活误触发了 Metal")
+            return
+        time.sleep(0.2)
+    raise TimeoutError("没有收到启动节点的保活记录")
+
+
+def activate(g, s, node, mode, folder):
     check(
         mode in DEFERRED and not node["MetalPluginName"] and not node["MetalPluginClassName"],
         "检测到已激活节点",
     )
     renew(g, s, node)
+    meta = json.loads((folder / "armed.json").read_bytes())
+    if meta.get("activation_signal") == "ready":
+        g.read("/bin/mkdir", "-m", "700", BASE + "/ready", admin=True)
+        owned(s, BASE + "/ready", stat.S_ISDIR)
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
         rows = exposed(g)
@@ -373,6 +408,9 @@ def collect(g, s, folder):
     if "live" in s.listdir(BASE):
         owned(s, BASE + "/live", stat.S_ISREG)
         g.read("/bin/rm", BASE + "/live", admin=True)
+    if info.get("activation_signal") == "ready" and "ready" in s.listdir(BASE):
+        owned(s, BASE + "/ready", stat.S_ISDIR)
+        g.read("/bin/rmdir", BASE + "/ready", admin=True)
     for path in [CONFIG, EXE] + ([LOG] if record else []):
         g.read("/bin/rm", path, admin=True)
     if "done" in s.listdir(BASE):
@@ -435,7 +473,7 @@ if __name__ == "__main__":
         session_boot = (
             args.collect
             and folder.name == "boot"
-            and folder.parent.name.startswith("system-service-")
+            and folder.parent.name.startswith(("system-service-", "surface-mix-"))
             and folder.parent.parent == CACHE.resolve()
         )
         check(valid_parent or session_boot, "验收目录错误")

@@ -73,7 +73,9 @@ int main(void) {
     if (geteuid() || getppid() != 1)
         return 2;
     const int metal = JK_BOOT_DISPLAY >= 3 && JK_BOOT_DISPLAY <= 7;
-    alarm(metal ? 270 : 90);
+    const int deferred = JK_BOOT_DISPLAY >= 6;
+    const unsigned startup = deferred ? 480u : metal ? 240u : 60u;
+    alarm(startup + 30);
     // 输出文件同时是一次性标记。即使下次开机前还没来得及清理，也不会再次发布。
     const char *path = "/Library/Application Support/local.jk.JKBootDisplay/boot.ndjson";
     int fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
@@ -117,7 +119,8 @@ int main(void) {
     struct timespec last = {};
     unsigned missed = 0;
     int claimed = 0;
-    for (unsigned i = 0; i < (metal ? 240u : 60u) || claimed; ++i) {
+    int renewed = 0;
+    for (unsigned i = 0; i < startup || claimed; ++i) {
         sleep(1);
         int done = metal && access("/Library/Application Support/local.jk.JKBootDisplay/done", F_OK) == 0;
         if (metal) {
@@ -126,15 +129,30 @@ int main(void) {
                 S_ISREG(value.st_mode) && value.st_uid == 0 &&
                 (last.tv_sec != value.st_mtimespec.tv_sec || last.tv_nsec != value.st_mtimespec.tv_nsec)) {
                 last = value.st_mtimespec;
-                if (JK_BOOT_DISPLAY >= 6 && !claimed && !done) {
+                if (deferred && !claimed && !renewed) {
+                    printf("{\"staged_renewal\":true,\"time_us\":%llu}\n", micros());
+                    renewed = 1;
+                }
+                if (!deferred || claimed) {
+                    claimed = 1;
+                    missed = 0;
+                    alarm(30);
+                }
+            }
+            // 桌面上线只续期。由控制进程在插件和图形后端均就绪时单独请求激活。
+            if (renewed && !claimed && !done) {
+                struct stat ready = {};
+                if (!lstat("/Library/Application Support/local.jk.JKBootDisplay/ready", &ready) &&
+                    S_ISDIR(ready.st_mode) && ready.st_uid == 0) {
                     status = IOConnectCallScalarMethod(handle, JK_CATALOG_ACTIVATE, NULL, 0, NULL, NULL);
                     printf("{\"activate\":%u,\"time_us\":%llu}\n", (unsigned)status, micros());
                     if (status != kIOReturnSuccess)
                         done = 1;
+                    else {
+                        claimed = 1;
+                        alarm(30);
+                    }
                 }
-                claimed = 1;
-                missed = 0;
-                alarm(30);
             }
             if (claimed && ++missed >= 20)
                 done = 1;

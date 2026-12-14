@@ -1,0 +1,18 @@
+{
+  "boot": "B2132330-E561-4B17-A965-5DBD7B6342AE",
+  "original": "FE6E9170-5023-4791-B07E-01D2EEC5868D",
+  "node": {
+    "IOObjectClass": "JKVgpuPublished",
+    "IORegistryEntryID": 4294968520,
+    "IOProviderClass": "IOPCIDevice",
+    "JKMetalBackend": 4294968516,
+    "JKPublicationMode": 1246433290,
+    "IOMatchCategory": "IOAccelerator",
+    "MetalPluginName": null,
+    "MetalPluginClassName": null,
+    "JKWindowABI": 1,
+    "JKWindowSize": 393216
+  },
+  "code": "startup_timeout",
+  "renewed": true
+}

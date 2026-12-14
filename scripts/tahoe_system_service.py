@@ -82,7 +82,7 @@ def start_session(
             check(rc in (0, -1), "系统重启请求失败")
         except (EOFError, OSError):
             pass
-    deadline = time.monotonic() + 210
+    deadline = time.monotonic() + (420 if defer else 210)
     time.sleep(12)
     while True:
         with ExitStack() as stack:
@@ -139,6 +139,7 @@ def serve(
     if early:
         pci = True
         early_node = startup.published(g, s, early)
+        startup.stage(g, s, early_node, early)
     meta = json.loads((early / "armed.json").read_bytes()) if early else {}
     preload = meta.get("preload")
     defer = meta.get("mode") if meta.get("mode") in DEFERRED else None
@@ -235,7 +236,7 @@ def serve(
                 start = time.monotonic()
                 if defer:
                     info["display_node"] = early_node
-                    early_node = startup.activate(g, s, early_node, defer)
+                    early_node = startup.activate(g, s, early_node, defer, early)
                     info["node"] = early_node
                 info["active"] = aqua(g, s, tools, "online")
                 info["route"] = display_link(info["active"], entry)
