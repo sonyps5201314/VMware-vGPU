@@ -132,6 +132,16 @@ int main(void) {
         printf("{\"open_failed\":%u,\"time_us\":%llu}\n", (unsigned)status, micros());
         return 5;
     }
+#if defined(JK_BOOT_OWNER)
+    const uint64_t owner = JK_BOOT_OWNER;
+    status = IOConnectCallScalarMethod(handle, JK_CATALOG_BOOT_OWNER, &owner, 1, NULL, NULL);
+    printf("{\"owner_status\":%u,\"owner_uid\":%llu,\"time_us\":%llu}\n",
+           (unsigned)status, owner, micros());
+    if (status != KERN_SUCCESS) {
+        IOServiceClose(handle);
+        return 7;
+    }
+#endif
     mark("published");
     snapshot(handle);
     struct timespec last = {};

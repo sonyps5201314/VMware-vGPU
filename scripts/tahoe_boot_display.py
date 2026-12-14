@@ -56,7 +56,16 @@ def check_file(g, s, path, expected):
 
 
 def compile_study(
-    g, s, base, folder, pci=False, metal=False, pipe=False, surfaces=False, defer=None
+    g,
+    s,
+    base,
+    folder,
+    pci=False,
+    metal=False,
+    pipe=False,
+    surfaces=False,
+    defer=None,
+    boot_uid=None,
 ):
     sources = {}
     for src in [ROOT / "guest-metal/CatalogControl.c", CATALOG_HEADER]:
@@ -79,6 +88,7 @@ def compile_study(
         "-Wextra",
         "-Werror",
         f"-DJK_BOOT_DISPLAY={mode}",
+        *([f"-DJK_BOOT_OWNER={boot_uid}"] if boot_uid is not None else []),
         base + "/CatalogControl.c",
         "-framework",
         "IOKit",
@@ -177,7 +187,18 @@ def arm(
             info["activation_signal"] = "ready"
         if defer == "control-metal":
             info["transaction_signal"] = "transactions"
-        info["sources"] = compile_study(g, s, base, folder, pci, metal, pipe, surfaces, defer)
+        info["sources"] = compile_study(
+            g,
+            s,
+            base,
+            folder,
+            pci,
+            metal,
+            pipe,
+            surfaces,
+            defer,
+            info.get("prelogin_owner", {}).get("uid"),
+        )
         with s.open(base + "/job.plist", "wx") as f:
             f.write(data)
         g.read("/usr/bin/plutil", "-lint", base + "/job.plist")

@@ -95,6 +95,8 @@ def activation(g, s, base, cfg, node, state, slots):
     else:
         check(g.read("/usr/bin/stat", "-f", "%Su", "/dev/console") == user, "当前控制台用户不一致")
     spec = manifest(user, node["entry"], cfg, slots)
+    if "prelogin" in state:
+        spec["ProgramArguments"].append(str(state["node"]["IORegistryEntryID"]))
     payload = plistlib.dumps(spec)
     tmp = base + "/service-" + secrets.token_hex(6) + ".plist"
     with s.open(tmp, "wx") as f:

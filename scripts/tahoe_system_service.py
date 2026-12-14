@@ -508,7 +508,7 @@ def serve(
                     active_seconds=round(time.monotonic() - start, 3),
                 )
                 print("撤销发布，等待已连接应用退出", flush=True)
-                if early:
+                if early and not prelogin:
                     close()
             if verify_hotplug:
                 info["waiting_execution"] = tahoe_hotplug.receipt(folder, info)

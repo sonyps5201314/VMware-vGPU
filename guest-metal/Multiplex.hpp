@@ -300,15 +300,35 @@ class Multiplex {
     }
 
 public:
-    bool run(int connection, uint64_t entry, unsigned sessions, bool continuous, jk::Descriptor &graphics) {
+    bool run(int connection, uint64_t entry, unsigned sessions, bool continuous, jk::Descriptor &graphics,
+             uint64_t bootEntry) {
         live = continuous;
         count = sessions;
         host = connection;
         if (!connectBackend())
             return false;
         io_service_t port = IO_OBJECT_NULL;
-        const auto id = deviceID(&port);
-        const bool opened = port && id == entry && mapping.open(port, JK_ACCEL_CONNECTION);
+        uint64_t id = 0;
+        unsigned type = JK_ACCEL_CONNECTION;
+        if (bootEntry) {
+            if (graphics.fd() < 0 || !live)
+                return false;
+            port = IOServiceGetMatchingService(kIOMainPortDefault, IORegistryEntryIDMatching(bootEntry));
+            uint64_t actual = 0;
+            if (port && IOObjectConformsTo(port, JK_PUBLISHED) &&
+                IORegistryEntryGetRegistryEntryID(port, &actual) == KERN_SUCCESS && actual == bootEntry &&
+                jk::property(port, CFSTR("JKPublicationMode"), JK_CONTROL_METAL)) {
+                auto value = IORegistryEntryCreateCFProperty(port, CFSTR(JK_METAL_BACKEND), kCFAllocatorDefault, 0);
+                if (value && CFGetTypeID(value) == CFNumberGetTypeID())
+                    CFNumberGetValue(static_cast<CFNumberRef>(value), kCFNumberSInt64Type, &id);
+                if (value)
+                    CFRelease(value);
+            }
+            type = JK_BOOT_WINDOW;
+        } else {
+            id = deviceID(&port);
+        }
+        const bool opened = port && id == entry && mapping.open(port, type);
         if (port)
             IOObjectRelease(port);
         if (!opened)
@@ -328,7 +348,7 @@ public:
             return false;
         }
         std::fprintf(stderr, "MUX_READY pid=%d entry=%llu type=%u abi=%u bytes=%u stride=%u slots=%u\n",
-                     getpid(), entry, JK_ACCEL_CONNECTION, JK_ABI, JK_WINDOW_SIZE, stride, count);
+                     getpid(), entry, type, JK_ABI, JK_WINDOW_SIZE, stride, count);
         if (displayUser)
             std::fprintf(stderr, "SYSTEM_READY pid=%d owner=%u display=%u\n", getpid(), geteuid(), displayUser);
         std::fflush(stderr);

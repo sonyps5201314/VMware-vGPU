@@ -1,4 +1,5 @@
 #include "MetalNode.h"
+#include "Catalog.h"
 #include "Profile.hpp"
 #include "ProviderLink.hpp"
 #include "VMnet.hpp"
@@ -331,7 +332,7 @@ bool systemChannels(uint64_t entry, jk::Descriptor &graphics) {
 int main(int argc, char **argv) {
     if (argc == 2 && (!std::strcmp(argv[1], "--drop-read") || !std::strcmp(argv[1], "--reuse-read")))
         return drainProbe(deviceID(), !std::strcmp(argv[1], "--drop-read")) ? 0 : 7;
-    const bool systemService = argc == 5 && !std::strcmp(argv[4], "--launchd");
+    const bool systemService = (argc == 5 || argc == 6) && !std::strcmp(argv[4], "--launchd");
     const bool live = systemService || (argc == 5 && !std::strcmp(argv[4], "--live"));
     const bool multiplex = argc == 5 && !std::strcmp(argv[4], "--mux");
     if (argc != 4 && !multiplex && !live)
@@ -341,6 +342,13 @@ int main(int argc, char **argv) {
     const auto entry = deviceID();
     if (*end || sessions < 1 || sessions > 16 || !entry)
         return 3;
+    uint64_t bootEntry = 0;
+    if (argc == 6) {
+        errno = 0;
+        bootEntry = std::strtoull(argv[5], &end, 10);
+        if (errno || *end || !bootEntry || bootEntry == entry || argv[5][0] == '-')
+            return 3;
+    }
     if ((multiplex && (sessions < 2 || sessions > 4)) || (live && sessions > 4))
         return 3;
     umask(0077);
@@ -352,7 +360,7 @@ int main(int argc, char **argv) {
     if (host < 0)
         return 4;
     if (multiplex || live)
-        return Multiplex().run(host, entry, static_cast<unsigned>(sessions), live, graphics) ? 0 : 6;
+        return Multiplex().run(host, entry, static_cast<unsigned>(sessions), live, graphics, bootEntry) ? 0 : 6;
     std::fprintf(stderr, "PROVIDER_START pid=%d sessions=%ld entry=%llu\n", getpid(), sessions, entry);
     for (unsigned i = 1; i <= static_cast<unsigned>(sessions); ++i) {
         if (!serve(host, entry, i)) {

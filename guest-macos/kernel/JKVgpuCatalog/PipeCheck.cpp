@@ -1,5 +1,6 @@
 #include "Pipe.hpp"
 #include "DeviceControl.hpp"
+#include "BootOwner.hpp"
 #include <cassert>
 #include <cstdio>
 #include <cstring>
@@ -156,6 +157,19 @@ static void gammaCheck(uint32_t size) {
 }
 
 int main() {
+    JKBootOwner boot{};
+    assert(!boot.info(501) && !boot.open(501));
+    for (uint64_t uid : {0ull, 88ull, 500ull, 0x80000000ull, 0x1000001f5ull})
+        assert(!boot.assign(uid));
+    assert(boot.assign(501) && !boot.assign(502));
+    assert(!boot.info(501) && !boot.open(502));
+    assert(boot.open(501) && !boot.open(501) && boot.info(501) && !boot.info(502));
+    boot.retire();
+    assert(!boot.info(501) && !boot.open(501) && !boot.assign(501));
+    JKBootOwner unused{};
+    unused.retire();
+    assert(!unused.assign(501));
+    std::puts("JK_BOOT owner=1 window=1 retired=1");
     jkControl::Description desc{};
     assert(!jkControl::reply(&desc, sizeof(desc) - 1, jkControl::description));
     assert(!jkControl::reply(nullptr, sizeof(desc), jkControl::description));

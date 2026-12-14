@@ -1,4 +1,5 @@
 #include "Catalog.h"
+#include "BootOwner.hpp"
 #include "Pipe.hpp"
 #include "MetalNode.h"
 #include "Window.h"
@@ -19,6 +20,7 @@ class JKCatalogHistory final : public OSObject {
     IOLock *colorLock = nullptr;
     bool passthrough = true;
     bool metalOpened = false;
+    JKBootOwner launch;
     JKAccessSnapshot data{};
     JKAccessSnapshot *frozen = nullptr;
     struct SurfaceId {
@@ -46,6 +48,29 @@ public:
         IOLockUnlock(lock);
     }
     bool controlMode() const { return data.mode == JK_CONTROL_METAL; }
+    bool setBootOwner(UInt64 uid) {
+        IOLockLock(lock);
+        const bool ok = controlMode() && launch.assign(uid);
+        IOLockUnlock(lock);
+        return ok;
+    }
+    bool claimWindow(UInt32 uid) {
+        IOLockLock(lock);
+        const bool ok = launch.open(uid);
+        IOLockUnlock(lock);
+        return ok;
+    }
+    bool bootInfo(UInt32 uid) {
+        IOLockLock(lock);
+        const bool ok = launch.info(uid);
+        IOLockUnlock(lock);
+        return ok;
+    }
+    void retireBoot() {
+        IOLockLock(lock);
+        launch.retire();
+        IOLockUnlock(lock);
+    }
     bool hasMetalClient() {
         IOLockLock(lock);
         const bool found = metalOpened;
@@ -175,6 +200,7 @@ public:
 };
 
 #include "DeviceControl.hpp"
+#include "BootChannel.hpp"
 
 class JKVgpuCatalog final : public IOService {
     OSDeclareDefaultStructors(JKVgpuCatalog)
@@ -512,6 +538,7 @@ IOReturn JKPublicationClient::enableTransactions() {
             status = kIOReturnBusy;
         else if (device->setPipeCapabilities(true)) {
             transactions = true;
+            history->retireBoot();
             status = kIOReturnSuccess;
         } else
             status = kIOReturnNoMemory;
@@ -532,6 +559,8 @@ void JKPublicationClient::stop(IOService *provider) {
     if (activation) {
         IOLockLock(activation);
         staged = false;
+        if (history)
+            history->retireBoot();
         IOLockUnlock(activation);
     }
     if (control && !control->isInactive()) {
@@ -561,6 +590,18 @@ IOReturn JKPublicationClient::externalMethod(uint32_t selector, IOExternalMethod
                                              IOExternalMethodDispatch *, OSObject *, void *) {
     if (!history || isInactive())
         return kIOReturnNotReady;
+    if (selector == JK_CATALOG_BOOT_OWNER) {
+        if (!args || args->asyncWakePort || !args->scalarInput || args->scalarInputCount != 1 ||
+            args->scalarOutputCount || args->structureInputSize || args->structureOutputSize ||
+            args->structureInputDescriptor || args->structureOutputDescriptor)
+            return kIOReturnBadArgument;
+        if (clientHasPrivilege(current_task(), kIOClientPrivilegeAdministrator) != kIOReturnSuccess)
+            return kIOReturnNotPrivileged;
+        IOLockLock(activation);
+        const bool ok = staged && !isInactive() && history->setBootOwner(args->scalarInput[0]);
+        IOLockUnlock(activation);
+        return ok ? kIOReturnSuccess : kIOReturnNotReady;
+    }
     if (selector == JK_CATALOG_ACTIVATE || selector == JK_CATALOG_TRANSACTIONS) {
         if (!args || args->asyncWakePort || args->scalarInputCount || args->scalarOutputCount ||
             args->structureInputSize || args->structureOutputSize ||
@@ -1068,6 +1109,10 @@ IOReturn JKVgpuPublished::newUserClient(task_t owner, void *security, UInt32 typ
         result = openDisplayClient<JKDisplayPipe>(owner, security, type, properties, handler);
     } else if (type == 0 && surfaceMode) {
         result = openDisplayClient<JKDisplaySurface>(owner, security, type, properties, handler);
+    } else if (type == JK_BOOT_WINDOW && history->controlMode()) {
+        result = openDisplayClient<JKBootWindow>(owner, security, type, properties, handler);
+    } else if (type == JK_METAL_DEVICE_TYPE && current_task()==owner && history->bootInfo(kauth_getuid())) {
+        result = openDisplayClient<JKBootMetalInfo>(owner, security, type, properties, handler);
     } else if (type == JK_METAL_DEVICE_TYPE) {
         result = !backend || backend->isInactive() || isInactive() ? kIOReturnNotReady :
             backend->newUserClient(owner, security, type, properties, handler);

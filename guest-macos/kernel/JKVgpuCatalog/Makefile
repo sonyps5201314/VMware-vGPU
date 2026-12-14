@@ -7,7 +7,7 @@ REIMS := ../../../reims-vgpu/guest/kext/src
 WIRE := ../../../reims-vgpu/crates/reims-vgpu-graphics/include
 VPATH := ../JKVgpuBridge:../JKVgpuMetal:$(REIMS):$(WIRE)
 PIPE := Pipe.hpp PostGamma.hpp RgfxPipeColor.hpp reims_graphics_wire.h RgfxPipeTransactions.hpp RgfxPipeNotifications.hpp RgfxSurfacePlace.hpp
-CONTROL := DeviceControl.hpp AppleGraphicsDeviceControl.hpp RgfxAgdcDisplays.hpp
+CONTROL := DeviceControl.hpp AppleGraphicsDeviceControl.hpp RgfxAgdcDisplays.hpp BootChannel.hpp BootOwner.hpp Query.hpp RgfxIOGPUReplies.hpp
 KFLAGS := $(ARCH) -I../JKVgpuBridge -I../JKVgpuMetal -mkernel -DKERNEL -nostdinc -isystem "$(SDK)/System/Library/Frameworks/Kernel.framework/Headers" \
 	-Os -Wall -Wextra -Werror -Wno-deprecated-declarations
 

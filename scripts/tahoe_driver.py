@@ -93,6 +93,8 @@ def driver_config(kind):
                 "PipeCheck.cpp",
                 "Surface.hpp",
                 "DeviceControl.hpp",
+                "BootChannel.hpp",
+                "BootOwner.hpp",
             )
         }
         for key in (
@@ -102,6 +104,7 @@ def driver_config(kind):
             "RgfxPipeColor.hpp",
             "AppleGraphicsDeviceControl.hpp",
             "RgfxAgdcDisplays.hpp",
+            "RgfxIOGPUReplies.hpp",
         ):
             files[key] = subprocess.check_output(
                 ["git", "show", f"{REV}:guest/kext/src/{key}"], cwd=UPSTREAM
@@ -110,7 +113,7 @@ def driver_config(kind):
             ["git", "show", f"{REV}:crates/reims-vgpu-graphics/include/reims_graphics_wire.h"],
             cwd=UPSTREAM,
         )
-        for parent, key in ((METAL, "MetalNode.h"), (BRIDGE, "Window.h")):
+        for parent, key in ((METAL, "MetalNode.h"), (METAL, "Query.hpp"), (BRIDGE, "Window.h")):
             files[key] = (KERNEL / parent / key).read_bytes().replace(b"\r\n", b"\n")
         return (
             CATALOG,
@@ -403,6 +406,7 @@ def build(guest, sftp, base, name, bundle, files, folder):
     )
     source = base + f"/build/{name}.kext"
     if name == CATALOG:
+        check("JK_BOOT owner=1 window=1 retired=1" in stdout.splitlines(), "启动窗口所有权验证失败")
         check("JK_PIPE sizes=264,280 declined=536" in stdout.splitlines(), "显示管线状态检查未通过")
         check(
             "JK_STREAM size=176 pipeline=6508 selectors=15" in stdout.splitlines(),
@@ -769,6 +773,7 @@ def main():
                                     "1.14.1",
                                     "1.15.0",
                                     "1.15.1",
+                                    "1.15.2",
                                 ),
                                 "未知的目录驱动版本",
                             )

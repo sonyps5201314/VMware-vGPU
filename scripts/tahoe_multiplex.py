@@ -22,8 +22,14 @@ def fields(line, prefix):
 
 
 def owners(ssh):
-    data = command(ssh, ["/usr/sbin/ioreg", "-r", "-c", "JKVgpuClient", "-d", "1"])
-    return [int(x, 16) for x in re.findall(rb"<class JKVgpuClient, id (0x[\da-f]+),", data)]
+    result = []
+    for cls in ("JKVgpuClient", "JKBootWindow"):
+        data = command(ssh, ["/usr/sbin/ioreg", "-r", "-c", cls, "-d", "1"])
+        result.extend(
+            int(x, 16)
+            for x in re.findall(rb"<class " + cls.encode() + rb", id (0x[\da-f]+),", data)
+        )
+    return result
 
 
 def abandoned_session(path, up, reply, row, seed):

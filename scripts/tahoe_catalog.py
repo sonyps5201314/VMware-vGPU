@@ -457,6 +457,7 @@ def backend(g, cfg, root, node, folder, state, *, slots=2, foreground=False, con
             check(
                 ready["entry"] == node["entry"]
                 and ready["slots"] == slots
+                and ("prelogin" not in state or ready["type"] == 0x4A4B2001)
                 and len(owners(g.ssh)) == 1,
                 "后端窗口没有正确建立",
             )

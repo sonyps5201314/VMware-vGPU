@@ -137,8 +137,14 @@ def verify(folder):
     records = [json.loads(t) for t in (folder / "boot/boot.ndjson").read_bytes().splitlines()]
     (signal,) = [t for t in records if "activate" in t]
     (transaction,) = [t for t in records if "transactions" in t]
+    (assigned,) = [t for t in records if "owner_status" in t]
     check(
         state == trace
+        and assigned["owner_status"] == 0
+        and assigned["owner_uid"] == owner["uid"]
+        and assigned["time_us"] < signal["time_us"]
+        and run["ready"]["type"] == 0x4A4B2001
+        and run["launchd"]["spec"]["ProgramArguments"][-1] == str(run["main_device"])
         and owner == meta["prelogin_owner"]
         and owner["boot"] == meta["boot"] != run["boot"]
         and not run["prelogin_reports"]
@@ -161,6 +167,13 @@ def verify(folder):
     )
     ws = gfx["ws"]
     events = run["access"]["before_close"]["rows"]
+    (mapping,) = [r for r in events if r["kind"] == 1 and r["key"] == 0x4A4B2001]
+    check(
+        mapping["count"] == 1
+        and mapping["result"] == 0
+        and mapping["pid"] == run["ready"]["pid"] == run["launchd"]["verified"]["pid"],
+        "启动 GPU 窗口和服务不对应",
+    )
     ws_first = min(
         r["first"] for r in events if r["pid"] == ws and r["kind"] == 1 and r["key"] == 4
     )
@@ -177,6 +190,7 @@ def verify(folder):
         "observer_open": opened,
         "first_ws_pipe": ws_first,
         "entry": hot["entry"],
+        "mapping": mapping,
         "provider_pid": run["launchd"]["verified"]["pid"],
         "window_server": ws,
         "gpu_ns": run["waiting_execution"]["host"]["gpu_ns"],
