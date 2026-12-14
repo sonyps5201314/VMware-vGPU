@@ -4,6 +4,8 @@
 
 ## 09:43 的交接入口
 
+最终源码检查基于干净提交 `26b5849`。[Windows 检查](evidence/2026-12-14/preinstall/final/build.json)使用 `scripts/verify.ps1 -Loops 100 -CheckRunningTahoe`，VS 部分由 devenv.com 重建。另运行全部 62 项 Python 单测，均通过。[最终版独立校准脚本](evidence/2026-12-14/preinstall/final/pages.json)读回 422 行，和之前的 421 行相差一次背景访问，两次独立校准均为 50 个进程各 8 条记录。[最终客体状态](evidence/2026-12-14/preinstall/final/guest.json)四个驱动均就绪，测试插件与临时系统任务已移除。工作树及第三方仓库均已检查，本地 CodeGraph 索引仅在各自仓库的 `.git/info/exclude` 中排除，未改第三方源码。
+
 - 当前 JKVgpuCatalog 为 1.10.0，UUID `7EBD8AF9-5C9B-312E-8A02-068FDFD57464`，源码 `ed18704`。[第十九个冷快照](evidence/2026-12-14/preinstall/driver/snapshots.txt)位于 1.9.0 完成刷新之后。新驱动[部署记录](evidence/2026-12-14/preinstall/driver/deploy.json)和[停服后状态](evidence/2026-12-14/preinstall/after.json)已核对，启动会话 7FC2E986-E854-45AC-9352-0AC17F00884E，VMX PID 4772，磁盘尾号 000019。重新进入工作区需重新查现场。目录驱动、加速器、Metal 和桥接包都保留在专用测试机中，测试插件与临时 launchd 任务已经移除。
 - 普通应用使用 `scripts/tahoe_system_service.py --primary --surface-client`，这会重启专用测试机。参数和登录方式见 README。当前复用的插件和提供程序来自 `system-service-20261214-091219-982103`，编译自 `5a3a9cf`，后续修改只涉及控制和内核路径。插件安装在桌面启动后。只验证普通默认设备可不传这两个参数。上个版本已验证主屏选择、系统报告、普通应用、独立队列、IOSurface 和 VIX，勿从旧交接恢复 15 文件 WIP。
 - 为排除插件放置过晚，使用 `--primary --surface-client --preinstall --build system-service-20261214-091219-982103 --seconds 72` 对照，开机前后逐一核对同一插件签名文件。1.9.0 当时的 128 行表丢了 4 次访问，保留[首次未通过的记录](evidence/2026-12-14/preinstall-overflow/boot/boot.ndjson)。1.10.0 从同一时刻冻结最多 512 行，原 3,112 字节响应不变。四页独立校准 421 行均完整。复测的[系统记录](evidence/2026-12-14/preinstall/summary.json)有 6,626 次事件、126 行，0 丢失、0 在途。窗口服务完成了 782 次直接显示内存写入加锁、解锁与刷新。没有建立 GPU 渲染队列。四个独立应用合计提交 7,486 次，原版 Apple 示例绘制 105 帧。
