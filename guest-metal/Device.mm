@@ -1077,9 +1077,13 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
                                                         device:self serializer:&serializer];
         [texture rgfxTakeDescriptor:desc];
         [texture attachSurface:surface];
-        if (drawable)
+        if (drawable) {
             texture.readback = buffer;
-        else if (texture) {
+            if (texture && !srgb && pitch * h > capacity && _discovery && _discovery->pooled &&
+                jk::ProviderLink().supportsOutput(_discovery->endpoint) &&
+                !transport->bindOutput(created.obj_id,bufferId,static_cast<uint32_t>(w),static_cast<uint32_t>(h)))
+                return nil;
+        } else if (texture) {
             texture.sourceCopy = buffer;
             transport->importSurface(surface, created.obj_id, bufferId, pitch, target);
         }

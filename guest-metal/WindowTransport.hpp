@@ -55,6 +55,11 @@ class WindowTransport {
         }
     };
     std::array<SharedSurface, 4> surfaces{};
+    struct Output {
+        uint64_t texture = 0, buffer = 0;
+        uint32_t width = 0, height = 0;
+    };
+    std::array<Output, 4> outputs{};
     bool retired = false;
     bool runtimeLibrary = false;
     RgfxRingHeader *sq, *cq;
@@ -561,9 +566,24 @@ class WindowTransport {
                 const bool stream = wide && !job.dst.offset && resources.whole(job.dst.id, job.dst.length) &&
                                     (!compareReads || commands % 4 == 1 || commands % 4 == 2);
                 const auto start = std::chrono::steady_clock::now();
+                unsigned operation = stream ? 9 : 4;
                 if (stream) {
                     query.size = job.dst.length;
-                    request(9, &query, sizeof(query));
+                    const auto it = std::find_if(outputs.begin(), outputs.end(), [&](const Output &o) {
+                        return o.texture && o.texture == job.texture && o.buffer == job.dst.id;
+                    });
+                    if (it != outputs.end()) {
+                        struct {
+                            decltype(query) region;
+                            uint64_t texture;
+                            uint32_t width, height;
+                        } output{query,it->texture,it->width,it->height};
+                        static_assert(sizeof(output) == 32);
+                        operation = 12;
+                        request(operation, &output, sizeof(output));
+                    } else {
+                        request(operation, &query, sizeof(query));
+                    }
                 }
                 for (uint32_t pos = 0; pos < job.dst.length;) {
                     query.at = job.dst.offset + pos;
@@ -582,7 +602,7 @@ class WindowTransport {
                         std::chrono::steady_clock::now() - start).count();
                     const auto requests = stream ? 1u : (job.dst.length + chunk - 1) / chunk;
                     std::fprintf(stderr, "LAYER_TRANSFER index=%llu op=%u requests=%u bytes=%u elapsed_us=%lld\n",
-                                 commands, stream ? 9u : 4u, requests, job.dst.length,
+                                 commands, operation, requests, job.dst.length,
                                  static_cast<long long>(us));
                 }
             }
@@ -765,6 +785,15 @@ class WindowTransport {
   public:
     static constexpr uint32_t libraryLimit = 8 * 1024 * 1024;
     bool deviceLost() const { return lost.load(); }
+    bool bindOutput(uint64_t texture, uint64_t buffer, uint32_t width, uint32_t height) {
+        std::lock_guard<std::mutex> guard(wire);
+        for (auto &o : outputs)
+            if (!o.texture) {
+                o = {texture,buffer,width,height};
+                return true;
+            }
+        return false;
+    }
     bool sampler(uint64_t id, const void *data, uint32_t n, void *reply, uint32_t *received) {
         std::lock_guard<std::mutex> guard(wire);
         if (!pooled || !opened || retired || lost.load())
@@ -1011,6 +1040,9 @@ class WindowTransport {
                 opened = false;
             } else {
                 if (pooled) {
+                    for (auto &o : outputs)
+                        if (o.texture == d.obj_id || o.buffer == d.obj_id)
+                            o = {};
                     for (auto &input : surfaces)
                         if (input.texture == d.obj_id)
                             input.reset();

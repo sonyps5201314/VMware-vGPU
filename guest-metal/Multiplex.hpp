@@ -40,6 +40,7 @@ class Multiplex {
     unsigned cancellations = 0;
     bool live = false, draining = false, ping = false;
     uid_t displayUser = 0;
+    uint64_t outputEntry = 0;
     uint32_t control = 2;
     uint8_t first = 0;
 
@@ -61,7 +62,7 @@ class Multiplex {
 
     bool connectBackend() {
         uint8_t request[11];
-        std::memcpy(request, live ? "RGFXM7\n" : "RGFXM1\n", 7);
+        std::memcpy(request, live ? "RGFXM8\n" : "RGFXM1\n", 7);
         std::memcpy(request + 7, &count, 4);
         if (!sendAll(host, request, sizeof(request)))
             return false;
@@ -104,6 +105,38 @@ class Multiplex {
         return loaded;
     }
 
+    // 颜色状态只从本次发布的驱动读取，不接受应用随图像传入的管线状态。
+    uint32_t outputState(uint8_t *dst) {
+        if (!live || !displayUser)
+            return 0;
+        auto service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching(JK_PUBLISHED));
+        if (!service)
+            return 0;
+        uint64_t entry = 0;
+        const bool valid = IORegistryEntryGetRegistryEntryID(service, &entry) == KERN_SUCCESS &&
+                           entry && (!outputEntry || outputEntry == entry);
+        auto value = valid ? IORegistryEntryCreateCFProperty(service,CFSTR(JK_OUTPUT_KEY),kCFAllocatorDefault,0)
+                           : nullptr;
+        IOObjectRelease(service);
+        if (!value)
+            return 0;
+        auto data = static_cast<CFDataRef>(value);
+        const auto n = CFGetTypeID(value) == CFDataGetTypeID() ? CFDataGetLength(data) : 0;
+        JKOutputHeader info{};
+        if (n >= static_cast<CFIndex>(sizeof(info)))
+            std::memcpy(&info,CFDataGetBytePtr(data),sizeof(info));
+        const bool ready = info.version == JK_OUTPUT_VERSION && info.entry == entry &&
+            info.entries >= 2 && info.entries <= JK_OUTPUT_LIMIT && info.owner && info.flushes &&
+            n == static_cast<CFIndex>(sizeof(info) + info.entries * 16);
+        if (ready) {
+            outputEntry = entry;
+            if (dst)
+                std::memcpy(dst,CFDataGetBytePtr(data),static_cast<size_t>(n));
+        }
+        CFRelease(value);
+        return ready ? static_cast<uint32_t>(n) : 0;
+    }
+
     bool acceptOne() {
         jk::Descriptor client(accept(channel.listener.fd(), nullptr, nullptr));
         char request[7];
@@ -122,6 +155,11 @@ class Multiplex {
         }
         if (!std::memcmp(request, "JKWIDE\n", 7)) {
             const uint8_t enabled = live ? 2 : 0;
+            sendAll(fd, &enabled, 1);
+            return true;
+        }
+        if (!std::memcmp(request, "JKOUT1\n", 7)) {
+            const uint8_t enabled = outputState(nullptr) ? 1 : 0;
             sendAll(fd, &enabled, 1);
             return true;
         }
@@ -196,7 +234,8 @@ class Multiplex {
             return false;
         if (!receive(lane.peer.fd(), &h, sizeof(h)) || h.length > usable - sizeof(Frame) - sizeof(h))
             return cancel(i);
-        const bool stream = live && h.op == 9 && h.length == 16;
+        const bool output = live && h.op == 12 && h.length == 32 && outputEntry;
+        const bool stream = output || (live && h.op == 9 && h.length == 16);
         const bool surface = h.length == sizeof(RgfxTextureFromIOSurface) + sizeof(RgfxSurfaceFacts);
         const bool shader = h.length >= sizeof(RgfxLibraryCreate) + 88 && h.length <= 16384 && !(h.length % 8);
         const bool sync = live && h.op == 5 && (h.length == sizeof(RgfxCommandBuffer) ||
@@ -208,11 +247,22 @@ class Multiplex {
         const bool library = live && h.op == 11 && h.length >= 16 && h.length <= 65544 && !(h.length % 8);
         if (!h.allowed() && !stream && !sync && !layout && !library && !(live && h.op == 1 && (surface || shader || depth)))
             return cancel(i);
+        auto *payload = buffer + sizeof(Frame) + sizeof(h);
+        if (!receive(lane.peer.fd(), payload, h.length))
+            return cancel(i);
+        if (output) {
+            static_assert(32 + sizeof(JKOutputHeader) + 16*JK_OUTPUT_LIMIT + sizeof(Frame) + sizeof(Header) <= usable);
+            const auto size = outputState(payload + h.length);
+            if (size) {
+                h.length += size;
+            } else {
+                std::fprintf(stderr,"OUTPUT_WITHDRAWN slot=%u client=%d\n",lane.token,lane.client);
+                h = {9,16};
+            }
+        }
         const Frame f{lane.token, lane.next, static_cast<uint32_t>(sizeof(h) + h.length)};
         std::memcpy(buffer, &f, sizeof(f));
         std::memcpy(buffer + sizeof(f), &h, sizeof(h));
-        if (!receive(lane.peer.fd(), buffer + sizeof(f) + sizeof(h), h.length))
-            return cancel(i);
         if (stream) {
             const auto *data = buffer + sizeof(f) + sizeof(h);
             uint32_t offset = 0, bytes = 0;
@@ -262,7 +312,8 @@ class Multiplex {
             !inFlight || (!rejected && (f.length == 0) != (lane.pending == cancelOp)))
             return false;
         auto *buffer = base(i);
-        if (!rejected && lane.pending == 9 && f.length != std::min(chunk, lane.remaining))
+        const bool stream = lane.pending == 9 || lane.pending == 12;
+        if (!rejected && stream && f.length != std::min(chunk, lane.remaining))
             return false;
         bool writable = lane.peer.fd() >= 0;
         for (uint32_t left = f.length; left;) {
@@ -278,7 +329,7 @@ class Multiplex {
         lane.staged += f.length;
         ++lane.next;
         // 一次图层请求可以连续返回多帧。每帧后回到 poll，让其他队列也能推进。
-        if (!rejected && lane.pending == 9) {
+        if (!rejected && stream) {
             lane.remaining -= f.length;
             if (!writable)
                 lane.peer.reset();

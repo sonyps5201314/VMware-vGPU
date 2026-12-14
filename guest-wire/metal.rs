@@ -839,6 +839,11 @@ impl Table {
         }))
     }
 
+    pub fn color_attachment(&self, id: u64) -> Result<(RgfxTextureDescriptor, bool)> {
+        let t = self.texture(id)?;
+        Ok((t.create.desc, t.initialized))
+    }
+
     fn texture(&self, id: u64) -> Result<&Texture> {
         self.textures
             .iter()
@@ -907,8 +912,7 @@ impl Table {
             )?;
             (t.desc, true)
         } else {
-            let current = self.texture(texture)?;
-            (current.create.desc, current.initialized)
+            self.color_attachment(texture)?
         };
         require(target.is_none_or(|id| id == texture), "回读与渲染对象不同")?;
         let width = u64::from(desc.width);

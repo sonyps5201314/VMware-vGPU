@@ -2,6 +2,7 @@ use super::*;
 use std::collections::BTreeSet;
 mod arguments;
 mod batch;
+mod display;
 mod library;
 
 const SLOTS: usize = 8;
@@ -308,6 +309,8 @@ impl Native {
         live: bool,
     ) -> Result<()> {
         let mut pool = Pool::default();
+        let mut display = display::Display::default();
+        let mut pending_layer = None;
         let mut objects = metal_wire::Table::default();
         objects.live = live;
         let mut refused_pipelines = BTreeSet::new();
@@ -355,7 +358,19 @@ impl Native {
             if library.pending() && op != 11 {
                 return Err("未传完着色器库时出现其他命令".into());
             }
+            let last_layer = pending_layer.take();
             match (op, len) {
+                (12, 112..=16464) if live && queried && metal => {
+                    let source = last_layer.ok_or("显示输出没有相邻的纹理回读")?;
+                    let pixels = display.render(self, &pool, source, &data)?;
+                    for (at, n) in read_blocks(pixels.len()) {
+                        out.write_all(&pixels[at..at + n])?;
+                        if at + n < pixels.len() {
+                            out.flush()?;
+                        }
+                    }
+                    downloaded += pixels.len();
+                }
                 (10, 80..=4096)
                     if metal
                         && live
@@ -768,6 +783,22 @@ impl Native {
                         return Err("队列完成序号不符".into());
                     }
                     let elapsed = done.gpu_end_ns - done.gpu_start_ns;
+                    if live
+                        && let (Some(tex), Some(dst)) = (packet.texture, packet.dst.as_ref())
+                        && dst.offset == 0
+                        && dst.len > 65536
+                        && let Ok((desc, true)) = objects.color_attachment(tex)
+                        && desc.pixel_format == 80
+                    {
+                        pending_layer = Some(display::Source {
+                            texture: tex,
+                            buffer: dst.id,
+                            bytes: dst.len,
+                            width: desc.width,
+                            height: desc.height,
+                            seq,
+                        });
+                    }
                     if objects.composition_draws != previous.0 {
                         let texture = packet.texture.ok_or("合成提交缺少输出纹理")?;
                         self.trace(format_args!(

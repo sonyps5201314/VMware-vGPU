@@ -89,6 +89,7 @@ public:
 
     bool supportsDraw(uint64_t entry) { return supports(entry, "JKDRAW\n", 1); }
     bool supportsLibraries(uint64_t entry) { return supports(entry, "JKLIB1\n", 1); }
+    bool supportsOutput(uint64_t entry) { return supports(entry, "JKOUT1\n", 1); }
     bool supportsDual(uint64_t entry) { return supports(entry, "JKDUAL\n", 1); }
     bool supportsArguments(uint64_t entry) { return supports(entry, "JKARGS\n", 1); }
     bool supportsDepth(uint64_t entry) { return supports(entry, "JKDEP1\n", 1); }

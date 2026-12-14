@@ -175,7 +175,9 @@ impl Lane {
         if token != self.token || seq != self.next || seq == u32::MAX {
             return Err(io::Error::other("持续队列编号过期或序号不连续"));
         }
-        let frames = if packet.len() == 24 && u32_at(&packet) == 9 {
+        let frames = if (packet.len() == 24 && u32_at(&packet) == 9)
+            || (packet.len() >= 120 && u32_at(&packet) == 12)
+        {
             let len = u32_at(&packet[20..]);
             if u32_at(&packet[16..]) != 0 || !(65537..=SURFACE_BYTES as u32).contains(&len) {
                 return Err(io::Error::other("批量回读的起点或长度无效"));
@@ -302,7 +304,7 @@ pub fn run(seed: u8, mut args: impl Iterator<Item = String>) -> Result<(), Box<d
     conn.read_exact(&mut hello)?;
     let isolate = matches!(
         &hello[..7],
-        b"RGFXM3\n" | b"RGFXM4\n" | b"RGFXM5\n" | b"RGFXM6\n" | b"RGFXM7\n"
+        b"RGFXM3\n" | b"RGFXM4\n" | b"RGFXM5\n" | b"RGFXM6\n" | b"RGFXM7\n" | b"RGFXM8\n"
     );
     if (!isolate && &hello[..7] != b"RGFXM2\n") || u32_at(&hello[7..]) != count {
         return Err("持续服务握手不匹配".into());
