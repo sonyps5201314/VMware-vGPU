@@ -42,3 +42,26 @@
 `07c799f` 为持有一次性启动窗口的服务增加了停服时的主动回收。停止接入后留两秒让应用自行结束。在途请求仍须收完应答，空闲连接通过已有单队列取消机制回收宿主资源。记录 `MUX_RETIRE`、`MUX_RETIRED` 和 `LIVE_RELEASE cancelled=1`，保留与正常完成 `MUX_DONE` 的区别。主屏样本、登录前观察客户端、双队列和线性视图程序均需自己的正常完成记录。启动服务外的常规连接不改变退出策略。
 
 [新构建的在线回归](recheck/stopped.json)来自 `system-service-20261214-182953-922234`。共 7 个会话，原版窗口 103 帧，双队列、故障隔离、纹理视图和 VIX 核色均通过。
+
+## 跨登录完整验收
+
+命令运行在 `07c799f` 上，目录为 `system-service-20261214-183141-396584`，退出码 0。测试前先用在线命令准备同一宿主机的已验收构建。复用本机产物的命令如下，仅用于文中专用测试机，启动和清理各正常重启一次。
+
+```powershell
+$python = '.\artifacts\ssh-env\Scripts\python.exe'
+$config = Get-Content -LiteralPath '.\artifacts\cua-guest\connection.json' -Raw | ConvertFrom-Json
+& $python -X utf8 -u scripts/tahoe_system_service.py --user $config.user --host-key $config.host_key --primary --defer-metal control-metal --surface-client --prelogin --verify-hotplug --verify-primitive --slots 4 --seconds 32 --verify-queues --build system-service-20261214-182953-922234 --verify-views
+& $python -X utf8 -m unittest discover -s scripts -p test_prelogin.py
+```
+
+[登录前观察者](primary/boot-gpu.json)在控制台 UID 0、没有已登录用户时用系统 API 收到设备通知，PID 506 的 3 次 GPU 拷贝在 02:33:31 客体时间完成，上传和回读各 49,152 字节，GPU 用时 25,120 ns。桌面已登录的首次采样在 02:33:52。两次检查是观察时刻，不能据其差值断定实际登录时间。窗口服务进程在测试观察者之前已存在。记录中的“早于”比较的是这台加速器的打开事件，不能解释为早于窗口服务进程本身启动。
+
+- [主屏记录](primary/stopped.json)中，默认设备与主屏 ID 同为 4294968518。双队列完成 612 次提交，普通视图程序两次核对 10,004 个图像字节。Apple 原版应用共绘制了 111 帧，VIX 采样帧通过[颜色与回读核验](primary/verification.json)。
+- [服务日志](primary/provider.txt)和[宿主回执](primary/host.txt)中共六个连接。四个测试程序正常退出。PID 883 和 888 各自持有的后台队列在服务显式停服后都以 pending=0 开始回收，收到相应的两条取消确认。两者共成功创建 10 个 128 × 128 托管纹理视图。不能从队列提交数推导两者进行了多少次绘图。
+- [访问记录](primary/boot/boot.ndjson)的 2,568 个事件没有丢失和未完成项。PID 573 在第 28 个事件映射，在事务激活后第 2,568 个事件取得解除映射所需的描述符。MUX_CLOSED 同时确认释放和保护区完好。发布连接在 02:34:34.672 关闭。之后 [Spotlight 的 14 次 64 KiB 申请](primary/client-events.json)均被拒绝，首末两次分别晚约 2.084 秒和 14.578 秒。已撤回的临时设备无法继续满足后续请求，尚未验证后台应用的无缝热移除和恢复。
+- [图形控制记录](primary/control.json)中，观察客户端第 31 个事件成功打开类型 5，WindowServer 第 42 个事件打开类型 4，第 45 个事件读取一次尚未开启的事务能力。事务在第 1,081 个事件启用，独立查询在第 1,152 个事件确认。窗口服务没有重查，没有类型 5 连接和渲染队列。[平台校验拒载](primary/boot/display-service.txt)出现 56 条日志，仍为[软件合成](primary/boot/composition.json)。提前完成 GPU 提交未解决受信任插件问题。保留平台验证。不能在此设备创建失败的条件下重新启用 1.15.0、1.15.1 曾引起断言的启动顺序。
+- [控制节点回收](primary/boot/control-release.json)后，启动 UUID 变更为 `7B0AEFA9-3885-44C6-9948-D12186537F1D`。[测试机状态](primary/after.json)已无临时设备、插件或任务。提前发布原主板信息后的第 22 至 34 次交接均到达目录驱动，均未见机型重试。该样本量不能排除未来复发。
+
+## 最终回归
+
+干净提交 `5f7f59c` 在 `artifacts/verify-20261214-183723-119` 完成 [devenv.com 重建](final/vs-encoder.txt)、[100 轮传输与显示检查](final/passed.json)及 [151 项 Python 测试](final/python-all.txt)。其中包括 [17 项开机、会话与纹理检查](final/prelogin.txt)。全部 16 个产物以及在线复用构建的 3 个客体文件在回归后重新计算 SHA-256 并比对成功。[调试通道](final/debug.json)、[主板字段](final/board.json)、[系统服务状态](final/guest.json)和[诊断清单](final/diagnostics.json)均按最后的启动会话读取。

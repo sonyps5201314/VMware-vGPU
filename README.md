@@ -30,9 +30,13 @@ $python = ".\artifacts\ssh-env\Scripts\python.exe"
 
 ### 登录前的 Metal 服务试验
 
-目录驱动 **1.16.1** 增加了仅属于一次启动发布的服务窗口。已用正常系统批准流程更新并核对实际加载的 UUID。[实验记录](evidence/2026-12-14/prelogin/README.md)包含登录前设备通知和实际 GPU 拷贝、登录时后台组件的拒绝点、窗口服务日志和清理结果。
+目录驱动 **1.16.1** 已支持一次性启动服务窗口。已用正常系统批准流程更新并核对实际加载的 UUID。[实验记录](evidence/2026-12-14/prelogin/README.md)包含登录前设备通知和实际 GPU 拷贝、登录时后台组件的拒绝点、窗口服务日志和清理结果。
 
-`--prelogin` 只用于这台专用测试机，需要 `--primary --surface-client --defer-metal control-metal` 和已验收的 `--build`。默认仍在桌面登录后上线。该实验会重启测试机，在登录前暴露系统 Metal 设备，可能使登录项提前退出，发现异常时会撤销服务。它不改变系统的插件加载策略。独立在线回归可用以下命令，无需重启。
+`--prelogin` 只用于这台专用测试机，需要 `--primary --surface-client --defer-metal control-metal` 和已验收的 `--build`。默认仍在桌面登录后上线。该实验会重启测试机，在登录前暴露系统 Metal 设备，可能使登录项提前退出，发现异常时会撤销服务。它不改变系统的插件加载策略。
+
+[完整跨登录验收](evidence/2026-12-14/prelogin/primary/boot-gpu.json)中，普通应用打开 Metal 设备的时间早于 WindowServer 首次打开显示管线的时间。该应用在桌面登录前拿到了三次 GPU 拷贝回执。登录后主屏和默认设备一致。两个后台应用的持久队列已在停服时回收，Spotlight 在设备撤回后的请求仍会失败。WindowServer 自身未打开 Metal 设备，仍有[平台拒载](evidence/2026-12-14/prelogin/primary/boot/display-service.txt)和[软件合成](evidence/2026-12-14/prelogin/primary/boot/composition.json)记录。
+
+独立在线回归可用以下命令，无需重启。
 
 ```powershell
 $python = '.\artifacts\ssh-env\Scripts\python.exe'
