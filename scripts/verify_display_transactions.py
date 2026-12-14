@@ -73,10 +73,17 @@ def verify(path):
     applied = [r for r in rows if r["kind"] == 13]
     kept = [r for r in rows if r["kind"] == 14]
     errors = [r for r in rows if r["kind"] == 15]
+    linear = [r for r in rows if r["kind"] == 16]
+    if linear:
+        check(
+            sum(r["count"] for r in linear) == sum(r["count"] for r in errors)
+            and count(16, 1, 1) >= sum(r["count"] for r in kept),
+            "直通请求的输入或输出表并非线性",
+        )
     if errors:
         check(
             sum(r["count"] for r in errors) == sum(r["count"] for r in decoded if not r["result"])
-            and sum(r["count"] for r in errors if r["key"] == r["result"] == 0)
+            and sum(r["count"] for r in errors if r["result"] <= int(bool(linear)))
             >= sum(r["count"] for r in kept),
             "输入颜色表偏差统计与直通状态不一致",
         )
@@ -149,6 +156,11 @@ def verify(path):
             result["gamma"]["source"] = [
                 {"different": r["key"], "max_error_16bit": r["result"], "count": r["count"]}
                 for r in errors
+            ]
+        if linear:
+            result["gamma"]["linear"] = [
+                {"source": bool(r["key"]), "output": bool(r["result"]), "count": r["count"]}
+                for r in linear
             ]
         if kept:
             result["gamma"]["unchanged"] = unchanged

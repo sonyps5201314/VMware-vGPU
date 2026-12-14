@@ -70,6 +70,28 @@ static void gammaCheck(uint32_t size) {
         assert(pipe.unchanged()==S::Complete && pipe.wait(keep)==S::Complete);
         assert(pipe.unchanged()==S::Invalid);
     }
+    assert(JKPostGamma::linear(bits(0.5f)+2,1,2));
+    assert(!JKPostGamma::linear(bits(0.5f)+3,1,2));
+    assert(!JKPostGamma::linear(bits(1.0f)-1,2,2));
+    assert(!JKPostGamma::linear(1,0,2));
+    assert(!JKPostGamma::linear(0x7f800000u,1,2));
+    for (unsigned n : {3u, 255u, 256u, 1024u, kRgfxGammaMaxEntries}) {
+        for (unsigned i = 0; i < n; ++i)
+            assert(JKPostGamma::linear(bits(static_cast<float>(i)/(n-1)),i,n-1));
+    }
+    auto rounded=table(begin(),1024);
+    for (unsigned c=0; c<3; ++c)
+        rounded[6+4*544+c]=bits(544.0f*(1.0f/1023.0f));
+    assert(stage(rounded)==D::Stage && pipe.post.unchanged(true));
+    assert(pipe.post.different==3 && pipe.post.maxError==1);
+    auto subtle=table(begin(),1024);
+    for (unsigned c=0; c<3; ++c)
+        subtle[14+c]=bits(2.0f/1023.0f+0.000001f);
+    assert(stage(subtle)==D::Stage && pipe.post.identity && !pipe.post.different);
+    assert(!pipe.post.unchanged(true));
+    auto tinted=table(begin(),1024);
+    ++tinted[14];
+    assert(stage(tinted)==D::Stage && pipe.post.identity && !pipe.post.unchanged(true));
     // 即使 256 个输出采样点没有变化，原始 1024 项中其他点发生变化也不能跳过。
     auto narrow=table(begin(),1024);
     narrow[14]=bits(0.6f);

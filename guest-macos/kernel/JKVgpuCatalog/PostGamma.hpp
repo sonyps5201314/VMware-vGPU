@@ -32,6 +32,24 @@ public:
         return true;
     }
 
+    // 直接用有理数比较原始单精度输入和 i / last，绝对误差上限为 2^-23。
+    // 先比较源表再量化，避免把舍入边界两侧的相邻值当成一次 16 位调色。
+    static bool linear(uint32_t bits, uint32_t i, uint32_t last) {
+        if (!i)
+            return (bits & 0x7fffffffu) == 0;
+        if (i == last)
+            return bits == 0x3f800000u;
+        if (bits > 0x3f800000u)
+            return false;
+        const uint32_t shift = 150 - (bits >> 23);
+        if (shift > 41)
+            return false;
+        const uint64_t value = static_cast<uint64_t>((bits & 0x7fffffu) | 0x800000u) * last;
+        const uint64_t ideal = static_cast<uint64_t>(i) << shift;
+        const uint64_t delta = value > ideal ? value - ideal : ideal - value;
+        return delta <= (static_cast<uint64_t>(last) << (shift - 23));
+    }
+
     Decode decode(const uint8_t *input, uint32_t length, uint32_t transaction, uint32_t selector) {
         RgfxGammaArgs args{};
         if (length > maxInput || !rgfxGammaDecode(input, length, &args) ||
@@ -52,10 +70,14 @@ public:
         for (uint32_t i = 0; i < count; ++i) {
             const uint64_t numerator = static_cast<uint64_t>(i) * 65535 + (count - 1) / 2;
             const uint32_t expected = static_cast<uint32_t>(numerator / (count - 1));
+            const uint32_t first = rgfxColorRead32(entries, i * kRgfxGammaEntrySize);
+            sourceLinear &= linear(first, i, count - 1);
             for (uint32_t c = 0; c < 3; ++c) {
                 uint16_t checked;
-                if (!unorm16(rgfxColorRead32(entries, i * kRgfxGammaEntrySize + c * 4), checked))
+                const uint32_t value = rgfxColorRead32(entries, i * kRgfxGammaEntrySize + c * 4);
+                if (!unorm16(value, checked))
                     return Decode::Unsupported;
+                sourceLinear &= value == first;
                 if (checked != expected) {
                     ++different;
                     const uint32_t error = checked > expected ? checked - expected : expected - checked;
@@ -64,7 +86,6 @@ public:
                 }
             }
         }
-        sourceLinear = different == 0;
         // 没有表项表示关闭校正。其他长度的曲线按屏幕的 256 个采样点做线性插值。
         for (uint32_t c = 0; c < 3; ++c) {
             for (uint32_t i = 0; i < samples; ++i) {

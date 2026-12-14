@@ -655,9 +655,12 @@ class JKDisplayPipe final : public IOUserClient {
             IODelete(copy, UInt8, length);
         const UInt32 entries = result == JKPostGamma::Decode::Stage ? transactions.post.count : 0;
         history->record(pid, JK_ACCESS_GAMMA_DECODE, entries, static_cast<UInt32>(result));
-        if (result == JKPostGamma::Decode::Stage)
+        if (result == JKPostGamma::Decode::Stage) {
             history->record(pid, JK_ACCESS_GAMMA_ERROR, transactions.post.different,
                             transactions.post.maxError);
+            history->record(pid, JK_ACCESS_GAMMA_LINEAR, transactions.post.sourceLinear,
+                            transactions.post.identity);
+        }
         switch (result) {
         case JKPostGamma::Decode::Invalid: return kIOReturnBadArgument;
         case JKPostGamma::Decode::Unsupported: return kIOReturnUnsupported;
