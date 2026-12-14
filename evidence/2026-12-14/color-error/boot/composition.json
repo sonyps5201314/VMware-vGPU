@@ -1,0 +1,24 @@
+{
+  "boot": "CA06A274-0B4E-4013-8D07-DA964E651E87",
+  "ws": "203",
+  "logs": [
+    "2026-12-13 19:25:09.880 E  WindowServer[203:32f] [com.apple.CoreDisplay:default] [ERROR] -",
+    "2026-12-13 19:25:09.893 E  WindowServer[203:32f] [com.apple.CoreDisplay:default] [ERROR] - GetThermalCompensationAttributes: can't get framebuffer red gamma scaling factor on port 17171 (e00002ce)",
+    "2026-12-13 19:25:09.893 E  WindowServer[203:32f] [com.apple.CoreDisplay:default] [ERROR] - GetThermalCompensationAttributes: can't get framebuffer green gamma scaling factor on port 17171 (e00002ce)",
+    "2026-12-13 19:25:09.893 E  WindowServer[203:32f] [com.apple.CoreDisplay:default] [ERROR] - GetThermalCompensationAttributes: can't get framebuffer blue gamma scaling factor on port 17171 (e00002ce)",
+    "2026-12-13 19:25:09.977 E  WindowServer[203:32f] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xf603 / 0x1000004b8",
+    "2026-12-13 19:25:09.979 Df WindowServer[203:32f] [com.apple.SkyLight:default] Software compositor activated.",
+    "2026-12-13 19:25:09.979 Df WindowServer[203:32f] [com.apple.SkyLight:default] Software compositor activated.",
+    "2026-12-13 19:25:10.224 E  WindowServer[203:32f] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xf603 / 0x1000004b8",
+    "2026-12-13 19:25:10.241 E  WindowServer[203:32f] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xf603 / 0x1000004b8",
+    "2026-12-13 19:25:12.009 E  WindowServer[203:32f] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xf603 / 0x1000004b8",
+    "2026-12-13 19:25:12.025 E  WindowServer[203:32f] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xf603 / 0x1000004b8",
+    "2026-12-13 19:25:12.325 E  WindowServer[203:32f] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xf603 / 0x1000004b8",
+    "2026-12-13 19:25:13.826 E  WindowServer[203:32f] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xf603 / 0x1000004b8",
+    "2026-12-13 19:25:14.026 E  WindowServer[203:32f] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xf603 / 0x1000004b8",
+    "2026-12-13 19:25:14.075 E  WindowServer[203:32f] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xf603 / 0x1000004b8",
+    "2026-12-13 19:25:14.092 E  WindowServer[203:32f] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xf603 / 0x1000004b8",
+    "2026-12-13 19:25:14.892 E  WindowServer[203:32f] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xf603 / 0x1000004b8",
+    "2026-12-13 19:25:15.943 E  WindowServer[203:32f] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xf603 / 0x1000004b8"
+  ]
+}
