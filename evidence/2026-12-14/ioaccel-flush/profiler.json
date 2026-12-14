@@ -1,0 +1,63 @@
+{
+  "boot": "C639A9EA-3059-450C-B7F1-6CD119EBEB4D",
+  "before": [
+    {
+      "IOObjectClass": "JKVgpuPublished",
+      "IORegistryEntryID": 4294968498,
+      "IOProviderClass": "IOPCIDevice",
+      "JKMetalBackend": 4294968493,
+      "JKPublicationMode": 1246433288,
+      "IOMatchCategory": "IOAccelerator",
+      "MetalPluginName": "JKIOGPU",
+      "MetalPluginClassName": "JKIOGPUDevice",
+      "JKWindowABI": 1,
+      "JKWindowSize": 393216
+    }
+  ],
+  "after": [
+    {
+      "IOObjectClass": "JKVgpuPublished",
+      "IORegistryEntryID": 4294968498,
+      "IOProviderClass": "IOPCIDevice",
+      "JKMetalBackend": 4294968493,
+      "JKPublicationMode": 1246433288,
+      "IOMatchCategory": "IOAccelerator",
+      "MetalPluginName": "JKIOGPU",
+      "MetalPluginClassName": "JKIOGPUDevice",
+      "JKWindowABI": 1,
+      "JKWindowSize": 393216
+    }
+  ],
+  "displays": {
+    "SPDisplaysDataType": [
+      {
+        "_name": "spdisplays_display",
+        "spdisplays_device-id": "0x0405",
+        "spdisplays_metal": "spdisplays_supported",
+        "spdisplays_ndrvs": [
+          {
+            "_name": "Unknown Display",
+            "_spdisplays_display-product-id": "717",
+            "_spdisplays_display-serial-number2": "0",
+            "_spdisplays_display-vendor-id": "756e6b6e",
+            "_spdisplays_displayID": "5b81c5c0",
+            "_spdisplays_displayPath": "IOService:/AppleACPIPlatformExpert/PCI0@0/AppleACPIPCI/display@F/VMwareGfx/VMwareFramebuffer",
+            "_spdisplays_displayRegID": "7133",
+            "_spdisplays_pixels": "2063 x 1334",
+            "_spdisplays_resolution": "2063 x 1334",
+            "spdisplays_depth": "CGSThirtytwoBitColor",
+            "spdisplays_main": "spdisplays_yes",
+            "spdisplays_mirror": "spdisplays_off",
+            "spdisplays_online": "spdisplays_yes",
+            "spdisplays_pixelresolution": "2063 x 1334",
+            "spdisplays_resolution": "2063 x 1334"
+          }
+        ],
+        "spdisplays_revision-id": "0x0000",
+        "spdisplays_vendor-id": "0x15ad",
+        "spdisplays_vram": "128 MB",
+        "sppci_device_type": "spdisplays_gpu"
+      }
+    ]
+  }
+}

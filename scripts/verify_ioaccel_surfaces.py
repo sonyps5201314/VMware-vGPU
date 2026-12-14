@@ -33,8 +33,7 @@ def verify(path):
         )
 
     check(
-        total(1, 0, 0) == server["surface_opens"] > 0
-        and total(7, 7, 0) > 0,
+        total(1, 0, 0) == server["surface_opens"] > 0 and total(7, 7, 0) > 0,
         "无法验证独立表面或主屏访问",
     )
     stages = [
@@ -49,7 +48,7 @@ def verify(path):
         check(dropped <= made, "解锁记录多于成功锁定")
         roles[name] = {"requests": total(7, lock), "acquired": made, "released": dropped}
     check(total(10, 6, 0) <= sum(v["acquired"] for v in roles.values()), "映射成功数量超过实际锁定")
-    check(total(7,10,0)<=roles["write"]["released"], "刷新成功数超过写锁释放数")
+    check(total(7, 10, 0) <= roles["write"]["released"], "刷新成功数超过写锁释放数")
     return {
         "entry": study["entry"],
         "ws": server["ws"],
@@ -61,7 +60,7 @@ def verify(path):
         "shape_failed": total(7, 9) - total(7, 9, 0),
         "stages": stages,
         "locks": roles,
-        "flushes":{"requests":total(7,10),"success":total(7,10,0)},
+        "flushes": {"requests": total(7, 10), "success": total(7, 10, 0)},
         "metal_opens": server["metal_opens"],
         "render_queues": server["render_queues"],
         "rejected_present": server["rejected"],

@@ -12,6 +12,10 @@
 
 ## 运行系统 Metal 前台服务
 
+**当前目录驱动为 1.9.0。** 可用 `--primary --surface-client` 启用主屏、管线和表面。应用应等终端报告主屏设备后再启动。完成绘制与停止后请核对 `stopped.json`。本轮 [system_profiler 报告 Metal 支持](evidence/2026-12-14/ioaccel-flush/profiler.json)，[撤销后](evidence/2026-12-14/ioaccel-flush/profiler-after.json)该字段消失。真实 [WindowServer 203](evidence/2026-12-14/ioaccel-flush/surfaces.json) 完成 1,592 次区域设置、777 次写锁、777 次解锁和 777 次刷新。这些是 CPU 对原有显示内存的操作，GPU 合成计数仍为零。
+
+1.8.0 起仅对已经绑定管线的同一任务借用已有映射，按 Reims 的区域算法核对模式、地址范围和行距。依据 [Apple IOMemoryDescriptor](https://github.com/apple-oss-distributions/xnu/blob/main/iokit/IOKit/IOMemoryDescriptor.h) 的 `kIOMapReference` 约定，找不到现有映射就返回失败。[1.8.0 的实测](evidence/2026-12-14/ioaccel-reference/surfaces.json)存在 732 次未支持的刷新。1.9.0 在实际写锁释放后做存储同步，只接受对应的一次刷新，不产生 GPU 完成事件。离线命令为 `scripts/verify_ioaccel_surfaces.py evidence/2026-12-14/ioaccel-flush`。
+
 1.7.0 可用 `--primary --surface-client` 同时启用显示管线和类型 0 的显示表面。仅支持调用者自己提供的像素内存。[普通进程](evidence/2026-12-14/ioaccel-surface/caller/verified.json)验证了读写锁、行距和释放复用。[真实 WindowServer 的 12 个表面](evidence/2026-12-14/ioaccel-surface/boot/study.json)已能打开，尚未支持没有自带缓冲区的区域设置。[应用提交 8,947 次](evidence/2026-12-14/ioaccel-surface/sessions.json)和[原版示例 90 帧](evidence/2026-12-14/ioaccel-surface/verification.json)均正常。
 
 目录驱动从 1.5.0 起在 `--primary` 基础上接受 `--display-pipe`。真实 [WindowServer 两次绑定成功](evidence/2026-12-14/display-association/boot/study.json)。[普通进程校准](evidence/2026-12-14/display-association/unprivileged.json)验证显示绑定的权限限制。该选项未实现桌面合成。对照记录还包括[主屏服务状态](evidence/2026-12-14/display-association/stopped.json)、[四路 8,400 次提交](evidence/2026-12-14/display-association/sessions.json)及[原版应用的 105 帧](evidence/2026-12-14/display-association/verification.json)。

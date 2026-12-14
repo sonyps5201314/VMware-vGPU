@@ -2,6 +2,11 @@
 
 原交接的 15 个文件已核对并继承，大图层与 op9 已完成。不再恢复旧补丁。系统默认 Metal 设备和主显示器设备均已在实机上用于绘图。WindowServer 本身的 GPU 合成仍未通过。后文按阶段保留旧记录，旧 UUID、旧命令和旧结论只适用于当时的条件。
 
+## 09:18 的显示内存与刷新结果
+
+- 第 17、18 个冷快照分别在升级 1.8.0 和 1.9.0 前。当前 JKVgpuCatalog 1.9.0，UUID `977377D0-3B36-3F76-ACDB-26F81FD0D515`，部署通过[正常批准与重启](evidence/2026-12-14/ioaccel-flush/driver/deploy.json)。两版都通过 CUA 的系统审批流程，1.7.0 首次热重启的停滞没有再出现。
+- `294586e` 通过 [732 次成对写锁](evidence/2026-12-14/ioaccel-reference/surfaces.json)，`5a3a9cf` 通过 [777 次写锁、解锁和刷新](evidence/2026-12-14/ioaccel-flush/surfaces.json)。只允许已经绑定的任务借用已存在的 framebuffer 映射，不给新任务创建映射。另有 19 次调用时无有效管线，返回不允许。未增加 GPU 提交。查 `scripts/test_ioaccel_surfaces.py`。实机服务用 `scripts/tahoe_system_service.py --primary --surface-client`，可从源码编译或用 `--build system-service-20261214-091219-982103`。显卡报告、窗口及主屏查询有效；WindowServer 仍无类型 5 及 Metal 工作队列，5 笔带未支持颜色请求的事务没有送新 IOSurface。新启动进程的主屏设备正常，早于插件启动的观察者仍不枚举设备。
+
 ## 08:56 的显示表面结果
 
 - `017d653` 的 JKVgpuCatalog 1.7.0 保留旧模式，`8c373e6` 新增独立开关 `--primary --surface-client`，包含管线绑定和调用进程自带内存的类型 0 表面。更新后的首次热重启发生[启动停滞](evidence/2026-12-14/ioaccel-surface/driver/stall.json)。当时类型 0 未启用，VMware 工具无心跳，控制台苹果标志约一半。软关机失败，专用机断电后创建第 16 个冷快照。第 15 个是安装前的正常关机快照。同一磁盘和引导配置冷启动恢复，[加载核验](evidence/2026-12-14/ioaccel-surface/driver/resume.json)通过，没有找到 panic 文件。原始 VMX 日志和控制台画面在本地 `artifacts/surface-open-cold/`，无证据证明这次停滞由哪个组件引起。
