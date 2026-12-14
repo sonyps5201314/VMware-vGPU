@@ -109,8 +109,8 @@ $config = Get-Content -LiteralPath '.\artifacts\cua-guest\connection.json' -Raw 
 在上述启动命令后加 `--verify-hotplug --verify-queues --verify-isolation` 可按顺序完成设备通知、双队列和错误隔离验收。`--verify-primitive` 运行 01，`--verify-arguments` 运行 02 和 03，`--verify-instancing` 运行 04，`--verify-depth` 运行深度与大缓冲独立对照以及 05 和 06。窗口定位用客体 CUA，实际像素用 VIX。已退出且核验通过的系统服务构建可用 `--build` 复用，省略该参数可重新编译。下面两条实机命令都会重启测试机，最后两条只读取已存结果。
 
 ```powershell
-& $python -X utf8 -u scripts/tahoe_system_service.py --user $config.user --host-key $config.host_key --primary --surface-client --verify-hotplug --verify-queues --verify-isolation --verify-primitive --verify-arguments --verify-instancing --verify-depth --slots 2 --seconds 70 --build system-service-20261214-182032-606061
-& $python -X utf8 -u scripts/tahoe_surface_mix.py --user $config.user --host-key $config.host_key --primary --dual-queues --triangle-strip --build system-service-20261214-182032-606061
+& $python -X utf8 -u scripts/tahoe_system_service.py --user $config.user --host-key $config.host_key --primary --surface-client --verify-hotplug --verify-queues --verify-isolation --verify-primitive --verify-arguments --verify-instancing --verify-depth --slots 2 --seconds 70 --build system-service-20261214-182953-922234
+& $python -X utf8 -u scripts/tahoe_surface_mix.py --user $config.user --host-key $config.host_key --primary --dual-queues --triangle-strip --build system-service-20261214-182953-922234
 & $python -X utf8 scripts/tahoe_surface_mix.py --verify evidence/2026-12-14/queue-isolation/primary
 & $python -X utf8 scripts/verify_metalcpp_triangle.py evidence/2026-12-14/depth/primary --sample 06-lighting
 ```

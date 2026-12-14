@@ -1,0 +1,42 @@
+{
+  "boot": "2883F451-19EA-4A38-9B8F-DB89437522D8",
+  "controls": [
+    {
+      "IOObjectClass": "JKVgpuDeviceControl",
+      "IOProviderClass": "IOPCIDevice",
+      "IORegistryEntryID": 4294968499,
+      "JKFramebufferID": 4294968455,
+      "JKAcceleratorID": 4294968498,
+      "JKInitFlags": 7,
+      "IOMatchCategory": "JKVgpuDeviceControl"
+    }
+  ],
+  "nodes": [
+    {
+      "IOObjectClass": "JKVgpuPublished",
+      "IORegistryEntryID": 4294968498,
+      "IOProviderClass": "IOPCIDevice",
+      "JKMetalBackend": 4294968495,
+      "JKPublicationMode": 1246433291,
+      "IOMatchCategory": "IOAccelerator",
+      "MetalPluginName": "JKIOGPU",
+      "MetalPluginClassName": "JKIOGPUDevice",
+      "JKWindowABI": 1,
+      "JKWindowSize": 393216
+    }
+  ],
+  "ws": "203",
+  "tree": {
+    "pci": 4294967860,
+    "graphics": 4294968440,
+    "framebuffer": 4294968455,
+    "control": 4294968499,
+    "accelerator": 4294968498,
+    "path": "IOService:/AppleACPIPlatformExpert/PCI0@0/AppleACPIPCI/display@F/JKVgpuPublished",
+    "init_flags": 7,
+    "capabilities": {
+      "DisplayPipeSupported": true,
+      "TransactionsSupported": false
+    }
+  }
+}

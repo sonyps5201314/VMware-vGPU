@@ -376,3 +376,59 @@ class Prelogin(unittest.TestCase):
         self.assertTrue(run["clean_checkout"] and run["removed"] and run["withdrawn"])
         self.assertEqual(run["closed"]["released"], 1)
         self.assertEqual(run["closed"]["guards"], 1)
+
+    def test_held_views(self):
+        from tahoe_hotplug import receipt
+        from tahoe_multiplex import fields
+
+        folder = BASE / "held"
+        run = read(folder / "progress.json")
+        partial = read(folder / "partial.json")
+        self.assertEqual(receipt(folder, run), partial["copy"])
+        self.assertEqual(partial["reason"], "drain")
+        self.assertEqual(partial["exit"], 1)
+        self.assertTrue(run["removed"] and run["withdrawn"])
+        self.assertNotEqual(run["boot"], read(folder / "after.json")["boot"])
+        log = (folder / "provider.txt").read_bytes()
+        self.assertIn(b"LIVE_DRAIN active=2", log)
+        self.assertNotIn(b"MUX_CLOSED", log)
+        self.assertNotIn(b"MUX_DISCONNECT", log)
+        self.assertEqual(read(folder / "client-events.json")["events"], [])
+        host = (folder / "host.txt").read_bytes().splitlines()
+        held = read(folder / "drain.json")["held"]
+        clients = [
+            fields(t, b"SYSTEM_QUEUE")
+            for t in log.splitlines()
+            if t.startswith(b"SYSTEM_QUEUE ")
+        ]
+        for pid in held:
+            (token,) = [r["slot"] for r in clients if r["client"] == pid]
+            prefix = f"MUX_TRACE slot={token} ".encode()
+            views = [
+                fields(line[len(prefix) :], b"METAL_VIEW_REQUEST")
+                for line in host
+                if line.startswith(prefix + b"METAL_VIEW_REQUEST ")
+            ]
+            self.assertGreaterEqual(len(views), 1)
+            self.assertTrue(
+                all(
+                    (v["format"], v["width"], v["height"], v["pitch"])
+                    == (80, 128, 128, 512)
+                    for v in views
+                )
+            )
+
+    def test_updated_service(self):
+        import tahoe_depth
+        from tahoe_isolation import verify as isolation
+        from verify_metalcpp_triangle import verify as pixels
+        from tahoe_device_queues import verify as queues
+
+        folder = BASE / "recheck"
+        run = read(folder / "stopped.json")
+        self.assertEqual(run["view_execution"], tahoe_depth.verify_view(folder, run))
+        self.assertEqual(run["queue_execution"], queues(folder, run))
+        self.assertEqual(run["isolation_results"], isolation(folder, run))
+        self.assertEqual(
+            read(folder / "verification.json"), json.loads(json.dumps(pixels(folder)))
+        )

@@ -1,0 +1,44 @@
+{
+  "exit": 1,
+  "reason": "drain",
+  "host_sha256": "abaca7e62a451190f8ebe2b30abb67904020b9e7172c424a2f8383d9fb60e7e5",
+  "provider_sha256": "a301e5b40a96fc0591d460b76d3fe1ded35b0033259743f918664aff682e958a",
+  "copy": {
+    "pid": 494,
+    "host": {
+      "buffers": 2,
+      "fences": 8,
+      "submits": 3,
+      "upload": 49152,
+      "readback": 49152,
+      "gpu_ns": 24736,
+      "textures": 0,
+      "clears": 0,
+      "libraries": 0,
+      "pipelines": 0,
+      "draws": 0
+    },
+    "completion": {
+      "slot": 1,
+      "client": 494,
+      "frames": 32,
+      "up": 50235,
+      "down": 61017,
+      "staged": 99908,
+      "overlapping": 0,
+      "after_cancel": 0
+    },
+    "service": {
+      "commands": 3,
+      "created": 10,
+      "released": 10,
+      "upload": 49152,
+      "readback": 49152,
+      "bells": 3,
+      "interrupts": 3,
+      "submit_bytes": 360,
+      "complete_bytes": 144,
+      "gpu_ns": 24736
+    }
+  }
+}
