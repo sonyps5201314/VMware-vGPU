@@ -85,6 +85,8 @@ pub struct Table {
     pub strips: u64,
     pub strip_vertices: u64,
     pub strip_starts: u64,
+    pub empty_commands: u64,
+    pub empty_blits: u64,
 }
 
 pub const MAX_COMMANDS: u64 = 2048;
@@ -906,11 +908,22 @@ impl Table {
         } else {
             let other = self.second.as_ref().map_or(0, |q| q.encoders);
             let step = (seq - 1 + self.extra_encoders)
-                .checked_sub(other)
+                .checked_sub(other + self.empty_commands)
                 .ok_or_else(|| Error::other("命令早于前次提交"))?;
             (step, &self.fences)
         };
         require(fences.len() == 8, "队列栅栏未就绪")?;
+        // 没有编码器的命令仍占提交序号，但不会轮转任何一条队列的栅栏。
+        if ops.is_empty() && self.live {
+            self.note_id(head.cb_obj_id);
+            self.empty_commands += 1;
+            return Ok(Submission {
+                id: head.cb_obj_id,
+                src: None,
+                dst: None,
+                texture: None,
+            });
+        }
         let render = ops.starts_with(&ops::RGFX_OP_ENCODER_BEGIN_RENDER.to_le_bytes());
         let (ops, uniforms, target, draws) = if render {
             let (next, constants, id, n) = self.render_on(ops, index, fences)?;
@@ -945,6 +958,7 @@ impl Table {
         require(!render || body.len() == 136, "清屏后必须完整读回纹理")?;
         let mut initialized = None;
         let (src, dst, end) = match body.len() {
+            24 if self.live && !render => (None, None, body),
             136 if body.starts_with(&RGFX_OP_BLIT_COPY_BUFFER_TO_TEXTURE.to_le_bytes()) => {
                 require(!render, "渲染通道尾部不允许额外纹理上传")?;
                 let (span, id, end) = self.upload(body)?;
@@ -1002,6 +1016,7 @@ impl Table {
             q.encoders += 1 + u64::from(render);
         }
         self.clears += u64::from(render);
+        self.empty_blits += u64::from(body.len() == 24);
         self.record_draws(draws);
         if let Some(id) = initialized {
             self.initialized(id);
@@ -2110,6 +2125,45 @@ pub(crate) mod tests {
         assert!(table.command_id(QUEUE + 3).is_ok());
         table.note_id(QUEUE + 130);
         assert!(table.command_id(QUEUE + 3).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn empty_buffers_and_empty_blits_have_distinct_fence_effects() -> Result<()> {
+        let mut table = Table {
+            fences: (1..=8).map(|i| QUEUE + i).collect(),
+            last: QUEUE + 8,
+            ..Default::default()
+        };
+        let start = |seq: u64| ops::RgfxCommandBuffer {
+            header: header::<ops::RgfxCommandBuffer>(RGFX_CMD_COMMAND_BUFFER, seq),
+            queue_obj_id: QUEUE,
+            cb_obj_id: QUEUE + 8 + seq,
+            op_bytes: 0,
+        };
+        let empty = start(1);
+        assert!(table.decode(1, empty.as_bytes()).is_err());
+        table.live = true;
+        for step in 0..17 {
+            let seq = step * 2 + 1;
+            let cb = start(seq);
+            let packet = table.decode(seq, cb.as_bytes())?;
+            assert!(packet.src.is_none() && packet.dst.is_none() && packet.texture.is_none());
+            assert!(table.decode(seq, cb.as_bytes()).is_err());
+            let mut blit = fill(step + 1);
+            let at = if step >= 8 { 64 } else { 48 };
+            blit.drain(at..at + 40);
+            let mut h = start(seq + 1);
+            h.header.size = blit.len() as u32;
+            h.op_bytes = (blit.len() - 40) as u64;
+            blit[..40].copy_from_slice(h.as_bytes());
+            let mut wrong = blit.clone();
+            wrong[at + 8] ^= 1;
+            assert!(table.decode(seq + 1, &wrong).is_err());
+            table.decode(seq + 1, &blit)?;
+        }
+        assert_eq!((table.empty_commands, table.empty_blits), (17, 17));
+        assert_eq!((table.draws, table.clears), (0, 0));
         Ok(())
     }
 

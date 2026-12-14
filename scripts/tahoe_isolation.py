@@ -1,4 +1,4 @@
-"""通过三个独立的系统 Metal 客户端检验失败隔离、同槽位复用和存活队列。"""
+"""通过独立的系统 Metal 客户端检验失败隔离、同槽位复用和存活队列。"""
 
 import shlex
 
@@ -67,7 +67,7 @@ def exercise(g, s, base, folder, entry, renew):
             first.startswith("QUEUE_ACTIVE ") and not alive.channel.exit_status_ready(),
             "保留队列未就绪",
         )
-        for mode in ("line", "reuse"):
+        for mode in ("line", "local", "reuse"):
             rc, out, err = g.execute([exe, mode], timeout=40, allow_failure=True)
             record(mode, rc, (out + err).encode())
             renew()
@@ -100,7 +100,10 @@ def verify(folder, state):
         return matches[0]
 
     clients = {}
-    for mode in ("hold", "line", "reuse"):
+    extended = "local" in state["isolation"]["clients"]
+    count = 37 if extended else 33
+    modes = ("hold", "line", "local", "reuse") if extended else ("hold", "line", "reuse")
+    for mode in modes:
         log = folder / (mode + ".txt")
         meta = state["isolation"]["clients"][mode]
         client = counters(log, "QUEUE_ACTIVE")
@@ -124,9 +127,25 @@ def verify(folder, state):
         rows = [
             x.split(b" ", 2)[2] for x in back if x.startswith(f"MUX_TRACE slot={token} ".encode())
         ]
-        if mode == "line":
-            rejected = lookup(back, b"LIVE_REJECT", token=token)
-            finished = lookup(front, b"MUX_REJECT", slot=token)
+        if mode in ("line", "local"):
+            if mode == "line":
+                rejected = lookup(back, b"LIVE_REJECT", token=token)
+                finished = lookup(front, b"MUX_REJECT", slot=token)
+                check(
+                    rejected["op"] == 5 and rejected["seq"] + 1 == finished["frames"],
+                    "宿主拒绝编号错误",
+                )
+                failed, surface = 2, 131072
+            else:
+                rejected = lookup(back, b"LIVE_RELEASE", token=token)
+                finished = lookup(front, b"MUX_CANCEL", slot=token)
+                check(
+                    rejected["cancelled"] == 1
+                    and rejected["frames"] == finished["frames"]
+                    and b"METAL_UNSUPPORTED " in log.read_bytes(),
+                    "本地未支持的编码没有独立撤销",
+                )
+                failed, surface = 1, 0
             errors = [
                 fields(x, b"QUEUE_ERROR")
                 for x in log.read_bytes().splitlines()
@@ -134,14 +153,12 @@ def verify(folder, state):
             ]
             check(
                 finished["client"] == pid
-                and rejected["op"] == 5
-                and rejected["seq"] + 1 == finished["frames"]
                 and rejected["down"] == finished["down"]
                 and errors
-                == [{"index": i, "callbacks": 1, "status": 5, "code": 1} for i in range(2)]
+                == [{"index": i, "callbacks": 1, "status": 5, "code": 1} for i in range(failed)]
                 and counters(log, "QUEUE_UNCHANGED")
-                == {"surface": 131072, "buffer": 4096, "same": 1}
-                and counters(log, "METAL_ABORT") == {"completed": 1, "errors": 2}
+                == {"surface": surface, "buffer": 4096, "same": 1}
+                and counters(log, "METAL_ABORT") == {"completed": 1, "errors": failed}
                 and not any(x.startswith(b"RGFX07 ") for x in rows)
                 and not any(
                     x in log.read_bytes() for x in (b"METAL_EXIT_CLOSE ", b"METAL_SERVICE ")
@@ -153,18 +170,24 @@ def verify(folder, state):
             status = lookup(front, b"MUX_DONE", slot=token)
             release = lookup(back, b"LIVE_RELEASE", token=token)
             stats = lookup(rows, b"RGFX07")
+            if extended:
+                check(
+                    lookup(rows, b"METAL_SYNC") == {"empty": 2, "blit": 2},
+                    "空命令或空编码器没有经过宿主队列",
+                )
             svc = counters(log, "METAL_SERVICE")
             check(
                 status["client"] == pid
                 and not release["cancelled"]
                 and release["frames"] == status["frames"]
                 and release["down"] == status["down"]
-                and status["after_cancel"] == (32 if mode == "hold" else 33)
-                and counters(log, "QUEUE_SURVIVED") == {"pid": pid, "commands": 33, "bytes": 135168}
+                and status["after_cancel"] == count - int(mode == "hold")
+                and counters(log, "QUEUE_SURVIVED")
+                == {"pid": pid, "commands": count, "bytes": 135168}
                 and counters(log, "METAL_EXIT_CLOSE")["commands"]
                 == svc["commands"]
                 == stats["submits"]
-                == 33
+                == count
                 and svc["created"] == svc["released"] == 9
                 and svc["readback"] == stats["readback"] == 135168
                 and svc["gpu_ns"] == stats["gpu_ns"] > 0,
@@ -172,12 +195,17 @@ def verify(folder, state):
             )
             clients[mode] = {"start": start, "end": status, "host": stats}
 
-    a, b, c = (clients[k]["start"] for k in ("hold", "line", "reuse"))
+    starts = [clients[k]["start"] for k in modes]
+    a, *rest = starts
     check(
-        len({v["client"] for v in (a, b, c)}) == 3
-        and a["offset"] != b["offset"] == c["offset"]
-        and b["slot"] + 4 == c["slot"]
-        and b["live"] == c["live"] == 2,
+        len({v["client"] for v in starts}) == len(starts)
+        and a["offset"] != rest[0]["offset"]
+        and all(
+            v["live"] == 2
+            and v["offset"] == rest[0]["offset"]
+            and v["slot"] == rest[0]["slot"] + i * 4
+            for i, v in enumerate(rest)
+        ),
         "保留会话、拒绝会话与复用槽位的时序不符",
     )
     return clients

@@ -101,6 +101,41 @@ static BOOL drawLine(id<MTLCommandQueue> queue, id<MTLBuffer> buffer, IOSurfaceR
         ![device newBufferWithLength:256 options:MTLResourceStorageModeShared];
 }
 
+static BOOL synchronizeQueue(id<MTLCommandQueue> queue, BOOL blit) {
+    id<MTLCommandBuffer> cb = queue.commandBuffer;
+    if (blit) {
+        id<MTLBlitCommandEncoder> encoder = cb.blitCommandEncoder;
+        if (!encoder)
+            return NO;
+        [encoder endEncoding];
+    }
+    __block unsigned callbacks = 0;
+    [cb addCompletedHandler:^(id<MTLCommandBuffer> done) {
+        if (done.status == MTLCommandBufferStatusCompleted && !done.error &&
+            done.commandQueue == queue)
+            ++callbacks;
+    }];
+    [cb commit];
+    [cb waitUntilCompleted];
+    return callbacks == 1 && cb.status == MTLCommandBufferStatusCompleted && !cb.error;
+}
+
+static BOOL rejectLocal(id<MTLCommandQueue> queue, id<MTLBuffer> buffer) {
+    id<MTLCommandBuffer> command = queue.commandBuffer;
+    id<MTLBlitCommandEncoder> blit = command.blitCommandEncoder;
+    [blit fillBuffer:buffer range:NSMakeRange(0, 2048) value:0x41];
+    [blit fillBuffer:buffer range:NSMakeRange(2048, 2048) value:0x42];
+    [blit endEncoding];
+    if (!failed(command, 0))
+        return NO;
+    const uint8_t *bytes = buffer.contents;
+    for (NSUInteger i = 0; i < buffer.length; ++i)
+        if (bytes[i] != 0x31)
+            return NO;
+    printf("QUEUE_UNCHANGED surface=0 buffer=%lu same=1\n", (unsigned long)buffer.length);
+    return YES;
+}
+
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
         alarm(35);
@@ -113,6 +148,8 @@ int main(int argc, const char *argv[]) {
         if (!device || !queue || !buffer || !fill(queue, buffer, 0x31))
             return 2;
         printf("QUEUE_ACTIVE pid=%d entry=%llu\n", getpid(), device.registryID);
+        if (!strcmp(argv[1], "local"))
+            return rejectLocal(queue, buffer) ? 0 : 7;
         if (!strcmp(argv[1], "line")) {
             IOSurfaceRef image = IOSurfaceCreate((__bridge CFDictionaryRef)@{
                 (__bridge NSString *)kIOSurfaceWidth: @256,
@@ -130,13 +167,17 @@ int main(int argc, const char *argv[]) {
         }
         if (!strcmp(argv[1], "hold") && getchar() != 'G')
             return 5;
+        if (!synchronizeQueue(queue, NO) || !synchronizeQueue(queue, YES))
+            return 8;
         for (unsigned i = 0; i < 32; ++i) {
             @autoreleasepool {
+                if (i == 16 && (!synchronizeQueue(queue, YES) || !synchronizeQueue(queue, NO)))
+                    return 9;
                 if (!fill(queue, buffer, (uint8_t)(0x51 + 3 * i)))
                     return 6;
             }
         }
-        printf("QUEUE_SURVIVED pid=%d commands=33 bytes=135168\n", getpid());
+        printf("QUEUE_SURVIVED pid=%d commands=37 bytes=135168\n", getpid());
         return 0;
     }
 }

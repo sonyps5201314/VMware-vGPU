@@ -18,6 +18,7 @@
 #include <mutex>
 #include <new>
 #include <thread>
+#include <sys/socket.h>
 #include <unistd.h>
 
 namespace jk {
@@ -60,6 +61,11 @@ class WindowTransport {
     std::condition_variable work, replies;
     bool pending = false, closing = false, drained = false, opened = false;
     struct Disconnected {};
+    struct Unsupported { const char *operation; };
+    static void checkCommand(bool ok, const char *what) {
+        if (!ok)
+            throw Unsupported{what};
+    }
     std::atomic<bool> lost{false};
     uint64_t failed = 0;
     uint64_t secondQueue = 0;
@@ -181,7 +187,7 @@ class WindowTransport {
 
     Region locate(uint64_t id, uint64_t offset, uint64_t length, bool textureRead = false) {
         uint64_t at = resources.resolve(id, offset, length);
-        ensure(at && (length <= bufferBytes || (textureRead && at >= JK_WINDOW_SIZE &&
+        checkCommand(at && (length <= bufferBytes || (textureRead && at >= JK_WINDOW_SIZE &&
                length <= WindowResources::surfaceBytes)), "缓冲区范围无效");
         return {id, static_cast<uint32_t>(offset), static_cast<uint32_t>(at),
                 static_cast<uint32_t>(length)};
@@ -259,7 +265,7 @@ class WindowTransport {
 
     template<class T> static T field(const Job &job, size_t offset) {
         const size_t length = job.cmd.header.size;
-        ensure(offset <= length && sizeof(T) <= length - offset, "命令字段截断");
+        checkCommand(offset <= length && sizeof(T) <= length - offset, "命令字段截断");
         T value{};
         std::memcpy(&value, job.bytes + offset, sizeof(T));
         return value;
@@ -269,14 +275,16 @@ class WindowTransport {
     Job decode(const uint8_t *data, uint32_t length, uint64_t seq) {
         Job job{};
         job.bytes = data;
-        ensure(length >= sizeof(job.cmd), "命令头截断");
+        checkCommand(length >= sizeof(job.cmd), "命令头截断");
         std::memcpy(&job.cmd, data, sizeof(job.cmd));
         const auto &cmd = job.cmd;
-        ensure(opened && (cmd.queue_obj_id == queue || (secondQueue && cmd.queue_obj_id == secondQueue)) &&
+        checkCommand(opened && (cmd.queue_obj_id == queue || (secondQueue && cmd.queue_obj_id == secondQueue)) &&
                    cmd.header.seqno == seq &&
                    cmd.header.type == RGFX_CMD_COMMAND_BUFFER && cmd.header.size == length &&
                    cmd.op_bytes == length - sizeof(cmd), "命令头");
         size_t at = sizeof(cmd);
+        if (pooled && !cmd.op_bytes)
+            return job;
         auto first = field<RgfxOpHeader>(job, at);
         if (first.tag == RGFX_OP_ENCODER_BEGIN_RENDER) {
             const bool waits = field<RgfxOpHeader>(job, at + first.len).tag == RGFX_OP_RENDER_WAIT_FOR_FENCE;
@@ -285,7 +293,7 @@ class WindowTransport {
             size_t end = start;
             if (draw && runtimeLibrary) {
                 const auto bind = field<RgfxOpHeader>(job, end);
-                ensure(bind.len == 16 && !bind.flags, "绘制管线绑定错误");
+                checkCommand(bind.len == 16 && !bind.flags, "绘制管线绑定错误");
                 end += bind.len;
                 uint32_t slots = 0;
                 for (;;) {
@@ -293,7 +301,7 @@ class WindowTransport {
                     if (op.tag == RGFX_OP_RENDER_SET_FRAGMENT_TEXTURE) {
                         const auto texture = field<uint64_t>(job, end + 8);
                         const auto slot = field<uint64_t>(job, end + 16);
-                        ensure(!op.flags && op.len == 24 && slot < job.sampled.size() &&
+                        checkCommand(!op.flags && op.len == 24 && slot < job.sampled.size() &&
                                texture && !job.sampled[slot], "片元表面绑定错误");
                         job.sampled[slot] = texture;
                         end += op.len;
@@ -304,13 +312,13 @@ class WindowTransport {
                     const auto id = field<uint64_t>(job, end + 8);
                     const auto offset = field<uint64_t>(job, end + 16);
                     const auto slot = field<uint64_t>(job, end + 24);
-                    ensure(!op.flags && op.len == 32 && slot < 8 && !(slots & (1u << slot)) &&
+                    checkCommand(!op.flags && op.len == 32 && slot < 8 && !(slots & (1u << slot)) &&
                            !(offset & 3) && resources.managedOffset(id, offset, 4), "顶点缓冲位置错误");
                     slots |= 1u << slot;
                     end += op.len;
                 }
                 const auto primitive = field<RgfxOpHeader>(job, end);
-                ensure(primitive.tag == RGFX_OP_RENDER_DRAW_PRIMITIVES &&
+                checkCommand(primitive.tag == RGFX_OP_RENDER_DRAW_PRIMITIVES &&
                        !primitive.flags && primitive.len == 32, "绘制命令格式错误");
                 end += primitive.len;
                 job.managed = true;
@@ -318,7 +326,7 @@ class WindowTransport {
                 end += 464;
             }
             end += 32;
-            ensure(first.len == 248 && (end == length || end + 144 == length || end + 160 == length),
+            checkCommand(first.len == 248 && (end == length || end + 144 == length || end + 160 == length),
                    "渲染通道长度错误");
             const auto attachment = field<RgfxRenderPassColorAttachment>(
                 job, at + sizeof(first) + sizeof(RgfxRenderPassDesc));
@@ -327,14 +335,14 @@ class WindowTransport {
                 const auto it = std::find_if(surfaces.begin(), surfaces.end(), [&](const SharedSurface &s) {
                     return s.target && s.texture == job.texture && s.surface;
                 });
-                ensure(end == length && it != surfaces.end(), "未绑定颜色附件或额外的表面操作");
+                checkCommand(end == length && it != surfaces.end(), "未绑定颜色附件或额外的表面操作");
                 job.offscreen = &*it;
                 job.dst = locate(it->buffer, 0, it->pitch * IOSurfaceGetHeight(it->surface), true);
             }
             if (draw && !runtimeLibrary) {
                 const auto binding = start + 16;
                 const auto op = field<RgfxOpHeader>(job, binding);
-                ensure(op.tag == RGFX_OP_RENDER_SET_VERTEX_BUFFER && op.len == 32, "顶点绑定错误");
+                checkCommand(op.tag == RGFX_OP_RENDER_SET_VERTEX_BUFFER && op.len == 32, "顶点绑定错误");
                 job.src = locate(field<uint64_t>(job, binding + 8), field<uint64_t>(job, binding + 16), 1040);
             }
             if (end == length)
@@ -342,39 +350,41 @@ class WindowTransport {
             at = end;
             first = field<RgfxOpHeader>(job, at);
         }
-        ensure(first.tag == RGFX_OP_ENCODER_BEGIN_BLIT && first.len == 8, "缺少拷贝编码器");
+        checkCommand(first.tag == RGFX_OP_ENCODER_BEGIN_BLIT && first.len == 8, "缺少拷贝编码器");
         at += sizeof(first);
         if (field<RgfxOpHeader>(job, at).tag == RGFX_OP_BLIT_WAIT_FOR_FENCE)
             at += 16;
         auto op = field<RgfxOpHeader>(job, at);
+        if (pooled && !job.texture && op.tag == RGFX_OP_BLIT_UPDATE_FENCE && at + 24 == length)
+            return job;
         if (op.tag == RGFX_OP_BLIT_COPY_BUFFER_TO_TEXTURE) {
-            ensure(!job.texture && op.len == 112 && !op.flags, "纹理上传长度错误");
+            checkCommand(!job.texture && op.len == 112 && !op.flags, "纹理上传长度错误");
             const auto update = field<RgfxBlitOpCopyBufferToTexture>(job, at + sizeof(op));
             job.texture = update.destination_texture_obj_id;
-            ensure(resources.hasTexture(job.texture), "纹理写入对象");
+            checkCommand(resources.hasTexture(job.texture), "纹理写入对象");
             job.src = locate(update.source_buffer_obj_id, update.source_offset, update.source_bytes_per_image);
             at += op.len;
             if (at + 24 == length)
                 return job;
             op = field<RgfxOpHeader>(job, at);
         }
-        ensure(!op.flags && at + op.len + 24 == length, "操作长度错误");
+        checkCommand(!op.flags && at + op.len + 24 == length, "操作长度错误");
         const size_t body = at + sizeof(op);
         if (op.tag == RGFX_OP_BLIT_COPY_TEXTURE_TO_BUFFER) {
             const auto read = field<RgfxBlitOpCopyTextureToBuffer>(job, body);
-            ensure(op.len == 112 && resources.hasTexture(read.source_texture_obj_id) &&
+            checkCommand(op.len == 112 && resources.hasTexture(read.source_texture_obj_id) &&
                        (!job.texture || read.source_texture_obj_id == job.texture), "纹理回读对象");
             job.texture = read.source_texture_obj_id;
             job.dst = locate(read.destination_buffer_obj_id, read.destination_offset,
                              read.destination_bytes_per_image, true);
         } else if (op.tag == RGFX_OP_BLIT_COPY_BUFFER_TO_BUFFER) {
             const auto copy = field<RgfxBlitOpCopyBufferToBuffer>(job, body);
-            ensure(!job.texture && op.len == 48 && copy.source_buffer_obj_id != copy.destination_buffer_obj_id,
+            checkCommand(!job.texture && op.len == 48 && copy.source_buffer_obj_id != copy.destination_buffer_obj_id,
                    "拷贝对象或长度不符");
             job.src = locate(copy.source_buffer_obj_id, copy.source_offset, copy.size);
             job.dst = locate(copy.destination_buffer_obj_id, copy.destination_offset, copy.size);
         } else {
-            ensure(!job.texture && op.tag == RGFX_OP_BLIT_FILL_BUFFER && op.len == 40, "填充类型错误");
+            checkCommand(!job.texture && op.tag == RGFX_OP_BLIT_FILL_BUFFER && op.len == 40, "填充类型错误");
             const auto fill = field<RgfxBlitOpFillBuffer>(job, body);
             job.dst = locate(fill.buffer_obj_id, fill.range_location, fill.range_length);
         }
@@ -459,10 +469,15 @@ class WindowTransport {
         const auto *bytes = window + JK_SUBMIT + RGFX_RING_HEADER_SIZE + at;
         RgfxMsgHeader header{};
         std::memcpy(&header, bytes, sizeof(header));
-        if (header.type == RGFX_MSG_PAD)
+        if (header.type == RGFX_MSG_PAD || header.size < 112)
             return false;
         ensure(header.size <= available && header.size % 8 == 0, "批次数据越界");
-        job = decode(bytes, header.size, seq);
+        try {
+            job = decode(bytes, header.size, seq);
+        } catch (const Unsupported &) {
+            // 先送出有效前缀，轮到本条命令时才报告错误。
+            return false;
+        }
         return true;
     }
 
@@ -580,6 +595,15 @@ class WindowTransport {
                         if (!n)
                             submit(p, size);
                     } catch (const Disconnected &) {
+                        failSubmission(p, size);
+                    } catch (const Unsupported &error) {
+                        ensure(pooled, error.operation);
+                        {
+                            std::lock_guard<std::mutex> guard(wire);
+                            std::fprintf(stderr, "METAL_UNSUPPORTED operation=%s\n", error.operation);
+                            lost.store(true);
+                            shutdown(input, SHUT_RDWR);
+                        }
                         failSubmission(p, size);
                     }
                 }

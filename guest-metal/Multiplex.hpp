@@ -185,7 +185,9 @@ class Multiplex {
         const bool stream = live && h.op == 9 && h.length == 16;
         const bool surface = h.length == sizeof(RgfxTextureFromIOSurface) + sizeof(RgfxSurfaceFacts);
         const bool shader = h.length >= sizeof(RgfxLibraryCreate) + 88 && h.length <= 16384 && !(h.length % 8);
-        if (!h.allowed() && !stream && !(live && h.op == 1 && (surface || shader)))
+        const bool sync = live && h.op == 5 && (h.length == sizeof(RgfxCommandBuffer) ||
+                                               h.length == 72 || h.length == 88);
+        if (!h.allowed() && !stream && !sync && !(live && h.op == 1 && (surface || shader)))
             return cancel(i);
         const Frame f{lane.token, lane.next, static_cast<uint32_t>(sizeof(h) + h.length)};
         std::memcpy(buffer, &f, sizeof(f));

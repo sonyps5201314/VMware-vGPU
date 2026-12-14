@@ -531,7 +531,7 @@ impl Native {
                     validate_blit(&pool, ring.seq + 1, &data)?;
                     self.submit_blit(&mut ring, &data, out, None)?;
                 }
-                (5, 112..=968)
+                (5, 40 | 72 | 88 | 112..=968)
                     if metal
                         && ((live && len.is_multiple_of(8))
                             || matches!(
@@ -604,6 +604,12 @@ impl Native {
                         downloaded += grouped.readback;
                         gpu_ns += grouped.gpu_ns;
                         let mut total = ring.seq;
+                        if objects.empty_commands != 0 || objects.empty_blits != 0 {
+                            self.trace(format_args!(
+                                "METAL_SYNC empty={} blit={}",
+                                objects.empty_commands, objects.empty_blits
+                            ));
+                        }
                         if objects.strips > 0 {
                             self.trace(format_args!(
                                 "METAL_STRIPS draws={} vertices={} first_sum={}",
