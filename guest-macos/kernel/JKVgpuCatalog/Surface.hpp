@@ -1,9 +1,11 @@
 #pragma once
 
 #include <IOKit/graphics/IOAccelSurfaceConnect.h>
+#include <IOKit/graphics/IOFramebuffer.h>
 #include <kern/task.h>
+#include "RgfxSurfacePlace.hpp"
 
-// 只登记调用任务自己提供的四字节像素表面。既不访问该地址，也不映射 VMware 的显示内存。
+// 允许客户自己的缓冲区或已绑定显示管线的同一任务原有的映射。驱动不读写其中的像素。
 class JKDisplaySurface final : public IOUserClient {
     OSDeclareDefaultStructors(JKDisplaySurface)
     JKCatalogHistory *history = nullptr;
@@ -15,6 +17,7 @@ class JKDisplaySurface final : public IOUserClient {
     UInt64 address = 0, length = 0;
     IOAccelBounds bounds{};
     UInt32 held = 0;
+    IOMemoryMap *reference = nullptr;
 
     IOReturn setMode(const UInt64 *args) {
         if (!args[0] || args[0] > UINT32_MAX || args[1] > UINT32_MAX)
@@ -57,10 +60,10 @@ class JKDisplaySurface final : public IOUserClient {
         if (args[1] != 0)
             return kIOReturnUnsupported;
         if (!base) {
-            bounds = {};
+            bounds = r->bounds;
             address = length = 0;
             stride = 0;
-            return kIOReturnUnsupported;
+            return kIOReturnSuccess;
         }
         if (pitch > UINT32_MAX || pitch < static_cast<UInt64>(r->bounds.w) * 4 ||
             size / pitch < static_cast<UInt64>(r->bounds.h) || size > UINT64_MAX - base)
@@ -72,8 +75,56 @@ class JKDisplaySurface final : public IOUserClient {
         return kIOReturnSuccess;
     }
 
+    IOReturn existingView(IOAccelSurfaceInformation &info, UInt32 &stage) {
+        stage = 1;
+        if (!history->hasPipe(task))
+            return kIOReturnNotPermitted;
+        stage = 2;
+        auto *fb = OSDynamicCast(IOFramebuffer, display);
+        IODisplayModeID mode = 0;
+        IOIndex depthIndex = 0;
+        IOPixelInformation pixels{};
+        if (!fb || fb->getCurrentDisplayMode(&mode, &depthIndex) != kIOReturnSuccess ||
+            fb->getPixelInformation(mode, depthIndex, kIOFBSystemAperture, &pixels) != kIOReturnSuccess ||
+            pixels.bitsPerPixel != 32)
+            return kIOReturnNotReady;
+        stage = 3;
+        UInt64 offset = 0;
+        if (!rgfxSurfaceInScanout(bounds.x, bounds.y, bounds.w, bounds.h, pixels.activeWidth,
+                                  pixels.activeHeight, pixels.bytesPerRow, &offset))
+            return kIOReturnBadArgument;
+        const UInt64 span = static_cast<UInt64>(pixels.activeHeight) * pixels.bytesPerRow;
+        stage = 4;
+        IODeviceMemory *range = fb->getApertureRange(kIOFBSystemAperture);
+        if (!range || range->getLength() < span) {
+            OSSafeReleaseNULL(range);
+            return kIOReturnNotReady;
+        }
+        stage = 5;
+        // 只能借用该任务已经拥有的同一范围，绝不回退到创建新映射。
+        auto *map = range->createMappingInTask(task, 0, kIOMapAnywhere | kIOMapReference, 0, span);
+        range->release();
+        if (!map)
+            return kIOReturnNotReady;
+        stage = 6;
+        IODisplayModeID checkMode = 0;
+        IOIndex checkDepth = 0;
+        const UInt64 base = map->getAddress();
+        if (!base || map->getAddressTask() != task || map->getLength() < span ||
+            (map->getMapOptions() & kIOMapReadOnly) || base > UINT64_MAX - span ||
+            fb->getCurrentDisplayMode(&checkMode, &checkDepth) != kIOReturnSuccess ||
+            checkMode != mode || checkDepth != depthIndex || !history->hasPipe(task)) {
+            map->release();
+            return kIOReturnNotReady;
+        }
+        reference = map;
+        info.address[0] = base + offset;
+        info.rowBytes = pixels.bytesPerRow;
+        return kIOReturnSuccess;
+    }
+
     IOReturn acquire(IOExternalMethodArguments *a, UInt32 mode) {
-        if (!address)
+        if (!id || bounds.w <= 0 || bounds.h <= 0)
             return kIOReturnNotReady;
         if (held)
             return kIOReturnBusy;
@@ -85,6 +136,13 @@ class JKDisplaySurface final : public IOUserClient {
         info.pixelFormat = depth;
         info.address[0] = address;
         info.rowBytes = stride;
+        if (!address) {
+            UInt32 stage = 0;
+            const auto status = existingView(info, stage);
+            history->record(pid, JK_ACCESS_SCANOUT, stage, static_cast<UInt32>(status));
+            if (status != kIOReturnSuccess)
+                return status;
+        }
         memcpy(a->structureOutput, &info, sizeof(info));
         held = mode;
         return kIOReturnSuccess;
@@ -115,6 +173,7 @@ class JKDisplaySurface final : public IOUserClient {
             if (held != (selector == kIOAccelSurfaceReadUnlockOptions ? 1u : 2u))
                 return kIOReturnNotReady;
             held = 0;
+            OSSafeReleaseNULL(reference);
             return kIOReturnSuccess;
         }
         return kIOReturnUnsupported;
@@ -153,6 +212,7 @@ public:
             history->assignSurface(pid, id, 0);
         id = held = 0;
         address = 0;
+        OSSafeReleaseNULL(reference);
         IOLockUnlock(lock);
         IOUserClient::stop(provider);
     }
@@ -164,6 +224,7 @@ public:
     }
 
     void free() override {
+        OSSafeReleaseNULL(reference);
         OSSafeReleaseNULL(display);
         OSSafeReleaseNULL(route);
         OSSafeReleaseNULL(history);

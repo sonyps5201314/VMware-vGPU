@@ -76,8 +76,8 @@ int main(int argc, char **argv) {
         for (unsigned x = 0; x < 512; ++x)
             if (p[y*512+x] != (x < 508 ? (uint8_t)(x + y*37) : 0xa5))
                 return 8;
-    if (unlock(first, 0) || shape(first, NULL, 0) != kIOReturnUnsupported ||
-        obtain(first, 0, &info) != kIOReturnNotReady || IOServiceClose(first))
+    if (unlock(first, 0) || shape(first, NULL, 0) != KERN_SUCCESS ||
+        obtain(first, 0, &info) != kIOReturnNotPermitted || IOServiceClose(first))
         return 9;
     kern_return_t result = kIOReturnExclusiveAccess;
     for (unsigned i = 0; i < 100 && result == kIOReturnExclusiveAccess; ++i) {

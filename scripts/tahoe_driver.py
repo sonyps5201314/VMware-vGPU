@@ -93,7 +93,11 @@ def driver_config(kind):
                 "Surface.hpp",
             )
         }
-        for key in ("RgfxPipeNotifications.hpp", "RgfxPipeTransactions.hpp"):
+        for key in (
+            "RgfxPipeNotifications.hpp",
+            "RgfxPipeTransactions.hpp",
+            "RgfxSurfacePlace.hpp",
+        ):
             files[key] = subprocess.check_output(
                 ["git", "show", f"{REV}:guest/kext/src/{key}"], cwd=UPSTREAM
             )
@@ -637,7 +641,16 @@ def main():
                             version = obs["package"]["version"]
                             check(
                                 version
-                                in ("1.0.0", "1.1.0", "1.2.0", "1.3.0", "1.4.0", "1.5.0", "1.6.0"),
+                                in (
+                                    "1.0.0",
+                                    "1.1.0",
+                                    "1.2.0",
+                                    "1.3.0",
+                                    "1.4.0",
+                                    "1.5.0",
+                                    "1.6.0",
+                                    "1.7.0",
+                                ),
                                 "未知的目录驱动版本",
                             )
                             known = json.loads(

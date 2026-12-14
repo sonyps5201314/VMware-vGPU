@@ -5,7 +5,7 @@ BIN := $(OUT)/MacOS/JKVgpuCatalog
 ARCH := -arch x86_64 -mmacosx-version-min=$(VERSION) -isysroot "$(SDK)"
 REIMS := ../../../reims-vgpu/guest/kext/src
 VPATH := ../JKVgpuBridge:../JKVgpuMetal:$(REIMS)
-PIPE := Pipe.hpp RgfxPipeTransactions.hpp RgfxPipeNotifications.hpp
+PIPE := Pipe.hpp RgfxPipeTransactions.hpp RgfxPipeNotifications.hpp RgfxSurfacePlace.hpp
 KFLAGS := $(ARCH) -I../JKVgpuBridge -I../JKVgpuMetal -mkernel -DKERNEL -nostdinc -isystem "$(SDK)/System/Library/Frameworks/Kernel.framework/Headers" \
 	-Os -Wall -Wextra -Werror -Wno-deprecated-declarations
 

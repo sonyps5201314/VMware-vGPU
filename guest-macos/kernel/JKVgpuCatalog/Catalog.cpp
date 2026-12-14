@@ -18,6 +18,8 @@ class JKCatalogHistory final : public OSObject {
     struct SurfaceId {
         UInt32 pid, id;
     } surfaces[128]{};
+    task_t pipeOwner = nullptr;
+    UInt32 pipeCount = 0;
 
 public:
     bool prepare(UInt32 mode) {
@@ -67,6 +69,28 @@ public:
             data.dropped = UINT32_MAX;
         }
         IOLockUnlock(lock);
+    }
+    bool attachPipe(task_t owner) {
+        IOLockLock(lock);
+        const bool available = owner && (!pipeOwner || pipeOwner == owner) && pipeCount < UINT32_MAX;
+        if (available) {
+            pipeOwner = owner;
+            ++pipeCount;
+        }
+        IOLockUnlock(lock);
+        return available;
+    }
+    void detachPipe(task_t owner) {
+        IOLockLock(lock);
+        if (owner == pipeOwner && pipeCount && !--pipeCount)
+            pipeOwner = nullptr;
+        IOLockUnlock(lock);
+    }
+    bool hasPipe(task_t owner) {
+        IOLockLock(lock);
+        const bool match = pipeCount && owner && pipeOwner == owner;
+        IOLockUnlock(lock);
+        return match;
     }
     IOReturn assignSurface(UInt32 pid, UInt32 old, UInt32 id) {
         IOLockLock(lock);
@@ -491,6 +515,7 @@ class JKDisplayPipe final : public IOUserClient {
     bool permitted = false;
     IOLock *lock = nullptr;
     bool associated = false;
+    task_t pipeTask = nullptr;
     JKPipeState transactions;
 
     static IOReturn reply(JKPipeState::Status status) {
@@ -614,11 +639,13 @@ class JKDisplayPipe final : public IOUserClient {
             !a->scalarOutput || a->structureInputSize || a->structureOutputSize ||
             a->structureInputDescriptor || a->structureOutputDescriptor)
             return kIOReturnBadArgument;
-        if (!permitted)
+        if (!permitted || current_task() != pipeTask)
             return kIOReturnNotPrivileged;
         const auto index = a->scalarInput[0];
         if (index && index != UINT32_MAX && index != UINT64_MAX)
             return kIOReturnBadArgument;
+        if (!associated && !history->attachPipe(pipeTask))
+            return kIOReturnExclusiveAccess;
         associated = true;
         a->scalarOutput[0] = accelerator;
         return kIOReturnSuccess;
@@ -632,6 +659,7 @@ public:
         // 使用 Reims 在显示管线关联时检查的系统授权，不授予普通应用绑定权限。
         auto *grant = copyClientEntitlement(owner, "com.apple.private.hid.client.event-monitor");
         permitted = grant == kOSBooleanTrue;
+        pipeTask = owner;
         OSSafeReleaseNULL(grant);
         log->retain();
         history = log;
@@ -652,6 +680,15 @@ public:
         history->record(static_cast<UInt32>(proc_selfpid()), kind, selector,
                         static_cast<UInt32>(status));
         return status;
+    }
+
+    void stop(IOService *provider) override {
+        IOLockLock(lock);
+        if (associated)
+            history->detachPipe(pipeTask);
+        associated = false;
+        IOLockUnlock(lock);
+        IOUserClient::stop(provider);
     }
 
     IOReturn clientClose() override {

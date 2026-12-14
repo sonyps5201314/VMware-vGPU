@@ -46,15 +46,22 @@ def verify(folder):
     check(final["pending"] == final["dropped"] == 0, "驱动统计不完整")
     rows = [r for r in final["rows"] if r["pid"] == sample["pid"]]
     counts = {(r["kind"], r["key"], r["result"]): r["count"] for r in rows}
+    placed = run["driver"]["package"]["version"] != "1.7.0"
+    if placed:
+        check(
+            counts.get((10, 1, 0xE00002E2)) == counts.get((7, 0, 0xE00002E2)) == 1,
+            "普通进程不应取得主屏映射",
+        )
     check(
         counts.get((1, 0, 0)) == 2
         and counts.get((7, 7, 0)) == 2
-        and counts.get((7, 17, 0)) == 1
+        and counts.get((7, 17, 0)) == (2 if placed else 1)
         and all(counts.get((7, k, 0)) == 1 for k in (0, 1, 3, 4)),
         "表面标识、形状或锁定次数错误",
     )
     check(
-        sum(r["count"] for r in rows if r["kind"] == 7 and r["result"] != 0) == 8,
+        sum(r["count"] for r in rows if r["kind"] == 7 and r["result"] != 0)
+        == (7 if placed else 8),
         "错误请求计数不符",
     )
     return {"sample": sample, "calls": rows}
