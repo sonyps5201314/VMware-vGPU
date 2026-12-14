@@ -1,0 +1,17 @@
+{
+  "boot": "F0CACBE2-BBCB-4E55-A79B-4B431FB11AEC",
+  "ws": "203",
+  "logs": [
+    "2026-12-13 18:49:16.429 E  WindowServer[203:32c] [com.apple.CoreDisplay:default] [ERROR] - \t",
+    "2026-12-13 18:49:16.443 E  WindowServer[203:32c] [com.apple.CoreDisplay:default] [ERROR] - GetThermalCompensationAttributes: can't get framebuffer red gamma scaling factor on port 19475 (e00002ce)",
+    "2026-12-13 18:49:16.443 E  WindowServer[203:32c] [com.apple.CoreDisplay:default] [ERROR] - GetThermalCompensationAttributes: can't get framebuffer green gamma scaling factor on port 19475 (e00002ce)",
+    "2026-12-13 18:49:16.443 E  WindowServer[203:32c] [com.apple.CoreDisplay:default] [ERROR] - GetThermalCompensationAttributes: can't get framebuffer blue gamma scaling factor on port 19475 (e00002ce)",
+    "2026-12-13 18:49:16.519 Df WindowServer[203:32c] [com.apple.SkyLight:default] Software compositor activated.",
+    "2026-12-13 18:49:16.519 Df WindowServer[203:32c] [com.apple.SkyLight:default] Software compositor activated.",
+    "2026-12-13 18:49:16.551 E  WindowServer[203:32c] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xf703 / 0x100000490",
+    "2026-12-13 18:49:16.751 E  WindowServer[203:32c] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xf703 / 0x100000490",
+    "2026-12-13 18:49:21.236 E  WindowServer[203:32c] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xf703 / 0x100000490",
+    "2026-12-13 18:49:19.786 E  WindowServer[203:32c] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xf703 / 0x100000490",
+    "2026-12-13 18:49:20.786 E  WindowServer[203:32c] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xf703 / 0x100000490"
+  ]
+}

@@ -1,0 +1,38 @@
+{
+  "boot": "03FC0D5C-D498-4881-9B49-6DCDC213AABE",
+  "vmx": [
+    7612
+  ],
+  "driver": {
+    "boot": "03FC0D5C-D498-4881-9B49-6DCDC213AABE",
+    "disk": "3E5F011D-1DAD-3CB8-A343-6F5EEF5D27D7",
+    "package": {
+      "version": "1.12.0",
+      "uuid": "3E5F011D-1DAD-3CB8-A343-6F5EEF5D27D7",
+      "sha256": {
+        "Contents/Info.plist": "c21bab4bd051777872a50541dc92305147a744c094f80e1f3efea33dadb4b77d",
+        "Contents/MacOS/JKVgpuCatalog": "1a5fcb6d5f7b4c39320219fc3c61d31a18522ee7eb0eb367d404a607ab56c2c5"
+      }
+    },
+    "aux": "3E5F011D-1DAD-3CB8-A343-6F5EEF5D27D7",
+    "loaded": "3E5F011D-1DAD-3CB8-A343-6F5EEF5D27D7"
+  },
+  "revision": "c0e2b15377b3423983844c370ec937bcc7aa9056",
+  "clean_checkout": true,
+  "mode": "rematch-metal",
+  "sources": {
+    "CatalogControl.c": "803373657d064722f6949dba59c4adc7712589c5ef2c260c86aa3cce55414c40",
+    "Catalog.h": "da528504836c97c108428f6c4180a06f126e7331635b086414e6bc3ac6297770"
+  },
+  "spec": {
+    "Label": "local.jk.JKBootDisplay",
+    "ProgramArguments": [
+      "/Library/Application Support/local.jk.JKBootDisplay/display"
+    ],
+    "RunAtLoad": true,
+    "KeepAlive": false,
+    "Umask": 63
+  },
+  "executable": "3c51e259bd09f64fc237f2ecf3b5c37622edea561ce7aea978786bd9f0e99c94",
+  "config": "da1965b5a531919bf8400ab10e8440a007070cf22a243d287c61b794df6753c5"
+}
