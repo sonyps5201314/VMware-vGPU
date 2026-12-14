@@ -2,6 +2,14 @@
 
 原交接的 15 个文件已核对并继承，大图层与 op9 已完成。不再恢复旧补丁。系统默认 Metal 设备和主显示器设备均已在实机上用于绘图。WindowServer 本身的 GPU 合成仍未通过。后文按阶段保留旧记录，旧 UUID、旧命令和旧结论只适用于当时的条件。
 
+## 14:31 kext 自动发布与深度、光照主屏验收
+
+- 已将系统设置的批准和按需重启纳入 `deploy` 和 `resume`。参见[单次升级](evidence/2026-12-14/cua-deploy/deploy.json)、[中途恢复](evidence/2026-12-14/cua-release/README.md)和[使用说明](scripts/tahoe_cua.md)。`ae01dd1` 起在仓库根目录用 `& ".\artifacts\ssh-env\Scripts\python.exe" -X utf8 -u scripts/tahoe_driver.py --driver catalog deploy` 即可。复用已核验的连接配置，密码仍只从终端交互输入。本轮[同版重复发布](evidence/2026-12-14/cua-deploy/repeat.json)重新构建并核对 JKVgpuCatalog 1.13.2，未重新安装或重启。不能据此推断其他驱动首次安装的提示已适配。
+- 最新可复用的服务构建是 `system-service-20261214-141615-156235`，源码 `a62ee00`，宿主程序 SHA-256 为 `82ed640cf2d1e7c3bdb3ae640569491f658386855b315e3c5263cb9ce2ad542d`。旧版 `system-service-20261214-133301-666637` 不再匹配本机宿主。复现可采用 README 的主屏命令。源码或依赖修改后重新编译。
+- `90c8ff0` 支持私有深度纹理和状态，`847861d` 将协商成功的发布设备普通缓冲上限增加至 1 MiB，最多占八个独立大槽。原有图层和小缓冲槽保留。保存了原版 05 构建断言、误拒默认模板描述造成的零写入、窗口几何假设错误和 06 画面遮挡等[失败证据和修正](evidence/2026-12-14/depth/README.md)。用 `--verify-depth` 重放两个独立应用和两个原版窗口。离线验收入口 [test_metal_depth.py](scripts/test_metal_depth.py)。
+- [主屏](evidence/2026-12-14/depth/primary/stopped.json)使用 `8c952eb` 的 CPU 核验，设备 4294968499，六个原版应用分别绘制 116、105、144、144、139、118 帧。[图层回归](evidence/2026-12-14/depth/drawable/passed.json)核对 24 幅 VIX 共 16,329,438 像素。两组预热后 12 组 1080p 同图 op4 和 op9 的中位数为 113.099 和 37.988 毫秒。应用绘制仍不能证明桌面加速。[WindowServer](evidence/2026-12-14/depth/primary/summary.json) 没有类型 5 连接和 GPU 队列，[平台验证拒载](evidence/2026-12-14/depth/primary/boot/display-service.txt)并[启用软件合成](evidence/2026-12-14/depth/primary/boot/composition.json)。系统目标未完成，下一步仍需要能获系统正式加载的驱动接口及该进程真实的合成提交，不能改变平台验证。
+- `42d4eb0` 上的[重建和 100 轮验证](evidence/2026-12-14/depth/final/build.json)及 [105 项 Python 测试](evidence/2026-12-14/depth/final/python.txt)通过。全部 16 个构建产物和 3 个客体文件的 SHA-256 均重新核对。[结束状态](evidence/2026-12-14/depth/final/guest.json)为启动会话 9893BFFF-5A3A-4DE3-B813-AB5D387E4E87，VMX PID 7612，WindowServer 203，桌面已登录且解锁，无测试节点、插件或临时任务。[诊断清单](evidence/2026-12-14/depth/final/diagnostics.json)未见本次启动新增崩溃。没有更改第三方仓库、快照和旧开发虚拟机。
+
 ## 13:49 系统参数缓冲、三缓冲动画与索引实例化
 
 - 最新可复用的构建是 `system-service-20261214-133301-666637`，提交 `f6b995f`，宿主 exe SHA-256 为 `8c9e2698830d79a6be1ae7d717e237a1295763af36b749fbb25fa78bdf37d8e1`。上一版 `system-service-20261214-125025-746284` 的宿主已不同。复现用 README 的主屏命令，实机验收时省略了 `--build` 从源码编译。新命令可以直接复用此轮产物。试验目录、失败记录和各程序判据见[归档](evidence/2026-12-14/argument-buffers/README.md)。

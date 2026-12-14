@@ -6,7 +6,7 @@
 
 ### 在专用 Tahoe 上更新目录驱动
 
-运行 [发布脚本](scripts/tahoe_driver.py)，在终端输入一次测试机登录密码。脚本会用客体 Mac 的 CUA 正常操作系统设置，自动批准并重启，然后核对安装包、辅助内核集合和内核实际加载的 UUID。
+运行 [发布脚本](scripts/tahoe_driver.py)，默认读取本机已核验的 Tahoe 账号和 SSH 公钥指纹。在终端输入一次测试机登录密码。需要批准时，脚本会用客体 Mac 的 CUA 正常操作系统设置，自动批准、重启，再核对安装包、辅助内核集合和内核实际加载的 UUID。[同版本重复发布](evidence/2026-12-14/cua-deploy/repeat.json)核对到驱动已就绪后直接返回，不需要点击或重启。
 
 ```powershell
 & ".\artifacts\ssh-env\Scripts\python.exe" -X utf8 -u scripts/tahoe_driver.py --driver catalog deploy
@@ -24,9 +24,11 @@
 
 ## 运行系统 Metal 前台服务
 
-最新一次[开机主屏验收](evidence/2026-12-14/argument-buffers/primary/stopped.json)中，十个客户端先后使用同一设备。Apple 原版 [01-primitive](evidence/2026-12-14/argument-buffers/primary/verification.json)、[02-argbuffers](evidence/2026-12-14/argument-buffers/primary/02-argbuffers/verification.json)、[03-animation](evidence/2026-12-14/argument-buffers/primary/03-animation/verification.json) 和 [04-instancing](evidence/2026-12-14/argument-buffers/primary/04-instancing/verification.json) 分别完成 100、97、129 和 171 次绘制。八次 VIX 取样合计核对 1,782,272 个像素。两类动画均按各自的原版公式重算几何、覆盖和颜色。应用未携带项目插件。
+最新一次[主屏会话](evidence/2026-12-14/depth/primary/stopped.json)中，默认设备和主屏设备的编号均为 4294968499。14 个客户端会话均已回收。六个未经修改的 Apple 示例共提交 766 帧。其中 [05-perspective](evidence/2026-12-14/depth/primary/05-perspective/verification.json) 每帧绘制 32 个立方体，[06-lighting](evidence/2026-12-14/depth/primary/06-lighting/verification.json) 每帧绘制 1,000 个。两者各取三幅 VIX 画面，对照回读摘要和 CPU 投影、遮挡、颜色。详见[实机结果与失败对照](evidence/2026-12-14/depth/README.md)。[WindowServer](evidence/2026-12-14/depth/primary/boot/composition.json)仍报告软件合成。
 
-RGFXM4 复用 Reims 的[函数参数编码器](https://developer.apple.com/documentation/metal/mtlfunction/makeargumentencoder%28bufferindex%3A%29)、编译器生成的布局和 [useResource](https://developer.apple.com/documentation/metal/mtlrendercommandencoder/useresource%28_%3Ausage%3A%29) 声明。当前支持顶点函数的扁平参数缓冲、只读托管缓冲引用和索引实例化。为避免图层与参数、顶点和逐帧资源争用槽位，普通缓冲记录和大图层回读记录分开，分别最多 8 和 4 个。接口范围及旧版失败见[实测说明](evidence/2026-12-14/argument-buffers/README.md)。[WindowServer](evidence/2026-12-14/argument-buffers/primary/boot/composition.json) 仍报告软件合成。
+RGFXM5 增加私有 Depth16Unorm 和 Depth32Float 深度纹理、深度比较和写入、附件保存及加载、背面剔除与绕序。RGFXM6 为支持该能力的系统发布设备增加 8 个独立的普通大缓冲槽，每个最大 1 MiB，保留原先 8 个小缓冲和 4 个图层槽。未协商此能力的普通缓冲上限仍是 64 KiB。整块回读可用 op9，局部回读保留 op4。
+
+RGFXM4 复用 Reims 的[函数参数编码器](https://developer.apple.com/documentation/metal/mtlfunction/makeargumentencoder%28bufferindex%3A%29)、编译器生成的布局和 [useResource](https://developer.apple.com/documentation/metal/mtlrendercommandencoder/useresource%28_%3Ausage%3A%29) 声明。当前支持顶点函数的扁平参数缓冲、只读托管缓冲引用和索引实例化。为避免图层与参数、顶点和逐帧资源争用槽位，该版将普通缓冲记录和大图层回读记录分开，分别最多 8 和 4 个。接口范围及旧版失败见[实测说明](evidence/2026-12-14/argument-buffers/README.md)。[WindowServer](evidence/2026-12-14/argument-buffers/primary/boot/composition.json) 仍报告软件合成。
 
 在 [同一次主屏会话](evidence/2026-12-14/queue-isolation/desktop/stopped.json) 中，七个进程先后取得同一个系统设备。客体在首个保活信号到达时仍只发布显示节点，等插件和后端就绪再单独激活。两个进程分别遇到 Windows 后端和客体传输层暂不支持的操作时，服务只撤销对应的应用会话。该应用的在途命令会收到 [Metal 错误状态](https://developer.apple.com/documentation/metal/mtlcommandbufferstatus/error)，不写回失败的图像。其他应用可继续提交，新进程可复用槽位。原版 Apple 01-primitive 在故障后完成 [106 次绘制](evidence/2026-12-14/queue-isolation/desktop/verification.json)。这不包括同进程重建设备，也不包括全局网络故障的恢复。
 
@@ -70,13 +72,13 @@ $config = Get-Content -LiteralPath '.\artifacts\cua-guest\connection.json' -Raw 
 & $python -X utf8 -u scripts/tahoe_system_service.py --user $config.user --host-key $config.host_key --primary --surface-client
 ```
 
-在上述启动命令后加 `--verify-hotplug --verify-queues --verify-isolation` 可按顺序完成设备通知、双队列和错误隔离验收。原版应用选项 `--verify-primitive`、`--verify-arguments`、`--verify-instancing` 分别运行示例 01、02 与 03、04。窗口定位用客体 CUA，实际像素用 VIX。已退出且核验通过的系统服务构建可用 `--build` 复用，省略该参数可重新编译。下面两条实机命令都会重启测试机，最后两条只读取已存结果。
+在上述启动命令后加 `--verify-hotplug --verify-queues --verify-isolation` 可按顺序完成设备通知、双队列和错误隔离验收。`--verify-primitive` 运行 01，`--verify-arguments` 运行 02 和 03，`--verify-instancing` 运行 04，`--verify-depth` 运行深度与大缓冲独立对照以及 05 和 06。窗口定位用客体 CUA，实际像素用 VIX。已退出且核验通过的系统服务构建可用 `--build` 复用，省略该参数可重新编译。下面两条实机命令都会重启测试机，最后两条只读取已存结果。
 
 ```powershell
-& $python -X utf8 -u scripts/tahoe_system_service.py --user $config.user --host-key $config.host_key --primary --surface-client --verify-hotplug --verify-queues --verify-isolation --verify-primitive --verify-arguments --verify-instancing --slots 2 --seconds 42 --build system-service-20261214-133301-666637
-& $python -X utf8 -u scripts/tahoe_surface_mix.py --user $config.user --host-key $config.host_key --primary --dual-queues --triangle-strip --build system-service-20261214-133301-666637
+& $python -X utf8 -u scripts/tahoe_system_service.py --user $config.user --host-key $config.host_key --primary --surface-client --verify-hotplug --verify-queues --verify-isolation --verify-primitive --verify-arguments --verify-instancing --verify-depth --slots 2 --seconds 70 --build system-service-20261214-141615-156235
+& $python -X utf8 -u scripts/tahoe_surface_mix.py --user $config.user --host-key $config.host_key --primary --dual-queues --triangle-strip --build system-service-20261214-141615-156235
 & $python -X utf8 scripts/tahoe_surface_mix.py --verify evidence/2026-12-14/queue-isolation/primary
-& $python -X utf8 scripts/verify_metalcpp_triangle.py evidence/2026-12-14/argument-buffers/primary --sample 04-instancing
+& $python -X utf8 scripts/verify_metalcpp_triangle.py evidence/2026-12-14/depth/primary --sample 06-lighting
 ```
 
 **上面的 `--primary` 会重启专用 Tahoe 虚拟机。** 启动前先保存工作。服务安装一次性 launchd 任务，重启后等待原用户的桌面，验证 SSH 主机密钥和主屏关联，随后接受普通应用。可追加 `--seconds 65` 定时关闭。省略 `--primary` 可在不重启的情况下只验证应用默认设备。单独传 `--pci` 可验证在线挂接，不保证现有桌面重新分配设备。每次主屏运行需要重新启动，因为已结束的设备端口可能被当前图形会话保留。前台客户端按 Q 后等待正常清理。延后发布时，控制器最多等候桌面 420 秒，开机节点最多等待激活 480 秒。激活后约二十秒未收到新心跳会撤销节点。异常中断后先核对启动目录、临时插件和任务状态。主屏合成测试也可用 `--boot-publication surface-mix-运行目录名/boot` 接续尚未激活的节点。
