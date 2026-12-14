@@ -1,0 +1,19 @@
+{
+  "boot": "B8E10393-E1E6-40BC-A263-6B3DC9570FFD",
+  "ws": "203",
+  "logs": [
+    "2026-12-13 21:00:29.329 E  WindowServer[203:32e] [com.apple.CoreDisplay:default] [ERROR] -",
+    "2026-12-13 21:00:29.340 E  WindowServer[203:32e] [com.apple.CoreDisplay:default] [ERROR] - GetThermalCompensationAttributes: can't get framebuffer red gamma scaling factor on port 18067 (e00002ce)",
+    "2026-12-13 21:00:29.340 E  WindowServer[203:32e] [com.apple.CoreDisplay:default] [ERROR] - GetThermalCompensationAttributes: can't get framebuffer green gamma scaling factor on port 18067 (e00002ce)",
+    "2026-12-13 21:00:29.340 E  WindowServer[203:32e] [com.apple.CoreDisplay:default] [ERROR] - GetThermalCompensationAttributes: can't get framebuffer blue gamma scaling factor on port 18067 (e00002ce)",
+    "2026-12-13 21:00:29.414 E  WindowServer[203:32e] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xa333 / 0x10000047e",
+    "2026-12-13 21:00:29.416 Df WindowServer[203:32e] [com.apple.SkyLight:default] Software compositor activated.",
+    "2026-12-13 21:00:29.416 Df WindowServer[203:32e] [com.apple.SkyLight:default] Software compositor activated.",
+    "2026-12-13 21:00:29.693 E  WindowServer[203:32e] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xa333 / 0x10000047e",
+    "2026-12-13 21:00:31.476 E  WindowServer[203:32e] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xa333 / 0x10000047e",
+    "2026-12-13 21:00:32.659 E  WindowServer[203:32e] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xa333 / 0x10000047e",
+    "2026-12-13 21:00:33.659 E  WindowServer[203:32e] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xa333 / 0x10000047e",
+    "2026-12-13 21:00:43.812 E  WindowServer[203:32e] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xa333 / 0x10000047e",
+    "2026-12-13 21:00:44.493 E  WindowServer[203:32e] [com.apple.CoreDisplay:default] [ERROR] - Unable to find display pipe for IOFB service / regID: 0xa333 / 0x10000047e"
+  ]
+}

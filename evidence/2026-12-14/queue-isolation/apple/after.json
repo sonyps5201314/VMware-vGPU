@@ -1,0 +1,127 @@
+{
+  "boot": "A0446576-3F1C-4277-9048-861BBC60B560",
+  "vmx": [
+    7612
+  ],
+  "chains": {
+    "sata0:0.filename": [
+      "macos-000021.vmdk",
+      "macos-000020.vmdk",
+      "macos-000019.vmdk",
+      "macos-000018.vmdk",
+      "macos-000017.vmdk",
+      "macos-000016.vmdk",
+      "macos-000015.vmdk",
+      "macos-000014.vmdk",
+      "macos-000013.vmdk",
+      "macos-000012.vmdk",
+      "macos-000011.vmdk",
+      "macos-000010.vmdk",
+      "macos-000009.vmdk",
+      "macos-000008.vmdk",
+      "macos-000007.vmdk",
+      "macos-000006.vmdk",
+      "macos-000005.vmdk",
+      "macos-000004.vmdk",
+      "macos-000003.vmdk",
+      "macos-000002.vmdk",
+      "macos-000001.vmdk",
+      "macos.vmdk"
+    ],
+    "usb_xhci:0.filename": [
+      "opencore-000021.vmdk",
+      "opencore-000020.vmdk",
+      "opencore-000019.vmdk",
+      "opencore-000018.vmdk",
+      "opencore-000017.vmdk",
+      "opencore-000016.vmdk",
+      "opencore-000015.vmdk",
+      "opencore-000014.vmdk",
+      "opencore-000013.vmdk",
+      "opencore-000012.vmdk",
+      "opencore-000011.vmdk",
+      "opencore-000010.vmdk",
+      "opencore-000009.vmdk",
+      "opencore-000008.vmdk",
+      "opencore-000007.vmdk",
+      "opencore-000006.vmdk",
+      "opencore-000005.vmdk",
+      "opencore-000004.vmdk",
+      "opencore-000003.vmdk",
+      "opencore-000002.vmdk",
+      "opencore-000001.vmdk",
+      "opencore.vmdk"
+    ]
+  },
+  "console": {
+    "logged_in": true,
+    "locked": false
+  },
+  "ws": "203",
+  "nodes": [],
+  "clients": [],
+  "plugins": "",
+  "job": false,
+  "controller": false,
+  "drivers": {
+    "bridge": {
+      "boot": "A0446576-3F1C-4277-9048-861BBC60B560",
+      "disk": "30935E6C-1B61-324B-ACD0-93D9FE4E4BD1",
+      "package": {
+        "version": "1.0.0",
+        "uuid": "30935E6C-1B61-324B-ACD0-93D9FE4E4BD1",
+        "sha256": {
+          "Contents/Info.plist": "c2992725c7d42b93eb1d1ddc143bd17ea9054f2d42391d5b200513bed4cf9629",
+          "Contents/MacOS/JKVgpuBridge": "89cd790eeaf489a0945a87a6595e63e1aad9e363b1438a7ae23c8722a6f80916"
+        }
+      },
+      "aux": "30935E6C-1B61-324B-ACD0-93D9FE4E4BD1",
+      "loaded": "30935E6C-1B61-324B-ACD0-93D9FE4E4BD1"
+    },
+    "accelerator": {
+      "boot": "A0446576-3F1C-4277-9048-861BBC60B560",
+      "disk": "233243CB-BD7F-361C-8591-D74F189482E5",
+      "package": {
+        "version": "1.0.0",
+        "uuid": "233243CB-BD7F-361C-8591-D74F189482E5",
+        "sha256": {
+          "Contents/Info.plist": "a2b48d98b7fd129323f49b0871c7d24f11fa4979feb8c304c70f1a915ad7ad99",
+          "Contents/MacOS/JKVgpuAccelerator": "2a2ed89821baa3bd79b63b7fc3c3989848758291b0af328d12d09ad8bccb3a03"
+        }
+      },
+      "aux": "233243CB-BD7F-361C-8591-D74F189482E5",
+      "loaded": "233243CB-BD7F-361C-8591-D74F189482E5"
+    },
+    "metal": {
+      "boot": "A0446576-3F1C-4277-9048-861BBC60B560",
+      "disk": "6757E0E7-D9B7-3C6C-AD97-D169B3B30F9E",
+      "package": {
+        "version": "1.0.0",
+        "uuid": "6757E0E7-D9B7-3C6C-AD97-D169B3B30F9E",
+        "sha256": {
+          "Contents/Info.plist": "bd04ce8513cef0015fda5c8b6465910852fec2567309492d1c70ae378d452cb4",
+          "Contents/MacOS/JKVgpuMetal": "0d6521920818f0fe434cc476b628e2a2eac05a826b0f0e54dbcc42b1f3fff866"
+        }
+      },
+      "aux": "6757E0E7-D9B7-3C6C-AD97-D169B3B30F9E",
+      "loaded": "6757E0E7-D9B7-3C6C-AD97-D169B3B30F9E"
+    },
+    "catalog": {
+      "boot": "A0446576-3F1C-4277-9048-861BBC60B560",
+      "disk": "CFA09A56-4A12-3964-B4D1-D52FA6FF9108",
+      "package": {
+        "version": "1.13.2",
+        "uuid": "CFA09A56-4A12-3964-B4D1-D52FA6FF9108",
+        "sha256": {
+          "Contents/Info.plist": "0dd49af1a63eb09538debb1d04b7e0381c45d5f26ebd1b02da4f8f1245dfff1d",
+          "Contents/MacOS/JKVgpuCatalog": "415c9bc92750304ddb6f3e1f59e5763983ac2bc93ed3cca75a7a64438f38aa2e"
+        }
+      },
+      "aux": "CFA09A56-4A12-3964-B4D1-D52FA6FF9108",
+      "loaded": "CFA09A56-4A12-3964-B4D1-D52FA6FF9108"
+    }
+  },
+  "directory": false,
+  "boot_directory": false,
+  "boot_config": false
+}
