@@ -67,7 +67,7 @@ pub struct Table {
     fences: Vec<u64>,
     second: Option<SecondQueue>,
     last: u64,
-    pending_commands: u64,
+    pending_commands: BTreeSet<u64>,
     textures: Vec<Texture>,
     surfaces: Vec<SurfaceBinding>,
     libraries: BTreeSet<u64>,
@@ -115,28 +115,33 @@ impl Table {
         )
     }
 
-    // MTKView 可以在创建命令缓冲之后、提交之前才申请 drawable。控制消息先到，
-    // 只给命令缓冲保留最近 63 个编号中的空位，已使用或已释放的编号都不能再用。
+    // 单队列保持原有的 63 个编号窗口。双队列按两条队列的总配额保留空位，
+    // 不能因另一条队列持续提交就忘掉尚未提交的命令。已用编号不会重新进入集合。
     fn note_id(&mut self, id: u64) {
-        if id > self.last {
-            let step = id - self.last;
-            self.pending_commands = if self.live && self.last > QUEUE && step < 64 {
-                (self.pending_commands << step) | ((1u64 << step) - 2)
-            } else {
-                0
-            };
-            self.last = id;
-        } else {
-            self.pending_commands &= !(1u64 << (self.last - id));
+        if id <= self.last {
+            self.pending_commands.remove(&id);
+            return;
         }
+        if self.live && self.last > QUEUE {
+            let dual = self.second.is_some();
+            let max = if dual { 128 } else { 63 };
+            if !dual {
+                while self.pending_commands.first().is_some_and(|n| id - n > max) {
+                    self.pending_commands.pop_first();
+                }
+            }
+            if id - self.last <= max {
+                self.pending_commands.extend(self.last + 1..id);
+            }
+            while self.pending_commands.len() > max as usize {
+                self.pending_commands.pop_first();
+            }
+        }
+        self.last = id;
     }
 
     fn command_id(&self, id: u64) -> Result<()> {
-        if self.live
-            && id < self.last
-            && self.last - id < 64
-            && self.pending_commands & (1u64 << (self.last - id)) != 0
-        {
+        if self.live && id < self.last && self.pending_commands.contains(&id) {
             return Ok(());
         }
         self.unique(id)
@@ -2058,6 +2063,36 @@ pub(crate) mod tests {
         table.note_id(QUEUE + 130);
         assert!(table.command_id(QUEUE + 3).is_err());
         Ok(())
+    }
+
+    #[test]
+    fn second_queue_progress_cannot_expire_held_commands() {
+        let mut table = Table {
+            live: true,
+            second: Some(SecondQueue {
+                id: QUEUE + 10,
+                ..Default::default()
+            }),
+            last: QUEUE + 18,
+            ..Default::default()
+        };
+        let held = table.last + 1;
+        for id in held + 1..held + 4096 {
+            table.note_id(id);
+            assert!(table.command_id(id).is_err());
+        }
+        assert!(table.unique(held).is_err());
+        assert!(table.command_id(held).is_ok());
+        table.note_id(held);
+        assert!(table.command_id(held).is_err());
+        assert!(table.pending_commands.is_empty());
+        for _ in 0..400 {
+            table.note_id(table.last + 2);
+        }
+        assert_eq!(table.pending_commands.len(), 128);
+        table.note_id(table.last + 1_000_000);
+        assert!(table.command_id(table.last - 1).is_err());
+        assert!(table.command_id(held).is_err());
     }
 
     #[test]

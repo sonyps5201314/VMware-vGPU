@@ -65,6 +65,13 @@ int main(void) {
         if (!run(y, y.commandBuffer, nil, b, 178) ||
             !dispatch_semaphore_wait(ready, dispatch_time(DISPATCH_TIME_NOW, 30 * NSEC_PER_MSEC)))
             return 5;
+        for (unsigned i = 0; i < 96; ++i) {
+            @autoreleasepool {
+                if (!run(y, y.commandBuffer, nil, b, 178))
+                    return 9;
+            }
+        }
+        printf("QUEUE_DELAY later=96\n");
         if (!run(x, held, b, a, 178) ||
             dispatch_semaphore_wait(ready, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC)))
             return 6;
@@ -84,7 +91,7 @@ int main(void) {
             }
         });
         printf("QUEUE_PARALLEL rounds=256 callbacks=%u errors=%u checked=%lu\n",
-               atomic_load(&callbacks), atomic_load(&bad), (unsigned long)length * 516);
-        return atomic_load(&callbacks) == 516 && !atomic_load(&bad) ? 0 : 8;
+               atomic_load(&callbacks), atomic_load(&bad), (unsigned long)length * 612);
+        return atomic_load(&callbacks) == 612 && !atomic_load(&bad) ? 0 : 8;
     }
 }

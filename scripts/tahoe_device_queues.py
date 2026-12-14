@@ -78,6 +78,7 @@ def run(g, s, base, folder, entry):
         "imports": imports.splitlines(),
         "log": digest(log),
         "status": rc,
+        "delayed": 96,
     }
 
 
@@ -88,6 +89,11 @@ def verify(folder, report):
 
     host, provider, log = saved("host"), saved("provider"), folder / "queues.txt"
     test = report["queue_client"]
+    delay = test.get("delayed", 0)
+    check(delay in (0, 96), "未识别的延后提交组")
+    if delay:
+        check(counters(log, "QUEUE_DELAY") == {"later": delay}, "缺少另一队列持续工作的记录")
+    count = 516 + delay
     client = counters(log, "DEVICE_QUEUES")
     check(
         test["status"] == 0
@@ -99,8 +105,8 @@ def verify(folder, report):
         == counters(log, "METAL_POOLED")["entry"]
         and counters(log, "QUEUE_HANDOFF") == {"held": 1, "transfers": 2, "bytes": 8192}
         and counters(log, "QUEUE_PARALLEL")
-        == {"rounds": 256, "callbacks": 516, "errors": 0, "checked": 2113536}
-        and counters(log, "METAL_EXIT_CLOSE")["commands"] == 516,
+        == {"rounds": 256, "callbacks": count, "errors": 0, "checked": count * 4096}
+        and counters(log, "METAL_EXIT_CLOSE")["commands"] == count,
         "双队列程序身份、配额、回调或字节核对失败",
     )
     lines = provider.read_bytes().splitlines()
@@ -116,7 +122,7 @@ def verify(folder, report):
     rows = [
         line[len(prefix) :] for line in host.read_bytes().splitlines() if line.startswith(prefix)
     ]
-    result = measure(rows, 258, 258, log)
+    result = measure(rows, 258, 258 + delay, log)
     (stats,) = [fields(r, b"RGFX07") for r in rows if r.startswith(b"RGFX07 ")]
     service = counters(log, "METAL_SERVICE")
     releases = [
@@ -126,10 +132,10 @@ def verify(folder, report):
     ]
     (release,) = [r for r in releases if r["token"] == token]
     check(
-        service["commands"] == stats["submits"] == 516
+        service["commands"] == stats["submits"] == count
         and service["created"] == service["released"] == 19
         and service["upload"] == stats["upload"] == 8192
-        and service["readback"] == stats["readback"] == 2113536
+        and service["readback"] == stats["readback"] == count * 4096
         and service["gpu_ns"] == stats["gpu_ns"]
         and service["interrupts"] == counters(log, "METAL_IRQ")["received"]
         and end["slot"] == token
