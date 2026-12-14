@@ -2,14 +2,17 @@
 
 #include "RgfxPipeNotifications.hpp"
 #include "RgfxPipeTransactions.hpp"
+#include "PostGamma.hpp"
 
 // 沿用 Reims 的显示事务布局。仅保留变化掩码和字段类别，不记录表面编号、回调或像素。
 class JKPipeState {
     RgfxPipeTransactions<2> queue{};
     uint32_t next = 0;
     uint32_t pending = 0;
-    uint32_t completed = 0;
+    uint32_t completed[16]{};
     bool color = false;
+    bool staged = false;
+    uint32_t updating = 0;
 
     template<class T>
     static T field(const uint8_t *bytes, unsigned offset) {
@@ -19,7 +22,8 @@ class JKPipeState {
     }
 
 public:
-    enum class Status { Complete, Invalid, Unsupported, NotReady };
+    enum class Status { Complete, Invalid, Unsupported, NotReady, ApplyGamma };
+    JKPostGamma post{};
     enum : uint32_t {
         Plane = 1, Surface = 2, Notify = 4, Matrix = 8, Timestamp = 16,
         Options = 32, Image = 64, Other = 128, Gamma = 256
@@ -34,12 +38,34 @@ public:
         if (!++next)
             ++next;
         pending = next;
-        completed = 0;
+        completed[pending % 16] = 0;
         color = false;
+        staged = false;
+        updating = 0;
         return pending;
     }
 
     void refusedColor() { color = true; }
+
+    JKPostGamma::Decode stage(const uint8_t *data, uint32_t bytes, uint32_t selector) {
+        const auto result = post.decode(data, bytes, pending, selector);
+        if (result == JKPostGamma::Decode::Stage)
+            staged = true;
+        else if (result != JKPostGamma::Decode::Ignored)
+            refusedColor();
+        return result;
+    }
+
+    Status applied(bool success) {
+        if (!updating)
+            return Status::Invalid;
+        const auto id = updating;
+        updating = 0;
+        if (!success)
+            return Status::Unsupported;
+        completed[id % 16] = id;
+        return Status::Complete;
+    }
 
     Status submit(const uint8_t *data, uint32_t bytes, Description &info) {
         if (!data || (bytes != kRgfxPipeTransactionBytes && bytes != kRgfxPipeTransactionBytesShort))
@@ -64,7 +90,7 @@ public:
             info.flags |= Timestamp;
         if (field<uint32_t>(data, 0x14))
             info.flags |= Options;
-        if (color)
+        if (color || staged)
             info.flags |= Gamma;
         for (uint32_t i = 0; i < bytes; ++i)
             if ((i < 0x10 || i >= 0x14) && data[i]) {
@@ -74,19 +100,23 @@ public:
         if (!id || id != pending)
             return Status::Invalid;
         pending = 0;
-        // 没有提交到主机的表面不能报完成。仅接收除编号外全零且未夹带颜色请求的空事务。
+        // 显示颜色单独等待 framebuffer 的实际返回。带新表面或通知的请求不能按空事务完成。
+        if (staged && !color && info.flags == Gamma && !info.dirty) {
+            updating = id;
+            return Status::ApplyGamma;
+        }
         if (info.flags || info.dirty)
             return Status::Unsupported;
         RgfxPipeTransactions<2>::Completion done{};
         if (!queue.nothingToShow(id, 0, false, &done))
             return Status::NotReady;
-        completed = done.id;
+        completed[done.id % 16] = done.id;
         return Status::Complete;
     }
 
     Status wait(uint32_t id) const {
         if (!id || id > next)
             return Status::Invalid;
-        return id == completed ? Status::Complete : Status::NotReady;
+        return id == completed[id % 16] ? Status::Complete : Status::NotReady;
     }
 };

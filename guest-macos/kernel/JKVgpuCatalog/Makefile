@@ -4,8 +4,9 @@ OUT := build/JKVgpuCatalog.kext/Contents
 BIN := $(OUT)/MacOS/JKVgpuCatalog
 ARCH := -arch x86_64 -mmacosx-version-min=$(VERSION) -isysroot "$(SDK)"
 REIMS := ../../../reims-vgpu/guest/kext/src
-VPATH := ../JKVgpuBridge:../JKVgpuMetal:$(REIMS)
-PIPE := Pipe.hpp RgfxPipeTransactions.hpp RgfxPipeNotifications.hpp RgfxSurfacePlace.hpp
+WIRE := ../../../reims-vgpu/crates/reims-vgpu-graphics/include
+VPATH := ../JKVgpuBridge:../JKVgpuMetal:$(REIMS):$(WIRE)
+PIPE := Pipe.hpp PostGamma.hpp RgfxPipeColor.hpp reims_graphics_wire.h RgfxPipeTransactions.hpp RgfxPipeNotifications.hpp RgfxSurfacePlace.hpp
 KFLAGS := $(ARCH) -I../JKVgpuBridge -I../JKVgpuMetal -mkernel -DKERNEL -nostdinc -isystem "$(SDK)/System/Library/Frameworks/Kernel.framework/Headers" \
 	-Os -Wall -Wextra -Werror -Wno-deprecated-declarations
 
@@ -14,7 +15,7 @@ all: $(BIN) $(OUT)/Info.plist
 
 build/Catalog.o: Catalog.cpp Catalog.h Surface.hpp MetalNode.h Window.h Makefile $(PIPE)
 	@mkdir -p build
-	xcrun clang++ $(KFLAGS) -I$(REIMS) -std=c++17 -fapple-kext -fno-exceptions -fno-rtti -c $< -o $@
+	xcrun clang++ $(KFLAGS) -I$(REIMS) -I$(WIRE) -std=c++17 -fapple-kext -fno-exceptions -fno-rtti -c $< -o $@
 
 build/Module.o: Module.c Makefile
 	@mkdir -p build
@@ -31,7 +32,7 @@ $(OUT)/Info.plist: Info.plist
 
 build/pipe-check: PipeCheck.cpp $(PIPE)
 	@mkdir -p build
-	xcrun clang++ $(ARCH) -I$(REIMS) -Wall -Wextra -Werror -std=c++17 $< -o $@
+	xcrun clang++ $(ARCH) -I$(REIMS) -I$(WIRE) -Wall -Wextra -Werror -std=c++17 $< -o $@
 
 check: all build/pipe-check
 	build/pipe-check

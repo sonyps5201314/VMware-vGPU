@@ -68,17 +68,32 @@ def verify(path):
         and count(4, 8) == sum(r["count"] for r in tx) == sum(r["count"] for r in masks),
         "显示事务数量不一致",
     )
+    inputs = [r for r in rows if r["kind"] == 11]
+    decoded = [r for r in rows if r["kind"] == 12]
+    applied = [r for r in rows if r["kind"] == 13]
+    updated = sum(r["count"] for r in applied if not r["result"])
+    attempts = sum(r["count"] for r in applied)
+    empty = count(4, 8, 0) - updated
+    check(0 <= empty <= count(5, 280, 0) + count(5, 264, 0), "带变化的事务没有显示回执")
     check(
-        count(4, 8, 0) <= sum(r["count"] for r in tx if not r["result"]), "带变化的事务没有显示回执"
+        attempts <= sum(r["count"] for r in tx if r["result"] == 256)
+        and attempts <= sum(r["count"] for r in decoded if not r["result"]) <= count(4, 7, 0)
+        and sum(r["count"] for r in decoded) <= sum(r["count"] for r in inputs),
+        "颜色表接收、解析和应用数量不符",
     )
-    return {
+    for code in {r["result"] for r in applied}:
+        check(
+            sum(r["count"] for r in applied if r["result"] == code) <= count(4, 8, code),
+            "显示事务没有传递 framebuffer 的返回状态",
+        )
+    result = {
         "ws": ws,
         "entry": study["entry"],
         "connections": count(1, 4, 0),
         "associated": count(4, 0, 0),
         "begin": count(4, 4, 0),
         "submitted": count(4, 8),
-        "empty_completed": count(4, 8, 0),
+        "empty_completed": empty,
         "rejected": count(4, 8) - count(4, 8, 0),
         "surface_attempts": count(1, 0),
         "surface_opens": count(1, 0, 0),
@@ -96,6 +111,30 @@ def verify(path):
             {"mask": hex(r["key"] | (r["result"] << 32)), "count": r["count"]} for r in masks
         ],
     }
+    if inputs:
+        result["gamma"] = {
+            "requests": [
+                {"selector": r["key"], "bytes": r["result"], "count": r["count"]} for r in inputs
+            ],
+            "decoded": [
+                {
+                    "entries": r["key"],
+                    "action": ("stage", "ignored", "invalid", "unsupported")[r["result"]],
+                    "count": r["count"],
+                }
+                for r in decoded
+            ],
+            "framebuffer": [
+                {
+                    "curve": ("disabled", "identity", "custom")[r["key"]],
+                    "status": hex(r["result"]),
+                    "count": r["count"],
+                }
+                for r in applied
+            ],
+            "completed": updated,
+        }
+    return result
 
 
 if __name__ == "__main__":

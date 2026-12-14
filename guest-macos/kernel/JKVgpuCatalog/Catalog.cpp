@@ -7,6 +7,7 @@
 #include <libkern/c++/OSSerialize.h>
 #include <IOKit/IOUserClient.h>
 #include <IOKit/graphics/IOAccelerator.h>
+#include <IOKit/graphics/IOFramebuffer.h>
 #include <IOKit/IOLocks.h>
 #include <sys/proc.h>
 
@@ -594,13 +595,74 @@ class JKDisplayPipe final : public IOUserClient {
         case JKPipeState::Status::Complete: return kIOReturnSuccess;
         case JKPipeState::Status::Invalid: return kIOReturnBadArgument;
         case JKPipeState::Status::NotReady: return kIOReturnNotReady;
+        case JKPipeState::Status::ApplyGamma: return kIOReturnNotReady;
         case JKPipeState::Status::Unsupported: return kIOReturnUnsupported;
         }
+    }
+
+    IOReturn gamma(UInt32 selector, IOExternalMethodArguments *a) {
+        auto *buffer = a->structureInputDescriptor;
+        const auto length = buffer ? buffer->getLength() : a->structureInputSize;
+        const auto pid = static_cast<UInt32>(proc_selfpid());
+        history->record(pid, JK_ACCESS_GAMMA_INPUT, selector,
+                        length > UINT32_MAX ? UINT32_MAX : static_cast<UInt32>(length));
+        if (length < kRgfxGammaHeaderSize || length > JKPostGamma::maxInput) {
+            transactions.refusedColor();
+            return kIOReturnBadArgument;
+        }
+        const auto *input = static_cast<const UInt8 *>(a->structureInput);
+        UInt8 *copy = nullptr;
+        if (buffer) {
+            copy = IONew(UInt8, length);
+            if (!copy) {
+                transactions.refusedColor();
+                return kIOReturnNoMemory;
+            }
+            auto status = buffer->prepare(kIODirectionOut);
+            if (status == kIOReturnSuccess) {
+                const auto copied = buffer->readBytes(0, copy, length);
+                status = buffer->complete(kIODirectionOut);
+                if (copied != length)
+                    status = kIOReturnError;
+            }
+            if (status != kIOReturnSuccess) {
+                IODelete(copy, UInt8, length);
+                transactions.refusedColor();
+                return status;
+            }
+            input = copy;
+        }
+        const auto result = transactions.stage(input, static_cast<UInt32>(length), selector);
+        if (copy)
+            IODelete(copy, UInt8, length);
+        const UInt32 entries = result == JKPostGamma::Decode::Stage ? transactions.post.count : 0;
+        history->record(pid, JK_ACCESS_GAMMA_DECODE, entries, static_cast<UInt32>(result));
+        switch (result) {
+        case JKPostGamma::Decode::Invalid: return kIOReturnBadArgument;
+        case JKPostGamma::Decode::Unsupported: return kIOReturnUnsupported;
+        case JKPostGamma::Decode::Ignored:
+        case JKPostGamma::Decode::Stage: return kIOReturnSuccess;
+        }
+    }
+
+    IOReturn applyGamma(UInt32 pid) {
+        auto *fb = OSDynamicCast(IOFramebuffer, display);
+        auto &table = transactions.post;
+        const UInt32 kind = !table.count ? 0u : table.identity ? 1u : 2u;
+        IOReturn status = kIOReturnNotAttached;
+        if (fb && !fb->isInactive() && fb->metaCast("VMwareFramebuffer") &&
+            current_task() == pipeTask && history->hasPipe(pipeTask))
+            status = fb->setGammaTable(3, JKPostGamma::samples, 16, table.values);
+        history->record(pid, JK_ACCESS_GAMMA_APPLY, kind, static_cast<UInt32>(status));
+        const auto done = transactions.applied(status == kIOReturnSuccess);
+        return status == kIOReturnSuccess ? reply(done) : status;
     }
 
     IOReturn transaction(UInt32 selector, IOExternalMethodArguments *a) {
         if (!associated)
             return kIOReturnUnsupported;
+        if (current_task() != pipeTask)
+            return kIOReturnNotPrivileged;
         if (a->scalarInputCount || a->structureOutputDescriptor || a->structureOutputSize)
             return kIOReturnBadArgument;
         if (selector == 4) {
@@ -612,12 +674,8 @@ class JKDisplayPipe final : public IOUserClient {
         }
         if (a->scalarOutputCount)
             return kIOReturnBadArgument;
-        if (selector >= 5 && selector <= 7) {
-            if (selector == 7 && !a->structureInputSize && !a->structureInputDescriptor)
-                return kIOReturnSuccess;
-            transactions.refusedColor();
-            return kIOReturnUnsupported;
-        }
+        if (selector >= 5 && selector <= 7)
+            return gamma(selector, a);
         if (selector != 8 && selector != 9)
             return kIOReturnUnsupported;
         auto *buffer = a->structureInputDescriptor;
@@ -650,6 +708,8 @@ class JKDisplayPipe final : public IOUserClient {
         history->record(pid, JK_ACCESS_TX_FLAGS, static_cast<UInt32>(length), desc.flags);
         history->record(pid, JK_ACCESS_TX_DIRTY, static_cast<UInt32>(desc.dirty),
                         static_cast<UInt32>(desc.dirty >> 32));
+        if (status == JKPipeState::Status::ApplyGamma)
+            return applyGamma(pid);
         return reply(status);
     }
 

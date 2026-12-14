@@ -3,11 +3,95 @@
 #include <cstdio>
 #include <cstring>
 #include <initializer_list>
+#include <vector>
+
+static uint32_t bits(float value) {
+    uint32_t word;
+    std::memcpy(&word, &value, sizeof(word));
+    return word;
+}
+
+static void gammaCheck(uint32_t size) {
+    using S = JKPipeState::Status;
+    using D = JKPostGamma::Decode;
+    JKPipeState pipe;
+    uint8_t submit[kRgfxPipeTransactionBytes]{};
+    JKPipeState::Description info{};
+    auto begin = [&]() {
+        const auto n = pipe.begin();
+        std::memcpy(submit + 0x10, &n, sizeof(n));
+        return n;
+    };
+    auto table = [](uint32_t tx, uint32_t count) {
+        std::vector<uint32_t> words(6 + 4*count, 0u);
+        words[0] = tx;
+        words[2] = count;
+        words[5] = bits(1.0f);
+        for (unsigned i = 0; i < count; ++i) {
+            float f = count <= 1 ? 0 : static_cast<float>(i)/(count-1);
+            words[6+4*i] = words[7+4*i] = words[8+4*i] = bits(f);
+        }
+        return words;
+    };
+    auto stage = [&](const std::vector<uint32_t> &data, unsigned selector=7) {
+        return pipe.stage(reinterpret_cast<const uint8_t *>(data.data()),data.size()*4,selector);
+    };
+    for (unsigned count : {0u, 2u, 255u, 256u, 1024u, kRgfxGammaMaxEntries}) {
+        const auto tx = begin();
+        assert(stage(table(tx, count)) == D::Stage);
+        assert(stage(table(tx+1, 9)) == D::Ignored);
+        assert(pipe.post.count == count && pipe.post.identity);
+        for (const auto &channel : pipe.post.values)
+            for (unsigned i = 0; i < JKPostGamma::samples; ++i)
+                assert(channel[i] == i * 257);
+        assert(pipe.submit(submit,size,info)==S::ApplyGamma && info.flags==JKPipeState::Gamma);
+        assert(pipe.wait(tx)==S::NotReady);
+        assert(pipe.applied(true)==S::Complete && pipe.wait(tx)==S::Complete);
+        assert(pipe.applied(true)==S::Invalid);
+        assert(pipe.submit(submit,size,info)==S::Invalid);
+    }
+    const auto tx = begin();
+    auto data = table(tx,3);
+    data[10] = bits(0.25f);
+    data[11] = bits(0.5f);
+    data[12] = bits(0.75f);
+    assert(stage(data)==D::Stage && !pipe.post.identity);
+    assert(pipe.post.values[0][128] < pipe.post.values[1][128] &&
+           pipe.post.values[1][128] < pipe.post.values[2][128]);
+    assert(pipe.submit(submit,size,info)==S::ApplyGamma);
+    assert(pipe.applied(false)==S::Unsupported && pipe.wait(tx)==S::NotReady);
+    assert(pipe.wait(tx-1)==S::Complete);
+    auto wrong=table(begin(),2);
+    wrong[2] = kRgfxGammaMaxEntries+1;
+    assert(stage(wrong)==D::Invalid && pipe.submit(submit,size,info)==S::Unsupported);
+    auto truncated=table(begin(),3);
+    truncated.pop_back();
+    assert(stage(truncated)==D::Invalid && pipe.submit(submit,size,info)==S::Unsupported);
+    for (uint32_t f : {0x7fc00000u,0x7f800000u,0xbf800000u,0x3f800001u}) {
+        auto invalid=table(begin(),1024);
+        invalid[10]=f;
+        assert(stage(invalid)==D::Unsupported);
+        assert(pipe.submit(submit,size,info)==S::Unsupported);
+    }
+    for (unsigned selector : {5u,6u}) {
+        assert(stage(table(begin(),4),selector)==D::Unsupported);
+        assert(pipe.submit(submit,size,info)==S::Unsupported);
+    }
+    assert(stage(table(begin(),256))==D::Stage);
+    submit[0x18]=submit[0x20]=1;
+    assert(pipe.submit(submit,size,info)==S::Unsupported && (info.flags & JKPipeState::Image));
+    assert(pipe.applied(true)==S::Invalid);
+    uint16_t out;
+    for (unsigned i=0;i<=65535;++i)
+        assert(JKPostGamma::unorm16(bits(static_cast<float>(i)/65535),out) && out==i);
+    assert(JKPostGamma::unorm16(bits(0.5f),out) && out==32768);
+}
 
 int main() {
     using S = JKPipeState::Status;
     unsigned checked = 0;
     for (uint32_t size : {kRgfxPipeTransactionBytesShort, kRgfxPipeTransactionBytes}) {
+        gammaCheck(size);
         JKPipeState pipe;
         JKPipeState::Description meta{};
         uint8_t buffer[kRgfxPipeTransactionBytes]{};
@@ -48,4 +132,5 @@ int main() {
         assert(pipe.submit(buffer, size, meta) == S::Complete && pipe.wait(id) == S::Complete);
     }
     std::printf("JK_PIPE sizes=264,280 declined=%u\n",checked);
+    std::puts("JK_GAMMA sizes=264,280 linear=6 unorm16=65536");
 }

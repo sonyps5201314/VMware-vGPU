@@ -89,6 +89,7 @@ def driver_config(kind):
                 "Module.c",
                 "Info.plist",
                 "Pipe.hpp",
+                "PostGamma.hpp",
                 "PipeCheck.cpp",
                 "Surface.hpp",
             )
@@ -97,10 +98,15 @@ def driver_config(kind):
             "RgfxPipeNotifications.hpp",
             "RgfxPipeTransactions.hpp",
             "RgfxSurfacePlace.hpp",
+            "RgfxPipeColor.hpp",
         ):
             files[key] = subprocess.check_output(
                 ["git", "show", f"{REV}:guest/kext/src/{key}"], cwd=UPSTREAM
             )
+        files["reims_graphics_wire.h"] = subprocess.check_output(
+            ["git", "show", f"{REV}:crates/reims-vgpu-graphics/include/reims_graphics_wire.h"],
+            cwd=UPSTREAM,
+        )
         for parent, key in ((METAL, "MetalNode.h"), (BRIDGE, "Window.h")):
             files[key] = (KERNEL / parent / key).read_bytes().replace(b"\r\n", b"\n")
         return (
@@ -395,6 +401,10 @@ def build(guest, sftp, base, name, bundle, files, folder):
     source = base + f"/build/{name}.kext"
     if name == CATALOG:
         check("JK_PIPE sizes=264,280 declined=536" in stdout.splitlines(), "显示管线状态检查未通过")
+        check(
+            "JK_GAMMA sizes=264,280 linear=6 unorm16=65536" in stdout.splitlines(),
+            "显示颜色检查未通过",
+        )
     if name == METAL:
         check(
             "JK_QUERY type=5 accepted=2 declined=222 info=536 config=64 shared=393216"
@@ -653,6 +663,7 @@ def main():
                                     "1.8.0",
                                     "1.9.0",
                                     "1.10.0",
+                                    "1.11.0",
                                 ),
                                 "未知的目录驱动版本",
                             )
