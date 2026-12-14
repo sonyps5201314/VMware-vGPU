@@ -18,6 +18,7 @@ class JKDisplaySurface final : public IOUserClient {
     IOAccelBounds bounds{};
     UInt32 held = 0;
     IOMemoryMap *reference = nullptr;
+    bool pendingFlush = false;
 
     IOReturn setMode(const UInt64 *args) {
         if (!args[0] || args[0] > UINT32_MAX || args[1] > UINT32_MAX)
@@ -34,6 +35,7 @@ class JKDisplaySurface final : public IOUserClient {
             return result;
         id = next;
         depth = pixel;
+        pendingFlush = false;
         bounds = {};
         address = length = 0;
         stride = 0;
@@ -70,6 +72,7 @@ class JKDisplaySurface final : public IOUserClient {
             return kIOReturnBadArgument;
         bounds = r->bounds;
         address = base;
+        pendingFlush = false;
         length = size;
         stride = static_cast<UInt32>(pitch);
         return kIOReturnSuccess;
@@ -164,6 +167,18 @@ class JKDisplaySurface final : public IOUserClient {
             return setMode(a->scalarInput);
         if (selector == kIOAccelSurfaceSetShape || selector == kIOAccelSurfaceSetShapeBackingAndLength)
             return shape(a, selector == kIOAccelSurfaceSetShapeBackingAndLength);
+        if (selector == kIOAccelSurfaceFlush) {
+            if (a->scalarInputCount != 2 || a->structureOutputSize)
+                return kIOReturnBadArgument;
+            if (address || !history->hasPipe(task))
+                return kIOReturnUnsupported;
+            if (held || !pendingFlush)
+                return kIOReturnNotReady;
+            // 像素已经写入调用者原有的扫描输出映射，只需保证存储顺序。此处不产生 GPU 完成事件。
+            __atomic_thread_fence(__ATOMIC_SEQ_CST);
+            pendingFlush = false;
+            return kIOReturnSuccess;
+        }
         if (a->scalarInputCount != 1 || a->structureInputSize)
             return kIOReturnUnsupported;
         if (selector == kIOAccelSurfaceReadLockOptions || selector == kIOAccelSurfaceWriteLockOptions)
@@ -172,6 +187,10 @@ class JKDisplaySurface final : public IOUserClient {
             && !a->structureOutputSize) {
             if (held != (selector == kIOAccelSurfaceReadUnlockOptions ? 1u : 2u))
                 return kIOReturnNotReady;
+            if (held == 2 && reference) {
+                __atomic_thread_fence(__ATOMIC_SEQ_CST);
+                pendingFlush = true;
+            }
             held = 0;
             OSSafeReleaseNULL(reference);
             return kIOReturnSuccess;
@@ -211,6 +230,7 @@ public:
         if (id)
             history->assignSurface(pid, id, 0);
         id = held = 0;
+        pendingFlush = false;
         address = 0;
         OSSafeReleaseNULL(reference);
         IOLockUnlock(lock);

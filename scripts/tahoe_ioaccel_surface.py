@@ -47,7 +47,11 @@ def verify(folder):
     check(final["pending"] == final["dropped"] == 0, "驱动统计不完整")
     rows = [r for r in final["rows"] if r["pid"] == sample["pid"]]
     counts = {(r["kind"], r["key"], r["result"]): r["count"] for r in rows}
-    placed = run["driver"]["package"]["version"] != "1.7.0"
+    version = run["driver"]["package"]["version"]
+    placed = version != "1.7.0"
+    flush = version not in ("1.7.0", "1.8.0")
+    if flush:
+        check(counts.get((7, 10, 0xE00002C7)) == 1, "自带缓冲区不能作为主屏刷新")
     if placed:
         check(
             counts.get((10, 1, 0xE00002E2)) == counts.get((7, 0, 0xE00002E2)) == 1,
@@ -62,7 +66,7 @@ def verify(folder):
     )
     check(
         sum(r["count"] for r in rows if r["kind"] == 7 and r["result"] != 0)
-        == (7 if placed else 8),
+        == (7 if placed else 8) + int(flush),
         "错误请求计数不符",
     )
     return {"sample": sample, "calls": rows}
