@@ -2,6 +2,15 @@
 
 原交接的 15 个文件已核对并继承，大图层与 op9 已完成。不再恢复旧补丁。系统默认 Metal 设备和主显示器设备均已在实机上用于绘图。WindowServer 本身的 GPU 合成仍未通过。后文按阶段保留旧记录，旧 UUID、旧命令和旧结论只适用于当时的条件。
 
+## 19:40 Apple Core Animation 实际合成与主屏回归
+
+- 最新协议 RGFXM7。Windows 的 `guest-host.exe` 对应 `d479dc5`，SHA-256 为 `35c128997becd64787c2fad23ab320e4117605c7b1de162779d706f815cc20bd`。已验证系统服务构建为 `system-service-20261214-193139-451963`。前一版 `system-service-20261214-191028-495516` 对应较早的宿主文件。复现命令、范围和反例在[联合实验记录](evidence/2026-12-14/ca-renderer/README.md)。本轮无需升级目录驱动，仍为 1.16.1。Mac 侧按用户正常权限读取系统图形库，保留平台加载策略。没有修改第三方仓库、VMX 或其他虚拟机。
+- `ab7b4de` 解决了独立的系统 CARenderer 在建库与管线创建时的 SIGABRT。支持 URL 库、通用 AIR 选择、8 MiB 上限的大库分块、采样器、函数常量、顶点布局、同一通道多次索引绘制与源覆盖混合。`d479dc5` 增加首元素检查及持久连接的精确完成统计。新入口 `--verify-core-animation` 需要 1 倍缩放且可容纳 1920 × 1080 窗口。客户端只建立图层、更新 IOSurface 并呈现，绘制命令由 QuartzCore 生成。第一轮未预热时出现过只有背景的画面，已保留，实测采用一次不呈现的预热。
+- [最终主屏](evidence/2026-12-14/ca-renderer/release-primary/animation/verified.json)由 PID 1185 使用显示设备 4294968514。五幅实际画面每幅通过 2,073,600 个 RGB 像素及完整 BGRA 摘要核验。16 次提交含预热、图层合成、清除和回读。21 次索引绘制中 15 次为混合。新的[登录队列证据](evidence/2026-12-14/ca-renderer/release-primary/stopped.json)说明 Dock 附加组件和 Spotlight 虽然各自加载了库，提交的 2 和 6 条命令全是空命令。不能据此宣称它们的窗口已有 GPU 加速。
+- WindowServer PID 203 仍未建立类型 5 连接和渲染队列。[系统拒载](evidence/2026-12-14/ca-renderer/release-primary/boot/display-service.txt)与[软件合成](evidence/2026-12-14/ca-renderer/release-primary/boot/composition.json)均有明确记录。当前证明了系统框架的合成命令可以由 Reims 和 Windows 硬件执行。总目标仍需满足系统进程可以正式加载驱动并发出真实桌面工作，避免把普通进程的合成结果或空命令计入窗口服务。下一步应追踪系统支持的 GPU 驱动加载条件和真实 WindowServer 的图层/显示提交，不更改系统验证策略。
+- [原版六个应用的主屏联合回归](evidence/2026-12-14/ca-renderer/combined/summary.json)为 775 帧，重建后[默认设备回归](evidence/2026-12-14/ca-renderer/release-online/summary.json)为 732 帧。第一次联合运行的透视单点深度差异和光照上下两帧混合仍为[失败反例](evidence/2026-12-14/ca-renderer/depth-rejected/exit.json)，未放宽判据。
+- 在干净的 `f64a9aa` 上通过 [VS 重建与 100 轮检查](evidence/2026-12-14/ca-renderer/final/passed.json)、[162 项 Python 测试](evidence/2026-12-14/ca-renderer/final/python-all.txt)。16 个构建文件和 3 个客体文件重新核对成功。[最终客体](evidence/2026-12-14/ca-renderer/final/guest.json)的引导会话为 5231D912-951C-4882-B076-991D5D1EA79F，VMX PID 39412，21 号盘链，四个驱动均正确加载。桌面已登录，插件和临时服务均已撤销。内核调试仍限制为本机 48864，最近 6 次正常引导均没有相同机型重试，修正后已连续 19 次。
+
 ## 18:40 真实卡启动的采样、登录前 GPU 和跨登录回收
 
 - 当前专用 Tahoe 的 JKVgpuCatalog 为 1.16.1，磁盘、辅助内核集合和内核均为 `FAF8E12B-9F76-33E6-8F10-B168D2B83A22`。已用发布脚本的客体 CUA 自动批准流程更新。Windows 只监听回环调试端口 48864，串口和启动期自动采样均已启用。[调试与撤回](scripts/tahoe_debug.md)。
