@@ -36,9 +36,10 @@ $python = ".\artifacts\ssh-env\Scripts\python.exe"
 现在用同一个发布命令完成编译、安装、批准、重启和加载核对。无须单独运行 CUA 会话。已用客体 CUA 0.73.7 在 Tahoe 26.7.3 上对 JKVgpuCatalog 完成[中途恢复](../evidence/2026-12-14/cua-release/README.md)和[单次发布](../evidence/2026-12-14/cua-deploy/deploy.json)两种实机验收。其他驱动的首次安装提示尚未验证。
 
 ```powershell
-$cfg = Get-Content -Raw -LiteralPath '.\artifacts\cua-guest\connection.json' | ConvertFrom-Json
-& ".\artifacts\ssh-env\Scripts\python.exe" -X utf8 -u scripts/tahoe_driver.py --user $cfg.user --host-key $cfg.host_key --driver catalog deploy
+& ".\artifacts\ssh-env\Scripts\python.exe" -X utf8 -u scripts/tahoe_driver.py --driver catalog deploy
 ```
+
+发布脚本默认从上面的连接配置读取账号与已核验的主机公钥指纹。若显式传入这两项，必须成对传入。目标 IP 仍由当前测试机的 VMX 查询。密码只在本次终端认证时输入一次。需要只读核对驱动时，把命令最后的 `deploy` 改为 `status`。
 
 `deploy` 和 `resume` 默认等候 600 秒。需要保留系统批准现场时指定 `--manual-approval`，也可以用 `--wait 0` 只发出请求。已知请求在重启时中断可把最后的 `deploy` 换为 `resume`。`build` 和 `status` 均不会启动 CUA。
 

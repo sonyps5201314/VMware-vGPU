@@ -535,10 +535,20 @@ def restart_idle(guest, sftp, user, bundle, prior):
     check(rc in (0, -1), "准备重启请求失败")
 
 
+def driver_connection(user, host_key):
+    from tahoe_cua import connection
+
+    check(
+        (user is None and host_key is None) or (user and host_key),
+        "驱动操作请同时传入 --user 和 --host-key，或都省略以复用 Tahoe 连接配置",
+    )
+    return connection(user, host_key)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--user", required=True)
-    parser.add_argument("--host-key", required=True)
+    parser.add_argument("--user", help="与 --host-key 一起指定，默认复用 Tahoe CUA 连接配置")
+    parser.add_argument("--host-key", help="已核验的 Tahoe SSH 主机公钥指纹")
     parser.add_argument(
         "--driver",
         choices=["probe", "probe-log", "bridge", "accelerator", "metal", "catalog"],
@@ -556,6 +566,7 @@ def main():
     parser.add_argument("--wait", type=int, help="发布和恢复默认等待 600 秒，0 只提交不操作界面")
     parser.add_argument("--manual-approval", action="store_true", help="跳过客体 CUA 批准与重启")
     opts = parser.parse_args()
+    opts.user, opts.host_key = driver_connection(opts.user, opts.host_key)
     release = opts.action in ("deploy", "resume")
     if opts.wait is None:
         opts.wait = 600 if release else 0

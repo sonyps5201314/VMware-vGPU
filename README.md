@@ -9,8 +9,7 @@
 运行 [发布脚本](scripts/tahoe_driver.py)，在终端输入一次测试机登录密码。脚本会用客体 Mac 的 CUA 正常操作系统设置，自动批准并重启，然后核对安装包、辅助内核集合和内核实际加载的 UUID。
 
 ```powershell
-$cfg = Get-Content -Raw -LiteralPath '.\artifacts\cua-guest\connection.json' | ConvertFrom-Json
-& ".\artifacts\ssh-env\Scripts\python.exe" -X utf8 -u scripts/tahoe_driver.py --user $cfg.user --host-key $cfg.host_key --driver catalog deploy
+& ".\artifacts\ssh-env\Scripts\python.exe" -X utf8 -u scripts/tahoe_driver.py --driver catalog deploy
 ```
 
 [1.13.1 到 1.13.2 的单次发布记录](evidence/2026-12-14/cua-deploy/deploy.json)包含一次旧驱动仍被持有时的准备重启和一次系统批准后的重启。默认等待 600 秒。中断后可把命令末尾改成 `resume`，用 `--manual-approval` 可保留人工审批。已验证的范围是该机简体中文桌面上的 JKVgpuCatalog 更新。详见[使用说明和中断恢复](scripts/tahoe_cua.md)。

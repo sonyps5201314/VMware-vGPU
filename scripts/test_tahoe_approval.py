@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import tahoe_approval as approval
-from tahoe_driver import retained_catalog
+from tahoe_driver import driver_connection, retained_catalog
 
 BUNDLE = "local.jk.JKVgpuCatalog"
 SPEC = {"uuid": "new", "version": "1.13.0"}
@@ -28,6 +28,31 @@ SHEET = """- [0] AXSheet [actions=[raise]]
   - [3] AXButton "取消" [actions=[press]]
   - [29] AXButton "修改设置" [actions=[press]]
 """
+
+
+class Connection(unittest.TestCase):
+    @patch("tahoe_cua.CONFIG")
+    def test_deploy_from_local_config(self, config):
+        key = "SHA256:" + "A" * 43
+        config.exists.return_value = True
+        config.read_bytes.return_value = json.dumps({"user": "test", "host_key": key}).encode()
+        self.assertEqual(driver_connection(None, None), ("test", key))
+        with self.assertRaises(ValueError):
+            driver_connection("someone", None)
+        with self.assertRaises(ValueError):
+            driver_connection(None, key)
+        config.read_bytes.return_value = b'{"user":"test","host_key":"invalid"}'
+        with self.assertRaises(ValueError):
+            driver_connection(None, None)
+        config.exists.return_value = False
+        with self.assertRaises(ValueError):
+            driver_connection(None, None)
+
+    @patch("tahoe_cua.CONFIG")
+    def test_explicit_connection(self, config):
+        key = "SHA256:" + "B" * 43
+        self.assertEqual(driver_connection("test", key), ("test", key))
+        config.read_bytes.assert_not_called()
 
 
 class Replay:

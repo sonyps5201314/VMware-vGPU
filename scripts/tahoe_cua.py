@@ -100,15 +100,26 @@ class Desktop:
         self.out.channel.close()
 
 
-@contextmanager
-def transport(user=None, host_key=None):
-    settings = json.loads(CONFIG.read_bytes()) if CONFIG.exists() else {}
+def connection(user=None, host_key=None):
+    settings = (
+        json.loads(CONFIG.read_bytes()) if not (user and host_key) and CONFIG.exists() else {}
+    )
+    check(isinstance(settings, dict), "Tahoe 连接配置格式有误")
     user = user or settings.get("user")
     host_key = host_key or settings.get("host_key")
     check(
-        user and re.fullmatch(r"SHA256:[A-Za-z0-9+/]{43}", host_key or ""),
+        isinstance(user, str)
+        and user.strip()
+        and isinstance(host_key, str)
+        and re.fullmatch(r"SHA256:[A-Za-z0-9+/]{43}", host_key),
         "请指定 --user 和已经核对的 --host-key",
     )
+    return user, host_key
+
+
+@contextmanager
+def transport(user=None, host_key=None):
+    user, host_key = connection(user, host_key)
     with session(target(), user, host_key) as client:
         check(
             command(client, ["/usr/bin/stat", "-f", "%Su", "/dev/console"]).decode().strip()
