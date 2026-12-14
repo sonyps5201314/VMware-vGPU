@@ -138,6 +138,7 @@ int main(void) {
     unsigned missed = 0;
     int claimed = 0;
     int renewed = 0;
+    int transactions = 0;
     for (unsigned i = 0; i < startup || claimed; ++i) {
         sleep(1);
         int done = metal && access("/Library/Application Support/local.jk.JKBootDisplay/done", F_OK) == 0;
@@ -177,6 +178,18 @@ int main(void) {
                         claimed = 1;
                         alarm(30);
                     }
+                }
+            }
+            if (JK_BOOT_DISPLAY == 8 && claimed && !done && !transactions) {
+                struct stat signal = {};
+                if (!lstat("/Library/Application Support/local.jk.JKBootDisplay/transactions", &signal) &&
+                    S_ISDIR(signal.st_mode) && signal.st_uid == 0) {
+                    status = IOConnectCallScalarMethod(handle, JK_CATALOG_TRANSACTIONS, NULL, 0, NULL, NULL);
+                    printf("{\"transactions\":%u,\"time_us\":%llu}\n", (unsigned)status, micros());
+                    if (status != kIOReturnSuccess)
+                        done = 1;
+                    else
+                        transactions = 1;
                 }
             }
             if (claimed && ++missed >= 20)

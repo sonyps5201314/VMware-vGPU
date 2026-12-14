@@ -417,6 +417,9 @@ def collect(g, s, folder):
     if info.get("activation_signal") == "ready" and "ready" in s.listdir(BASE):
         owned(s, BASE + "/ready", stat.S_ISDIR)
         g.read("/bin/rmdir", BASE + "/ready", admin=True)
+    if info.get("mode") == "control-metal" and "transactions" in s.listdir(BASE):
+        owned(s, BASE + "/transactions", stat.S_ISDIR)
+        g.read("/bin/rmdir", BASE + "/transactions", admin=True)
     for path in [CONFIG, EXE] + ([LOG] if record else []):
         g.read("/bin/rm", path, admin=True)
     if "done" in s.listdir(BASE):

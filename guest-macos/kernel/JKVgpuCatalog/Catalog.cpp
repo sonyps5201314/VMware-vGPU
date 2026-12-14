@@ -18,6 +18,7 @@ class JKCatalogHistory final : public OSObject {
     IOLock *lock = nullptr;
     IOLock *colorLock = nullptr;
     bool passthrough = true;
+    bool metalOpened = false;
     JKAccessSnapshot data{};
     JKAccessSnapshot *frozen = nullptr;
     struct SurfaceId {
@@ -44,7 +45,13 @@ public:
         data.entry = entry;
         IOLockUnlock(lock);
     }
-    bool transactionsEnabled() const { return data.mode == JK_CONTROL_METAL; }
+    bool controlMode() const { return data.mode == JK_CONTROL_METAL; }
+    bool hasMetalClient() {
+        IOLockLock(lock);
+        const bool found = metalOpened;
+        IOLockUnlock(lock);
+        return found;
+    }
     void free() override {
         if (frozen)
             IODelete(frozen, JKAccessSnapshot, 1);
@@ -76,6 +83,8 @@ public:
     }
     void record(UInt32 pid, UInt32 kind, UInt32 key, UInt32 result) {
         IOLockLock(lock);
+        if (kind == JK_ACCESS_CLIENT && key == JK_METAL_DEVICE_TYPE && !result)
+            metalOpened = true;
         if (kind == JK_ACCESS_CLIENT)
             --data.pending;
         if (data.events != UINT32_MAX) {
@@ -189,6 +198,7 @@ class JKVgpuPublished final : public IOAccelerator {
 public:
     bool configure(UInt32 type, JKCatalogHistory *log, IOService *endpoint);
     bool bindPipe(IOService *fb, OSString *path);
+    bool setPipeCapabilities(bool enabled);
     using IOAccelerator::copyProperty;
     OSObject *copyProperty(const OSSymbol *key) const override;
     OSObject *copyProperty(const OSString *key) const override;
@@ -203,7 +213,9 @@ class JKPublicationClient final : public IOUserClient {
     OSDeclareDefaultStructors(JKPublicationClient)
     IOLock *activation = nullptr;
     bool staged = false;
+    bool transactions = false;
     IOReturn activate();
+    IOReturn enableTransactions();
     JKVgpuPublished *device = nullptr;
     JKVgpuDeviceControl *control = nullptr;
     JKCatalogHistory *history = nullptr;
@@ -490,6 +502,26 @@ IOReturn JKPublicationClient::activate() {
     return status;
 }
 
+IOReturn JKPublicationClient::enableTransactions() {
+    IOLockLock(activation);
+    IOReturn status = kIOReturnNotReady;
+    if (control && !staged && !isInactive() && device && !device->isInactive() &&
+        display && !display->isInactive() && display->getProperty("IOAccelTypes") == path &&
+        display->getProperty("IOAccelIndex") == index && history->hasMetalClient()) {
+        if (transactions)
+            status = kIOReturnBusy;
+        else if (device->setPipeCapabilities(true)) {
+            transactions = true;
+            status = kIOReturnSuccess;
+        } else
+            status = kIOReturnNoMemory;
+    }
+    IOLockUnlock(activation);
+    history->record(static_cast<UInt32>(proc_selfpid()), JK_ACCESS_PIPE_ENABLE, 1,
+                    static_cast<UInt32>(status));
+    return status;
+}
+
 IOReturn JKPublicationClient::clientClose() {
     if (!isInactive())
         terminate();
@@ -503,7 +535,7 @@ void JKPublicationClient::stop(IOService *provider) {
         IOLockUnlock(activation);
     }
     if (control && !control->isInactive()) {
-        // 发布连接已经关闭，控制节点立即停止接收请求。持有者关闭后再由 IOKit 完成释放。
+        // 请求回收。AGDC 可拒绝在线终止，此时发布脚本会在确认归属后重启回收。
         const bool accepted = control->terminate(kIOServiceRequired);
         IOLog("JKVgpuDeviceControl retire accepted=%u inactive=%u\n",
               unsigned(accepted), unsigned(control->isInactive()));
@@ -529,11 +561,13 @@ IOReturn JKPublicationClient::externalMethod(uint32_t selector, IOExternalMethod
                                              IOExternalMethodDispatch *, OSObject *, void *) {
     if (!history || isInactive())
         return kIOReturnNotReady;
-    if (selector == JK_CATALOG_ACTIVATE) {
+    if (selector == JK_CATALOG_ACTIVATE || selector == JK_CATALOG_TRANSACTIONS) {
         if (!args || args->asyncWakePort || args->scalarInputCount || args->scalarOutputCount ||
             args->structureInputSize || args->structureOutputSize ||
             args->structureInputDescriptor || args->structureOutputDescriptor)
             return kIOReturnBadArgument;
+        if (selector == JK_CATALOG_TRANSACTIONS)
+            return history->controlMode() ? enableTransactions() : kIOReturnUnsupported;
         return activate();
     }
     if (selector >= JK_CATALOG_SNAPSHOT + JK_ACCESS_PAGES)
@@ -631,13 +665,14 @@ class JKDisplayPipe final : public IOUserClient {
     bool associated = false;
     task_t pipeTask = nullptr;
     JKPipeState transactions;
+    bool negotiated = false;
     OSAsyncReference64 completionRef{};
     bool registered = false;
 
     IOReturn subscribe(IOExternalMethodArguments *a) {
         if (!associated || !permitted || current_task() != pipeTask)
             return kIOReturnNotPrivileged;
-        if (!history->transactionsEnabled())
+        if (!history->controlMode() || !negotiated)
             return kIOReturnUnsupported;
         if (!a->asyncWakePort || !a->asyncReference || a->asyncReferenceCount != 3 ||
             a->scalarInputCount || a->scalarOutputCount || a->structureOutputSize ||
@@ -831,6 +866,7 @@ class JKDisplayPipe final : public IOUserClient {
             OSSafeReleaseNULL(property);
             return kIOReturnNotAttached;
         }
+        const bool enabled = caps->getObject("TransactionsSupported") == kOSBooleanTrue;
         auto *serialized = OSSerialize::withCapacity(512);
         const bool ok = serialized && caps->serialize(serialized);
         OSSafeReleaseNULL(property);
@@ -858,6 +894,8 @@ class JKDisplayPipe final : public IOUserClient {
             status = kIOReturnSuccess;
         }
         serialized->release();
+        if (status == kIOReturnSuccess)
+            negotiated = enabled;
         return status;
     }
 
@@ -873,9 +911,9 @@ class JKDisplayPipe final : public IOUserClient {
             return kIOReturnNotAttached;
         if (selector == 2) {
             const auto status = capabilities(a);
-            if (history->transactionsEnabled())
+            if (history->controlMode())
                 history->record(static_cast<UInt32>(proc_selfpid()), JK_ACCESS_PIPE_CAPABILITIES,
-                                1, static_cast<UInt32>(status));
+                                negotiated, static_cast<UInt32>(status));
             return status;
         }
         if (selector == 3)
@@ -960,22 +998,27 @@ public:
 
 OSDefineMetaClassAndStructors(JKDisplayPipe, IOUserClient)
 
-bool JKVgpuPublished::bindPipe(IOService *fb, OSString *path) {
-    if (!fb || !path || pipeFB || pipePath || !fb->metaCast("VMwareFramebuffer"))
-        return false;
+bool JKVgpuPublished::setPipeCapabilities(bool enabled) {
     auto *pipe = OSDictionary::withCapacity(2);
     auto *props = OSDictionary::withCapacity(2);
     auto *category = OSString::withCString("IOAccelerator");
     const bool ok = pipe && props && category &&
         pipe->setObject("DisplayPipeSupported", kOSBooleanTrue) &&
-        pipe->setObject("TransactionsSupported", history->transactionsEnabled() ? kOSBooleanTrue : kOSBooleanFalse) &&
+        pipe->setObject("TransactionsSupported", enabled ? kOSBooleanTrue : kOSBooleanFalse) &&
         props->setObject("IOAccelDisplayPipeCapabilities", pipe) &&
         props->setObject("IOMatchCategory", category) &&
-        setProperty("AcceleratorProperties", props) && setProperty("DisplayPortCount", 1ull, 64);
+        setProperty("AcceleratorProperties", props);
     OSSafeReleaseNULL(category);
     OSSafeReleaseNULL(props);
     OSSafeReleaseNULL(pipe);
-    if (!ok)
+    return ok;
+}
+
+bool JKVgpuPublished::bindPipe(IOService *fb, OSString *path) {
+    if (!fb || !path || pipeFB || pipePath || !fb->metaCast("VMwareFramebuffer"))
+        return false;
+    // CoreDisplay 创建事务对象时也要求 Metal 设备，开机时两者尚未就绪。
+    if (!setProperty("DisplayPortCount", 1ull, 64) || !setPipeCapabilities(false))
         return false;
     fb->retain();
     pipeFB = fb;
