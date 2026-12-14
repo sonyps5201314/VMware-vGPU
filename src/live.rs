@@ -13,7 +13,7 @@ use std::{
     thread,
     time::Duration,
 };
-use vmware_vgpu::native::{READ_CHUNK, SURFACE_BYTES};
+use vmware_vgpu::native::{OutputLink, READ_CHUNK, SURFACE_BYTES};
 
 const PROFILE: usize = 11688;
 const STEP: u32 = 4;
@@ -75,11 +75,15 @@ fn process(
     caps: &[u8],
     link: &Link,
     isolate: bool,
+    output: Option<&OutputLink>,
 ) -> Result<(), Box<dyn Error>> {
     let token = job.token;
     let seed = seed_for(first, token);
     let mut device = Native::open(128, 96)?;
     device.set_trace_slot(token);
+    if let Some(display) = output {
+        device.attach_output(display);
+    }
     let mut input = Requests {
         current: Cursor::new(OPEN.to_vec()),
         packets: job.input,
@@ -176,7 +180,7 @@ impl Lane {
             return Err(io::Error::other("持续队列编号过期或序号不连续"));
         }
         let frames = if (packet.len() == 24 && u32_at(&packet) == 9)
-            || (packet.len() >= 120 && u32_at(&packet) == 12)
+            || (packet.len() >= 88 && u32_at(&packet) == 12)
         {
             let len = u32_at(&packet[20..]);
             if u32_at(&packet[16..]) != 0 || !(65537..=SURFACE_BYTES as u32).contains(&len) {
@@ -259,6 +263,7 @@ fn dispatch(
     conn: &mut impl Read,
     mut lanes: Vec<Lane>,
     control: &mut impl FrameSink,
+    output: Option<&OutputLink>,
 ) -> io::Result<(u64, u64)> {
     let mut sessions = 0;
     let mut pings = 0;
@@ -279,6 +284,16 @@ fn dispatch(
                 (1, 0) => {
                     control.send(&[])?;
                     pings += 1;
+                    continue;
+                }
+                (2, 80..=16432) if size.is_multiple_of(16) => {
+                    let port = output.ok_or_else(|| io::Error::other("会话未协商主屏输出"))?;
+                    let mut packet = vec![0; size];
+                    conn.read_exact(&mut packet)?;
+                    let ack = port
+                        .program(&packet)
+                        .map_err(|e| io::Error::other(e.to_string()))?;
+                    control.send(&ack)?;
                     continue;
                 }
                 _ => return Err(io::Error::other("仍有活动队列或控制请求无效")),
@@ -304,7 +319,13 @@ pub fn run(seed: u8, mut args: impl Iterator<Item = String>) -> Result<(), Box<d
     conn.read_exact(&mut hello)?;
     let isolate = matches!(
         &hello[..7],
-        b"RGFXM3\n" | b"RGFXM4\n" | b"RGFXM5\n" | b"RGFXM6\n" | b"RGFXM7\n" | b"RGFXM8\n"
+        b"RGFXM3\n"
+            | b"RGFXM4\n"
+            | b"RGFXM5\n"
+            | b"RGFXM6\n"
+            | b"RGFXM7\n"
+            | b"RGFXM8\n"
+            | b"RGFXM9\n"
     );
     if (!isolate && &hello[..7] != b"RGFXM2\n") || u32_at(&hello[7..]) != count {
         return Err("持续服务握手不匹配".into());
@@ -319,6 +340,9 @@ pub fn run(seed: u8, mut args: impl Iterator<Item = String>) -> Result<(), Box<d
     };
     control.send(&[seed])?;
     control.send(&caps)?;
+    let display = (&hello[..7] == b"RGFXM9\n")
+        .then(OutputLink::start)
+        .transpose()?;
     let mut workers = Vec::new();
     let mut lanes = Vec::new();
     for slot in 1..=count {
@@ -327,12 +351,15 @@ pub fn run(seed: u8, mut args: impl Iterator<Item = String>) -> Result<(), Box<d
         let stream = link.clone();
         let stop = conn.try_clone()?;
         let profile = caps.clone();
+        let output = display.as_ref().map(|(port, _)| port.clone());
         workers.push(
             thread::Builder::new()
                 .name(format!("live-{slot}"))
                 .spawn(move || {
                     while let Ok(job) = rx.recv() {
-                        if let Err(e) = process(job, seed, &profile, &stream, isolate) {
+                        if let Err(e) =
+                            process(job, seed, &profile, &stream, isolate, output.as_ref())
+                        {
                             let _ = stop.shutdown(Shutdown::Both);
                             return Err(format!("队列 {slot} 处理失败 {e}"));
                         }
@@ -341,8 +368,17 @@ pub fn run(seed: u8, mut args: impl Iterator<Item = String>) -> Result<(), Box<d
                 })?,
         );
     }
-    let result = dispatch(&mut conn, lanes, &mut control);
+    let result = dispatch(
+        &mut conn,
+        lanes,
+        &mut control,
+        display.as_ref().map(|(port, _)| port),
+    );
     let all: Vec<_> = workers.into_iter().map(|t| t.join()).collect();
+    if let Some((port, thread)) = display {
+        drop(port);
+        thread.join().map_err(|_| "主屏输出线程退出异常")?;
+    }
     for r in all {
         r.map_err(|_| "持续服务工作线程异常退出")??;
     }
@@ -394,6 +430,29 @@ mod tests {
             assert!(lane.accept(1, seq, data.clone(), false).is_err());
         }
         assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn primary_frame_uses_the_full_reply_range() {
+        let (tx, rx) = mpsc::sync_channel(1);
+        let mut lane = Lane::new(1, tx);
+        let mut packet = vec![0u8; 88];
+        packet[..4].copy_from_slice(&12u32.to_le_bytes());
+        packet[4..8].copy_from_slice(&80u32.to_le_bytes());
+        packet[20..24].copy_from_slice(&11590656u32.to_le_bytes());
+        assert!(read_request(&mut &packet[..], packet.len(), false).is_err());
+        let (request, end) = read_request(&mut &packet[..], packet.len(), true).unwrap();
+        lane.accept(1, 2, request, end).unwrap();
+        let job = rx.recv().unwrap();
+        assert_eq!(job.input.recv().unwrap(), packet);
+        assert!(lane.accept(1, 24, Vec::new(), true).is_err());
+        lane.accept(1, 25, Vec::new(), true).unwrap();
+        for bad in [80, 89, 96, 104, 119, 16488] {
+            let mut test = packet.clone();
+            test.resize(bad, 0);
+            test[4..8].copy_from_slice(&((bad - 8) as u32).to_le_bytes());
+            assert!(read_request(&mut &test[..], bad, true).is_err());
+        }
     }
 
     #[test]
@@ -508,7 +567,7 @@ mod tests {
         let input = [packet(0, 1, &[]), packet(0, 0, &[])].concat();
         let mut answer = Vec::new();
         assert_eq!(
-            dispatch(&mut &input[..], vec![lane], &mut answer).unwrap(),
+            dispatch(&mut &input[..], vec![lane], &mut answer, None).unwrap(),
             (1, 1)
         );
     }
@@ -518,7 +577,7 @@ mod tests {
         let (jobs, rx) = mpsc::sync_channel(1);
         let mut ctrl = Vec::new();
         let bytes = [packet(0, 1, &[]), packet(0, 1, &[]), packet(0, 0, &[])].concat();
-        let stats = dispatch(&mut &bytes[..], vec![Lane::new(1, jobs)], &mut ctrl).unwrap();
+        let stats = dispatch(&mut &bytes[..], vec![Lane::new(1, jobs)], &mut ctrl, None).unwrap();
         assert_eq!(stats, (0, 2));
         assert_eq!(ctrl, vec![0; 8]);
         assert!(rx.try_recv().is_err());
@@ -534,7 +593,15 @@ mod tests {
             [packet(1, 2, work), packet(0, 0, &[])].concat(),
         ] {
             let (jobs, _rx) = mpsc::sync_channel(1);
-            assert!(dispatch(&mut &bytes[..], vec![Lane::new(1, jobs)], &mut Vec::new()).is_err());
+            assert!(
+                dispatch(
+                    &mut &bytes[..],
+                    vec![Lane::new(1, jobs)],
+                    &mut Vec::new(),
+                    None
+                )
+                .is_err()
+            );
         }
     }
 }

@@ -332,7 +332,8 @@ bool systemChannels(uint64_t entry, jk::Descriptor &graphics) {
 int main(int argc, char **argv) {
     if (argc == 2 && (!std::strcmp(argv[1], "--drop-read") || !std::strcmp(argv[1], "--reuse-read")))
         return drainProbe(deviceID(), !std::strcmp(argv[1], "--drop-read")) ? 0 : 7;
-    const bool systemService = (argc == 5 || argc == 6) && !std::strcmp(argv[4], "--launchd");
+    const bool output = (argc == 5 || argc == 6) && !std::strcmp(argv[4], "--display-launchd");
+    const bool systemService = output || ((argc == 5 || argc == 6) && !std::strcmp(argv[4], "--launchd"));
     const bool live = systemService || (argc == 5 && !std::strcmp(argv[4], "--live"));
     const bool multiplex = argc == 5 && !std::strcmp(argv[4], "--mux");
     if (argc != 4 && !multiplex && !live)
@@ -360,7 +361,7 @@ int main(int argc, char **argv) {
     if (host < 0)
         return 4;
     if (multiplex || live)
-        return Multiplex().run(host, entry, static_cast<unsigned>(sessions), live, graphics, bootEntry) ? 0 : 6;
+        return Multiplex().run(host, entry, static_cast<unsigned>(sessions), live, graphics, bootEntry, output) ? 0 : 6;
     std::fprintf(stderr, "PROVIDER_START pid=%d sessions=%ld entry=%llu\n", getpid(), sessions, entry);
     for (unsigned i = 1; i <= static_cast<unsigned>(sessions); ++i) {
         if (!serve(host, entry, i)) {

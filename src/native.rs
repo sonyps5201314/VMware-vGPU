@@ -1,7 +1,7 @@
 use crate::ops::{self, blit::*};
 use crate::wire::*;
 mod guest;
-pub use guest::SURFACE_BYTES;
+pub use guest::{OutputLink, SURFACE_BYTES};
 pub const READ_CHUNK: usize = 512 * 1024;
 mod output;
 mod render;
@@ -56,6 +56,7 @@ pub struct Native {
     control: Ring,
     queue_tested: bool,
     trace_slot: Option<u32>,
+    output_link: Option<OutputLink>,
     width: u32,
     height: u32,
 }
@@ -79,6 +80,9 @@ impl Drop for Native {
 }
 
 impl Native {
+    pub fn attach_output(&mut self, output: &OutputLink) {
+        self.output_link = Some(output.clone());
+    }
     pub fn open(width: u16, height: u16) -> Result<Self> {
         Self::open_with_features(width, height, RGFX_FEATURE_CB_SUBMITTED)
     }
@@ -132,6 +136,7 @@ impl Native {
             },
             queue_tested: false,
             trace_slot: None,
+            output_link: None,
             width: width.into(),
             height: height.into(),
         };

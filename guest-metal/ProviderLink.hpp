@@ -89,7 +89,13 @@ public:
 
     bool supportsDraw(uint64_t entry) { return supports(entry, "JKDRAW\n", 1); }
     bool supportsLibraries(uint64_t entry) { return supports(entry, "JKLIB1\n", 1); }
-    bool supportsOutput(uint64_t entry) { return supports(entry, "JKOUT1\n", 1); }
+    bool supportsOutput(uint64_t entry, size_t width, size_t height) {
+        const int fd = open(entry);
+        uint32_t dimensions[2]{};
+        return fd >= 0 && write(fd, "JKOUT2\n", 7) == 7 &&
+               recv(fd, dimensions, sizeof(dimensions), MSG_WAITALL) == sizeof(dimensions) &&
+               dimensions[0] == width && dimensions[1] == height;
+    }
     bool supportsDual(uint64_t entry) { return supports(entry, "JKDUAL\n", 1); }
     bool supportsArguments(uint64_t entry) { return supports(entry, "JKARGS\n", 1); }
     bool supportsDepth(uint64_t entry) { return supports(entry, "JKDEP1\n", 1); }

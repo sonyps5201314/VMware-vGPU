@@ -41,6 +41,10 @@ class Multiplex {
     bool live = false, draining = false, ping = false;
     uid_t displayUser = 0;
     uint64_t outputEntry = 0;
+    bool sharedOutput = false, outputPending = false;
+    uint32_t pings = 0;
+    JKOutputHeader submitted{}, acknowledged{};
+    std::array<uint8_t, sizeof(JKOutputHeader) + JK_OUTPUT_LIMIT * 16> state{};
     uint32_t control = 2;
     uint8_t first = 0;
 
@@ -62,7 +66,7 @@ class Multiplex {
 
     bool connectBackend() {
         uint8_t request[11];
-        std::memcpy(request, live ? "RGFXM8\n" : "RGFXM1\n", 7);
+        std::memcpy(request, sharedOutput ? "RGFXM9\n" : live ? "RGFXM8\n" : "RGFXM1\n", 7);
         std::memcpy(request + 7, &count, 4);
         if (!sendAll(host, request, sizeof(request)))
             return false;
@@ -107,7 +111,7 @@ class Multiplex {
 
     // 颜色状态只从本次发布的驱动读取，不接受应用随图像传入的管线状态。
     uint32_t outputState(uint8_t *dst) {
-        if (!live || !displayUser)
+        if (!sharedOutput || !live || !displayUser)
             return 0;
         auto service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching(JK_PUBLISHED));
         if (!service)
@@ -127,6 +131,8 @@ class Multiplex {
             std::memcpy(&info,CFDataGetBytePtr(data),sizeof(info));
         const bool ready = info.version == JK_OUTPUT_VERSION && info.entry == entry &&
             info.entries >= 2 && info.entries <= JK_OUTPUT_LIMIT && info.owner && info.flushes &&
+            info.width && info.height && info.width <= 4096 && info.height <= 4096 &&
+            ((info.width + 63u) & ~63u) * ((info.height + 1u) & ~1u) <= 4194304u &&
             n == static_cast<CFIndex>(sizeof(info) + info.entries * 16);
         if (ready) {
             outputEntry = entry;
@@ -135,6 +141,30 @@ class Multiplex {
         }
         CFRelease(value);
         return ready ? static_cast<uint32_t>(n) : 0;
+    }
+
+    static bool sameOutput(const JKOutputHeader &a, const JKOutputHeader &b) {
+        return a.entry == b.entry && a.owner == b.owner && a.generation == b.generation &&
+               a.transaction == b.transaction && a.checksum == b.checksum && a.entries == b.entries &&
+               a.width == b.width && a.height == b.height && a.stride == b.stride;
+    }
+
+    bool programOutput() {
+        if (ping || outputPending)
+            return true;
+        const auto n = outputState(state.data());
+        if (!n) {
+            acknowledged = {};
+            return true;
+        }
+        std::memcpy(&submitted, state.data(), sizeof(submitted));
+        if (sameOutput(submitted, acknowledged))
+            return true;
+        const Frame controlFrame{0, 2, n};
+        if (!sendAll(host, &controlFrame, sizeof(controlFrame)) || !sendAll(host, state.data(), n))
+            return false;
+        outputPending = true;
+        return true;
     }
 
     bool acceptOne() {
@@ -158,9 +188,9 @@ class Multiplex {
             sendAll(fd, &enabled, 1);
             return true;
         }
-        if (!std::memcmp(request, "JKOUT1\n", 7)) {
-            const uint8_t enabled = outputState(nullptr) ? 1 : 0;
-            sendAll(fd, &enabled, 1);
+        if (!std::memcmp(request, "JKOUT2\n", 7)) {
+            const uint32_t dimensions[] = {acknowledged.width, acknowledged.height};
+            sendAll(fd, dimensions, sizeof(dimensions));
             return true;
         }
         if (!std::memcmp(request, "JKDRAW\n", 7) || !std::memcmp(request, "JKDUAL\n", 7) ||
@@ -234,7 +264,7 @@ class Multiplex {
             return false;
         if (!receive(lane.peer.fd(), &h, sizeof(h)) || h.length > usable - sizeof(Frame) - sizeof(h))
             return cancel(i);
-        const bool output = live && h.op == 12 && h.length == 32 && outputEntry;
+        const bool output = sharedOutput && h.op == 12 && h.length == 32 && outputEntry;
         const bool stream = output || (live && h.op == 9 && h.length == 16);
         const bool surface = h.length == sizeof(RgfxTextureFromIOSurface) + sizeof(RgfxSurfaceFacts);
         const bool shader = h.length >= sizeof(RgfxLibraryCreate) + 88 && h.length <= 16384 && !(h.length % 8);
@@ -251,10 +281,12 @@ class Multiplex {
         if (!receive(lane.peer.fd(), payload, h.length))
             return cancel(i);
         if (output) {
-            static_assert(32 + sizeof(JKOutputHeader) + 16*JK_OUTPUT_LIMIT + sizeof(Frame) + sizeof(Header) <= usable);
-            const auto size = outputState(payload + h.length);
-            if (size) {
-                h.length += size;
+            JKOutputHeader current{};
+            if (outputState(state.data()))
+                std::memcpy(&current, state.data(), sizeof(current));
+            if (current.entry && !outputPending && sameOutput(current, acknowledged)) {
+                std::memcpy(payload + h.length, &current, sizeof(current));
+                h.length += sizeof(current);
             } else {
                 std::fprintf(stderr,"OUTPUT_WITHDRAWN slot=%u client=%d\n",lane.token,lane.client);
                 h = {9,16};
@@ -297,8 +329,23 @@ class Multiplex {
             f.length > 8 * (65536 + 49))
             return false;
         if (!f.slot) {
-            if (!live || !ping || f.seq != control || f.length)
+            if (!live || f.seq != control || (!ping && !outputPending))
                 return false;
+            if (outputPending) {
+                struct { uint64_t entry; uint32_t generation, checksum; uint64_t seq; } ack{};
+                if (f.length != sizeof(ack) || !receive(host, &ack, sizeof(ack)) ||
+                    ack.entry != submitted.entry || ack.generation != submitted.generation ||
+                    ack.checksum != submitted.checksum || !ack.seq)
+                    return false;
+                acknowledged = submitted;
+                outputPending = false;
+                std::fprintf(stderr,"OUTPUT_READY entry=%llu owner=%u generation=%u transaction=%u hash=%u flushes=%u ack=%llu\n",
+                             ack.entry,submitted.owner,ack.generation,submitted.transaction,ack.checksum,submitted.flushes,ack.seq);
+            } else if (f.length) {
+                return false;
+            } else {
+                ++pings;
+            }
             ++control;
             ping = false;
             return true;
@@ -372,8 +419,9 @@ class Multiplex {
 
 public:
     bool run(int connection, uint64_t entry, unsigned sessions, bool continuous, jk::Descriptor &graphics,
-             uint64_t bootEntry) {
+             uint64_t bootEntry, bool output) {
         live = continuous;
+        sharedOutput = output;
         count = sessions;
         host = connection;
         if (!connectBackend())
@@ -425,7 +473,14 @@ public:
         std::fflush(stderr);
         using Clock = std::chrono::steady_clock;
         auto until = Clock::time_point::max();
-        while (live ? (!draining || finished != started || ping) : finished < count) {
+        auto nextDisplay = Clock::now();
+        auto lastActivity = Clock::now();
+        while (live ? (!draining || finished != started || ping || outputPending) : finished < count) {
+            if (sharedOutput && !draining && Clock::now() >= nextDisplay) {
+                if (!programOutput())
+                    return false;
+                nextDisplay = Clock::now() + std::chrono::milliseconds(200);
+            }
             // 登录项可以始终持有设备。仅在启动服务明确停服后，先收完在途应答，再回收空闲连接。
             const bool retiring = draining && bootEntry;
             if (retiring && Clock::now() >= until) {
@@ -438,12 +493,16 @@ public:
             for (unsigned i = 0; i < count; ++i)
                 events[i + 3] = {lanes[i].pending ? -1 : lanes[i].peer.fd(), POLLIN, 0};
             const bool grace = retiring && Clock::now() < until;
-            const int ready = poll(events, count + 3, grace ? 250 : live ? 10000 : 60000);
+            const bool watch = sharedOutput && !draining;
+            const int ready = poll(events, count + 3, watch ? 200 : grace ? 250 : live ? 10000 : 60000);
             if (ready < 0 && errno == EINTR)
                 continue;
             if (!ready && grace)
                 continue;
-            if (live && !ready && !ping) {
+            if (watch && !ready && Clock::now() - lastActivity < std::chrono::seconds(10))
+                continue;
+            lastActivity = Clock::now();
+            if (live && !ready && !ping && !outputPending) {
                 const Frame heartbeat{0, 1, 0};
                 if (!sendAll(host, &heartbeat, sizeof(heartbeat)))
                     return false;
@@ -481,7 +540,7 @@ public:
                 ack.slot || ack.seq != control || ack.length != sizeof(end) ||
                 !receive(host, end, sizeof(end)) || std::memcmp(end, "RGFXSTOP\n", 9))
                 return false;
-            std::fprintf(stderr, "LIVE_STOP sessions=%u pings=%u\n", finished, control - 2);
+            std::fprintf(stderr, "LIVE_STOP sessions=%u pings=%u\n", finished, pings);
         }
         std::memset(mapping.data(), 0, JK_WINDOW_SIZE);
         if (!mapping.close()) {

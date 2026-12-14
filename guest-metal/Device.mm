@@ -1080,7 +1080,7 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
         if (drawable) {
             texture.readback = buffer;
             if (texture && !srgb && pitch * h > capacity && _discovery && _discovery->pooled &&
-                jk::ProviderLink().supportsOutput(_discovery->endpoint) &&
+                jk::ProviderLink().supportsOutput(_discovery->endpoint, w, h) &&
                 !transport->bindOutput(created.obj_id,bufferId,static_cast<uint32_t>(w),static_cast<uint32_t>(h)))
                 return nil;
         } else if (texture) {

@@ -2,7 +2,7 @@ use super::*;
 use std::collections::BTreeSet;
 mod arguments;
 mod batch;
-mod display;
+pub(super) mod display;
 mod library;
 
 const SLOTS: usize = 8;
@@ -360,7 +360,7 @@ impl Native {
             }
             let last_layer = pending_layer.take();
             match (op, len) {
-                (12, 112..=16464) if live && queried && metal => {
+                (12, 80 | 112..=16464) if live && queried && metal => {
                     let source = last_layer.ok_or("显示输出没有相邻的纹理回读")?;
                     let pixels = display.render(self, &pool, source, &data)?;
                     for (at, n) in read_blocks(pixels.len()) {
