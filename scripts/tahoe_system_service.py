@@ -467,12 +467,6 @@ def serve(
                         print("已核对显示模式切换、恢复及同一主屏 GPU 路由", flush=True)
                 if prelogin and (verify_primitive or extra_samples):
                     build_samples(renew)
-                if verify_animation:
-                    import tahoe_core_animation
-
-                    info["animation_client"] = tahoe_core_animation.exercise(
-                        g, s, tools, folder, bool(early), renew, monitor
-                    )
                 if verify_queues:
                     info["queue_client"] = tahoe_device_queues.run(g, s, tools, folder, entry)
                     renew()
@@ -482,6 +476,12 @@ def serve(
                     info["isolation"] = tahoe_isolation.exercise(g, s, tools, folder, entry, renew)
                     monitor()
                     print("故障回调、同槽位复用与原队列继续提交通过", flush=True)
+                if verify_animation:
+                    import tahoe_core_animation
+
+                    info["animation_client"] = tahoe_core_animation.exercise(
+                        g, s, tools, folder, bool(early), renew, monitor
+                    )
                 if verify_views:
                     info["view_client"] = tahoe_depth.exercise(
                         g, s, tools, folder, renew, probes={"view": "BufferView.m"}

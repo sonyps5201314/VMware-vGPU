@@ -2277,6 +2277,181 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn specialized_layout_respects_offsets_and_constant_types() -> Result<()> {
+        let head = header::<RgfxRenderPipelineCreate>(RGFX_CMD_RENDER_PIPELINE_CREATE, 0);
+        let initial = pipeline_descriptor(head, QUEUE + 13, QUEUE + 12, 2, 2, 80);
+        let mut p = initial;
+        p.vertex_constant_count = 1;
+        p.fragment_constant_count = 1;
+        p.vertex_layout_count = 1;
+        p.vertex_attribute_count = 1;
+        p.colors[0].blending_enabled = 1;
+        let mut tail = Vec::new();
+        let k = RgfxFunctionConstant {
+            index: 3,
+            data_type: 52,
+            ..Default::default()
+        };
+        tail.extend_from_slice(k.as_bytes());
+        tail.extend_from_slice(k.as_bytes());
+        let layout = RgfxVertexBufferLayout {
+            buffer_index: 1,
+            stride: 48,
+            step_rate: 1,
+            step_function: 1,
+        };
+        tail.extend_from_slice(layout.as_bytes());
+        let attribute = RgfxVertexAttribute {
+            attribute_index: 0,
+            buffer_index: 1,
+            format: 31,
+            offset: 32,
+        };
+        tail.extend_from_slice(attribute.as_bytes());
+        let unpadded = tail.len() + p.label_offset as usize;
+        tail.resize(tail.len() + unpadded.next_multiple_of(8) - unpadded, 0);
+        let mut desc = initial;
+        let mut strides = [0; 8];
+        pipeline_tail(&p, &mut desc, &tail, &mut strides)?;
+        assert_eq!(strides[1], 48);
+        assert_eq!(desc.colors[0].destination_rgb_blend_factor, 5);
+        assert_eq!(desc.vertex_linked_offset, unpadded as u32);
+        assert_eq!(desc.fragment_constants_offset, p.label_offset + 40);
+        for i in [12, 52, 84, 88, 104, 108, 112] {
+            let mut bad = tail.clone();
+            bad[i] ^= if i == 84 { 0x10 } else { 0x40 };
+            let mut test = initial;
+            assert!(
+                pipeline_tail(&p, &mut test, &bad, &mut [0; 8]).is_err(),
+                "{i}"
+            );
+        }
+        for n in 0..tail.len() {
+            let mut test = initial;
+            assert!(pipeline_tail(&p, &mut test, &tail[..n], &mut [0; 8]).is_err());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn layer_stream_reuses_bindings_and_checks_sampler_lifetime() -> Result<()> {
+        let mut table = texture_table()?;
+        table.live = true;
+        table.runtime_library = true;
+        table.buffers[0].options = 16;
+        let tex = table.textures[0].create;
+        let pipeline = QUEUE + 12;
+        let buffer = QUEUE + 9;
+        table.pipelines.insert(pipeline, 80);
+        table
+            .vertex_layouts
+            .insert(pipeline, [0, 48, 0, 0, 0, 0, 0, 0]);
+        let id = QUEUE + 13;
+        let mut sampler = RgfxSamplerCreate {
+            header: header::<RgfxSamplerCreate>(RGFX_CMD_SAMPLER_CREATE, 0),
+            obj_id: id,
+            max_anisotropy: 1,
+            flags: 1,
+            ..Default::default()
+        };
+        sampler.header.size += size_of::<RgfxSamplerCreateExt>() as u32;
+        let make = |desc: RgfxSamplerCreate| {
+            [desc.as_bytes(), RgfxSamplerCreateExt::default().as_bytes()].concat()
+        };
+        assert!(
+            table
+                .create(&make(RgfxSamplerCreate {
+                    min_filter: 9,
+                    ..sampler
+                }))
+                .is_err()
+        );
+        assert!(
+            table
+                .create(&make(RgfxSamplerCreate {
+                    lod_min_clamp_bits: f32::NAN.to_bits(),
+                    ..sampler
+                }))
+                .is_err()
+        );
+        table.create(&make(sampler))?;
+        assert!(table.create(&make(sampler)).is_err());
+        let build = |slot: u64, scissor: u64, index: u64, offset: u64| {
+            let mut v = Vec::new();
+            let size = 128f64.to_bits();
+            append(
+                &mut v,
+                RGFX_OP_RENDER_SET_VIEWPORT,
+                [0, 0, size, size, 0, 1f64.to_bits()].as_bytes(),
+            );
+            append(
+                &mut v,
+                RGFX_OP_RENDER_SET_RENDER_PIPELINE_STATE,
+                pipeline.as_bytes(),
+            );
+            append(
+                &mut v,
+                RGFX_OP_RENDER_SET_SCISSOR_RECT,
+                [0, 0, scissor, 128].as_bytes(),
+            );
+            append(
+                &mut v,
+                RGFX_OP_RENDER_SET_FRAGMENT_SAMPLER_STATES,
+                [0, 1, id].as_bytes(),
+            );
+            append(
+                &mut v,
+                RGFX_OP_RENDER_SET_FRAGMENT_BUFFER,
+                [buffer, 0, 1].as_bytes(),
+            );
+            append(
+                &mut v,
+                RGFX_OP_RENDER_SET_VERTEX_BUFFER,
+                [buffer, 448, 1].as_bytes(),
+            );
+            let draw = [3, 6, 0, buffer, index];
+            append(
+                &mut v,
+                RGFX_OP_RENDER_DRAW_INDEXED_PRIMITIVES,
+                draw.as_bytes(),
+            );
+            append(
+                &mut v,
+                RGFX_OP_RENDER_SET_VERTEX_BUFFER_OFFSET,
+                [offset, slot].as_bytes(),
+            );
+            append(
+                &mut v,
+                RGFX_OP_RENDER_DRAW_INDEXED_PRIMITIVES,
+                draw.as_bytes(),
+            );
+            append(
+                &mut v,
+                RGFX_OP_RENDER_UPDATE_FENCE,
+                [QUEUE + 1, 3].as_bytes(),
+            );
+            v
+        };
+        let valid = build(1, 128, 640, 672);
+        let (_, draws) = table.draw_layers(&valid, &tex.desc, tex.obj_id)?;
+        assert_eq!(draws.count, 2);
+        let indices = draws.bindings.unwrap().indexed;
+        assert_eq!(indices[0].vertices, [(buffer, 448, 48)]);
+        assert_eq!(indices[1].vertices, [(buffer, 672, 48)]);
+        for bad in [
+            build(2, 128, 640, 672),
+            build(1, 129, 640, 672),
+            build(1, 128, LIMIT - 8, 672),
+            build(1, 128, 640, LIMIT),
+        ] {
+            assert!(table.draw_layers(&bad, &tex.desc, tex.obj_id).is_err());
+        }
+        table.release(id)?;
+        assert!(table.draw_layers(&valid, &tex.desc, tex.obj_id).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn buffers_reuse_only_released_nonoverlapping_ranges() -> Result<()> {
         let mut table = Table::default();
         let buffer = |object, region_offset, length| RgfxBufferOverHostMemory {
