@@ -1,0 +1,48 @@
+{
+  "region": [
+    20,
+    20,
+    472,
+    472
+  ],
+  "triangle_max_channel_error": {
+    "0": 71742,
+    "1": 12308
+  },
+  "background_max_channel_error": {
+    "0": 138734
+  },
+  "center": [
+    237,
+    200,
+    149
+  ],
+  "rgb_sha256": "66ab01eb512078510bff33569e4dd2cf67837e060c5419685375273b9e7c4589",
+  "layout": {
+    "library": 2199023255562,
+    "slot": 0,
+    "size": 16,
+    "alignment": 8,
+    "words": 2
+  },
+  "arguments": {
+    "queries": 1,
+    "draws": 91,
+    "references": 182
+  },
+  "host": {
+    "buffers": 6,
+    "fences": 8,
+    "submits": 91,
+    "upload": 112,
+    "readback": 95420416,
+    "gpu_ns": 9064224,
+    "textures": 3,
+    "clears": 91,
+    "libraries": 1,
+    "pipelines": 1,
+    "draws": 91
+  },
+  "client_sha256": "7f897839e39c1374089ca66cba1a09d3a17c7ccc3b287aee146fae054e94ca4f",
+  "bgra_sha256": "914b2fb6754f9bcdfb11bdba098b3d8b8ef0ceb206e0c19e03dcf499ff6ad388"
+}

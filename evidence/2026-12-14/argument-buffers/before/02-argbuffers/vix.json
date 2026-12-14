@@ -1,0 +1,23 @@
+{
+  "window": {
+    "app_name": "02-argbuffers",
+    "bounds": {
+      "height": 544.0,
+      "width": 512.0,
+      "x": 40.0,
+      "y": 120.0
+    },
+    "current_space_id": 1,
+    "is_on_screen": true,
+    "layer": 0,
+    "on_current_space": true,
+    "pid": 2095,
+    "space_ids": [
+      1
+    ],
+    "title": "02 - Argument Buffers",
+    "window_id": 55,
+    "z_index": 1
+  },
+  "rgb": "efa9f430f4649363f2d80072c91a2a6ad38d509b1a67a50de429af75310bbed8"
+}
