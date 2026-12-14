@@ -133,6 +133,7 @@ def serve(
     verify_hotplug=False,
     verify_queues=False,
     verify_isolation=False,
+    verify_primitive=False,
 ):
     name, bundle, _, target = driver_config("catalog")[:4]
     driver = g.observe(s, name, bundle, target)
@@ -196,6 +197,10 @@ def serve(
             tools = root + "/probes"
             s.mkdir(tools, 0o700)
             info["tools"] = build_probes(g, s, tools, folder)
+            if verify_primitive:
+                import tahoe_primitive
+
+                info["primitive"] = tahoe_primitive.build(g, s, tools, folder)
             info["initial"] = aqua(g, s, tools, "before")
             check(
                 not info["initial"]["devices"] and not info["initial"]["default"],
@@ -206,9 +211,10 @@ def serve(
             lease = publication(
                 g, root, "serve-pci" if pci else "serve-display", info, observe=True
             )
+            if early or verify_primitive:
+                diagnose = route_diagnostic(g, s, tools, info)
             if early:
                 info["node"] = early_node
-                diagnose = route_diagnostic(g, s, tools, info)
 
                 def keep():
                     startup.renew(g, s, early_node)
@@ -249,6 +255,8 @@ def serve(
                     write(folder / "activated.json", info)
                 else:
                     access("after_enumeration")
+                    if verify_primitive:
+                        info["diagnosis"] = diagnose()
                 check(
                     info["active"]["default"].get("id") == entry
                     and [d["id"] for d in info["active"]["devices"]] == [entry],
@@ -281,6 +289,12 @@ def serve(
                     info["isolation"] = tahoe_isolation.exercise(g, s, tools, folder, entry, renew)
                     monitor()
                     print("故障回调、同槽位复用与原队列继续提交通过", flush=True)
+                if verify_primitive:
+                    write(folder / "route.json", {"route": info["diagnosis"]})
+                    info["primitive"]["pid"] = tahoe_primitive.exercise(g, s, tools, folder, renew)
+                    monitor()
+                    renew()
+                    print("已采集 Apple 原版 01-primitive 窗口并关闭应用", flush=True)
                 count = 0
                 next_check = start
                 reason = "interrupt"
@@ -361,6 +375,14 @@ def serve(
         if verify_isolation:
             info["isolation_results"] = tahoe_isolation.verify(folder, info)
         write(folder / "stopped.json", info)
+        if verify_primitive:
+            import verify_metalcpp_triangle
+
+            for key in ("host", "provider"):
+                (folder / (key + ".txt")).write_bytes((folder / (key + ".log")).read_bytes())
+            proof = verify_metalcpp_triangle.verify(folder)
+            write(folder / "verification.json", proof)
+            print("Apple 窗口 VIX 核验通过，绘制次数", proof["host"]["draws"], flush=True)
         print("系统 Metal 服务已停止", info["stop"], flush=True)
     finally:
         signal.signal(signal.SIGINT, old)
@@ -420,6 +442,11 @@ if __name__ == "__main__":
         "--verify-isolation",
         action="store_true",
         help="验证独立应用发生不支持的绘制时，保留其他会话并复用槽位",
+    )
+    parser.add_argument(
+        "--verify-primitive",
+        action="store_true",
+        help="启动 Apple 原版 01-primitive 并用客体 CUA 定位，VIX 核验",
     )
     args = parser.parse_args()
     check(

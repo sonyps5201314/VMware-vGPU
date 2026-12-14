@@ -59,9 +59,30 @@ def queue_records(folder, run, pid):
     host = (folder / "host.txt").read_bytes().splitlines()
     done = [fields(row, b"MUX_DONE") for row in provider if row.startswith(b"MUX_DONE ")]
     released = [fields(row, b"LIVE_RELEASE") for row in host if row.startswith(b"LIVE_RELEASE ")]
+    isolated = []
+    if "isolation" in run:
+        import tahoe_isolation
+
+        result = tahoe_isolation.verify(folder, run)
+        check(result == run["isolation_results"], "故障会话证据与停服记录不一致")
+        isolated = [result["line"]["end"]]
+        if "local" in result:
+            local = result["local"]["end"]
+            isolated.append(local)
+            released.remove(result["local"]["host"])
+        check(pid not in [row["client"] for row in isolated], "采样进程自身发生故障")
+        order = [
+            fields(line, b"SYSTEM_QUEUE")["client"]
+            for line in provider
+            if line.startswith(b"SYSTEM_QUEUE ")
+        ]
+        check(
+            order.index(pid) > order.index(result["reuse"]["start"]["client"]),
+            "原版应用早于故障恢复",
+        )
     slots = {r["slot"] for r in done}
     check(
-        len(slots) == len(done) == len(released) == run["stop"]["sessions"]
+        len(slots) == len(done) == len(released) == run["stop"]["sessions"] - len(isolated)
         and {r["token"] for r in released} == slots
         and all(not r["cancelled"] for r in released),
         "未完整回收各队列",
@@ -76,9 +97,9 @@ def queue_records(folder, run, pid):
             and job["verified"]["parent"] == 1
             and job["verified"]["uid"] == job["owner"] > 0
             and job["verified"]["pid"] == run["ready"]["pid"]
-            and len(clients) == len(done)
+            and len(clients) == len(done) + len(isolated)
             and {(c["slot"], c["client"]) for c in clients}
-            == {(c["slot"], c["client"]) for c in done}
+            == {(c["slot"], c["client"]) for c in done + isolated}
             and all(c["uid"] in (job["owner"], job["display_uid"]) for c in clients),
             "系统服务或客户端身份不符",
         )
@@ -111,6 +132,13 @@ def verify(folder):
         run = json.loads((folder / "report.json").read_bytes())
         check(run["exited"] and run["open_status"] == 0, "应用未正常退出")
     vix = json.loads((folder / "vix.json").read_bytes())
+    if "primitive" in run:
+        check(
+            run["primitive"]["pid"] == vix["window"]["pid"]
+            and run["primitive"]["source_sha256"]
+            == "2979e7750c60772f9ef82136243b7dc33e831ce010d7bcfba0a17f80f692a9e6",
+            "Apple 示例源码或运行进程不符",
+        )
     entry = run["node"]["IORegistryEntryID"]
     check(
         run["clean_checkout"]

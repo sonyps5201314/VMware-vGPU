@@ -1,0 +1,178 @@
+"""从锁定的 Apple 原版源码构建 01-primitive，在已发布的系统设备上采集 VIX 画面。"""
+
+import hashlib
+import plistlib
+import shlex
+import subprocess
+import time
+from contextlib import closing
+
+from prepare_tahoe import ROOT, check, digest
+from tahoe_cua import Desktop
+from tahoe_driver import write
+from vm_screen import screen
+
+REV = "a445632927e036b9e10ffa577c6876028092d9af"
+TARGET = "01-primitive"
+
+
+def build(g, s, base, folder):
+    repo = ROOT / "LearnMetalCPP"
+    tar = folder / "sample.tar"
+    subprocess.run(
+        [
+            "git",
+            "archive",
+            "--format=tar",
+            "-o",
+            str(tar),
+            REV,
+            "Makefile",
+            "LICENSE.txt",
+            "learn-metal/01-primitive",
+            "metal-cpp",
+            "metal-cpp-extensions",
+            "build/readme.txt",
+        ],
+        cwd=repo,
+        check=True,
+    )
+    s.put(str(tar), base + "/sample.tar")
+    check(
+        digest(tar) == g.read("/usr/bin/shasum", "-a", "256", base + "/sample.tar").split()[0],
+        "示例归档传输不符",
+    )
+    g.read("/usr/bin/tar", "-xf", base + "/sample.tar", "-C", base)
+    result = g.read("/usr/bin/make", "-C", base, "build/" + TARGET)
+    (folder / "sample-build.txt").write_text(result + "\n", encoding="utf8", newline="\n")
+    exe = base + "/build/" + TARGET
+    s.get(exe, str(folder / TARGET))
+    app = base + "/Primitive.app"
+    for branch in ("", "/Contents", "/Contents/MacOS"):
+        s.mkdir(app + branch, 0o700)
+    info = {
+        "CFBundleIdentifier": "org.learnmetal.Primitive",
+        "CFBundleExecutable": TARGET,
+        "CFBundleName": TARGET,
+        "CFBundleVersion": "1",
+        "CFBundlePackageType": "APPL",
+    }
+    with s.open(app + "/Contents/Info.plist", "wx") as f:
+        f.write(plistlib.dumps(info))
+    executable = app + "/Contents/MacOS/" + TARGET
+    g.read("/bin/cp", exe, executable)
+    check(
+        digest(folder / TARGET) == g.read("/usr/bin/shasum", "-a", "256", executable).split()[0],
+        "应用内可执行文件与编译结果不同",
+    )
+    source = g.read(
+        "/usr/bin/shasum", "-a", "256", base + "/learn-metal/01-primitive/01-primitive.cpp"
+    ).split()[0]
+    check(
+        source == digest(repo / "learn-metal/01-primitive/01-primitive.cpp"),
+        "示例源码与工作目录不同",
+    )
+    frameworks = g.read("/usr/bin/xcrun", "otool", "-L", exe).splitlines()[1:]
+    check(
+        all("/System/Library/" in r or "/usr/lib/" in r for r in frameworks), "示例链接了非系统库"
+    )
+    return {
+        "repo": REV,
+        "tar": digest(tar),
+        "source_sha256": source,
+        "binary": digest(folder / TARGET),
+        "frameworks": frameworks,
+    }
+
+
+def exercise(g, s, base, folder, renew):
+    app = base + "/Primitive.app"
+    log = base + "/primitive.log"
+    with s.open(log, "wx"):
+        pass
+    with (
+        screen(g.ssh.get_transport().get_username(), g.login) as capture,
+        closing(Desktop(g.ssh)) as ui,
+    ):
+        ui.initialize()
+
+        def candidates():
+            return [
+                w
+                for w in ui.call("list_windows")["windows"]
+                if w["app_name"] == TARGET
+                and w["title"] == "01 - Primitive"
+                and w.get("is_on_screen")
+            ]
+
+        check(not candidates(), "已有同名窗口，停止验收")
+        inp, out, _err = g.ssh.exec_command(
+            shlex.join(
+                ["/usr/bin/open", "-n", "-W", "--stdout", log + ".stdout", "--stderr", log, app]
+            ),
+            timeout=38,
+        )
+        inp.close()
+
+        def stable():
+            before = None
+            deadline = time.monotonic() + 9
+            while time.monotonic() < deadline and not out.channel.exit_status_ready():
+                wins = candidates()
+                if len(wins) == 1:
+                    w = wins[0]
+                    if (w["bounds"]["width"], w["bounds"]["height"]) == (512, 544) and before == (
+                        w["pid"],
+                        w["window_id"],
+                        w["bounds"],
+                    ):
+                        return w
+                    before = w["pid"], w["window_id"], w["bounds"]
+                time.sleep(0.25)
+            raise ValueError("原版窗口没有稳定到预期尺寸")
+
+        target = None
+        try:
+            renew()
+            w = stable()
+            check(
+                g.read("/bin/ps", "-p", str(w["pid"]), "-o", "comm=")
+                == app + "/Contents/MacOS/" + TARGET,
+                "窗口应用路径不符",
+            )
+            target = {"pid": w["pid"], "window_id": w["window_id"]}
+            ui.call("set_window_frame", **target, width=512, height=544, x=40, y=120)
+            time.sleep(0.62)
+            renew()
+            w = stable()
+            check(all(w[k] == v for k, v in target.items()), "窗口已切换")
+            x, y = int(w["bounds"]["x"]), int(w["bounds"]["y"]) + 32
+            with capture() as image:
+                check(
+                    x >= 0 and y >= 0 and x + 512 <= image.width and y + 512 <= image.height,
+                    "窗口越过屏幕",
+                )
+                region = image.crop((x, y, x + 512, y + 512))
+                region.save(folder / "frame.png")
+                write(
+                    folder / "vix.json",
+                    {"window": w, "rgb": hashlib.sha256(region.tobytes()).hexdigest()},
+                )
+        finally:
+            if target and not out.channel.exit_status_ready():
+                ui.call(
+                    "run_steps",
+                    **target,
+                    steps=[{"tool": "press_key", "args": {"key": "cmd+w"}}],
+                    observe={},
+                )
+            deadline = time.monotonic() + 8
+            while not out.channel.exit_status_ready() and time.monotonic() < deadline:
+                time.sleep(0.2)
+            s.get(log, str(folder / "client.txt"))
+            check(
+                out.channel.exit_status_ready() and out.channel.recv_exit_status() == 0,
+                "原版程序尚未正常退出",
+            )
+            out.channel.close()
+        return target["pid"]
