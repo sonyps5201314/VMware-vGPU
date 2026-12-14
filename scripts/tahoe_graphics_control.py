@@ -50,7 +50,11 @@ def parse_tree(roots, control):
         and accel["JKPublicationMode"] == DEFERRED["control-metal"],
         "控制器和加速器的 framebuffer 关联不符",
     )
-    return {**ids, "path": fb["IOAccelTypes"], "init_flags": service.get("JKInitFlags")}
+    info = {**ids, "path": fb["IOAccelTypes"], "init_flags": service.get("JKInitFlags")}
+    props = accel.get("AcceleratorProperties", {})
+    if "IOAccelDisplayPipeCapabilities" in props:
+        info["capabilities"] = props["IOAccelDisplayPipeCapabilities"]
+    return info
 
 
 def topology(g):
@@ -192,7 +196,7 @@ def verify(folder):
         and r.get("fb0:0") == tree["framebuffer"]
         for r in pairs
     )
-    return {
+    report = {
         "boot": run["boot"],
         "ws": ws,
         "tree": tree,
@@ -209,3 +213,23 @@ def verify(folder):
         "plugin_refusals": lines.count("library_validation_failure"),
         "attributes": [r for r in rows if r["kind"] in (17, 18)],
     }
+    if "capabilities" in tree:
+        events = [row for row in rows if row["pid"] == ws and row["kind"] in (20, 21, 22)]
+        reads = calls(22, 1, owner=ws)
+        completion_count = calls(21, 8, owner=ws) + calls(21, 11, owner=ws)
+        subscriptions = calls(20, 1, owner=ws)
+        check(
+            tree["capabilities"] == {"DisplayPipeSupported": True, "TransactionsSupported": True}
+            and reads == calls(4, 2, owner=ws)
+            and subscriptions <= calls(4, 3, owner=ws)
+            and completion_count <= calls(4, 8, owner=ws)
+            and (not completion_count or subscriptions),
+            "事务能力、通知注册或显示回执不一致",
+        )
+        report["transactions"] = {
+            "reads": reads,
+            "subscriptions": subscriptions,
+            "callbacks": completion_count,
+            "events": events,
+        }
+    return report

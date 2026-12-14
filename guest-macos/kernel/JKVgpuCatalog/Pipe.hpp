@@ -4,7 +4,7 @@
 #include "RgfxPipeTransactions.hpp"
 #include "PostGamma.hpp"
 
-// 沿用 Reims 的显示事务布局。仅保留变化掩码和字段类别，不记录表面编号、回调或像素。
+// 沿用 Reims 的显示事务布局。通知标识只随这次提交返回，不写入历史。
 class JKPipeState {
     RgfxPipeTransactions<2> queue{};
     uint32_t next = 0;
@@ -32,6 +32,8 @@ public:
     struct Description {
         uint64_t dirty;
         uint32_t flags;
+        uint32_t id;
+        uint64_t cookie;
     };
 
     uint32_t begin() {
@@ -78,10 +80,10 @@ public:
         return Status::Complete;
     }
 
-    Status submit(const uint8_t *data, uint32_t bytes, Description &info) {
+    Status submit(const uint8_t *data, uint32_t bytes, Description &info, bool registered = false) {
+        info = {};
         if (!data || (bytes != kRgfxPipeTransactionBytes && bytes != kRgfxPipeTransactionBytesShort))
             return Status::Invalid;
-        info = {};
         info.dirty = field<uint64_t>(data, 0);
         const uint32_t id = field<uint32_t>(data, 0x10);
         const uint32_t type = field<uint32_t>(data, 0x18);
@@ -104,22 +106,28 @@ public:
         if (color || staged)
             info.flags |= Gamma;
         for (uint32_t i = 0; i < bytes; ++i)
-            if ((i < 0x10 || i >= 0x14) && data[i]) {
+            if ((i < 0x10 || i >= 0x14) &&
+                !(registered && i >= 0x100 && i < 0x108) && data[i]) {
                 info.flags |= Other;
                 break;
             }
         if (!id || id != pending)
             return Status::Invalid;
         pending = 0;
+        if (cookie && !registered)
+            return Status::Unsupported;
+        const uint32_t changes = info.flags & ~Notify;
+        if (info.dirty || (changes && !(changes == Gamma && staged && !color)))
+            return Status::Unsupported;
+        info.id = id;
+        info.cookie = cookie;
         // 显示颜色单独等待 framebuffer 的实际返回。带新表面或通知的请求不能按空事务完成。
-        if (staged && !color && info.flags == Gamma && !info.dirty) {
+        if (changes == Gamma) {
             updating = id;
             return Status::ApplyGamma;
         }
-        if (info.flags || info.dirty)
-            return Status::Unsupported;
         RgfxPipeTransactions<2>::Completion done{};
-        if (!queue.nothingToShow(id, 0, false, &done))
+        if (!queue.nothingToShow(id, cookie, rgfxPipeNotifies(cookie), &done))
             return Status::NotReady;
         completed[done.id % 16] = done.id;
         return Status::Complete;

@@ -423,6 +423,10 @@ def build(guest, sftp, base, name, bundle, files, folder):
             "JK_GAMMA sizes=264,280 linear=6 unorm16=65536" in stdout.splitlines(),
             "显示颜色检查未通过",
         )
+        check(
+            "JK_COMPLETION sizes=264,280 words=8,11 checked=12" in stdout.splitlines(),
+            "显示完成通知检查未通过",
+        )
     if name == METAL:
         check(
             "JK_QUERY type=5 accepted=2 declined=222 info=536 config=64 shared=393216"
@@ -758,6 +762,7 @@ def main():
                                     "1.13.1",
                                     "1.13.2",
                                     "1.14.0",
+                                    "1.14.1",
                                 ),
                                 "未知的目录驱动版本",
                             )

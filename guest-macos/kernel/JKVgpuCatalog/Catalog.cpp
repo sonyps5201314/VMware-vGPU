@@ -10,6 +10,7 @@
 #include <IOKit/graphics/IOFramebuffer.h>
 #include <IOKit/IOLocks.h>
 #include <sys/proc.h>
+#include <mach/mach_time.h>
 
 // 一次发布对应一份记录。只有持有管理连接的进程能读取，卸载与读取不共享裸设备指针。
 class JKCatalogHistory final : public OSObject {
@@ -43,6 +44,7 @@ public:
         data.entry = entry;
         IOLockUnlock(lock);
     }
+    bool transactionsEnabled() const { return data.mode == JK_CONTROL_METAL; }
     void free() override {
         if (frozen)
             IODelete(frozen, JKAccessSnapshot, 1);
@@ -629,6 +631,58 @@ class JKDisplayPipe final : public IOUserClient {
     bool associated = false;
     task_t pipeTask = nullptr;
     JKPipeState transactions;
+    OSAsyncReference64 completionRef{};
+    bool registered = false;
+
+    IOReturn subscribe(IOExternalMethodArguments *a) {
+        if (!associated || !permitted || current_task() != pipeTask)
+            return kIOReturnNotPrivileged;
+        if (!history->transactionsEnabled())
+            return kIOReturnUnsupported;
+        if (!a->asyncWakePort || !a->asyncReference || a->asyncReferenceCount != 3 ||
+            a->scalarInputCount || a->scalarOutputCount || a->structureOutputSize ||
+            a->structureOutputDescriptor || a->structureInputDescriptor ||
+            !a->structureInput || a->structureInputSize != 24)
+            return kIOReturnBadArgument;
+        UInt32 kind = 0;
+        memcpy(&kind, static_cast<const UInt8 *>(a->structureInput) + 16, sizeof(kind));
+        IOReturn result = kIOReturnUnsupported;
+        if (kind == 1) {
+            if (registered)
+                result = kIOReturnBusy;
+            else {
+                memcpy(completionRef, a->asyncReference, 3 * sizeof(completionRef[0]));
+                registered = true;
+                result = kIOReturnSuccess;
+            }
+        }
+        history->record(static_cast<UInt32>(proc_selfpid()), JK_ACCESS_PIPE_NOTIFY, kind,
+                        static_cast<UInt32>(result));
+        return result;
+    }
+
+    void unsubscribe() {
+        if (!registered)
+            return;
+        registered = false;
+        releaseAsyncReference64(completionRef);
+        bzero(completionRef, sizeof(completionRef));
+    }
+
+    IOReturn completed(const JKPipeState::Description &desc, UInt32 size, UInt32 pid) {
+        if (!desc.cookie)
+            return kIOReturnSuccess;
+        if (!registered || transactions.wait(desc.id) != JKPipeState::Status::Complete)
+            return kIOReturnNotReady;
+        // 仅给已完成的空事务和已处理的颜色事务回执，时间为同步操作完成时刻。
+        const UInt32 count = rgfxPipeCompletionCount(size, true);
+        io_user_reference_t words[kRgfxPipeCompletionWordsMax]{};
+        rgfxPipeCompletionWords(words, count, desc.cookie, desc.id, mach_absolute_time());
+        const auto sent = sendAsyncResult64WithOptions(completionRef, kIOReturnSuccess,
+                                                       words, count, kIOUserNotifyOptionCanDrop);
+        history->record(pid, JK_ACCESS_PIPE_COMPLETION, count, static_cast<UInt32>(sent));
+        return sent;
+    }
 
     static IOReturn reply(JKPipeState::Status status) {
         switch (status) {
@@ -755,14 +809,13 @@ class JKDisplayPipe final : public IOUserClient {
             return reply(transactions.wait(id));
         }
         JKPipeState::Description desc{};
-        const auto status = transactions.submit(bytes, static_cast<UInt32>(length), desc);
+        const auto status = transactions.submit(bytes, static_cast<UInt32>(length), desc, registered);
         const auto pid = static_cast<UInt32>(proc_selfpid());
         history->record(pid, JK_ACCESS_TX_FLAGS, static_cast<UInt32>(length), desc.flags);
         history->record(pid, JK_ACCESS_TX_DIRTY, static_cast<UInt32>(desc.dirty),
                         static_cast<UInt32>(desc.dirty >> 32));
-        if (status == JKPipeState::Status::ApplyGamma)
-            return applyGamma(pid);
-        return reply(status);
+        const auto result = status == JKPipeState::Status::ApplyGamma ? applyGamma(pid) : reply(status);
+        return result == kIOReturnSuccess ? completed(desc, static_cast<UInt32>(length), pid) : result;
     }
 
     IOReturn capabilities(IOExternalMethodArguments *a) {
@@ -809,7 +862,7 @@ class JKDisplayPipe final : public IOUserClient {
     }
 
     IOReturn call(UInt32 selector, IOExternalMethodArguments *a) {
-        if (!a || a->asyncWakePort)
+        if (!a || (a->asyncWakePort && selector != 3))
             return kIOReturnUnsupported;
         if (isInactive() || display->isInactive())
             return kIOReturnNotAttached;
@@ -818,8 +871,15 @@ class JKDisplayPipe final : public IOUserClient {
         OSSafeReleaseNULL(path);
         if (!linked)
             return kIOReturnNotAttached;
-        if (selector == 2)
-            return capabilities(a);
+        if (selector == 2) {
+            const auto status = capabilities(a);
+            if (history->transactionsEnabled())
+                history->record(static_cast<UInt32>(proc_selfpid()), JK_ACCESS_PIPE_CAPABILITIES,
+                                1, static_cast<UInt32>(status));
+            return status;
+        }
+        if (selector == 3)
+            return subscribe(a);
         if (selector >= 4 && selector <= 9)
             return transaction(selector, a);
         if (selector != 0)
@@ -873,6 +933,7 @@ public:
 
     void stop(IOService *provider) override {
         IOLockLock(lock);
+        unsubscribe();
         if (associated)
             history->detachPipe(pipeTask);
         associated = false;
@@ -887,6 +948,7 @@ public:
     }
 
     void free() override {
+        unsubscribe();
         OSSafeReleaseNULL(route);
         OSSafeReleaseNULL(display);
         OSSafeReleaseNULL(history);
@@ -906,7 +968,7 @@ bool JKVgpuPublished::bindPipe(IOService *fb, OSString *path) {
     auto *category = OSString::withCString("IOAccelerator");
     const bool ok = pipe && props && category &&
         pipe->setObject("DisplayPipeSupported", kOSBooleanTrue) &&
-        pipe->setObject("TransactionsSupported", kOSBooleanFalse) &&
+        pipe->setObject("TransactionsSupported", history->transactionsEnabled() ? kOSBooleanTrue : kOSBooleanFalse) &&
         props->setObject("IOAccelDisplayPipeCapabilities", pipe) &&
         props->setObject("IOMatchCategory", category) &&
         setProperty("AcceleratorProperties", props) && setProperty("DisplayPortCount", 1ull, 64);

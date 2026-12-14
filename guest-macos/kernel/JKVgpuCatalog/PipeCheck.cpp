@@ -121,6 +121,34 @@ static void gammaCheck(uint32_t size) {
     submit[0x18]=submit[0x20]=1;
     assert(pipe.submit(submit,size,info)==S::Unsupported && (info.flags & JKPipeState::Image));
     assert(pipe.applied(true)==S::Invalid);
+    std::memset(submit, 0, sizeof(submit));
+    const uint64_t cookie = 0x1234567812345678ull;
+    std::memcpy(submit+0x100, &cookie, sizeof(cookie));
+    const auto missing = begin();
+    assert(pipe.submit(submit,size,info)==S::Unsupported && !info.id && !info.cookie);
+    assert(pipe.wait(missing)==S::NotReady);
+    const auto empty = begin();
+    assert(pipe.submit(submit,size,info,true)==S::Complete && info.flags==JKPipeState::Notify);
+    assert(info.id==empty && info.cookie==cookie && pipe.wait(empty)==S::Complete);
+    const auto words = rgfxPipeCompletionCount(size,true);
+    assert(words==(size==264 ? 8u : 11u));
+    uint64_t message[kRgfxPipeCompletionWordsMax]{};
+    rgfxPipeCompletionWords(message,words,info.cookie,info.id,31337);
+    assert(message[0]==cookie && message[1]==(uint64_t(empty)<<32) && message[3]==31337);
+    assert(message[8]==(size==264 ? 0u : 1u));
+    assert(pipe.submit(submit,size,info,true)==S::Invalid && !info.id && !info.cookie);
+    const auto keep = begin();
+    assert(stage(table(keep,256))==D::Stage);
+    assert(pipe.submit(submit,size,info,true)==S::ApplyGamma && info.id==keep && info.cookie==cookie);
+    assert(pipe.wait(keep)==S::NotReady && pipe.unchanged()==S::Complete && pipe.wait(keep)==S::Complete);
+    const auto failed = begin();
+    assert(stage(table(failed,256))==D::Stage);
+    assert(pipe.submit(submit,size,info,true)==S::ApplyGamma && pipe.applied(false)==S::Unsupported);
+    assert(pipe.wait(failed)==S::NotReady);
+    const auto image = begin();
+    submit[0x18]=submit[0x20]=1;
+    assert(pipe.submit(submit,size,info,true)==S::Unsupported && !info.id && !info.cookie);
+    assert(pipe.wait(image)==S::NotReady);
     uint16_t out;
     for (unsigned i=0;i<=65535;++i)
         assert(JKPostGamma::unorm16(bits(static_cast<float>(i)/65535),out) && out==i);
@@ -189,4 +217,5 @@ int main() {
     }
     std::printf("JK_PIPE sizes=264,280 declined=%u\n",checked);
     std::puts("JK_GAMMA sizes=264,280 linear=6 unorm16=65536");
+    std::puts("JK_COMPLETION sizes=264,280 words=8,11 checked=12");
 }
