@@ -30,7 +30,7 @@ from vmnet_metal import package, select_peer
 
 MODES = {"attach": 0x4A4B1000, "iokit": 0x4A4B1001, "display": 0x4A4B1003}
 PCI_MODES = {"pci-display": 0x4A4B1005}
-DEFERRED = {"stage-metal": 0x4A4B1009, "rematch-metal": 0x4A4B100A}
+DEFERRED = {"stage-metal": 0x4A4B1009, "rematch-metal": 0x4A4B100A, "control-metal": 0x4A4B100B}
 SYSTEM_MODES = {
     **DEFERRED,
     "trial": 0x4A4B1002,
@@ -133,11 +133,31 @@ def exposed(g):
     ]
 
 
+def graphics_controls(g):
+    raw = command(g.ssh, ["/usr/sbin/ioreg", "-a", "-r", "-c", "JKVgpuDeviceControl", "-d", "1"])
+    rows = plistlib.loads(raw) if raw.strip() else []
+    return [
+        {
+            k: r.get(k)
+            for k in (
+                "IOObjectClass",
+                "IOProviderClass",
+                "IORegistryEntryID",
+                "JKFramebufferID",
+                "JKAcceleratorID",
+                "JKInitFlags",
+                "IOMatchCategory",
+            )
+        }
+        for r in rows
+    ]
+
+
 def wait_node(g, mode):
     limit = time.monotonic() + 6
     while True:
         present = exposed(g)
-        if not present and not mode:
+        if not present and not mode and not graphics_controls(g):
             return None
         if present and mode:
             check(len(present) == 1 and present[0]["IOObjectClass"] == PUBLIC, "临时设备不唯一")
@@ -162,6 +182,16 @@ def wait_node(g, mode):
                 keys == expected or (mode in DEFERRED and keys == (None, None)),
                 "系统插件配置不符合模式",
             )
+            if mode == "control-metal":
+                (control,) = graphics_controls(g)
+                check(
+                    control["IOObjectClass"] == control["IOMatchCategory"] == "JKVgpuDeviceControl"
+                    and control["IOProviderClass"] == "IOPCIDevice"
+                    and control["JKAcceleratorID"] == item["IORegistryEntryID"]
+                    and control["JKFramebufferID"]
+                    and control["IORegistryEntryID"],
+                    "图形设备控制服务与本次发布不匹配",
+                )
             return item
         check(time.monotonic() < limit, "临时节点未出现或未回收")
         time.sleep(0.1)
@@ -190,6 +220,7 @@ def validate_access(report, entry, mode):
             key not in unique
             and (
                 row["kind"] in (1, 2)
+                or (row["kind"] in (17, 18) and mode == DEFERRED["control-metal"])
                 or (
                     row["kind"] in (3, 4, 5, 6, 11, 12, 13, 14, 15, 16)
                     and mode

@@ -27,6 +27,7 @@ from tahoe_catalog import (
     build_probes,
     display_link,
     exposed,
+    graphics_controls,
     publication,
 )
 from tahoe_driver import Guest, driver_config, exclusive, staging, write
@@ -265,6 +266,12 @@ def serve(
                     info["node"] = early_node
                 info["active"] = aqua(g, s, tools, "online")
                 info["route"] = display_link(info["active"], entry)
+                if defer == "control-metal":
+                    (info["control"],) = graphics_controls(g)
+                    check(
+                        info["control"]["JKAcceleratorID"] == entry,
+                        "系统图形控制服务未关联本次发布",
+                    )
                 if early:
                     renew()
                     info["diagnosis"] = diagnose()

@@ -67,7 +67,7 @@ def compile_study(
             g.read("/usr/bin/shasum", "-a", "256", dst).split()[0] == digest(src),
             "启动检查源码传输失败",
         )
-    mode = {"stage-metal": 6, "rematch-metal": 7}.get(
+    mode = {"stage-metal": 6, "rematch-metal": 7, "control-metal": 8}.get(
         defer, 5 if surfaces else 4 if pipe else 3 if metal else 2 if pci else 1
     )
     args = [

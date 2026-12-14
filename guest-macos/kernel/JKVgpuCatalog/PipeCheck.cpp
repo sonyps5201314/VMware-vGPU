@@ -1,4 +1,5 @@
 #include "Pipe.hpp"
+#include "DeviceControl.hpp"
 #include <cassert>
 #include <cstdio>
 #include <cstring>
@@ -127,6 +128,22 @@ static void gammaCheck(uint32_t size) {
 }
 
 int main() {
+    jkControl::Description desc{};
+    assert(!jkControl::reply(&desc, sizeof(desc) - 1, jkControl::description));
+    assert(!jkControl::reply(nullptr, sizeof(desc), jkControl::description));
+    assert(!desc.vendor && jkControl::reply(&desc, sizeof(desc), jkControl::description));
+    assert(desc.vendor == 0x15ad && desc.device == 0x0405 && desc.kind == 2);
+    const uint64_t fb = 0x100000483ull;
+    const auto control = rgfxAgdcDisplays(1, 0x100000242ull, &fb);
+    assert(control.field_00[0] == 2 && control.field_20[4] == 1);
+    assert(control.field_3c[0] == fb && !control.field_3c[1]);
+    uint32_t modes[0x196c / 4] = {0, 0x10};
+    assert(!jkControl::mode(modes, sizeof(modes) - 1, 1024, 768));
+    assert(!jkControl::mode(modes, sizeof(modes), 1024, 0));
+    assert(jkControl::mode(modes, sizeof(modes), 1024, 768));
+    assert(modes[1] == 0x10 && modes[2] == 1);
+    for (auto pos : {10, 10 + 0x188 / 4})
+        assert(modes[pos + 2] == 768 && modes[pos + 3] == 1024 && modes[pos + 6] == 0x10000);
     using S = JKPipeState::Status;
     unsigned checked = 0;
     for (uint32_t size : {kRgfxPipeTransactionBytesShort, kRgfxPipeTransactionBytes}) {

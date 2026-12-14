@@ -92,6 +92,7 @@ def driver_config(kind):
                 "PostGamma.hpp",
                 "PipeCheck.cpp",
                 "Surface.hpp",
+                "DeviceControl.hpp",
             )
         }
         for key in (
@@ -99,6 +100,8 @@ def driver_config(kind):
             "RgfxPipeTransactions.hpp",
             "RgfxSurfacePlace.hpp",
             "RgfxPipeColor.hpp",
+            "AppleGraphicsDeviceControl.hpp",
+            "RgfxAgdcDisplays.hpp",
         ):
             files[key] = subprocess.check_output(
                 ["git", "show", f"{REV}:guest/kext/src/{key}"], cwd=UPSTREAM
@@ -401,6 +404,21 @@ def build(guest, sftp, base, name, bundle, files, folder):
     source = base + f"/build/{name}.kext"
     if name == CATALOG:
         check("JK_PIPE sizes=264,280 declined=536" in stdout.splitlines(), "显示管线状态检查未通过")
+        for symbol in (
+            "__ZTV26AppleGraphicsDeviceControl",
+            "__ZN26AppleGraphicsDeviceControl10gMetaClassE",
+            "__ZN26AppleGraphicsDeviceControl5startEP9IOService",
+            "__ZN26AppleGraphicsDeviceControl9terminateEj",
+            "__ZN26AppleGraphicsDeviceControl24vendor_doDeviceAttributeEjPmmS0_S0_P17AGDCClientState_t",
+        ):
+            check(
+                any(
+                    line.strip().startswith(symbol + " in ")
+                    and "com.apple.AppleGraphicsDeviceControl " in line
+                    for line in stdout.splitlines()
+                ),
+                f"图形设备控制依赖未解析 {symbol}",
+            )
         check(
             "JK_GAMMA sizes=264,280 linear=6 unorm16=65536" in stdout.splitlines(),
             "显示颜色检查未通过",
@@ -730,6 +748,7 @@ def main():
                                     "1.12.0",
                                     "1.13.0",
                                     "1.13.1",
+                                    "1.13.2",
                                 ),
                                 "未知的目录驱动版本",
                             )

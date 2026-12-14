@@ -13,9 +13,9 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.13.2</string>
+	<string>1.14.0</string>
 	<key>CFBundleVersion</key>
-	<string>1.13.2</string>
+	<string>1.14.0</string>
 	<key>IOKitPersonalities</key>
 	<dict>
 		<key>JKVgpuCatalog</key>
@@ -32,6 +32,8 @@
 	</dict>
 	<key>OSBundleLibraries</key>
 	<dict>
+		<key>com.apple.AppleGraphicsDeviceControl</key>
+		<string>1.0.0</string>
 		<key>com.apple.kpi.bsd</key>
 		<string>8.0.0</string>
 		<key>com.apple.kpi.libkern</key>

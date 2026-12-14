@@ -163,6 +163,8 @@ public:
     }
 };
 
+#include "DeviceControl.hpp"
+
 class JKVgpuCatalog final : public IOService {
     OSDeclareDefaultStructors(JKVgpuCatalog)
 public:
@@ -201,6 +203,7 @@ class JKPublicationClient final : public IOUserClient {
     bool staged = false;
     IOReturn activate();
     JKVgpuPublished *device = nullptr;
+    JKVgpuDeviceControl *control = nullptr;
     JKCatalogHistory *history = nullptr;
     IOService *display = nullptr;
     OSString *path = nullptr;
@@ -232,7 +235,7 @@ static bool number(IOService *service, const char *key, UInt32 value) {
 }
 
 static bool stagedMode(UInt32 type) {
-    return type == JK_STAGE_METAL || type == JK_REMATCH_METAL;
+    return type == JK_STAGE_METAL || type == JK_REMATCH_METAL || type == JK_CONTROL_METAL;
 }
 
 static bool pciMode(UInt32 type) {
@@ -268,7 +271,7 @@ static IOService *copyDisplayPCI(IOService *framebuffer) {
     bool available = children != nullptr;
     if (children) {
         while (auto *child = children->getNextObject())
-            if (child->metaCast("IOAccelerator"))
+            if (child->metaCast("IOAccelerator") || child->metaCast("AppleGraphicsDeviceControl"))
                 available = false;
         available &= children->isValid();
         children->release();
@@ -428,6 +431,14 @@ bool JKPublicationClient::publish(IOService *bridge, UInt32 type) {
             if (link && !linkDisplay(type == JK_PUBLISH_PIPE || type == JK_PUBLISH_SURFACES || staged)) {
                 child->terminate();
                 device = nullptr;
+            } else if (type == JK_CONTROL_METAL) {
+                control = JKVgpuDeviceControl::publish(pci, display, history, child->getRegistryEntryID());
+                if (control)
+                    device->registerService();
+                else {
+                    child->terminate();
+                    device = nullptr;
+                }
             } else if (type != JK_ATTACH_ONLY && type != JK_STAGE_METAL) {
                 device->registerService();
             }
@@ -485,6 +496,9 @@ void JKPublicationClient::stop(IOService *provider) {
         staged = false;
         IOLockUnlock(activation);
     }
+    if (control && !control->isInactive())
+        control->terminate(0);
+    OSSafeReleaseNULL(control);
     unlinkDisplay();
     if (device && !device->isInactive())
         device->terminate();

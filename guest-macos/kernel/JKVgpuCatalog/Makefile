@@ -7,13 +7,14 @@ REIMS := ../../../reims-vgpu/guest/kext/src
 WIRE := ../../../reims-vgpu/crates/reims-vgpu-graphics/include
 VPATH := ../JKVgpuBridge:../JKVgpuMetal:$(REIMS):$(WIRE)
 PIPE := Pipe.hpp PostGamma.hpp RgfxPipeColor.hpp reims_graphics_wire.h RgfxPipeTransactions.hpp RgfxPipeNotifications.hpp RgfxSurfacePlace.hpp
+CONTROL := DeviceControl.hpp AppleGraphicsDeviceControl.hpp RgfxAgdcDisplays.hpp
 KFLAGS := $(ARCH) -I../JKVgpuBridge -I../JKVgpuMetal -mkernel -DKERNEL -nostdinc -isystem "$(SDK)/System/Library/Frameworks/Kernel.framework/Headers" \
 	-Os -Wall -Wextra -Werror -Wno-deprecated-declarations
 
 .PHONY: all check
 all: $(BIN) $(OUT)/Info.plist
 
-build/Catalog.o: Catalog.cpp Catalog.h Surface.hpp MetalNode.h Window.h Makefile $(PIPE)
+build/Catalog.o: Catalog.cpp Catalog.h Surface.hpp MetalNode.h Window.h Makefile $(PIPE) $(CONTROL)
 	@mkdir -p build
 	xcrun clang++ $(KFLAGS) -I$(REIMS) -I$(WIRE) -std=c++17 -fapple-kext -fno-exceptions -fno-rtti -c $< -o $@
 
@@ -30,7 +31,7 @@ $(OUT)/Info.plist: Info.plist
 	@mkdir -p $(@D)
 	cp $< $@
 
-build/pipe-check: PipeCheck.cpp $(PIPE)
+build/pipe-check: PipeCheck.cpp $(PIPE) $(CONTROL)
 	@mkdir -p build
 	xcrun clang++ $(ARCH) -I$(REIMS) -I$(WIRE) -Wall -Wextra -Werror -std=c++17 $< -o $@
 
