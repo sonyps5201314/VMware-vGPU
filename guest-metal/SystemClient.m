@@ -1,6 +1,7 @@
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #include <stdio.h>
+#include <string.h>
 #include <unistd.h>
 
 static int work(id<MTLDevice> device) {
@@ -35,12 +36,44 @@ static int work(id<MTLDevice> device) {
     return 0;
 }
 
-int main(void) {
+static int observe(void) {
+    dispatch_semaphore_t added = dispatch_semaphore_create(0);
+    __block id<MTLDevice> announced = nil;
+    id<NSObject> observer = nil;
+    NSArray *initial = MTLCopyAllDevicesWithObserver(&observer, ^(id<MTLDevice> device, MTLDeviceNotificationName name) {
+        if ([name isEqualToString:MTLDeviceWasAddedNotification]) {
+            announced = device;
+            dispatch_semaphore_signal(added);
+        }
+    });
+    if (!observer || initial.count || MTLCreateSystemDefaultDevice())
+        return 8;
+    printf("SYSTEM_WAIT pid=%d count=0\n",getpid());
+    if (getchar() != 'G')
+        return 9;
+    const long missed = dispatch_semaphore_wait(added, dispatch_time(DISPATCH_TIME_NOW, 5*NSEC_PER_SEC));
+    MTLRemoveDeviceObserver(observer);
+    id<MTLDevice> live = MTLCreateSystemDefaultDevice();
+    NSArray<id<MTLDevice>> *devices = MTLCopyAllDevices();
+    printf("SYSTEM_ADDED pid=%d announced=%llu current=%llu count=%lu\n",getpid(),
+           announced.registryID, live.registryID, (unsigned long)devices.count);
+    if (missed || !announced || !live || devices.count != 1 ||
+        announced.registryID != live.registryID || devices.firstObject.registryID != live.registryID)
+        return 10;
+    return work(announced);
+}
+
+int main(int argc, char **argv) {
     @autoreleasepool {
-        alarm(8);
+        const BOOL watching = argc == 2 && !strcmp(argv[1],"--wait-for-device");
+        if (!watching && argc != 1)
+            return 1;
+        alarm(watching ? 75 : 8);
         setbuf(stdout, NULL);
         printf("SYSTEM_CLIENT pid=%d\n", getpid());
         @try {
+            if (watching)
+                return observe();
             NSArray<id<MTLDevice>> *devices = MTLCopyAllDevices();
             printf("SYSTEM_COUNT devices=%lu\n", (unsigned long)devices.count);
             for (id<MTLDevice> device in devices)

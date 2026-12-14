@@ -72,7 +72,7 @@ static void mark(const char *step) {
 int main(void) {
     if (geteuid() || getppid() != 1)
         return 2;
-    const int metal = JK_BOOT_DISPLAY >= 3 && JK_BOOT_DISPLAY <= 5;
+    const int metal = JK_BOOT_DISPLAY >= 3 && JK_BOOT_DISPLAY <= 7;
     alarm(metal ? 270 : 90);
     // 输出文件同时是一次性标记。即使下次开机前还没来得及清理，也不会再次发布。
     const char *path = "/Library/Application Support/local.jk.JKBootDisplay/boot.ndjson";
@@ -95,7 +95,8 @@ int main(void) {
         io_service_t service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching(JK_CATALOG));
         if (service) {
             const uint64_t start = micros();
-            const unsigned type = JK_BOOT_DISPLAY == 5 ? JK_PUBLISH_SURFACES :
+            const unsigned type = JK_BOOT_DISPLAY == 6 ? JK_STAGE_METAL :
+                JK_BOOT_DISPLAY == 7 ? JK_REMATCH_METAL : JK_BOOT_DISPLAY == 5 ? JK_PUBLISH_SURFACES :
                 JK_BOOT_DISPLAY == 4 ? JK_PUBLISH_PIPE : metal ? JK_PUBLISH_PCI_METAL :
                 JK_BOOT_DISPLAY == 2 ? JK_PUBLISH_PCI_DISPLAY : JK_PUBLISH_DISPLAY;
             status = IOServiceOpen(service, mach_task_self(), type, &handle);
@@ -125,6 +126,12 @@ int main(void) {
                 S_ISREG(value.st_mode) && value.st_uid == 0 &&
                 (last.tv_sec != value.st_mtimespec.tv_sec || last.tv_nsec != value.st_mtimespec.tv_nsec)) {
                 last = value.st_mtimespec;
+                if (JK_BOOT_DISPLAY >= 6 && !claimed && !done) {
+                    status = IOConnectCallScalarMethod(handle, JK_CATALOG_ACTIVATE, NULL, 0, NULL, NULL);
+                    printf("{\"activate\":%u,\"time_us\":%llu}\n", (unsigned)status, micros());
+                    if (status != kIOReturnSuccess)
+                        done = 1;
+                }
                 claimed = 1;
                 missed = 0;
                 alarm(30);
@@ -166,6 +173,10 @@ int main(int argc, char **argv) {
         type = JK_PUBLISH_PIPE;
     if (!strcmp(argv[1], "serve-surfaces"))
         type = JK_PUBLISH_SURFACES;
+    if (!strcmp(argv[1], "stage-metal"))
+        type = JK_STAGE_METAL;
+    if (!strcmp(argv[1], "rematch-metal"))
+        type = JK_REMATCH_METAL;
 #endif
     if (!type)
         return 2;
@@ -175,7 +186,8 @@ int main(int argc, char **argv) {
         return 3;
     }
     const int systemDisplay = type == JK_PUBLISH_METAL_DISPLAY || type == JK_PUBLISH_PCI_METAL ||
-                              type == JK_PUBLISH_PIPE || type == JK_PUBLISH_SURFACES;
+                              type == JK_PUBLISH_PIPE || type == JK_PUBLISH_SURFACES ||
+                              type == JK_STAGE_METAL || type == JK_REMATCH_METAL;
     alarm(type == JK_PUBLISH_METAL || systemDisplay ? 8 : 90);
     io_connect_t handle = IO_OBJECT_NULL;
     kern_return_t result = IOServiceOpen(service, mach_task_self(), type, &handle);
@@ -194,6 +206,12 @@ int main(int argc, char **argv) {
             continue;
         }
 #if JK_SYSTEM_SERVICE
+        if (stop == 'A' && (type == JK_STAGE_METAL || type == JK_REMATCH_METAL)) {
+            kern_return_t activated = IOConnectCallScalarMethod(handle, JK_CATALOG_ACTIVATE, NULL, 0, NULL, NULL);
+            printf("CATALOG_ACTIVATE status=%u\n",(unsigned)activated);
+            fflush(stdout);
+            continue;
+        }
         if (stop == 'P' && systemDisplay) {
             alarm(15);
             puts("CATALOG_ACTIVE");

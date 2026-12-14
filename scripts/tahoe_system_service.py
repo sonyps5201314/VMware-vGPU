@@ -13,10 +13,12 @@ from contextlib import ExitStack, contextmanager, nullcontext
 from datetime import datetime
 
 import tahoe_boot_display as startup
+import tahoe_hotplug
 from client_test import HOST
 from paramiko import SSHException
 from prepare_tahoe import CACHE, ROOT, check, digest
 from tahoe_catalog import (
+    DEFERRED,
     aqua,
     backend,
     build_probes,
@@ -35,7 +37,16 @@ from tahoe_system_metal import existing_build, installed, prepare, route_diagnos
 
 @contextmanager
 def start_session(
-    cfg, user, host_key, login, folder, primary, pipe=False, surfaces=False, preload=None
+    cfg,
+    user,
+    host_key,
+    login,
+    folder,
+    primary,
+    pipe=False,
+    surfaces=False,
+    preload=None,
+    defer=None,
 ):
     if not primary:
         with session(cfg, user, host_key, login=login) as ssh, ssh.open_sftp() as s:
@@ -50,7 +61,16 @@ def start_session(
             g.read("/usr/bin/stat", "-f", "%Su", "/dev/console") == user, "控制台与登录用户不一致"
         )
         info = startup.arm(
-            g, s, cfg, early, pci=True, metal=True, pipe=pipe, surfaces=surfaces, preload=preload
+            g,
+            s,
+            cfg,
+            early,
+            pci=True,
+            metal=True,
+            pipe=pipe,
+            surfaces=surfaces,
+            preload=preload,
+            defer=defer,
         )
         print("已准备一次性主屏节点，正在重启 Tahoe 测试机", flush=True)
         try:
@@ -97,14 +117,28 @@ def start_session(
 
 
 def serve(
-    g, s, cfg, folder, source, seconds=0, slots=4, transport="auto", *, pci=False, early=None
+    g,
+    s,
+    cfg,
+    folder,
+    source,
+    seconds=0,
+    slots=4,
+    transport="auto",
+    *,
+    pci=False,
+    early=None,
+    verify_hotplug=False,
 ):
     name, bundle, _, target = driver_config("catalog")[:4]
     driver = g.observe(s, name, bundle, target)
     if early:
         pci = True
         early_node = startup.published(g, s, early)
-    preload = json.loads((early / "armed.json").read_bytes()).get("preload") if early else None
+    meta = json.loads((early / "armed.json").read_bytes()) if early else {}
+    preload = meta.get("preload")
+    defer = meta.get("mode") if meta.get("mode") in DEFERRED else None
+    check(not verify_hotplug or defer, "热插拔验收需要延后发布插件")
     check(
         driver["loaded"] == driver["aux"] == target["uuid"]
         and driver["package"] == target
@@ -131,6 +165,7 @@ def serve(
         "pci": pci,
         "primary": bool(early),
         "preinstalled": bool(preload),
+        "defer": defer,
     }
     stop = threading.Event()
     old = signal.signal(signal.SIGINT, lambda *_: stop.set())
@@ -179,6 +214,9 @@ def serve(
 
                 lease = nullcontext((early_node["IORegistryEntryID"], keep, None))
             with (
+                tahoe_hotplug.waiting(g, s, tools, folder, info)
+                if verify_hotplug
+                else nullcontext() as submit,
                 activation(g, s, root, cfg, node, info, slots)
                 if transport == "launchd"
                 else nullcontext() as control,
@@ -191,11 +229,19 @@ def serve(
                 if control:
                     verify_process(g, info)
                 start = time.monotonic()
+                if defer:
+                    info["display_node"] = early_node
+                    early_node = startup.activate(g, s, early_node, defer)
+                    info["node"] = early_node
                 info["active"] = aqua(g, s, tools, "online")
                 info["route"] = display_link(info["active"], entry)
                 if early:
                     renew()
                     info["diagnosis"] = diagnose()
+                    if submit:
+                        submit(entry)
+                        renew()
+                    write(folder / "activated.json", info)
                 else:
                     access("after_enumeration")
                 check(
@@ -248,6 +294,8 @@ def serve(
                 print("撤销发布，等待已连接应用退出", flush=True)
                 if early:
                     close()
+            if verify_hotplug:
+                info["waiting_execution"] = tahoe_hotplug.receipt(folder, info)
             info["final"] = aqua(g, s, tools, "after")
         if early:
             info["boot_study"] = startup.collect(g, s, early)
@@ -333,7 +381,22 @@ if __name__ == "__main__":
         action="store_true",
         help="在重启前临时安装已通过验收的 GPU 插件，需要 --primary 和 --build",
     )
+    parser.add_argument(
+        "--defer-metal",
+        choices=tuple(DEFERRED),
+        help="待 Windows 后端就绪后再注册 Metal 插件，需要 --primary --surface-client",
+    )
+    parser.add_argument(
+        "--verify-hotplug",
+        action="store_true",
+        help="在后端上线前启动普通客户端，通过设备加入通知提交复制",
+    )
     args = parser.parse_args()
+    check(
+        not args.defer_metal or (args.primary and args.surface_client and not args.preinstall),
+        "延后发布需要 --primary --surface-client 且不能同时预装插件",
+    )
+    check(not args.verify_hotplug or args.defer_metal, "热插拔验收需要 --defer-metal")
     check(
         not args.preinstall or (args.primary and args.build), "启动前安装需要 --primary 和 --build"
     )
@@ -362,6 +425,7 @@ if __name__ == "__main__":
             args.display_pipe,
             args.surface_client,
             source if args.preinstall else None,
+            args.defer_metal,
         ) as (
             g,
             s,
@@ -380,4 +444,5 @@ if __name__ == "__main__":
             args.transport,
             pci=args.pci,
             early=early,
+            verify_hotplug=args.verify_hotplug,
         )

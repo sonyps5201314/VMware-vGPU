@@ -30,7 +30,9 @@ from vmnet_metal import package, select_peer
 
 MODES = {"attach": 0x4A4B1000, "iokit": 0x4A4B1001, "display": 0x4A4B1003}
 PCI_MODES = {"pci-display": 0x4A4B1005}
+DEFERRED = {"stage-metal": 0x4A4B1009, "rematch-metal": 0x4A4B100A}
 SYSTEM_MODES = {
+    **DEFERRED,
     "trial": 0x4A4B1002,
     "trial-display": 0x4A4B1004,
     "serve-display": 0x4A4B1004,
@@ -140,7 +142,7 @@ def wait_node(g, mode):
         if present and mode:
             check(len(present) == 1 and present[0]["IOObjectClass"] == PUBLIC, "临时设备不唯一")
             item = present[0]
-            pci = mode in ("pci-display", "serve-pci", "serve-pipe", "serve-surfaces")
+            pci = mode in ("pci-display", "serve-pci", "serve-pipe", "serve-surfaces", *DEFERRED)
             check(
                 item["JKPublicationMode"] == (MODES | PCI_MODES | SYSTEM_MODES)[mode]
                 and item["IOProviderClass"] == ("IOPCIDevice" if pci else "JKVgpuMetal")
@@ -156,7 +158,10 @@ def wait_node(g, mode):
             )
             keys = (item["MetalPluginName"], item["MetalPluginClassName"])
             expected = ("JKIOGPU", "JKIOGPUDevice") if mode in SYSTEM_MODES else (None, None)
-            check(keys == expected, "系统插件配置不符合模式")
+            check(
+                keys == expected or (mode in DEFERRED and keys == (None, None)),
+                "系统插件配置不符合模式",
+            )
             return item
         check(time.monotonic() < limit, "临时节点未出现或未回收")
         time.sleep(0.1)
@@ -187,9 +192,17 @@ def validate_access(report, entry, mode):
                 row["kind"] in (1, 2)
                 or (
                     row["kind"] in (3, 4, 5, 6)
-                    and mode in (SYSTEM_MODES["serve-pipe"], SYSTEM_MODES["serve-surfaces"])
+                    and mode
+                    in (
+                        SYSTEM_MODES["serve-pipe"],
+                        SYSTEM_MODES["serve-surfaces"],
+                        *DEFERRED.values(),
+                    )
                 )
-                or (row["kind"] in (7, 8, 9, 10) and mode == SYSTEM_MODES["serve-surfaces"])
+                or (
+                    row["kind"] in (7, 8, 9, 10)
+                    and mode in (SYSTEM_MODES["serve-surfaces"], *DEFERRED.values())
+                )
             )
             and (
                 row["kind"] != 10
@@ -244,7 +257,7 @@ def publication(g, base, mode, state, *, observe=False):
 
         if observe:
             access("published")
-        if mode in ("serve-display", "serve-pci", "serve-pipe", "serve-surfaces"):
+        if mode in ("serve-display", "serve-pci", "serve-pipe", "serve-surfaces", *DEFERRED):
 
             def renew():
                 src.write(b"P")
@@ -252,7 +265,26 @@ def publication(g, base, mode, state, *, observe=False):
                 check(out.readline().strip() == "CATALOG_ACTIVE", "主屏设备发布已停止")
 
             renew()
-            yield (entry, renew, access) if observe else (entry, renew)
+            if mode in DEFERRED:
+
+                def activate():
+                    src.write(b"A")
+                    src.flush()
+                    line = out.readline().strip()
+                    code = fields(line.encode(), b"CATALOG_ACTIVATE")["status"]
+                    if not code:
+                        active = wait_node(g, mode)
+                        check(
+                            active["IORegistryEntryID"] == entry
+                            and active["MetalPluginName"] == "JKIOGPU",
+                            "激活未保留显示节点",
+                        )
+                        state["active_node"] = active
+                    return code
+
+                yield entry, renew, access, activate
+            else:
+                yield (entry, renew, access) if observe else (entry, renew)
         else:
             yield (entry, access) if observe else entry
         if observe:

@@ -15,6 +15,7 @@ from pathlib import Path
 from prepare_tahoe import CACHE, ROOT, check, digest
 from tahoe_catalog import (
     CATALOG_HEADER,
+    DEFERRED,
     MODES,
     PCI_MODES,
     SYSTEM_MODES,
@@ -54,7 +55,9 @@ def check_file(g, s, path, expected):
     )
 
 
-def compile_study(g, s, base, folder, pci=False, metal=False, pipe=False, surfaces=False):
+def compile_study(
+    g, s, base, folder, pci=False, metal=False, pipe=False, surfaces=False, defer=None
+):
     sources = {}
     for src in [ROOT / "guest-metal/CatalogControl.c", CATALOG_HEADER]:
         dst = base + "/" + src.name
@@ -64,6 +67,9 @@ def compile_study(g, s, base, folder, pci=False, metal=False, pipe=False, surfac
             g.read("/usr/bin/shasum", "-a", "256", dst).split()[0] == digest(src),
             "启动检查源码传输失败",
         )
+    mode = {"stage-metal": 6, "rematch-metal": 7}.get(
+        defer, 5 if surfaces else 4 if pipe else 3 if metal else 2 if pci else 1
+    )
     args = [
         "/usr/bin/xcrun",
         "clang",
@@ -72,7 +78,7 @@ def compile_study(g, s, base, folder, pci=False, metal=False, pipe=False, surfac
         "-Wall",
         "-Wextra",
         "-Werror",
-        f"-DJK_BOOT_DISPLAY={5 if surfaces else 4 if pipe else 3 if metal else 2 if pci else 1}",
+        f"-DJK_BOOT_DISPLAY={mode}",
         base + "/CatalogControl.c",
         "-framework",
         "IOKit",
@@ -86,7 +92,23 @@ def compile_study(g, s, base, folder, pci=False, metal=False, pipe=False, surfac
     return sources
 
 
-def arm(g, s, cfg, folder, *, pci=False, metal=False, pipe=False, surfaces=False, preload=None):
+def arm(
+    g,
+    s,
+    cfg,
+    folder,
+    *,
+    pci=False,
+    metal=False,
+    pipe=False,
+    surfaces=False,
+    preload=None,
+    defer=None,
+):
+    check(
+        not defer or (defer in DEFERRED and surfaces and pci and metal and not preload),
+        "延后发布只支持主屏表面且不能预装插件",
+    )
     check(preload is None or (pci and metal), "启动前安装插件只适用于主屏模式")
     pipe = pipe or surfaces
     check(not pipe or (pci and metal), "管线绑定需要启用 PCI 主屏模式")
@@ -131,7 +153,7 @@ def arm(g, s, cfg, folder, *, pci=False, metal=False, pipe=False, surfaces=False
     }
     data = plistlib.dumps(spec)
     with staging(g.ssh, s) as base:
-        info["mode"] = (
+        info["mode"] = defer or (
             "serve-surfaces"
             if surfaces
             else "serve-pipe"
@@ -142,7 +164,7 @@ def arm(g, s, cfg, folder, *, pci=False, metal=False, pipe=False, surfaces=False
             if pci
             else "display"
         )
-        info["sources"] = compile_study(g, s, base, folder, pci, metal, pipe, surfaces)
+        info["sources"] = compile_study(g, s, base, folder, pci, metal, pipe, surfaces, defer)
         with s.open(base + "/job.plist", "wx") as f:
             f.write(data)
         g.read("/usr/bin/plutil", "-lint", base + "/job.plist")
@@ -214,14 +236,22 @@ def verify(folder):
     )
     (opened,) = [r for r in rows if r.get("status") == 0]
     snaps = [r for r in rows if "entry" in r]
-    metal = info.get("mode") in ("serve-pci", "serve-pipe", "serve-surfaces")
+    metal = info.get("mode") in ("serve-pci", "serve-pipe", "serve-surfaces", *DEFERRED)
     check(2 <= len(snaps) <= 54 if metal else len(snaps) == 17, "驱动快照缺失")
     entry = snaps[0]["entry"]
     mode = info.get("mode", "display")
     check(
-        mode in ("display", "pci-display", "serve-pci", "serve-pipe", "serve-surfaces"),
+        mode in ("display", "pci-display", "serve-pci", "serve-pipe", "serve-surfaces", *DEFERRED),
         "开机观察模式错误",
     )
+    if mode in DEFERRED:
+        activations = [r for r in rows if "activate" in r]
+        check(
+            len(activations) == 1
+            and activations[0]["activate"] == 0
+            and opened["end_us"] <= activations[0]["time_us"] <= rows[-1]["time_us"],
+            "启动设备未成功激活",
+        )
     for r in snaps:
         validate_access(r, entry, (MODES | PCI_MODES | SYSTEM_MODES)[mode])
     final = snaps[-1]
@@ -255,7 +285,7 @@ def verify(folder):
 def published(g, s, folder):
     meta = json.loads((folder / "armed.json").read_bytes())
     check(
-        meta.get("mode") in ("serve-pci", "serve-pipe", "serve-surfaces")
+        meta.get("mode") in ("serve-pci", "serve-pipe", "serve-surfaces", *DEFERRED)
         and meta["boot"] != g.boot(),
         "开机发布凭据不符",
     )
@@ -294,6 +324,27 @@ def renew(g, s, node):
     owned(s, BASE + "/live", stat.S_ISREG)
 
 
+def activate(g, s, node, mode):
+    check(
+        mode in DEFERRED and not node["MetalPluginName"] and not node["MetalPluginClassName"],
+        "检测到已激活节点",
+    )
+    renew(g, s, node)
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        rows = exposed(g)
+        if len(rows) == 1 and rows[0]["MetalPluginName"]:
+            active = wait_node(g, mode)
+            check(
+                active
+                == node | {"MetalPluginName": "JKIOGPU", "MetalPluginClassName": "JKIOGPUDevice"},
+                "激活期间设备被替换",
+            )
+            return active
+        time.sleep(0.15)
+    raise TimeoutError("开机节点没有进入 Metal 就绪状态")
+
+
 def collect(g, s, folder):
     info = json.loads((folder / "armed.json").read_bytes())
     owned(s, BASE, stat.S_ISDIR)
@@ -301,7 +352,7 @@ def collect(g, s, folder):
     check_file(g, s, CONFIG, info["config"])
     boot = g.boot()
     check(boot != info["boot"], "尚未重启")
-    if info.get("mode") in ("serve-pci", "serve-pipe", "serve-surfaces"):
+    if info.get("mode") in ("serve-pci", "serve-pipe", "serve-surfaces", *DEFERRED):
         stop_publication(g, s, folder)
     end = time.monotonic() + 100
     while True:
