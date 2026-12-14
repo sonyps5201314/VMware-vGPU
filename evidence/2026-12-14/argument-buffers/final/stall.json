@@ -1,0 +1,17 @@
+{
+  "start": "2026-12-14T13:42:33.1181199+08:00",
+  "checked": "2026-12-14T13:46:42.5843945+08:00",
+  "pid": 44260,
+  "parent": 41076,
+  "target": "GuestEncoder.sln",
+  "configuration": "Release|x64",
+  "cpu_seconds": 0.203125,
+  "window": 0,
+  "threads": 38,
+  "suspended": 37,
+  "waiter": 33412,
+  "wct_owner": 27080,
+  "owner_suspended": true,
+  "previous_lib": "2026-12-14T13:02:53.2261662+08:00",
+  "action": "终止本次无窗口且锁持有线程已挂起的重建子进程"
+}

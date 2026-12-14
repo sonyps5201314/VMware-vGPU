@@ -2,6 +2,15 @@
 
 原交接的 15 个文件已核对并继承，大图层与 op9 已完成。不再恢复旧补丁。系统默认 Metal 设备和主显示器设备均已在实机上用于绘图。WindowServer 本身的 GPU 合成仍未通过。后文按阶段保留旧记录，旧 UUID、旧命令和旧结论只适用于当时的条件。
 
+## 13:49 系统参数缓冲、三缓冲动画与索引实例化
+
+- 最新可复用的构建是 `system-service-20261214-133301-666637`，提交 `f6b995f`，宿主 exe SHA-256 为 `8c9e2698830d79a6be1ae7d717e237a1295763af36b749fbb25fa78bdf37d8e1`。上一版 `system-service-20261214-125025-746284` 的宿主已不同。复现用 README 的主屏命令，实机验收时省略了 `--build` 从源码编译。新命令可以直接复用此轮产物。试验目录、失败记录和各程序判据见[归档](evidence/2026-12-14/argument-buffers/README.md)。
+- `ecb23bb` 通过 RGFXM4 的操作 10 传递 Reims 函数布局查询。客体实现 RgfxRegionHolder，复用原有 RgfxFunction 和 RgfxArgumentEncoder。Windows 据库、函数、槽位和只读资源声明检查引用，向 Reims 查询本设备的实际缓冲地址，仅替换明确声明的指针字，完成后还原。当前限于顶点函数的扁平托管缓冲引用。03 的六个常规缓冲和三张图层需要九条记录，因此改为八个常规槽和四个独立大图层槽。04 实测每帧六个 16 位索引及 32 个实例。补充了设备丢失后停止等待托管写入，以及超过两条队列的真实配额回归。
+- [联合主屏](evidence/2026-12-14/argument-buffers/primary/stopped.json)注册表编号 4294968514。原版 01、02、03、04 分别绘制 100、97、129、171 次。02 与 01 的全幅回读一致，03 三次 VIX 样本匹配第 47、66、88 步，04 匹配第 65、87、106 步，临时服务的十个客户端均回收。离线用 `scripts/test_metal_arguments.py` 的 unittest 发现模式和 `scripts/verify_metalcpp_triangle.py evidence/2026-12-14/argument-buffers/primary --sample 03-animation`。未宣称覆盖任意第三方应用。后续较明确的普通应用缺口是深度纹理、深度状态及带深度附件的渲染，原版 05-perspective 使用 Depth16Unorm。
+- [真实 WindowServer](evidence/2026-12-14/argument-buffers/primary/summary.json)的五次颜色事务为恒等直通，类型 5 打开及其 GPU 队列为零。[平台拒载](evidence/2026-12-14/argument-buffers/primary/boot/display-service.txt)和[软件合成](evidence/2026-12-14/argument-buffers/primary/boot/composition.json)尚未解决。系统级目标继续保持未完成，仍须保留平台验证，查证正式加载接口和实际合成提交。
+- [大图层回归](evidence/2026-12-14/argument-buffers/drawable/passed.json)24 幅画面、16,329,438 像素通过，1080p op4 和 op9 的回读中位数分别为 81.4355、44.0115 毫秒。[队列复测](evidence/2026-12-14/argument-buffers/recheck/stopped.json)同样通过。首次 VS 重建在 IDE 启动期间[挂起](evidence/2026-12-14/argument-buffers/final/stall.json)，确认身份后仅结束本次构建子进程，根因未确定。随后在 `9af6b83` 用 `verify.ps1 -Loops 100 -CheckRunningTahoe -CheckDisplay` [重建通过](evidence/2026-12-14/argument-buffers/final/build.json)，另有 [96 项 Python 测试](evidence/2026-12-14/argument-buffers/final/python.txt)。
+- [结束状态](evidence/2026-12-14/argument-buffers/final/guest.json)启动会话 3B5D9A47-DA77-415A-904F-771D42EA04AC，VMX PID 7612，WindowServer PID 203。四个驱动就绪，目录驱动仍为 1.13.2。桌面已解锁，临时任务、发布节点、测试插件及客户端均已移除。[诊断报告](evidence/2026-12-14/argument-buffers/final/diagnostics.json)没有本次启动以来的新增崩溃。未修改第三方仓库、kext 和快照。
+
 ## 13:05 系统图形会话隔离、启动时序和主屏应用
 
 - [本轮记录与试验目录](evidence/2026-12-14/queue-isolation/README.md)。当前可复用的服务构建为 `system-service-20261214-125025-746284`，客体和宿主功能提交 `5b17926`。重建后 guest-host.exe 的 SHA-256 仍为 `bc7ddcf65a2b7e734e09795989150da4a11b24704e411679ddf2aefa18f24b77`，包内两个文件和 GPU 提供程序也逐一匹配。开机控制程序独立编译，使用 `c1b64f4` 的两阶段激活。旧的 `system-service-20261214-120304-591315` 不能和当前宿主混用。未修改 kext。
