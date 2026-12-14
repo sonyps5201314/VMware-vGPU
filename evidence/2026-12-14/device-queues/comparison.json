@@ -1,0 +1,52 @@
+{
+  "revision": "d06718de7bf23fa45668bd84c056a1ec6045c893",
+  "original": "677f7bef0ccbfee24dc0346b9422d6c1b0d271bee0c190bf324283d181b6b13c",
+  "adapted": "0a9bc72ae08234aa327838ea2bc8518ad5a98663b0651d0be6d53c315663dceb",
+  "guest": {
+    "slot": 5,
+    "host": {
+      "buffers": 1,
+      "fences": 16,
+      "submits": 1024,
+      "upload": 0,
+      "readback": 262144,
+      "gpu_ns": 6413312,
+      "textures": 0,
+      "clears": 0,
+      "libraries": 0,
+      "pipelines": 0,
+      "draws": 0
+    },
+    "rings": {
+      "queue": 2199023255563,
+      "primary_sq": 138412032,
+      "primary_cq": 138543104,
+      "sq": 138936320,
+      "cq": 139067392
+    },
+    "queues": {
+      "primary": 2199023255553,
+      "secondary": 2199023255563,
+      "first_count": 512,
+      "second_count": 512,
+      "first_gpu_ns": 3209120,
+      "second_gpu_ns": 3204192
+    }
+  },
+  "one": {
+    "slot": 9,
+    "host": {
+      "buffers": 1,
+      "fences": 8,
+      "submits": 128,
+      "upload": 0,
+      "readback": 32768,
+      "gpu_ns": 802720,
+      "textures": 0,
+      "clears": 0,
+      "libraries": 0,
+      "pipelines": 0,
+      "draws": 0
+    }
+  }
+}

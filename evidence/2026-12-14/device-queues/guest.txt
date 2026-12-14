@@ -1,0 +1,20 @@
+RESULT PASS two: 1024 command buffers completed in 0.73 s (712.5 us each)
+METAL_IOGPU entry=4294969750 initialized=1
+METAL_DISCOVER entry=4294969750 parent=4294967874 mapped=0
+METAL_FEATURE_PROFILE value=10002
+METAL_FEATURE_PROFILE value=10002
+METAL_FEATURE_PROFILE value=10002
+METAL_PCI entry=4294969750 pci=4294967874 endpoint=4294968492
+METAL_PROVIDER entry=4294968492
+METAL_CAPS version=3 info=3 name_bytes=34 formats=151 families=21 features=3864250907893397508
+METAL_PROFILE sha256=c3c356d4fce44889a8f6fda8a566f111f47df99fd5c9e6005ec9628f91f1a329
+METAL_WINDOW mode=pooled bytes=393216
+METAL_POOLED entry=4294969750 parent=4294967874
+METAL_RESOURCE_FIRST kind=buffer entry=4294969750
+METAL_QUEUE_CLAIM entry=4294969750
+METAL_IRQ received=1024
+METAL_QUEUES primary=2199023255553 secondary=2199023255563 first_count=512 second_count=512
+METAL_SERVICE commands=1024 created=18 released=18 upload=0 readback=262144 bells=1024 interrupts=1024 submit_bytes=130816 complete_bytes=49200 gpu_ns=6413312
+METAL_BATCH groups=0 commands=0 peak=0
+METAL_PRIVATE_CLOSE bytes=393216
+METAL_EXIT_CLOSE commands=1024

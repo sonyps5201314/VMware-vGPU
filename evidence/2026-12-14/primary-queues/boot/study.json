@@ -1,0 +1,433 @@
+{
+  "entry": 4294968499,
+  "opened_us": 1797220544572798,
+  "ws": {
+    "pid": 203,
+    "uid": 88,
+    "start_us": 1797220541577861
+  },
+  "lead_us": -2994937,
+  "published_before_ws": false,
+  "pipe_attempts": 3,
+  "events": 1623,
+  "window_server": [
+    {
+      "pid": 203,
+      "kind": 2,
+      "key": 4,
+      "result": 1,
+      "first": 1,
+      "count": 1
+    },
+    {
+      "pid": 203,
+      "kind": 2,
+      "key": 1,
+      "result": 0,
+      "first": 2,
+      "count": 14
+    },
+    {
+      "pid": 203,
+      "kind": 1,
+      "key": 0,
+      "result": 0,
+      "first": 4,
+      "count": 12
+    },
+    {
+      "pid": 203,
+      "kind": 8,
+      "key": 4,
+      "result": 0,
+      "first": 5,
+      "count": 12
+    },
+    {
+      "pid": 203,
+      "kind": 7,
+      "key": 7,
+      "result": 0,
+      "first": 6,
+      "count": 12
+    },
+    {
+      "pid": 203,
+      "kind": 9,
+      "key": 1,
+      "result": 1,
+      "first": 7,
+      "count": 16
+    },
+    {
+      "pid": 203,
+      "kind": 7,
+      "key": 17,
+      "result": 0,
+      "first": 8,
+      "count": 22
+    },
+    {
+      "pid": 203,
+      "kind": 9,
+      "key": 1,
+      "result": 0,
+      "first": 38,
+      "count": 6
+    },
+    {
+      "pid": 203,
+      "kind": 1,
+      "key": 4,
+      "result": 0,
+      "first": 83,
+      "count": 3
+    },
+    {
+      "pid": 203,
+      "kind": 4,
+      "key": 0,
+      "result": 0,
+      "first": 84,
+      "count": 3
+    },
+    {
+      "pid": 203,
+      "kind": 9,
+      "key": 0,
+      "result": 0,
+      "first": 100,
+      "count": 348
+    },
+    {
+      "pid": 203,
+      "kind": 7,
+      "key": 9,
+      "result": 0,
+      "first": 101,
+      "count": 348
+    },
+    {
+      "pid": 203,
+      "kind": 10,
+      "key": 1,
+      "result": 3758097122,
+      "first": 102,
+      "count": 2
+    },
+    {
+      "pid": 203,
+      "kind": 7,
+      "key": 3,
+      "result": 3758097122,
+      "first": 103,
+      "count": 2
+    },
+    {
+      "pid": 203,
+      "kind": 10,
+      "key": 6,
+      "result": 0,
+      "first": 117,
+      "count": 172
+    },
+    {
+      "pid": 203,
+      "kind": 7,
+      "key": 3,
+      "result": 0,
+      "first": 118,
+      "count": 172
+    },
+    {
+      "pid": 203,
+      "kind": 7,
+      "key": 4,
+      "result": 0,
+      "first": 119,
+      "count": 172
+    },
+    {
+      "pid": 203,
+      "kind": 7,
+      "key": 10,
+      "result": 0,
+      "first": 120,
+      "count": 172
+    },
+    {
+      "pid": 203,
+      "kind": 4,
+      "key": 4,
+      "result": 0,
+      "first": 667,
+      "count": 4
+    },
+    {
+      "pid": 203,
+      "kind": 11,
+      "key": 7,
+      "result": 16408,
+      "first": 668,
+      "count": 4
+    },
+    {
+      "pid": 203,
+      "kind": 12,
+      "key": 1024,
+      "result": 0,
+      "first": 669,
+      "count": 4
+    },
+    {
+      "pid": 203,
+      "kind": 15,
+      "key": 6,
+      "result": 1,
+      "first": 670,
+      "count": 4
+    },
+    {
+      "pid": 203,
+      "kind": 16,
+      "key": 1,
+      "result": 1,
+      "first": 671,
+      "count": 4
+    },
+    {
+      "pid": 203,
+      "kind": 4,
+      "key": 7,
+      "result": 0,
+      "first": 672,
+      "count": 4
+    },
+    {
+      "pid": 203,
+      "kind": 5,
+      "key": 280,
+      "result": 256,
+      "first": 673,
+      "count": 4
+    },
+    {
+      "pid": 203,
+      "kind": 6,
+      "key": 0,
+      "result": 0,
+      "first": 674,
+      "count": 4
+    },
+    {
+      "pid": 203,
+      "kind": 14,
+      "key": 1,
+      "result": 0,
+      "first": 675,
+      "count": 4
+    },
+    {
+      "pid": 203,
+      "kind": 4,
+      "key": 8,
+      "result": 0,
+      "first": 676,
+      "count": 4
+    },
+    {
+      "pid": 203,
+      "kind": 2,
+      "key": 1,
+      "result": 1,
+      "first": 1439,
+      "count": 1
+    },
+    {
+      "pid": 203,
+      "kind": 2,
+      "key": 2,
+      "result": 1,
+      "first": 1440,
+      "count": 1
+    }
+  ],
+  "opens": [
+    {
+      "pid": 203,
+      "kind": 1,
+      "key": 0,
+      "result": 0,
+      "first": 4,
+      "count": 12
+    },
+    {
+      "pid": 203,
+      "kind": 1,
+      "key": 4,
+      "result": 0,
+      "first": 83,
+      "count": 3
+    },
+    {
+      "pid": 637,
+      "kind": 1,
+      "key": 5,
+      "result": 0,
+      "first": 1474,
+      "count": 1
+    },
+    {
+      "pid": 756,
+      "kind": 1,
+      "key": 5,
+      "result": 0,
+      "first": 1475,
+      "count": 1
+    },
+    {
+      "pid": 207,
+      "kind": 1,
+      "key": 5,
+      "result": 0,
+      "first": 1476,
+      "count": 1
+    },
+    {
+      "pid": 646,
+      "kind": 1,
+      "key": 5,
+      "result": 0,
+      "first": 1477,
+      "count": 1
+    },
+    {
+      "pid": 724,
+      "kind": 1,
+      "key": 5,
+      "result": 0,
+      "first": 1478,
+      "count": 1
+    },
+    {
+      "pid": 769,
+      "kind": 1,
+      "key": 5,
+      "result": 0,
+      "first": 1479,
+      "count": 1
+    },
+    {
+      "pid": 739,
+      "kind": 1,
+      "key": 5,
+      "result": 0,
+      "first": 1480,
+      "count": 1
+    },
+    {
+      "pid": 812,
+      "kind": 1,
+      "key": 5,
+      "result": 0,
+      "first": 1481,
+      "count": 1
+    },
+    {
+      "pid": 834,
+      "kind": 1,
+      "key": 5,
+      "result": 0,
+      "first": 1482,
+      "count": 1
+    },
+    {
+      "pid": 761,
+      "kind": 1,
+      "key": 5,
+      "result": 0,
+      "first": 1483,
+      "count": 1
+    },
+    {
+      "pid": 703,
+      "kind": 1,
+      "key": 5,
+      "result": 0,
+      "first": 1485,
+      "count": 1
+    },
+    {
+      "pid": 633,
+      "kind": 1,
+      "key": 5,
+      "result": 0,
+      "first": 1487,
+      "count": 1
+    },
+    {
+      "pid": 704,
+      "kind": 1,
+      "key": 5,
+      "result": 0,
+      "first": 1492,
+      "count": 1
+    },
+    {
+      "pid": 681,
+      "kind": 1,
+      "key": 5,
+      "result": 0,
+      "first": 1493,
+      "count": 1
+    },
+    {
+      "pid": 831,
+      "kind": 1,
+      "key": 5,
+      "result": 0,
+      "first": 1494,
+      "count": 1
+    },
+    {
+      "pid": 845,
+      "kind": 1,
+      "key": 5,
+      "result": 0,
+      "first": 1495,
+      "count": 1
+    },
+    {
+      "pid": 1107,
+      "kind": 1,
+      "key": 5,
+      "result": 0,
+      "first": 1498,
+      "count": 1
+    },
+    {
+      "pid": 1110,
+      "kind": 1,
+      "key": 5,
+      "result": 0,
+      "first": 1501,
+      "count": 1
+    },
+    {
+      "pid": 1119,
+      "kind": 1,
+      "key": 5,
+      "result": 0,
+      "first": 1508,
+      "count": 1
+    },
+    {
+      "pid": 1122,
+      "kind": 1,
+      "key": 5,
+      "result": 0,
+      "first": 1519,
+      "count": 1
+    }
+  ]
+}
