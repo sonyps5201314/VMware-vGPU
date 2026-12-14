@@ -428,11 +428,6 @@ class BootWatch:
             result = save_index(g)
             result["console"] = current_console()
             write(self.folder / "loaded.json", result)
-            for raw in self.folder.glob("*.txt"):
-                path = raw.with_suffix(".json")
-                if path.is_file() and json.loads(path.read_bytes()).get("detached"):
-                    decode(path)
-            return result
         except (
             OSError,
             RuntimeError,
@@ -443,6 +438,18 @@ class BootWatch:
         ) as exc:
             print("未能更新内核符号，保留已有记录", type(exc).__name__, flush=True)
             return None
+        for raw in self.folder.glob("*.txt"):
+            path = raw.with_suffix(".json")
+            try:
+                if not path.is_file():
+                    continue
+                item = json.loads(path.read_bytes())
+                meta = item["console"]
+                if item.get("detached") and meta.get("boot_time") and "slide" in meta:
+                    decode(path)
+            except (OSError, ValueError, KeyError, IndexError) as exc:
+                print("原始采样保留，未标注符号", path.name, type(exc).__name__, flush=True)
+        return result
 
     def poll(self):
         if time.monotonic() - self.started < 45 or not (VM / SERIAL).is_file():
@@ -461,7 +468,9 @@ class BootWatch:
                 return
             if state["records"] and time.monotonic() - state["last"] < 12:
                 return
-            if "root" in info.get("offsets", {}) and time.monotonic() - state["first"] < 105:
+            if {"root", "graphics", "catalog"} & info.get(
+                "offsets", {}
+            ).keys() and time.monotonic() - state["first"] < 105:
                 return
             state["last"] = time.monotonic()
             path = sample(self.folder)

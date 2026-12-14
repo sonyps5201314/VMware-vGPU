@@ -49,16 +49,19 @@ def entries(f):
 def boundaries(data):
     offset = 0
     bits = 0
+    delta = 0
     for byte in data:
-        offset += (byte & 127) << bits
+        delta |= (byte & 127) << bits
         if byte & 128:
             bits += 7
             check(bits < 64, "函数边界编码无效")
         else:
-            if not offset:
+            if not delta:
                 return
+            offset += delta
             yield offset
             bits = 0
+            delta = 0
     check(not bits, "函数边界不完整")
 
 
