@@ -11,6 +11,7 @@ from tahoe_metal import counters
 from tahoe_surface_mix import verify as verify_mix
 from verify_deferred_metal import same_device
 from verify_deferred_metal import verify as verify_hotplug
+from verify_present_samples import verify as presented
 
 BASE = Path(__file__).resolve().parents[1] / "evidence/2026-12-14"
 DEVICE = BASE / "device-queues"
@@ -31,6 +32,33 @@ def trace(folder, slot):
 
 
 class DeviceQueues(unittest.TestCase):
+    def test_dynamic_window_and_timing(self):
+        path = DEVICE / "present"
+        baseline = read(DEVICE / "delayed/stopped.json")
+        for name, mismatches in (("near", 14 * 456), ("clear", 0)):
+            folder = path / name
+            session = read(folder / "stopped.json")
+            self.assertEqual(session["binaries"], baseline["binaries"])
+            self.assertEqual(session["host_binary_sha256"], baseline["host_binary_sha256"])
+            result = presented(folder)
+            self.assertEqual(result, read(folder / "verified.json"))
+            self.assertEqual(result["callbacks"], {"presented": 0, "dropped": 145, "unanswered": 0})
+            self.assertEqual([r["outer_mismatch"] for r in result["samples"]], [mismatches] * 6)
+        first = read(path / "near/present.json")
+        last = read(path / "clear/present.json")
+        self.assertEqual(first["exe"], last["exe"])
+        self.assertEqual(first["window"]["bounds"], last["window"]["bounds"])
+        self.assertEqual(first["other_windows"], [read(path / "clear/settings.json")["area"]])
+        self.assertEqual(last["boot"], read(path / "clear/after.json")["boot"])
+
+    def test_drawing_after_id_fix(self):
+        path = DEVICE / "recheck"
+        baseline = read(DEVICE / "delayed/stopped.json")
+        result = verify_mix(path)
+        self.assertEqual(result, read(path / "verified.json"))
+        self.assertEqual(read(path / "observed.json")["binaries"], baseline["binaries"])
+        self.assertEqual(result["total_pixels"], 809935)
+
     def test_held_across_96_submissions(self):
         path = DEVICE / "delayed"
         state = read(path / "stopped.json")

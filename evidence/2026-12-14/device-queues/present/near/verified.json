@@ -1,0 +1,90 @@
+{
+  "pid": 2960,
+  "slot": 5,
+  "clears": 176,
+  "samples": [
+    {
+      "time": 2.6693,
+      "rgb": [
+        21,
+        200,
+        127
+      ],
+      "possible_copies": [
+        33
+      ],
+      "outer_mismatch": 6384,
+      "outer_sha256": "e5ec787e7e4c5398d0a2e9b90e8abc1506943a943838dc7b38fdbe8dd0f4c953"
+    },
+    {
+      "time": 3.297,
+      "rgb": [
+        93,
+        57,
+        127
+      ],
+      "possible_copies": [
+        48
+      ],
+      "outer_mismatch": 6384,
+      "outer_sha256": "cdfcdc80dc4968e32f63c33d2d3162d332cf1ed0edff7ccd2203c6bbf8afa01d"
+    },
+    {
+      "time": 4.0117,
+      "rgb": [
+        250,
+        233,
+        127
+      ],
+      "possible_copies": [
+        65
+      ],
+      "outer_mismatch": 6384,
+      "outer_sha256": "b00bae580d27f9216e2463fdbbd787a74aa446c36904bc0af999e8236478cba3"
+    },
+    {
+      "time": 4.5197,
+      "rgb": [
+        86,
+        61,
+        127
+      ],
+      "possible_copies": [
+        78
+      ],
+      "outer_mismatch": 6384,
+      "outer_sha256": "cbead7018540ea5263f8e27d013f7951bf138a4ab14ed67a64ae83a7647a9f0e"
+    },
+    {
+      "time": 5.1353,
+      "rgb": [
+        25,
+        192,
+        127
+      ],
+      "possible_copies": [
+        93
+      ],
+      "outer_mismatch": 6384,
+      "outer_sha256": "8cd16361bf3eb092417da8eb25e2e4b1d57c1017ae7ffbe0c8044c49e054d374"
+    },
+    {
+      "time": 5.8339,
+      "rgb": [
+        240,
+        40,
+        127
+      ],
+      "possible_copies": [
+        109
+      ],
+      "outer_mismatch": 6384,
+      "outer_sha256": "256a09ea72f2b13a31f19970d7b17a9a63c99658143ee4bfebc56e824b4e5145"
+    }
+  ],
+  "callbacks": {
+    "presented": 0,
+    "dropped": 145,
+    "unanswered": 0
+  }
+}
