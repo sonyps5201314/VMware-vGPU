@@ -56,7 +56,7 @@ class Multiplex {
 
     bool connectBackend() {
         uint8_t request[11];
-        std::memcpy(request, live ? "RGFXM4\n" : "RGFXM1\n", 7);
+        std::memcpy(request, live ? "RGFXM5\n" : "RGFXM1\n", 7);
         std::memcpy(request + 7, &count, 4);
         if (!sendAll(host, request, sizeof(request)))
             return false;
@@ -121,7 +121,7 @@ class Multiplex {
             return true;
         }
         if (!std::memcmp(request, "JKDRAW\n", 7) || !std::memcmp(request, "JKDUAL\n", 7) ||
-            !std::memcmp(request, "JKARGS\n", 7)) {
+            !std::memcmp(request, "JKARGS\n", 7) || !std::memcmp(request, "JKDEP1\n", 7)) {
             const uint8_t enabled = live ? 1 : 0;
             sendAll(fd, &enabled, 1);
             return true;
@@ -190,7 +190,8 @@ class Multiplex {
                                                h.length == 72 || h.length == 88);
         const bool layout = live && h.op == 10 && h.length >= sizeof(RgfxArgumentLayoutQuery) &&
                             h.length <= 4096 && !(h.length % 8);
-        if (!h.allowed() && !stream && !sync && !layout && !(live && h.op == 1 && (surface || shader)))
+        const bool depth = h.length == sizeof(RgfxDepthStencilCreate);
+        if (!h.allowed() && !stream && !sync && !layout && !(live && h.op == 1 && (surface || shader || depth)))
             return cancel(i);
         const Frame f{lane.token, lane.next, static_cast<uint32_t>(sizeof(h) + h.length)};
         std::memcpy(buffer, &f, sizeof(f));

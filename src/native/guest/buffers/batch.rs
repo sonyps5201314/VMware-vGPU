@@ -91,9 +91,10 @@ pub(super) fn plan<'a>(
             return Err("不支持的批次命令".into());
         }
         let seq = previous + 1 + jobs.len() as u64;
+        let depth = objects.depth.attachments;
         let packet = objects.decode(seq, cmd)?;
-        if packet.bindings.is_some() {
-            return Err("运行时管线需要单独提交".into());
+        if packet.bindings.is_some() || objects.depth.attachments != depth {
+            return Err("运行时管线和深度附件需要单独提交".into());
         }
         let source = match (packet.src, upload) {
             (Some(src), Some(data)) if data.len() == 12 + src.len as usize => {

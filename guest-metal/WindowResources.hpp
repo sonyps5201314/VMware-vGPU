@@ -17,6 +17,7 @@ class WindowResources {
     static constexpr size_t layerCount = 4;
     std::array<Binding, smallCount + layerCount> buffers{};
     std::array<uint64_t, 4> textures{};
+    std::array<uint64_t, 4> depths{};
     mutable std::mutex lock;
     const bool wide;
 
@@ -96,9 +97,17 @@ public:
         return 0;
     }
 
-    bool canCreateTexture() const {
+    bool hasDepth(uint64_t id) const {
         std::lock_guard<std::mutex> guard(lock);
-        for (auto texture : textures)
+        for (auto texture : depths)
+            if (id && id == texture)
+                return true;
+        return false;
+    }
+
+    bool canCreateTexture(bool depth = false) const {
+        std::lock_guard<std::mutex> guard(lock);
+        for (auto texture : depth ? depths : textures)
             if (!texture)
                 return true;
         return false;
@@ -139,7 +148,11 @@ public:
             for (auto id : textures)
                 if (!msg.obj_id || id == msg.obj_id)
                     return false;
-            for (auto &id : textures)
+            for (auto id : depths)
+                if (id == msg.obj_id)
+                    return false;
+            const bool depth = msg.desc.pixel_format == 250 || msg.desc.pixel_format == 252;
+            for (auto &id : depth ? depths : textures)
                 if (!id) {
                     id = msg.obj_id;
                     return true;
@@ -155,6 +168,9 @@ public:
                 if (b.id == msg.obj_id)
                     b = {};
             for (auto &id : textures)
+                if (id == msg.obj_id)
+                    id = 0;
+            for (auto &id : depths)
                 if (id == msg.obj_id)
                     id = 0;
         }

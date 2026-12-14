@@ -14,6 +14,25 @@ const OUTPUT: u64 = INPUT + 0x20000;
 const END: u64 = INPUT + 0x40000;
 const MAX_BUFFERS: usize = 8;
 const MAX_TEXTURES: usize = 4;
+const DEPTH16: u32 = 250;
+const DEPTH32: u32 = 252;
+
+fn depth_format(format: u32) -> bool {
+    matches!(format, DEPTH16 | DEPTH32)
+}
+
+fn inert_stencil(face: RgfxStencilDescriptor) -> bool {
+    face == RgfxStencilDescriptor::default()
+        || (face.stencil_compare == 7
+            && face.stencil_fail_op == 0
+            && face.depth_fail_op == 0
+            && face.pass_op == 0)
+}
+
+fn texture_bytes(desc: &RgfxTextureDescriptor) -> u64 {
+    let bpp = if desc.pixel_format == DEPTH16 { 2 } else { 4 };
+    u64::from(desc.width) * u64::from(desc.height) * bpp
+}
 pub const SURFACE_BYTES: u64 = 16 * 1024 * 1024;
 
 // 大图层回读缓冲独占固定跨度。普通 MTLBuffer 的位置和上限不变。
@@ -67,6 +86,26 @@ struct Draws {
     bindings: Option<Bindings>,
     instances: u64,
     indices: Option<(u64, u64)>,
+    raster: Raster,
+    depth: Option<ops::RgfxRenderPassDepthAttachment>,
+}
+
+#[derive(Default)]
+struct Raster {
+    state: Option<u64>,
+    cull: Option<u64>,
+    winding: Option<u64>,
+}
+
+#[derive(Default)]
+pub struct DepthStats {
+    pub attachments: u64,
+    pub clears: u64,
+    pub stores: u64,
+    pub less: u64,
+    pub writes: u64,
+    pub back: u64,
+    pub counter_clockwise: u64,
 }
 
 #[derive(Default)]
@@ -89,6 +128,9 @@ pub struct Table {
     libraries: BTreeSet<u64>,
     runtime_library: bool,
     pipelines: BTreeMap<u64, u32>,
+    depth_formats: BTreeMap<u64, u32>,
+    depth_states: BTreeMap<u64, RgfxDepthStencilCreate>,
+    pub depth: DepthStats,
     extra_encoders: u64,
     pub clears: u64,
     pub draws: u64,
@@ -179,6 +221,22 @@ impl Table {
             RgfxMsgHeader::read_from_prefix(data).map_err(|_| Error::other("缺少创建头"))?;
         require(h.size as usize == data.len(), "创建长度不符")?;
         match h.r#type {
+            RGFX_CMD_DEPTH_STENCIL_CREATE if self.live => {
+                let state = RgfxDepthStencilCreate::read_from_bytes(data)
+                    .map_err(|_| Error::other("深度状态长度错误"))?;
+                self.unique(state.obj_id)?;
+                require(
+                    self.fences.len() == 8
+                        && state.depth_compare <= 7
+                        && state.depth_write_enabled <= 1
+                        && inert_stencil(state.front)
+                        && inert_stencil(state.back),
+                    "深度状态或模板描述不符",
+                )?;
+                self.depth_states.insert(state.obj_id, state);
+                self.note_id(state.obj_id);
+                Ok(None)
+            }
             RGFX_CMD_ARGUMENT_LAYOUT if self.live && self.runtime_library => {
                 let (q, tail) = RgfxArgumentLayoutQuery::read_from_prefix(data)
                     .map_err(|_| Error::other("参数布局查询头不完整"))?;
@@ -281,7 +339,11 @@ impl Table {
                 return Ok(false);
             }
         }
-        if self.pipelines.remove(&id).is_some() || self.libraries.remove(&id) {
+        if self.pipelines.remove(&id).is_some() {
+            self.depth_formats.remove(&id);
+            return Ok(false);
+        }
+        if self.libraries.remove(&id) || self.depth_states.remove(&id).is_some() {
             return Ok(false);
         }
         if let Some(i) = self.textures.iter().position(|tex| tex.create.obj_id == id) {
@@ -320,6 +382,8 @@ impl Table {
             && self.surfaces.is_empty()
             && self.libraries.is_empty()
             && self.pipelines.is_empty()
+            && self.depth_states.is_empty()
+            && self.depth_formats.is_empty()
     }
 
     pub fn create_library(&mut self, data: &[u8]) -> Result<u64> {
@@ -387,6 +451,11 @@ impl Table {
             let mut desc =
                 pipeline_descriptor(p.header, p.obj_id, lib, v, f, p.colors[0].pixel_format);
             desc.fragment_library_obj_id = p.fragment_library_obj_id;
+            require(
+                p.depth_pixel_format == 0 || depth_format(p.depth_pixel_format),
+                "不支持管线的深度格式",
+            )?;
+            desc.depth_pixel_format = p.depth_pixel_format;
             desc
         } else {
             require(
@@ -397,6 +466,9 @@ impl Table {
         };
         require(p == expected, "绘制管线描述不符")?;
         self.pipelines.insert(p.obj_id, p.colors[0].pixel_format);
+        if p.depth_pixel_format != 0 {
+            self.depth_formats.insert(p.obj_id, p.depth_pixel_format);
+        }
         self.note_id(p.obj_id);
         Ok(p.obj_id)
     }
@@ -414,22 +486,31 @@ impl Table {
             (1..=max_side).contains(&t.desc.width) && (1..=max_side).contains(&t.desc.height),
             "纹理尺寸超过当前协议上限",
         )?;
-        let bytes = u64::from(t.desc.width) * 4 * u64::from(t.desc.height);
+        let depth = self.live && depth_format(t.desc.pixel_format);
+        let bytes = texture_bytes(&t.desc);
         let pitch = (u64::from(t.desc.width) * 4).next_multiple_of(256);
         require(
-            pitch * u64::from(t.desc.height) <= SURFACE_BYTES
+            (if depth {
+                bytes
+            } else {
+                pitch * u64::from(t.desc.height)
+            }) <= SURFACE_BYTES
                 && (addr..=addr + RGFX_CONTEXT_VA_SPAN - bytes).contains(&t.gpu_address),
             "纹理的回读大小或地址范围无效",
         )?;
         require(
             t.header.r#type == RGFX_CMD_TEXTURE_CREATE
                 && t.header.size as usize == data.len()
-                && self.textures.len() < MAX_TEXTURES
+                && self
+                    .textures
+                    .iter()
+                    .filter(|tex| depth_format(tex.create.desc.pixel_format) == depth)
+                    .count()
+                    < MAX_TEXTURES
                 && !self.surfaces.iter().any(|i| i.resource == t.resource_id)
                 && self.textures.iter().all(|tex| {
                     let prev = tex.create;
-                    let prev_end = prev.gpu_address
-                        + u64::from(prev.desc.width) * 4 * u64::from(prev.desc.height);
+                    let prev_end = prev.gpu_address + texture_bytes(&prev.desc);
                     tex.create.resource_id != t.resource_id
                         && (prev_end <= t.gpu_address || t.gpu_address + bytes <= prev.gpu_address)
                 })
@@ -441,7 +522,9 @@ impl Table {
             "纹理资源或地址不符",
         )?;
         let expected = RgfxTextureDescriptor {
-            pixel_format: if self.live && t.desc.pixel_format == 81 {
+            pixel_format: if depth {
+                t.desc.pixel_format
+            } else if self.live && t.desc.pixel_format == 81 {
                 81
             } else {
                 80
@@ -453,16 +536,13 @@ impl Table {
             mipmap_level_count: 1,
             array_length: 1,
             sample_count: 1,
-            usage: 5,
+            usage: if depth && t.desc.usage == 4 { 4 } else { 5 },
             options: 32,
             swizzle: 0x05040302,
             reserved_2c: 0,
         };
         if t.desc != expected {
-            return Err(Error::other(format!(
-                "预期 BGRA8 私有纹理，收到 {:?}",
-                t.desc
-            )));
+            return Err(Error::other(format!("私有纹理描述不符，收到 {:?}", t.desc)));
         }
         self.note_id(t.obj_id);
         self.textures.push(Texture {
@@ -599,7 +679,7 @@ impl Table {
     fn texture(&self, id: u64) -> Result<&Texture> {
         self.textures
             .iter()
-            .find(|tex| tex.create.obj_id == id)
+            .find(|tex| tex.create.obj_id == id && !depth_format(tex.create.desc.pixel_format))
             .ok_or_else(|| Error::other("纹理尚未创建或已释放"))
     }
 
@@ -776,7 +856,32 @@ impl Table {
         )?;
         let mut slots = 0u32;
         let mut sampled = 0u32;
+        let mut raster = Raster::default();
         loop {
+            if tail.starts_with(&RGFX_OP_RENDER_SET_DEPTH_STENCIL_STATE.to_le_bytes()) {
+                let ([id], rest) = args(tail, RGFX_OP_RENDER_SET_DEPTH_STENCIL_STATE)?;
+                require(
+                    id == 0 || self.depth_states.contains_key(&id),
+                    "深度状态未创建或已释放",
+                )?;
+                raster.state = (id != 0).then_some(id);
+                tail = rest;
+                continue;
+            }
+            if tail.starts_with(&RGFX_OP_RENDER_SET_CULL_MODE.to_le_bytes()) {
+                let ([mode], rest) = args(tail, RGFX_OP_RENDER_SET_CULL_MODE)?;
+                require(mode <= 2, "剔除模式错误")?;
+                raster.cull = Some(mode);
+                tail = rest;
+                continue;
+            }
+            if tail.starts_with(&RGFX_OP_RENDER_SET_FRONT_FACING_WINDING.to_le_bytes()) {
+                let ([direction], rest) = args(tail, RGFX_OP_RENDER_SET_FRONT_FACING_WINDING)?;
+                require(direction <= 1, "正面绕序错误")?;
+                raster.winding = Some(direction);
+                tail = rest;
+                continue;
+            }
             let staged = tail.starts_with(&RGFX_OP_RENDER_USE_RESOURCES_STAGES.to_le_bytes());
             if staged || tail.starts_with(&RGFX_OP_RENDER_USE_RESOURCES.to_le_bytes()) {
                 let (header, rest) = ops::RgfxOpHeader::read_from_prefix(tail)
@@ -914,11 +1019,32 @@ impl Table {
                 bindings: Some(bindings),
                 instances,
                 indices,
+                raster,
+                depth: None,
             },
         ))
     }
 
     fn record_draws(&mut self, draws: Draws) {
+        if let Some(depth) = draws.depth {
+            self.depth.attachments += 1;
+            self.depth.clears += u64::from(depth.load_action == 2);
+            self.depth.stores += u64::from(depth.store_action == 1);
+            if let Some(id) = draws.raster.state {
+                let state = &self.depth_states[&id];
+                self.depth.less += u64::from(state.depth_compare == 1);
+                self.depth.writes += u64::from(state.depth_write_enabled == 1);
+            }
+            self.depth.back += u64::from(draws.raster.cull == Some(2));
+            self.depth.counter_clockwise += u64::from(draws.raster.winding == Some(1));
+            if let Some(t) = self
+                .textures
+                .iter_mut()
+                .find(|t| t.create.obj_id == depth.texture_obj_id)
+            {
+                t.initialized = depth.store_action == 1;
+            }
+        }
         self.draws += draws.count;
         if draws.instances > 1 {
             self.instanced_draws += 1;
@@ -983,6 +1109,35 @@ impl Table {
         if expected.flags & ops::RGFX_PASS_FLAG_DEFAULT_RASTER_SAMPLE_COUNT != 0 {
             expected.default_raster_sample_count = 1;
         }
+        let depth = desc.depth;
+        let format = if self.live && depth.texture_obj_id != 0 {
+            let t = self
+                .textures
+                .iter()
+                .find(|t| t.create.obj_id == depth.texture_obj_id)
+                .ok_or_else(|| Error::other("深度纹理未创建或已释放"))?;
+            let attachment = t.create.desc;
+            require(
+                depth_format(attachment.pixel_format)
+                    && attachment.width == target.width
+                    && attachment.height == target.height
+                    && attachment.sample_count == target.sample_count
+                    && (depth.load_action == 2 || (depth.load_action == 1 && t.initialized))
+                    && depth.store_action <= 1
+                    && (0.0..=1.0).contains(&f64::from_bits(depth.clear_depth_bits)),
+                "深度附件格式、尺寸或读写动作不符",
+            )?;
+            expected.depth = ops::RgfxRenderPassDepthAttachment {
+                texture_obj_id: depth.texture_obj_id,
+                clear_depth_bits: depth.clear_depth_bits,
+                load_action: depth.load_action,
+                store_action: depth.store_action,
+                ..Default::default()
+            };
+            attachment.pixel_format
+        } else {
+            0
+        };
         require(desc == expected, "渲染目标大小或标志不符")?;
         require(
             color
@@ -1013,8 +1168,9 @@ impl Table {
             {
                 let ([state], _) = args(tail, RGFX_OP_RENDER_SET_RENDER_PIPELINE_STATE)?;
                 require(
-                    self.pipelines.get(&state) == Some(&target.pixel_format),
-                    "绘制管线与颜色附件格式不同",
+                    self.pipelines.get(&state) == Some(&target.pixel_format)
+                        && self.depth_formats.get(&state).copied().unwrap_or(0) == format,
+                    "绘制管线与颜色或深度附件格式不同",
                 )?;
                 if self.runtime_library {
                     (tail, draws) = self.draw_managed(tail)?;
@@ -1034,6 +1190,11 @@ impl Table {
             )?;
             tail = &data[16..];
         }
+        require(
+            format != 0 || draws.raster.state.is_none(),
+            "绑定了深度状态却缺少附件",
+        )?;
+        draws.depth = (format != 0).then_some(depth);
         Ok((op(tail, ops::RGFX_OP_ENCODER_END, 8)?, uniforms, tex, draws))
     }
 
@@ -2331,6 +2492,146 @@ pub(crate) mod tests {
         assert!(valid(d));
         d.flags |= 0x80000000;
         assert!(!valid(d));
+        Ok(())
+    }
+
+    #[test]
+    fn depth_load_requires_store_and_matching_live_attachment() -> Result<()> {
+        let mut t = texture_table()?;
+        t.live = true;
+        t.runtime_library = true;
+        let mut depth = t.textures[0].create;
+        depth.obj_id += 1;
+        depth.resource_id += 1;
+        depth.gpu_address += 65536;
+        depth.desc.pixel_format = DEPTH16;
+        depth.desc.usage = 4;
+        t.create_texture(depth.as_bytes())?;
+        assert!(t.texture(depth.obj_id).is_err());
+        let face = RgfxStencilDescriptor {
+            stencil_compare: 7,
+            read_mask: u32::MAX,
+            write_mask: u32::MAX,
+            ..Default::default()
+        };
+        let state = RgfxDepthStencilCreate {
+            header: header::<RgfxDepthStencilCreate>(RGFX_CMD_DEPTH_STENCIL_CREATE, 0),
+            obj_id: QUEUE + 13,
+            depth_compare: 1,
+            depth_write_enabled: 1,
+            front: face,
+            back: face,
+        };
+        for invalid in [
+            RgfxDepthStencilCreate {
+                depth_compare: 8,
+                ..state
+            },
+            RgfxDepthStencilCreate {
+                depth_write_enabled: 2,
+                ..state
+            },
+            RgfxDepthStencilCreate {
+                front: RgfxStencilDescriptor { pass_op: 1, ..face },
+                ..state
+            },
+        ] {
+            assert!(t.create(invalid.as_bytes()).is_err());
+        }
+        t.create(state.as_bytes())?;
+        let pipeline = QUEUE + 14;
+        t.pipelines.insert(pipeline, 80);
+        let draw = |load, store, clear: f64| {
+            let mut pass = Vec::new();
+            let desc = ops::RgfxRenderPassDesc {
+                color_count: 1,
+                depth: ops::RgfxRenderPassDepthAttachment {
+                    texture_obj_id: depth.obj_id,
+                    load_action: load,
+                    store_action: store,
+                    clear_depth_bits: clear.to_bits(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let color = ops::RgfxRenderPassColorAttachment {
+                texture_obj_id: QUEUE + 11,
+                load_action: 2,
+                store_action: 1,
+                ..Default::default()
+            };
+            append(
+                &mut pass,
+                ops::RGFX_OP_ENCODER_BEGIN_RENDER,
+                &[desc.as_bytes(), color.as_bytes()].concat(),
+            );
+            append(
+                &mut pass,
+                RGFX_OP_RENDER_SET_RENDER_PIPELINE_STATE,
+                pipeline.as_bytes(),
+            );
+            append(
+                &mut pass,
+                RGFX_OP_RENDER_SET_DEPTH_STENCIL_STATE,
+                state.obj_id.as_bytes(),
+            );
+            append(&mut pass, RGFX_OP_RENDER_SET_CULL_MODE, 2u64.as_bytes());
+            append(
+                &mut pass,
+                RGFX_OP_RENDER_SET_FRONT_FACING_WINDING,
+                1u64.as_bytes(),
+            );
+            append(
+                &mut pass,
+                RGFX_OP_RENDER_DRAW_PRIMITIVES,
+                [3u64, 0, 3].as_bytes(),
+            );
+            append(
+                &mut pass,
+                RGFX_OP_RENDER_UPDATE_FENCE,
+                [QUEUE + 1, 3].as_bytes(),
+            );
+            append(&mut pass, ops::RGFX_OP_ENCODER_END, &[]);
+            pass
+        };
+        let clear = draw(2, 1, 1.0);
+        let load = draw(1, 0, 1.0);
+        assert!(t.render(&clear, 0).is_err());
+        t.depth_formats.insert(pipeline, DEPTH32);
+        assert!(t.render(&clear, 0).is_err());
+        t.depth_formats.insert(pipeline, DEPTH16);
+        t.textures[1].create.desc.width += 1;
+        assert!(t.render(&clear, 0).is_err());
+        t.textures[1].create.desc.width -= 1;
+        for bad in [
+            &load,
+            &draw(0, 1, 0.0),
+            &draw(2, 2, 0.0),
+            &draw(2, 1, f64::NAN),
+        ] {
+            assert!(t.render(bad, 0).is_err());
+        }
+        let pass = t.render(&clear, 0)?.3;
+        t.record_draws(pass);
+        let pass = t.render(&load, 0)?.3;
+        t.record_draws(pass);
+        assert!(t.render(&load, 0).is_err());
+        assert_eq!(
+            (
+                t.depth.clears,
+                t.depth.stores,
+                t.depth.less,
+                t.depth.writes,
+                t.depth.back,
+                t.depth.counter_clockwise
+            ),
+            (1, 1, 2, 2, 2, 2)
+        );
+        t.release(state.obj_id)?;
+        assert!(t.render(&clear, 0).is_err());
+        t.release(depth.obj_id)?;
+        t.release(pipeline)?;
+        assert!(t.depth_formats.is_empty() && t.depth_states.is_empty());
         Ok(())
     }
 

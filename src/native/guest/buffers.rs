@@ -294,6 +294,8 @@ impl Native {
         let max_requests = if live { u32::MAX - 2 } else { 8192 };
         let mut fences = 0;
         let mut textures = 0;
+        let mut depth_states = 0;
+        let mut depth_textures = 0;
         let mut libraries = 0;
         let mut pipelines = 0;
         let mut queried = false;
@@ -403,6 +405,12 @@ impl Native {
                         if live {
                             let (desc, _) = RgfxRenderPipelineCreate::read_from_prefix(&data)
                                 .map_err(|_| "管线库引用不完整")?;
+                            if desc.depth_pixel_format != 0 {
+                                self.trace(format_args!(
+                                    "DEPTH_PIPELINE object={id} format={}",
+                                    desc.depth_pixel_format
+                                ));
+                            }
                             arguments.pipeline(&desc, &data);
                             self.trace(format_args!(
                                 "PIPELINE_SOURCES object={id} vertex={} fragment={} format={}",
@@ -420,6 +428,23 @@ impl Native {
                     }
                     out.write_all(&[1])?;
                     out.write_all(&reply)?;
+                }
+                (1, 80)
+                    if live
+                        && metal
+                        && queried
+                        && data.starts_with(&RGFX_CMD_DEPTH_STENCIL_CREATE.to_le_bytes()) =>
+                {
+                    objects.create(&data)?;
+                    let state = RgfxDepthStencilCreate::read_from_bytes(&data)
+                        .map_err(|_| "深度状态不完整")?;
+                    self.control_post(RGFX_CMD_DEPTH_STENCIL_CREATE, &data[16..])?;
+                    depth_states += 1;
+                    self.trace(format_args!(
+                        "DEPTH_STATE object={} compare={} write={}",
+                        state.obj_id, state.depth_compare, state.depth_write_enabled
+                    ));
+                    out.write_all(&[1])?;
                 }
                 (1, 104 | 160) if metal && (len == 104 || live) => {
                     objects.create_texture(&data)?;
@@ -444,6 +469,20 @@ impl Native {
                         self.trace(format_args!(
                             "SURFACE_{role} texture={} buffer={} surface={} width={} height={} pitch={}",
                             m.obj_id,m.buffer_obj_id,m.iosurface_id,m.desc.width,m.desc.height,m.bytes_per_row));
+                    } else {
+                        let texture = RgfxTextureCreate::read_from_bytes(&data)
+                            .map_err(|_| "纹理创建消息不完整")?;
+                        if matches!(texture.desc.pixel_format, 250 | 252) {
+                            depth_textures += 1;
+                            self.trace(format_args!(
+                                "DEPTH_TEXTURE object={} format={} width={} height={} usage={}",
+                                texture.obj_id,
+                                texture.desc.pixel_format,
+                                texture.desc.width,
+                                texture.desc.height,
+                                texture.desc.usage
+                            ));
+                        }
                     }
                     textures += 1;
                     out.write_all(&[1])?;
@@ -618,6 +657,12 @@ impl Native {
                         gpu_ns += grouped.gpu_ns;
                         let mut total = ring.seq;
                         arguments.report(self);
+                        let depth = &objects.depth;
+                        if depth_states != 0 || depth_textures != 0 {
+                            self.trace(format_args!(
+                                "METAL_DEPTH textures={depth_textures} states={depth_states} passes={} clears={} stores={} less={} writes={} back={} ccw={}",
+                                depth.attachments,depth.clears,depth.stores,depth.less,depth.writes,depth.back,depth.counter_clockwise));
+                        }
                         if objects.indexed_draws != 0 || objects.instanced_draws != 0 {
                             self.trace(format_args!(
                                 "METAL_GEOMETRY indexed={} index_count={} index_bytes={} instanced={} instances={}",

@@ -287,6 +287,12 @@ class WindowTransport {
             return job;
         auto first = field<RgfxOpHeader>(job, at);
         if (first.tag == RGFX_OP_ENCODER_BEGIN_RENDER) {
+            const auto pass = field<RgfxRenderPassDesc>(job, at + sizeof(first));
+            if (pass.depth.texture_obj_id) {
+                checkCommand(pooled && resources.hasDepth(pass.depth.texture_obj_id),
+                             "深度附件尚未登记或已释放");
+                job.managed = true;
+            }
             const bool waits = field<RgfxOpHeader>(job, at + first.len).tag == RGFX_OP_RENDER_WAIT_FOR_FENCE;
             const auto start = at + first.len + (waits ? 24 : 0);
             const bool draw = field<RgfxOpHeader>(job,start).tag == RGFX_OP_RENDER_SET_RENDER_PIPELINE_STATE;
@@ -298,6 +304,13 @@ class WindowTransport {
                 uint32_t slots = 0;
                 for (;;) {
                     const auto op = field<RgfxOpHeader>(job, end);
+                    if (op.tag == RGFX_OP_RENDER_SET_DEPTH_STENCIL_STATE ||
+                        op.tag == RGFX_OP_RENDER_SET_CULL_MODE ||
+                        op.tag == RGFX_OP_RENDER_SET_FRONT_FACING_WINDING) {
+                        checkCommand(!op.flags && op.len == 16, "光栅化状态长度错误");
+                        end += op.len;
+                        continue;
+                    }
                     if (op.tag == RGFX_OP_RENDER_USE_RESOURCES ||
                         op.tag == RGFX_OP_RENDER_USE_RESOURCES_STAGES) {
                         const bool staged = op.tag == RGFX_OP_RENDER_USE_RESOURCES_STAGES;
@@ -878,6 +891,8 @@ class WindowTransport {
             ensure(opened &&
                        (header.type == RGFX_CMD_BUFFER_OVER_HOST_MEMORY ||
                         header.type == RGFX_CMD_FENCE_CREATE || header.type == RGFX_CMD_TEXTURE_CREATE ||
+                        (pooled && header.type == RGFX_CMD_DEPTH_STENCIL_CREATE &&
+                         n == sizeof(RgfxDepthStencilCreate)) ||
                         (pooled && header.type == RGFX_CMD_TEXTURE_FROM_IOSURFACE &&
                          n == sizeof(RgfxTextureFromIOSurface) + sizeof(RgfxSurfaceFacts)) ||
                         (header.type == RGFX_CMD_LIBRARY_CREATE && n <= (pooled ? 16384u : 8192u)) ||
@@ -902,6 +917,7 @@ class WindowTransport {
                 static_assert(offsetof(RgfxBufferOverHostMemory, obj_id) == sizeof(header) &&
                               offsetof(RgfxObjectCreate, obj_id) == sizeof(header) &&
                               offsetof(RgfxTextureCreate, obj_id) == sizeof(header) &&
+                              offsetof(RgfxDepthStencilCreate, obj_id) == sizeof(header) &&
                               offsetof(RgfxTextureFromIOSurface, obj_id) == sizeof(header) &&
                               offsetof(RgfxLibraryCreate, obj_id) == sizeof(header) &&
                               offsetof(RgfxRenderPipelineCreate, obj_id) == sizeof(header));

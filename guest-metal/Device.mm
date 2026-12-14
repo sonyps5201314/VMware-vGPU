@@ -7,6 +7,7 @@
 #include <CommonCrypto/CommonDigest.h>
 #import "RgfxBuffer.h"
 #import "RgfxTexture.h"
+#import "RgfxDepthStencilState.h"
 #import "RgfxLibrary.h"
 #import "RgfxRenderPipelineState.h"
 #import "RgfxCommandObjects.h"
@@ -910,16 +911,50 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
     return buffer;
 }
 
-- (id<MTLTexture>)newTextureWithDescriptor:(MTLTextureDescriptor *)desc {
-    if (!desc.width || desc.width > 128 || !desc.height || desc.height > 128 ||
-        desc.depth != 1 || desc.arrayLength != 1 || desc.mipmapLevelCount != 1 ||
-        desc.textureType != MTLTextureType2D || desc.pixelFormat != MTLPixelFormatBGRA8Unorm ||
-        desc.sampleCount != 1 || desc.resourceOptions != MTLResourceStorageModePrivate ||
-        desc.usage != (MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget) ||
-        ![self jkPrepareResource:"texture"])
+- (id<MTLDepthStencilState>)newDepthStencilStateWithDescriptor:(MTLDepthStencilDescriptor *)desc {
+    // Tahoe 的默认描述也带有两个模板面。只接受从不改变结果或模板值的设置。
+    const auto inert = [](MTLStencilDescriptor *face) {
+        return !face || (face.stencilCompareFunction == MTLCompareFunctionAlways &&
+                         face.stencilFailureOperation == MTLStencilOperationKeep &&
+                         face.depthFailureOperation == MTLStencilOperationKeep &&
+                         face.depthStencilPassOperation == MTLStencilOperationKeep);
+    };
+    if (!desc || desc.depthCompareFunction > MTLCompareFunctionAlways ||
+        !inert(desc.frontFaceStencil) || !inert(desc.backFaceStencil) || !_discovery || !_discovery->pooled ||
+        !jk::ProviderLink().supportsDepth(_discovery->endpoint) ||
+        ![self jkPrepareResource:"depth-state"])
         return nil;
     @synchronized(self) {
-        if (!_ctx->connection.resources().canCreateTexture())
+        return [RgfxDepthStencilState depthStencilStateWithDescriptor:desc
+                                                               device:self
+                                                           serializer:&_ctx->serializer];
+    }
+}
+
+- (id<MTLTexture>)newTextureWithDescriptor:(MTLTextureDescriptor *)desc {
+    const bool depth = desc.pixelFormat == MTLPixelFormatDepth16Unorm ||
+                       desc.pixelFormat == MTLPixelFormatDepth32Float;
+    const NSUInteger limit = depth ? 4096 : 128;
+    if (!desc.width || desc.width > limit || !desc.height || desc.height > limit ||
+        desc.depth != 1 || desc.arrayLength != 1 || desc.mipmapLevelCount != 1 ||
+        desc.textureType != MTLTextureType2D || desc.sampleCount != 1 ||
+        desc.resourceOptions != MTLResourceStorageModePrivate)
+        return nil;
+    const auto combined = MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget;
+    if (depth) {
+        if (!_discovery || !_discovery->pooled ||
+            (desc.usage != MTLTextureUsageRenderTarget && desc.usage != combined) ||
+            desc.width * desc.height * (desc.pixelFormat == MTLPixelFormatDepth16Unorm ? 2 : 4)
+                > jk::WindowResources::surfaceBytes ||
+            !jk::ProviderLink().supportsDepth(_discovery->endpoint))
+            return nil;
+    } else if (desc.pixelFormat != MTLPixelFormatBGRA8Unorm || desc.usage != combined) {
+        return nil;
+    }
+    if (![self jkPrepareResource:"texture"])
+        return nil;
+    @synchronized(self) {
+        if (!_ctx->connection.resources().canCreateTexture(depth))
             return nil;
         return [RgfxTexture textureWithDescriptor:desc heap:0 heapOffset:0
                                              device:self serializer:&_ctx->serializer];
@@ -1105,8 +1140,11 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
             : [desc.vertexFunction.name isEqualToString:@"cover"] && [desc.fragmentFunction.name isEqualToString:@"paint"];
         bool simple = true;
         if (_runtime) {
-            simple = !desc.label.length && desc.rasterSampleCount == 1 &&
-                     desc.depthAttachmentPixelFormat == MTLPixelFormatInvalid &&
+            const auto depth = desc.depthAttachmentPixelFormat;
+            const bool depthOK = depth == MTLPixelFormatInvalid ||
+                ((depth == MTLPixelFormatDepth16Unorm || depth == MTLPixelFormatDepth32Float) &&
+                 _discovery && _discovery->pooled && jk::ProviderLink().supportsDepth(_discovery->endpoint));
+            simple = !desc.label.length && desc.rasterSampleCount == 1 && depthOK &&
                      desc.stencilAttachmentPixelFormat == MTLPixelFormatInvalid &&
                      !desc.colorAttachments[0].blendingEnabled &&
                      desc.colorAttachments[0].writeMask == MTLColorWriteMaskAll;
