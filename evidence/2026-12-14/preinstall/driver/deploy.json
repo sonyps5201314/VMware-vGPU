@@ -1,0 +1,193 @@
+{
+  "revision": "ed18704416499859e09f72a6ed2d11c7146ad07e",
+  "action": "deploy",
+  "clean_checkout": true,
+  "observations": [
+    {
+      "state": "different_file",
+      "boot": "DEC09758-4392-4CB0-8D23-4FCDDC9C1857",
+      "disk": "977377D0-3B36-3F76-ACDB-26F81FD0D515",
+      "package": {
+        "version": "1.9.0",
+        "uuid": "977377D0-3B36-3F76-ACDB-26F81FD0D515",
+        "sha256": {
+          "Contents/Info.plist": "637572b2301e56ec2e3f42f3a0c8df4383008ff500b7e47066ef505f4605117c",
+          "Contents/MacOS/JKVgpuCatalog": "15ade8e63f8709a47c51df9e57b410ad5d753ee0ac0d65ff73944cd46c7e066e"
+        }
+      },
+      "aux": "977377D0-3B36-3F76-ACDB-26F81FD0D515",
+      "loaded": "977377D0-3B36-3F76-ACDB-26F81FD0D515"
+    },
+    {
+      "state": "different_file",
+      "boot": "DEC09758-4392-4CB0-8D23-4FCDDC9C1857",
+      "disk": "977377D0-3B36-3F76-ACDB-26F81FD0D515",
+      "package": {
+        "version": "1.9.0",
+        "uuid": "977377D0-3B36-3F76-ACDB-26F81FD0D515",
+        "sha256": {
+          "Contents/Info.plist": "637572b2301e56ec2e3f42f3a0c8df4383008ff500b7e47066ef505f4605117c",
+          "Contents/MacOS/JKVgpuCatalog": "15ade8e63f8709a47c51df9e57b410ad5d753ee0ac0d65ff73944cd46c7e066e"
+        }
+      },
+      "aux": "977377D0-3B36-3F76-ACDB-26F81FD0D515",
+      "loaded": null
+    },
+    {
+      "state": "not_in_collection",
+      "boot": "DEC09758-4392-4CB0-8D23-4FCDDC9C1857",
+      "disk": "7EBD8AF9-5C9B-312E-8A02-068FDFD57464",
+      "package": {
+        "version": "1.10.0",
+        "uuid": "7EBD8AF9-5C9B-312E-8A02-068FDFD57464",
+        "sha256": {
+          "Contents/Info.plist": "9480e3ea553104cb7b411589758fdfe11e06ee45b6f8ded9bf2761e09d9a801d",
+          "Contents/MacOS/JKVgpuCatalog": "74a7ab70a4e218fc302ec0c2e7e92a18ca944426771b825117e16b4eddca59db"
+        }
+      },
+      "aux": "977377D0-3B36-3F76-ACDB-26F81FD0D515",
+      "loaded": null
+    },
+    {
+      "state": "awaiting_approval",
+      "boot": "DEC09758-4392-4CB0-8D23-4FCDDC9C1857",
+      "disk": "7EBD8AF9-5C9B-312E-8A02-068FDFD57464",
+      "package": {
+        "version": "1.10.0",
+        "uuid": "7EBD8AF9-5C9B-312E-8A02-068FDFD57464",
+        "sha256": {
+          "Contents/Info.plist": "9480e3ea553104cb7b411589758fdfe11e06ee45b6f8ded9bf2761e09d9a801d",
+          "Contents/MacOS/JKVgpuCatalog": "74a7ab70a4e218fc302ec0c2e7e92a18ca944426771b825117e16b4eddca59db"
+        }
+      },
+      "aux": "977377D0-3B36-3F76-ACDB-26F81FD0D515",
+      "loaded": null
+    },
+    {
+      "state": "awaiting_restart",
+      "boot": "DEC09758-4392-4CB0-8D23-4FCDDC9C1857",
+      "disk": "7EBD8AF9-5C9B-312E-8A02-068FDFD57464",
+      "package": {
+        "version": "1.10.0",
+        "uuid": "7EBD8AF9-5C9B-312E-8A02-068FDFD57464",
+        "sha256": {
+          "Contents/Info.plist": "9480e3ea553104cb7b411589758fdfe11e06ee45b6f8ded9bf2761e09d9a801d",
+          "Contents/MacOS/JKVgpuCatalog": "74a7ab70a4e218fc302ec0c2e7e92a18ca944426771b825117e16b4eddca59db"
+        }
+      },
+      "aux": "7EBD8AF9-5C9B-312E-8A02-068FDFD57464",
+      "loaded": null
+    },
+    {
+      "state": "running",
+      "boot": "7E5C2E2D-1D9B-41D2-B5DE-44026143BC02",
+      "disk": "7EBD8AF9-5C9B-312E-8A02-068FDFD57464",
+      "package": {
+        "version": "1.10.0",
+        "uuid": "7EBD8AF9-5C9B-312E-8A02-068FDFD57464",
+        "sha256": {
+          "Contents/Info.plist": "9480e3ea553104cb7b411589758fdfe11e06ee45b6f8ded9bf2761e09d9a801d",
+          "Contents/MacOS/JKVgpuCatalog": "74a7ab70a4e218fc302ec0c2e7e92a18ca944426771b825117e16b4eddca59db"
+        }
+      },
+      "aux": "7EBD8AF9-5C9B-312E-8A02-068FDFD57464",
+      "loaded": "7EBD8AF9-5C9B-312E-8A02-068FDFD57464"
+    }
+  ],
+  "bundle": "local.jk.JKVgpuCatalog",
+  "target": {
+    "version": "1.10.0",
+    "uuid": "7EBD8AF9-5C9B-312E-8A02-068FDFD57464",
+    "sha256": {
+      "Contents/Info.plist": "9480e3ea553104cb7b411589758fdfe11e06ee45b6f8ded9bf2761e09d9a801d",
+      "Contents/MacOS/JKVgpuCatalog": "74a7ab70a4e218fc302ec0c2e7e92a18ca944426771b825117e16b4eddca59db"
+    }
+  },
+  "sources": {
+    "Makefile": "2d10e2586a5a4925805c5b62f3ae0a9ff114befe77b7f1cad36e4f03411acdcd",
+    "Catalog.cpp": "6481f52233d8e1eea280adee5f9e24f50dfcd78db04529e709406b61326d47e8",
+    "Catalog.h": "a2d560a2631e7de8208a6fb9dabd87d9a0c58e3430b958ae1d06ef44e08faeca",
+    "Module.c": "8c05db0a1047ce478646b70d5d79362ff3f8308175e9e89d2863f14da8465371",
+    "Info.plist": "9480e3ea553104cb7b411589758fdfe11e06ee45b6f8ded9bf2761e09d9a801d",
+    "Pipe.hpp": "ec0c24076791acc5b9aff890f88e8bc8c332d6d09ecfc6bb13317c8ae805eb59",
+    "PipeCheck.cpp": "46a432f07252f314466c4a04a5eb4d4763e6d4d9a8b9003e93cadcb6e91c1204",
+    "Surface.hpp": "6743cf57bf051b13ed971f31eaa13633a57aa6b03f0ba6714d0a7bf1999fd911",
+    "RgfxPipeNotifications.hpp": "930e5983cc77cc5f43c658214999bda889df0bffbdd18b9ba47cde5ba52078ea",
+    "RgfxPipeTransactions.hpp": "45faaa17607babf7603244427cc1cfb50f3457b55b567598c9b657ea866742cc",
+    "RgfxSurfacePlace.hpp": "3c394f82e72f07fab9e8af5fa63c5bae39bf54edfd0f05192b9d47dbdd1e8f0f",
+    "MetalNode.h": "806425c1b7fe419fff7942895591b6de6d0a2e51a6ac56142f71b8f810507fac",
+    "Window.h": "7864f29161a63e1d0d6e77b265db22c5624e808695acc6e639735a7f7f630d45"
+  },
+  "guest": {
+    "ProductName": "macOS",
+    "ProductVersion": "26.7.3",
+    "BuildVersion": "25G342",
+    "arch": "x86_64"
+  },
+  "provider": {
+    "boot": "7E5C2E2D-1D9B-41D2-B5DE-44026143BC02",
+    "disk": "30935E6C-1B61-324B-ACD0-93D9FE4E4BD1",
+    "package": {
+      "version": "1.0.0",
+      "uuid": "30935E6C-1B61-324B-ACD0-93D9FE4E4BD1",
+      "sha256": {
+        "Contents/Info.plist": "c2992725c7d42b93eb1d1ddc143bd17ea9054f2d42391d5b200513bed4cf9629",
+        "Contents/MacOS/JKVgpuBridge": "89cd790eeaf489a0945a87a6595e63e1aad9e363b1438a7ae23c8722a6f80916"
+      }
+    },
+    "aux": "30935E6C-1B61-324B-ACD0-93D9FE4E4BD1",
+    "loaded": "30935E6C-1B61-324B-ACD0-93D9FE4E4BD1"
+  },
+  "metal_backend": {
+    "boot": "7E5C2E2D-1D9B-41D2-B5DE-44026143BC02",
+    "disk": "6757E0E7-D9B7-3C6C-AD97-D169B3B30F9E",
+    "package": {
+      "version": "1.0.0",
+      "uuid": "6757E0E7-D9B7-3C6C-AD97-D169B3B30F9E",
+      "sha256": {
+        "Contents/Info.plist": "bd04ce8513cef0015fda5c8b6465910852fec2567309492d1c70ae378d452cb4",
+        "Contents/MacOS/JKVgpuMetal": "0d6521920818f0fe434cc476b628e2a2eac05a826b0f0e54dbcc42b1f3fff866"
+      }
+    },
+    "aux": "6757E0E7-D9B7-3C6C-AD97-D169B3B30F9E",
+    "loaded": "6757E0E7-D9B7-3C6C-AD97-D169B3B30F9E"
+  },
+  "backend_registry": {
+    "class": "JKVgpuMetal",
+    "entry": 4294968484,
+    "parent": 4294968454,
+    "abi": 1,
+    "window": 393216
+  },
+  "build": {
+    "version": "1.10.0",
+    "uuid": "7EBD8AF9-5C9B-312E-8A02-068FDFD57464",
+    "sha256": {
+      "Contents/Info.plist": "9480e3ea553104cb7b411589758fdfe11e06ee45b6f8ded9bf2761e09d9a801d",
+      "Contents/MacOS/JKVgpuCatalog": "74a7ab70a4e218fc302ec0c2e7e92a18ca944426771b825117e16b4eddca59db"
+    }
+  },
+  "unload": {
+    "code": 0,
+    "detail": ""
+  },
+  "request": {
+    "boot": "DEC09758-4392-4CB0-8D23-4FCDDC9C1857",
+    "target": "7EBD8AF9-5C9B-312E-8A02-068FDFD57464",
+    "state": "awaiting_approval",
+    "code": 27,
+    "detail": "Extension with identifiers local.jk.JKVgpuCatalog not approved to load. Please approve using System Settings.\n"
+  },
+  "kernel": [
+    "Timestamp               Ty Process[PID:TID]",
+    "2026-12-13 17:36:33.261 Df kernel[0:681] (JKVgpuCatalog) JKVgpuCatalog ABI 1 ready"
+  ],
+  "startup_marker": true,
+  "registry": {
+    "class": "JKVgpuCatalog",
+    "entry": 4294968483,
+    "parent": 4294968454,
+    "abi": 1,
+    "window": 393216
+  }
+}

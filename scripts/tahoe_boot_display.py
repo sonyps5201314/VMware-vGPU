@@ -380,7 +380,19 @@ if __name__ == "__main__":
             if args.collect
             else CACHE / datetime.now().strftime("boot-display-%Y%m%d-%H%M%S-%f")
         )
-        check(folder.parent.resolve() == CACHE.resolve(), "验收目录错误")
+        valid_parent = folder.parent.resolve() == CACHE.resolve()
+        session_boot = (
+            args.collect
+            and folder.name == "boot"
+            and folder.parent.name.startswith("system-service-")
+            and folder.parent.parent == CACHE.resolve()
+        )
+        check(valid_parent or session_boot, "验收目录错误")
+        if args.collect:
+            check(
+                (folder / "armed.json").is_file() and not (folder / "removed.json").exists(),
+                "未找到待收集的启动任务或已移除",
+            )
         if args.arm_for_next_boot:
             folder.mkdir()
         print(folder, flush=True)

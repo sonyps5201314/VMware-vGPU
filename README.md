@@ -12,7 +12,9 @@
 
 ## 运行系统 Metal 前台服务
 
-**当前目录驱动为 1.9.0。** 可用 `--primary --surface-client` 启用主屏、管线和表面。应用应等终端报告主屏设备后再启动。完成绘制与停止后请核对 `stopped.json`。本轮 [system_profiler 报告 Metal 支持](evidence/2026-12-14/ioaccel-flush/profiler.json)，[撤销后](evidence/2026-12-14/ioaccel-flush/profiler-after.json)该字段消失。真实 [WindowServer 203](evidence/2026-12-14/ioaccel-flush/surfaces.json) 完成 1,592 次区域设置、777 次写锁、777 次解锁和 777 次刷新。这些是 CPU 对原有显示内存的操作，GPU 合成计数仍为零。
+**当前目录驱动为 1.10.0。** 可用 `--primary --surface-client` 启用主屏、管线和表面。应用应等终端报告主屏设备后再启动。完成绘制与停止后请核对 `stopped.json`。1.9.0 实测时 [system_profiler 报告 Metal 支持](evidence/2026-12-14/ioaccel-flush/profiler.json)，[撤销后](evidence/2026-12-14/ioaccel-flush/profiler-after.json)该字段消失。真实 [WindowServer 203](evidence/2026-12-14/ioaccel-flush/surfaces.json) 完成 1,592 次区域设置、777 次写锁、777 次解锁和 777 次刷新。这些是 CPU 对原有显示内存的操作，GPU 合成计数仍为零。
+
+**WindowServer 的加载阻塞已经在开机前安装插件的条件下复现。** [启动日志](evidence/2026-12-14/preinstall/boot/display-service.txt)显示平台库验证拒绝加载 JKIOGPU。启动程序的签名要求和驱动批准独立，见 [Apple 代码签名说明](https://developer.apple.com/library/archive/documentation/Security/Conceptual/CodeSigningGuide/Procedures/Procedures.html)。该轮[窗口服务](evidence/2026-12-14/preinstall/summary.json)已绑定主屏并能访问显示内存，没有 Metal 设备连接或 GPU 队列。先于服务就绪的[观察程序](evidence/2026-12-14/preinstall/report.json)仍然未能刷新枚举。新进程中的[四路应用](evidence/2026-12-14/preinstall/sessions.json)和[Apple 原版程序](evidence/2026-12-14/preinstall/verification.json)完成真实绘制。
 
 1.8.0 起仅对已经绑定管线的同一任务借用已有映射，按 Reims 的区域算法核对模式、地址范围和行距。依据 [Apple IOMemoryDescriptor](https://github.com/apple-oss-distributions/xnu/blob/main/iokit/IOKit/IOMemoryDescriptor.h) 的 `kIOMapReference` 约定，找不到现有映射就返回失败。[1.8.0 的实测](evidence/2026-12-14/ioaccel-reference/surfaces.json)存在 732 次未支持的刷新。1.9.0 在实际写锁释放后做存储同步，只接受对应的一次刷新，不产生 GPU 完成事件。离线命令为 `scripts/verify_ioaccel_surfaces.py evidence/2026-12-14/ioaccel-flush`。
 
@@ -30,14 +32,14 @@
 
 新构建默认由 macOS 系统域的 [launchd](https://developer.apple.com/documentation/xpc/launch_activate_socket) 管理两个本地套接字，GPU 进程以当前桌面用户身份执行。Windows 端仍控制启动和撤销，不写入开机目录。控制端点仅向测试用户授权，绘图端点另向图形服务账号授权，并在服务器核对对端身份。停服时依次撤销图形节点、排空队列、移除插件、卸载临时任务并核对目录。可用 `--transport private` 运行原来的用户私有端点。指定旧构建时默认保留其原接入方式。
 
-适用于已配置好本仓库四个内核扩展的 Tahoe 测试机，目录驱动版本为 1.4.0。该实验会改变整个客体的设备枚举，可能使图形会话退出。先保存工作并确认测试机快照可用。普通进程可以在服务启动后自行调用系统 API，程序无需携带 JKIOGPU。当前已实测共享缓冲复制和填充、sRGB 图层清屏、运行时 MSL 编译、简单的托管顶点绘制和跨进程 IOSurface 图层合成，仍不宜用作日常桌面驱动。
+适用于已配置好本仓库四个内核扩展的 Tahoe 测试机。该实验会改变整个客体的设备枚举，可能使图形会话退出。先保存工作并确认测试机快照可用。普通进程可以在服务启动后自行调用系统 API，程序无需携带 JKIOGPU。当前已实测共享缓冲复制和填充、sRGB 图层清屏、运行时 MSL 编译、简单的托管顶点绘制和跨进程 IOSurface 图层合成，仍不宜用作日常桌面驱动。
 
 1.3.0 版本的[在线显示管线实测](evidence/2026-12-14/display-pipe/verified.json)中，WindowServer 读取了设备的两个插件属性，随后[系统日志](evidence/2026-12-14/display-pipe/observed.json)记录平台库验证拒载。该进程未打开项目加速器，未建立 GPU 队列。发布、切换分辨率、恢复和双进程合成期间，驱动收到的类型 4 请求均为零。独立程序随后各打开一次类型 4 和 5，成功校准计数。运行 `scripts/tahoe_surface_mix.py --probe-display` 并传入上述测试机参数可复测。离线执行 `scripts/tahoe_surface_mix.py --verify evidence/2026-12-14/display-pipe` 只核对记录和像素，返回成功不表示桌面已经加速。
 
 ```powershell
 $python = '.\artifacts\ssh-env\Scripts\python.exe'
 $config = Get-Content -LiteralPath '.\artifacts\cua-guest\connection.json' -Raw | ConvertFrom-Json
-& $python -X utf8 -u scripts/tahoe_system_service.py --user $config.user --host-key $config.host_key --primary
+& $python -X utf8 -u scripts/tahoe_system_service.py --user $config.user --host-key $config.host_key --primary --surface-client
 ```
 
 **上面的 `--primary` 会重启专用 Tahoe 虚拟机。** 启动前先保存工作。服务安装一次性 launchd 任务，重启后等待原用户的桌面，验证 SSH 主机密钥和主屏关联，随后接受普通应用。可追加 `--seconds 65` 定时关闭。省略 `--primary` 可在不重启的情况下只验证应用默认设备。单独传 `--pci` 可验证在线挂接，不保证现有桌面重新分配设备。每次主屏运行需要重新启动，因为已结束的设备端口可能被当前图形会话保留。前台客户端按 Q 后等待正常清理。启动时四分钟内没有续期，或者开始续期后约二十秒未收到新心跳，启动节点会退出。异常中断后先核对启动目录、临时插件和任务状态。

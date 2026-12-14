@@ -52,7 +52,7 @@ def existing_build(source):
         state = json.loads(stopped.read_bytes())
         check(
             state["clean_checkout"]
-            and state["build"]["reims"] == REV
+            and state.get("build", {}).get("reims") == REV
             and state["removed"]
             and state["withdrawn"]
             and not state["clients"]

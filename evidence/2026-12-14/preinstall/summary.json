@@ -1,0 +1,48 @@
+{
+  "summary": {
+    "pages": {
+      "entry": 4294969143,
+      "processes": 50,
+      "events": 421,
+      "rows": 421,
+      "pages": 4
+    },
+    "rows": 126,
+    "events": 6626,
+    "dropped": 0,
+    "ws": 203,
+    "plugin_failures": 56,
+    "primary": 4294968493,
+    "apple_draws": 105,
+    "window_server_type5": 0
+  },
+  "transactions": {
+    "ws": 203,
+    "entry": 4294968493,
+    "connections": 2,
+    "associated": 2,
+    "begin": 5,
+    "submitted": 5,
+    "empty_completed": 0,
+    "rejected": 5,
+    "surface_attempts": 12,
+    "surface_opens": 12,
+    "metal_opens": 0,
+    "render_queues": [],
+    "payloads": [
+      {
+        "size": 280,
+        "count": 5,
+        "fields": [
+          "gamma"
+        ]
+      }
+    ],
+    "dirty": [
+      {
+        "mask": "0x0",
+        "count": 5
+      }
+    ]
+  }
+}

@@ -33,6 +33,10 @@ $python = ".\artifacts\ssh-env\Scripts\python.exe"
 
 ## 已授权测试机上更新 JKVgpuCatalog 的实测
 
+后续持续验证至 [1.10.0](../evidence/2026-12-14/preinstall/driver/deploy.json)。在 Tahoe 上同时出现的“隐私与安全性”面板和“系统设置”窗口有不同的 PID。系统设置的密码框和确认按钮位于同进程新出现的 AXSheet，上浮面板可能比表单提前出现。等 2 至 3 秒再按 PID 和窗口类型重新读取，用新的元素令牌提交两步操作。不应按窗口列表的先后次序假定授权表单的归属。点重启前需确认目标 UUID 的磁盘包和 AuxKC 均已更新，重启后再核对实际加载的包。
+
+1.7.0 第一次授权重启曾停在苹果标志约一半处，[VMX 时间线与故障盘记录](../evidence/2026-12-14/ioaccel-surface/driver/stall.json)保留了固件交接、Tools 心跳超时和强制断电的过程。VMware 控制台用于定位启动故障，VIX 仍用于实际桌面像素验收。冷启动后使用原有部署请求的 resume，未重复安装。随后数次热重启正常，不能据此推断最初的停滞原因。
+
 1.3.0 升至 1.4.0 前创建了[第十二个冷快照](../evidence/2026-12-14/pci-display/driver/snapshots.txt)。客体 CUA 确认 UserNotificationCenter 提示中的驱动名后点“打开系统设置”，核对隐私页的开发者名，再单独查“允许”。密码表单属于系统设置新出现的 AXSheet。按“修改设置”后短暂出现的窗口会消失，应重新列出窗口并从隐私页获取“重新启动”的按钮。确认[磁盘和 AuxKC 一致](../evidence/2026-12-14/pci-display/driver/allow.json)后点击重启。`tahoe_driver.py --driver catalog deploy --wait 210` 在这轮自动跨过连接中断，[完成重启核验](../evidence/2026-12-14/pci-display/driver/deploy.json)，无需另跑 resume。
 
 2026-12-14 在 Tahoe 26.7.3 上用客体 Cua Driver 0.73.7 的持续 MCP 连接完成目录驱动从 1.0.0 到 1.1.0 的正常系统批准和重启。操作前有[冷快照和旧驱动核对](../evidence/2026-12-14/display-link/cold.json)。[部署记录](../evidence/2026-12-14/display-link/deploy.json)中 kmutil 返回 27，系统设置和通知中心都指出更新来自 `Unidentified - JKVgpuCatalog`。

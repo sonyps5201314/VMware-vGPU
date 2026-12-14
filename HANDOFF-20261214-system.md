@@ -2,6 +2,14 @@
 
 原交接的 15 个文件已核对并继承，大图层与 op9 已完成。不再恢复旧补丁。系统默认 Metal 设备和主显示器设备均已在实机上用于绘图。WindowServer 本身的 GPU 合成仍未通过。后文按阶段保留旧记录，旧 UUID、旧命令和旧结论只适用于当时的条件。
 
+## 09:43 的交接入口
+
+- 当前 JKVgpuCatalog 为 1.10.0，UUID `7EBD8AF9-5C9B-312E-8A02-068FDFD57464`，源码 `ed18704`。[第十九个冷快照](evidence/2026-12-14/preinstall/driver/snapshots.txt)位于 1.9.0 完成刷新之后。新驱动[部署记录](evidence/2026-12-14/preinstall/driver/deploy.json)和[停服后状态](evidence/2026-12-14/preinstall/after.json)已核对，启动会话 7FC2E986-E854-45AC-9352-0AC17F00884E，VMX PID 4772，磁盘尾号 000019。重新进入工作区需重新查现场。目录驱动、加速器、Metal 和桥接包都保留在专用测试机中，测试插件与临时 launchd 任务已经移除。
+- 普通应用使用 `scripts/tahoe_system_service.py --primary --surface-client`，这会重启专用测试机。参数和登录方式见 README。当前复用的插件和提供程序来自 `system-service-20261214-091219-982103`，编译自 `5a3a9cf`，后续修改只涉及控制和内核路径。插件安装在桌面启动后。只验证普通默认设备可不传这两个参数。上个版本已验证主屏选择、系统报告、普通应用、独立队列、IOSurface 和 VIX，勿从旧交接恢复 15 文件 WIP。
+- 为排除插件放置过晚，使用 `--primary --surface-client --preinstall --build system-service-20261214-091219-982103 --seconds 72` 对照，开机前后逐一核对同一插件签名文件。1.9.0 当时的 128 行表丢了 4 次访问，保留[首次未通过的记录](evidence/2026-12-14/preinstall-overflow/boot/boot.ndjson)。1.10.0 从同一时刻冻结最多 512 行，原 3,112 字节响应不变。四页独立校准 421 行均完整。复测的[系统记录](evidence/2026-12-14/preinstall/summary.json)有 6,626 次事件、126 行，0 丢失、0 在途。窗口服务完成了 782 次直接显示内存写入加锁、解锁与刷新。没有建立 GPU 渲染队列。四个独立应用合计提交 7,486 次，原版 Apple 示例绘制 105 帧。
+- [WindowServer 启动日志](evidence/2026-12-14/preinstall/boot/display-service.txt)中本次有 56 条平台库验证拒绝记录。该数字为日志行数，不能等同于独立进程、设备或帧数。macOS 的平台进程拒绝映射临时 ad hoc 插件。内核扩展获准不会使该插件成为平台二进制。普通 Developer ID 不提供这项证明。继续工作需重点查证可被系统正式加载的用户态驱动集成方式。另有沙盒进程不能访问本地套接字、早于服务就绪的客户端没有重新枚举、显示事务仍无法处理颜色请求及提交新 IOSurface 等问题。保持现有系统验证与权限设置。没有 Windows 主机上归属于真实 WindowServer 的绘图提交、回执和屏幕证据，不能判定目标完成。
+- 离线用 `scripts/verify_startup_gpu.py evidence/2026-12-14/preinstall`、`scripts/verify_ioaccel_surfaces.py evidence/2026-12-14/ioaccel-flush` 和 `scripts/test_primary_display.py`。如需重跑四页校准，用 `scripts/tahoe_catalog_pages.py` 传测试账号和 SSH 主机指纹。开机前安装模式只用于定位，异常中断先检查 `artifacts/system-service-*/boot/armed.json`。恢复收集需指定该 boot 目录，校验签名文件摘要与归属之后才可清理。运行中 F 盘可用空间约 9.6 GB，已有快照链不要删除或合并。
+
 ## 09:18 的显示内存与刷新结果
 
 - 第 17、18 个冷快照分别在升级 1.8.0 和 1.9.0 前。当前 JKVgpuCatalog 1.9.0，UUID `977377D0-3B36-3F76-ACDB-26F81FD0D515`，部署通过[正常批准与重启](evidence/2026-12-14/ioaccel-flush/driver/deploy.json)。两版都通过 CUA 的系统审批流程，1.7.0 首次热重启的停滞没有再出现。
