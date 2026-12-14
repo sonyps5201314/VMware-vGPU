@@ -46,6 +46,7 @@ def exercise(g, s, base, folder, entry, renew):
     )
     result = {
         "source": digest(source),
+        "write_after_failure": True,
         "binary": g.read("/usr/bin/shasum", "-a", "256", exe).split()[0],
         "imports": imports.splitlines(),
         "clients": {},
@@ -146,6 +147,10 @@ def verify(folder, state):
                     "本地未支持的编码没有独立撤销",
                 )
                 failed, surface = 1, 0
+                if state["isolation"].get("write_after_failure"):
+                    check(
+                        counters(log, "QUEUE_LOST_WRITE") == {"bytes": 16}, "未覆盖失效后的托管写入"
+                    )
             errors = [
                 fields(x, b"QUEUE_ERROR")
                 for x in log.read_bytes().splitlines()

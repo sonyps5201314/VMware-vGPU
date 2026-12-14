@@ -65,6 +65,8 @@ struct Draws {
     count: u64,
     strip: Option<(u64, u64)>,
     bindings: Option<Bindings>,
+    instances: u64,
+    indices: Option<(u64, u64)>,
 }
 
 #[derive(Default)]
@@ -93,6 +95,11 @@ pub struct Table {
     pub strips: u64,
     pub strip_vertices: u64,
     pub strip_starts: u64,
+    pub instanced_draws: u64,
+    pub instances: u64,
+    pub indexed_draws: u64,
+    pub index_bytes: u64,
+    pub index_count: u64,
     pub empty_commands: u64,
     pub empty_blits: u64,
 }
@@ -848,9 +855,53 @@ impl Table {
             bindings.vertex[slot as usize] = Some((id, offset));
             tail = rest;
         }
-        let ([primitive, first, count], tail) = args(tail, RGFX_OP_RENDER_DRAW_PRIMITIVES)?;
+        let mut indices = None;
+        let (tag, _) = ops::RgfxOpHeader::read_from_prefix(tail)
+            .map_err(|_| Error::other("绘制操作不完整"))?;
+        let (primitive, first, count, instances, tail) = match tag.tag {
+            RGFX_OP_RENDER_DRAW_PRIMITIVES => {
+                let ([kind, first, count], tail) = args(tail, tag.tag)?;
+                (kind, first, count, 1, tail)
+            }
+            RGFX_OP_RENDER_DRAW_PRIMITIVES_INSTANCES => {
+                let ([kind, first, count, instances], tail) = args(tail, tag.tag)?;
+                (kind, first, count, instances, tail)
+            }
+            RGFX_OP_RENDER_DRAW_INDEXED_PRIMITIVES
+            | RGFX_OP_RENDER_DRAW_INDEXED_PRIMITIVES_INSTANCES => {
+                let (kind, count, ty, id, offset, instances, tail) =
+                    if tag.tag == RGFX_OP_RENDER_DRAW_INDEXED_PRIMITIVES {
+                        let ([kind, count, ty, id, offset], tail) = args(tail, tag.tag)?;
+                        (kind, count, ty, id, offset, 1, tail)
+                    } else {
+                        let ([kind, count, ty, id, offset, instances], tail) = args(tail, tag.tag)?;
+                        (kind, count, ty, id, offset, instances, tail)
+                    };
+                let width = match ty {
+                    0 => 2u64,
+                    1 => 4,
+                    _ => return Err(Error::other("未知索引类型")),
+                };
+                let bytes = count
+                    .checked_mul(width)
+                    .ok_or_else(|| Error::other("索引长度溢出"))?;
+                require(
+                    offset.is_multiple_of(width)
+                        && self.buffers.iter().any(|b| {
+                            b.obj_id == id
+                                && b.options == 16
+                                && offset.checked_add(bytes).is_some_and(|end| end <= b.length)
+                        }),
+                    "索引缓冲已释放、未对齐或越界",
+                )?;
+                indices = Some((count, bytes));
+                (kind, 0, count, instances, tail)
+            }
+            _ => return Err(Error::other("不支持的绘制类型")),
+        };
         require(
             (3..=65535).contains(&count)
+                && (1..=65535).contains(&instances)
                 && first <= 65536 - count
                 && ((primitive == 3 && count.is_multiple_of(3)) || primitive == 4),
             "只支持给定顶点范围内的三角形和三角形条带",
@@ -861,12 +912,23 @@ impl Table {
                 count: 1,
                 strip: (primitive == 4).then_some((first, count)),
                 bindings: Some(bindings),
+                instances,
+                indices,
             },
         ))
     }
 
     fn record_draws(&mut self, draws: Draws) {
         self.draws += draws.count;
+        if draws.instances > 1 {
+            self.instanced_draws += 1;
+            self.instances += draws.instances;
+        }
+        if let Some((count, bytes)) = draws.indices {
+            self.indexed_draws += 1;
+            self.index_bytes += bytes;
+            self.index_count += count;
+        }
         if let Some((first, count)) = draws.strip {
             self.strips += 1;
             self.strip_vertices += count;
@@ -1849,6 +1911,114 @@ pub(crate) mod tests {
         let mut bad = PAINT.to_vec();
         bad[80..88].fill(0);
         assert!(!valid_metallib(&bad));
+    }
+
+    #[test]
+    fn indexed_draw_checks_count_type_offset_and_lifetime() -> Result<()> {
+        let mut table = texture_table()?;
+        table.live = true;
+        table.runtime_library = true;
+        table.pipelines.insert(QUEUE + 15, 80);
+        let index = QUEUE + 9;
+        let draw = |n: u64, ty: u64, at: u64, instances: u64| {
+            let mut v = Vec::new();
+            append(
+                &mut v,
+                RGFX_OP_RENDER_SET_RENDER_PIPELINE_STATE,
+                (QUEUE + 15).as_bytes(),
+            );
+            append(
+                &mut v,
+                RGFX_OP_RENDER_DRAW_INDEXED_PRIMITIVES_INSTANCES,
+                [3, n, ty, index, at, instances].as_bytes(),
+            );
+            v
+        };
+        assert!(table.draw_managed(&draw(6, 0, 0, 32)).is_err());
+        for b in &mut table.buffers {
+            b.options = 16;
+        }
+        for (ty, at, bytes) in [(0, 2, 12), (1, 4, 24)] {
+            let (_, work) = table.draw_managed(&draw(6, ty, at, 32))?;
+            assert_eq!(work.indices, Some((6, bytes)));
+            assert_eq!(work.instances, 32);
+            table.record_draws(work);
+        }
+        assert_eq!(
+            (table.indexed_draws, table.index_bytes, table.instances),
+            (2, 36, 64)
+        );
+        for bad in [
+            draw(6, 1, 2, 32),
+            draw(6, 2, 0, 32),
+            draw(6, 0, LIMIT - 4, 32),
+            draw(6, 0, u64::MAX - 1, 32),
+            draw(u64::MAX, 1, 0, 32),
+            draw(6, 0, 0, 0),
+            draw(6, 0, 0, 65536),
+        ] {
+            assert!(table.draw_managed(&bad).is_err());
+        }
+        table.release(index)?;
+        assert!(table.draw_managed(&draw(6, 0, 0, 32)).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn indirect_buffer_reads_must_be_managed_and_still_live() -> Result<()> {
+        let mut table = texture_table()?;
+        table.live = true;
+        table.runtime_library = true;
+        table.pipelines.insert(QUEUE + 15, 80);
+        let sample = |usage: u64, kind: u32, resources: u64| {
+            let mut body = Vec::new();
+            append(
+                &mut body,
+                RGFX_OP_RENDER_SET_RENDER_PIPELINE_STATE,
+                (QUEUE + 15).as_bytes(),
+            );
+            append(
+                &mut body,
+                RGFX_OP_RENDER_SET_VERTEX_BUFFER,
+                [QUEUE + 9, 0, 0].as_bytes(),
+            );
+            let entry = RgfxResourceBinding {
+                obj_id: QUEUE + 10,
+                kind,
+                reserved_0c: 0,
+            };
+            let list = [[resources, usage].as_bytes(), entry.as_bytes()].concat();
+            append(&mut body, RGFX_OP_RENDER_USE_RESOURCES, &list);
+            append(
+                &mut body,
+                RGFX_OP_RENDER_DRAW_PRIMITIVES,
+                [3u64, 0, 3].as_bytes(),
+            );
+            body
+        };
+        let bytes = sample(1, ops::RGFX_RESOURCE_KIND_BUFFER, 1);
+        let gpu = RGFX_CONTEXT_VA_BASE + 2 * RGFX_CONTEXT_VA_SPAN;
+        table.buffers[0].options = 16;
+        assert!(table.draw_managed(&bytes).is_err());
+        table.buffers[1].options = 16;
+        table.buffers[1].gpu_address = gpu;
+        let (_, calls) = table.draw_managed(&bytes)?;
+        let bindings = calls.bindings.unwrap();
+        assert_eq!(bindings.vertex[0], Some((QUEUE + 9, 0)));
+        assert_eq!(bindings.reads[&(QUEUE + 10)].0, gpu);
+        for bad in [
+            sample(2, 1, 1),
+            sample(1, 2, 1),
+            sample(1, 1, 2),
+            sample(1, 1, u64::MAX),
+        ] {
+            assert!(table.draw_managed(&bad).is_err());
+        }
+        table.buffers[1].gpu_address = u64::MAX;
+        assert!(table.draw_managed(&bytes).is_err());
+        table.release(QUEUE + 10)?;
+        assert!(table.draw_managed(&bytes).is_err());
+        Ok(())
     }
 
     #[test]

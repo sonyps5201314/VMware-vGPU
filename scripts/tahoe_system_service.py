@@ -135,7 +135,9 @@ def serve(
     verify_isolation=False,
     verify_primitive=False,
     verify_arguments=False,
+    verify_instancing=False,
 ):
+    extra_samples = verify_arguments or verify_instancing
     name, bundle, _, target = driver_config("catalog")[:4]
     driver = g.observe(s, name, bundle, target)
     if early:
@@ -198,14 +200,17 @@ def serve(
             tools = root + "/probes"
             s.mkdir(tools, 0o700)
             info["tools"] = build_probes(g, s, tools, folder)
-            if verify_primitive or verify_arguments:
+            if verify_primitive or extra_samples:
                 import tahoe_primitive
 
                 if verify_primitive:
                     info["primitive"] = tahoe_primitive.build(g, s, tools, folder)
-                if verify_arguments:
+                if extra_samples:
                     info["argument_samples"] = {}
-                    for sample in tahoe_primitive.ARGUMENTS:
+                    samples = tahoe_primitive.ARGUMENTS if verify_arguments else ()
+                    if verify_instancing:
+                        samples += (tahoe_primitive.INSTANCING,)
+                    for sample in samples:
                         (folder / sample).mkdir()
                         s.mkdir(tools + "/" + sample, 0o700)
                         info["argument_samples"][sample] = tahoe_primitive.build(
@@ -221,7 +226,7 @@ def serve(
             lease = publication(
                 g, root, "serve-pci" if pci else "serve-display", info, observe=True
             )
-            if early or verify_primitive or verify_arguments:
+            if early or verify_primitive or extra_samples:
                 diagnose = route_diagnostic(g, s, tools, info)
             if early:
                 info["node"] = early_node
@@ -265,7 +270,7 @@ def serve(
                     write(folder / "activated.json", info)
                 else:
                     access("after_enumeration")
-                    if verify_primitive or verify_arguments:
+                    if verify_primitive or extra_samples:
                         info["diagnosis"] = diagnose()
                 check(
                     info["active"]["default"].get("id") == entry
@@ -299,14 +304,14 @@ def serve(
                     info["isolation"] = tahoe_isolation.exercise(g, s, tools, folder, entry, renew)
                     monitor()
                     print("故障回调、同槽位复用与原队列继续提交通过", flush=True)
-                if verify_primitive or verify_arguments:
+                if verify_primitive or extra_samples:
                     write(folder / "route.json", {"route": info["diagnosis"]})
                 if verify_primitive:
                     info["primitive"]["pid"] = tahoe_primitive.exercise(g, s, tools, folder, renew)
                     monitor()
                     renew()
                     print("已采集 Apple 原版 01-primitive 窗口并关闭应用", flush=True)
-                if verify_arguments:
+                if extra_samples:
                     for sample, metadata in info["argument_samples"].items():
                         metadata["pid"] = tahoe_primitive.exercise(
                             g, s, tools + "/" + sample, folder / sample, renew, sample
@@ -394,7 +399,7 @@ def serve(
         if verify_isolation:
             info["isolation_results"] = tahoe_isolation.verify(folder, info)
         write(folder / "stopped.json", info)
-        if verify_primitive or verify_arguments:
+        if verify_primitive or extra_samples:
             import verify_metalcpp_triangle
 
             for key in ("host", "provider"):
@@ -406,7 +411,7 @@ def serve(
             for sample in info.get("argument_samples", {}):
                 proof = verify_metalcpp_triangle.verify(folder, sample)
                 write(folder / sample / "verification.json", proof)
-                print("参数缓冲窗口核验通过", sample, proof["host"]["draws"], flush=True)
+                print("原版应用窗口核验通过", sample, proof["host"]["draws"], flush=True)
         print("系统 Metal 服务已停止", info["stop"], flush=True)
     finally:
         signal.signal(signal.SIGINT, old)
@@ -477,6 +482,11 @@ if __name__ == "__main__":
         action="store_true",
         help="运行 Apple 原版参数缓冲和旋转三角形，检查 VIX 像素",
     )
+    parser.add_argument(
+        "--verify-instancing",
+        action="store_true",
+        help="运行 Apple 原版索引实例化绘制并核对三个时刻的 VIX 画面",
+    )
     args = parser.parse_args()
     check(
         not args.verify_isolation or (args.slots >= 2 and args.transport != "private"),
@@ -545,4 +555,5 @@ if __name__ == "__main__":
             verify_isolation=args.verify_isolation,
             verify_primitive=args.verify_primitive,
             verify_arguments=args.verify_arguments,
+            verify_instancing=args.verify_instancing,
         )

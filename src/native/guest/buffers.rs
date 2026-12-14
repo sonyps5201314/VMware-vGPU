@@ -618,6 +618,12 @@ impl Native {
                         gpu_ns += grouped.gpu_ns;
                         let mut total = ring.seq;
                         arguments.report(self);
+                        if objects.indexed_draws != 0 || objects.instanced_draws != 0 {
+                            self.trace(format_args!(
+                                "METAL_GEOMETRY indexed={} index_count={} index_bytes={} instanced={} instances={}",
+                                objects.indexed_draws,objects.index_count,objects.index_bytes,objects.instanced_draws,objects.instances
+                            ));
+                        }
                         if objects.empty_commands != 0 || objects.empty_blits != 0 {
                             self.trace(format_args!(
                                 "METAL_SYNC empty={} blit={}",

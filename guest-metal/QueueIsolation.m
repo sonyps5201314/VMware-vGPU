@@ -121,6 +121,9 @@ static BOOL synchronizeQueue(id<MTLCommandQueue> queue, BOOL blit) {
 }
 
 static BOOL rejectLocal(id<MTLCommandQueue> queue, id<MTLBuffer> buffer) {
+    id<MTLBuffer> parameters = [queue.device newBufferWithLength:16 options:MTLResourceStorageModeManaged];
+    if (!parameters)
+        return NO;
     id<MTLCommandBuffer> command = queue.commandBuffer;
     id<MTLBlitCommandEncoder> blit = command.blitCommandEncoder;
     [blit fillBuffer:buffer range:NSMakeRange(0, 2048) value:0x41];
@@ -128,6 +131,9 @@ static BOOL rejectLocal(id<MTLCommandQueue> queue, id<MTLBuffer> buffer) {
     [blit endEncoding];
     if (!failed(command, 0))
         return NO;
+    memset(parameters.contents, 0, parameters.length);
+    [parameters didModifyRange:NSMakeRange(0, parameters.length)];
+    printf("QUEUE_LOST_WRITE bytes=%lu\n", (unsigned long)parameters.length);
     const uint8_t *bytes = buffer.contents;
     for (NSUInteger i = 0; i < buffer.length; ++i)
         if (bytes[i] != 0x31)

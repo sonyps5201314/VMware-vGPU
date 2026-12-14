@@ -335,8 +335,22 @@ class WindowTransport {
                     end += op.len;
                 }
                 const auto primitive = field<RgfxOpHeader>(job, end);
-                checkCommand(primitive.tag == RGFX_OP_RENDER_DRAW_PRIMITIVES &&
-                       !primitive.flags && primitive.len == 32, "绘制命令格式错误");
+                const bool indexed = primitive.tag == RGFX_OP_RENDER_DRAW_INDEXED_PRIMITIVES ||
+                                     primitive.tag == RGFX_OP_RENDER_DRAW_INDEXED_PRIMITIVES_INSTANCES;
+                const bool instanced = primitive.tag == RGFX_OP_RENDER_DRAW_PRIMITIVES_INSTANCES ||
+                                       primitive.tag == RGFX_OP_RENDER_DRAW_INDEXED_PRIMITIVES_INSTANCES;
+                checkCommand((indexed || instanced || primitive.tag == RGFX_OP_RENDER_DRAW_PRIMITIVES) &&
+                             !primitive.flags && primitive.len == 32u + 16u*indexed + 8u*instanced,
+                             "绘制命令格式错误");
+                if (indexed) {
+                    const auto indices = field<RgfxOpDrawIndexedPrimitives>(job,end+8);
+                    const uint64_t width = indices.index_type ? 4 : 2;
+                    checkCommand(indices.index_type <= 1 && indices.index_count <= bufferBytes / width &&
+                                 !(indices.index_buffer_offset % width) &&
+                                 resources.managedOffset(indices.index_buffer_obj_id, indices.index_buffer_offset,
+                                                         width * indices.index_count),
+                                 "索引缓冲类型、对齐或范围不符");
+                }
                 end += primitive.len;
                 job.managed = true;
             } else if (draw) {

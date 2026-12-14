@@ -63,10 +63,14 @@ def coverage(theta):
         v = f32(f32(c * x) - f32(s * y))
         vertices.append((round((1 + u) * 65536), round((1 - v) * 65536)))
 
+    return edges_covered(vertices)
+
+
+def edges_covered(vertices):
     def orient(a, b, p):
         return (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])
 
-    if orient(*vertices) < 0:
+    if orient(*vertices[:3]) < 0:
         vertices.reverse()
     edges = list(zip(vertices, vertices[1:] + vertices[:1], strict=True))
 
@@ -79,6 +83,79 @@ def coverage(theta):
         return True
 
     return inside
+
+
+def instances(step):
+    sine = f32(0.1 * f32(math.sin(step)))
+    cosine = f32(0.1 * f32(math.cos(step)))
+    for i in range(32):
+        r = i / 32
+        x = r * 2 - 1 + 1 / 32
+        y = f32(math.sin(f32(r + step) * math.tau))
+        color = tuple(srgb(half(q)) for q in (r, 1 - r, max(0, math.sin(f32(math.tau * r)))))
+        verts = []
+        for u, v in ((-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)):
+            a = f32(f32(sine * u + cosine * v) + x)
+            b = f32(f32(cosine * u - sine * v) + y)
+            verts.append((round((1 + a) * 65536), round((1 - b) * 65536)))
+        yield (round((1 + x) * 256), round((1 - y) * 256)), color, verts
+
+
+def instance_sample(image, count):
+    pixels = image.load()
+    theta = 0
+    scores = []
+    for n in range(1, count + 1):
+        theta = f32(theta + f32(0.01))
+        score = 0
+        for (x, y), color, _ in instances(theta):
+            if (
+                20 <= x < 492
+                and 20 <= y < 492
+                and max(abs(a - b) for a, b in zip(pixels[x, y], color, strict=True)) <= 1
+            ):
+                score += 1
+        scores.append((score, n, theta))
+
+    # 颜色和矩阵均由原版程序给出。同一位置被多个实例覆盖时，保留最后一次绘制。
+    def compare(index, angle):
+        expected = {}
+        for _, color, verts in instances(angle):
+            test = edges_covered(verts)
+            xx, yy = zip(*verts, strict=True)
+            for y in range(max(20, min(yy) // 256), min(492, max(yy) // 256 + 1)):
+                for x in range(max(20, min(xx) // 256), min(492, max(xx) // 256 + 1)):
+                    if test(x, y):
+                        expected[(x, y)] = color
+        colors = Counter()
+        background = Counter()
+        for y in range(20, 492):
+            for x in range(20, 492):
+                q = expected.get((x, y))
+                delta = max(abs(a - b) for a, b in zip(pixels[x, y], q or (255, 0, 0), strict=True))
+                (colors if q else background)[delta] += 1
+        return {
+            "rotation_step": index,
+            "region": [20, 20, 472, 472],
+            "instance_max_channel_error": dict(colors),
+            "background_max_channel_error": dict(background),
+            "center": pixels[256, 256],
+        }
+
+    scores.sort(reverse=True)
+
+    matches = []
+    for _score, index, angle in scores[:5]:
+        result = compare(index, angle)
+
+        if (
+            result["instance_max_channel_error"]
+            and max(result["instance_max_channel_error"]) <= 1
+            and max(result["background_max_channel_error"]) == 0
+        ):
+            matches.append(result)
+    check(len(matches) == 1, "实例化图像未唯一匹配原版矩阵及颜色")
+    return matches[0]
 
 
 def reference(image, count=None):
@@ -194,11 +271,16 @@ def verify(folder, sample="01-primitive"):
             "03 - Animation",
             "160eb39de323b3d0949a1fd10427b9e7d963c642cd8863f8b162f27624ffffd7",
         ),
+        "04-instancing": (
+            "04 - Instancing",
+            "3691afb5a80d313aa11a4bd953c0f9683df9f45f58c3bfe56171804c4f3ed23f",
+        ),
     }
     title, source = targets[sample]
-    args = sample != "01-primitive"
-    rotating = sample == "03-animation"
-    directory = folder / sample if args else folder
+    extra = sample != "01-primitive"
+    instances_used = sample == "04-instancing"
+    rotating = sample == "03-animation" or instances_used
+    directory = folder / sample if extra else folder
     stopped = folder / "stopped.json"
     if stopped.is_file():
         run = json.loads(stopped.read_bytes())
@@ -216,8 +298,8 @@ def verify(folder, sample="01-primitive"):
         run = json.loads((folder / "report.json").read_bytes())
         check(run["exited"] and run["open_status"] == 0, "应用未正常退出")
     vix = json.loads((directory / "vix.json").read_bytes())
-    if args or "primitive" in run:
-        built = run["argument_samples"][sample] if args else run["primitive"]
+    if extra or "primitive" in run:
+        built = run["argument_samples"][sample] if extra else run["primitive"]
         check(
             built["pid"] == vix["window"]["pid"]
             and built["source_sha256"] == source
@@ -253,7 +335,12 @@ def verify(folder, sample="01-primitive"):
                 and hashlib.sha256(image.tobytes()).hexdigest() == record["rgb"],
                 "VIX 输出与窗口不符",
             )
-            images.append(reference(image, n if rotating else None) | {"rgb_sha256": record["rgb"]})
+            pixels = (
+                instance_sample(image, n)
+                if instances_used
+                else reference(image, n if rotating else None)
+            )
+            images.append(pixels | {"rgb_sha256": record["rgb"]})
     result = images[0].copy()
     if rotating:
         steps = [r["rotation_step"] for r in images]
@@ -280,7 +367,7 @@ def verify(folder, sample="01-primitive"):
         == host["buffers"] + host["textures"] + host["fences"] + 2
         and service["upload"]
         == host["upload"]
-        == (112 + 4 * n if rotating else 112 if args else 96)
+        == (76 + 7680 * n if instances_used else 112 + 4 * n if rotating else 112 if extra else 96)
         and service["readback"] == host["readback"] == n * 1048576
         and service["gpu_ns"] == host["gpu_ns"] > 0
         and counters(client, "METAL_EXIT_CLOSE")["commands"] == n
@@ -312,7 +399,27 @@ def verify(folder, sample="01-primitive"):
         == list(range(n)),
         "图层尺寸、回读或内容一致性检查失败",
     )
-    if args:
+    if instances_used:
+        (geometry,) = [
+            fields(r[len(prefix) :], b"METAL_GEOMETRY")
+            for r in (folder / "host.txt").read_bytes().splitlines()
+            if r.startswith(prefix + b"METAL_GEOMETRY ")
+        ]
+        check(
+            geometry
+            == {
+                "indexed": n,
+                "index_count": 6 * n,
+                "index_bytes": 12 * n,
+                "instanced": n,
+                "instances": 32 * n,
+            }
+            and host["buffers"] == host["textures"] + 5
+            and 2 <= host["textures"] <= 3,
+            "实例数、索引范围或资源占用不符",
+        )
+        result["geometry"] = geometry
+    elif extra:
         rows = [
             r[len(prefix) :]
             for r in (folder / "host.txt").read_bytes().splitlines()
@@ -358,7 +465,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--sample",
         default="01-primitive",
-        choices=["01-primitive", "02-argbuffers", "03-animation"],
+        choices=["01-primitive", "02-argbuffers", "03-animation", "04-instancing"],
     )
     opts = parser.parse_args()
     print(json.dumps(verify(opts.folder, opts.sample), indent=2))

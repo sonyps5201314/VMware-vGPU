@@ -566,6 +566,8 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
         _ctx = nullptr;
         _caps = _discovery ? &_discovery->caps : nullptr;
     }
+    if (_remote->transport->deviceLost())
+        ctx.serializer.stopWaitingWrites();
     require(ctx.serializer.postWaitingDestroys() && ctx.lifecycle.flushLater(), "远程设备资源释放");
     const bool retained = _atExit && _remote->transport->retireAtExit();
     const auto count = ctx.connection.request(UINT32_MAX);

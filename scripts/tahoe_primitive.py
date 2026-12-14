@@ -15,10 +15,12 @@ from vm_screen import screen
 REV = "a445632927e036b9e10ffa577c6876028092d9af"
 TARGET = "01-primitive"
 ARGUMENTS = ("02-argbuffers", "03-animation")
+INSTANCING = "04-instancing"
 TITLES = {
     TARGET: "01 - Primitive",
     ARGUMENTS[0]: "02 - Argument Buffers",
     ARGUMENTS[1]: "03 - Animation",
+    INSTANCING: "04 - Instancing",
 }
 
 
@@ -154,7 +156,7 @@ def exercise(g, s, base, folder, renew, sample=TARGET):
             w = stable()
             check(all(w[k] == v for k, v in target.items()), "窗口已切换")
             x, y = int(w["bounds"]["x"]), int(w["bounds"]["y"]) + 32
-            for i in range(3 if sample == "03-animation" else 1):
+            for i in range(3 if sample in ("03-animation", INSTANCING) else 1):
                 suffix = f"-{i}" if i else ""
                 if i:
                     time.sleep(0.45)
