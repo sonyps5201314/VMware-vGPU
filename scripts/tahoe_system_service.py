@@ -289,6 +289,7 @@ def serve(
         "pci": pci,
         "primary": bool(early),
         "preinstalled": bool(preload),
+        "display_output": bool(meta.get("display_output")),
         "defer": defer,
     }
     if prelogin:
@@ -482,7 +483,7 @@ def serve(
                     import tahoe_core_animation
 
                     info["animation_client"] = tahoe_core_animation.exercise(
-                        g, s, tools, folder, bool(early), renew, monitor
+                        g, s, tools, folder, bool(early), renew, monitor, full=info["display_output"]
                     )
                 if verify_views:
                     info["view_client"] = tahoe_depth.exercise(

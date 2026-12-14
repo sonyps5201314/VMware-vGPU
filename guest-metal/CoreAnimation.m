@@ -5,7 +5,8 @@
 #include <stdio.h>
 #include <unistd.h>
 
-enum { width = 1920, height = 1080, frames = 5, sourceWidth = 1280, sourceHeight = 768 };
+enum { frames = 5, sourceWidth = 1280, sourceHeight = 768 };
+static NSUInteger width = 1920, height = 1080;
 
 static void pump(double seconds) {
     NSDate *limit = [NSDate dateWithTimeIntervalSinceNow:seconds];
@@ -165,22 +166,31 @@ int main(int argc, const char **argv) {
         [NSApplication sharedApplication];
         [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
         [NSApp finishLaunching];
-        BOOL primary = argc == 2 && strcmp(argv[1],"--primary") == 0;
+        BOOL full = argc == 2 && strcmp(argv[1],"--display-output") == 0;
+        BOOL primary = full || (argc == 2 && strcmp(argv[1],"--primary") == 0);
         CGDirectDisplayID display = CGMainDisplayID();
         id<MTLDevice> device = primary ? CGDirectDisplayCopyCurrentMetalDevice(display) : MTLCreateSystemDefaultDevice();
         printf("CA_DEVICE pid=%d entry=%llu display=%u primary=%d\n",getpid(),device.registryID,display,primary);
         NSScreen *main = NSScreen.mainScreen;
-        if (!device || !main || main.backingScaleFactor != 1 ||
-            NSWidth(main.visibleFrame) < width || NSHeight(main.visibleFrame) < height)
+        if (!device || !main || main.backingScaleFactor != 1)
             return 2;
-        NSRect rect = NSMakeRect(floor(NSMidX(main.visibleFrame)-width/2.0),
-                                 floor(NSMidY(main.visibleFrame)-height/2.0),width,height);
+        NSRect area = full ? main.frame : main.visibleFrame;
+        if (NSWidth(area) < width || NSHeight(area) < height)
+            return 2;
+        if (full) {
+            width = CGDisplayPixelsWide(display);
+            height = CGDisplayPixelsHigh(display);
+            if (NSWidth(area) != width || NSHeight(area) != height || width > 4096 || height > 4096 ||
+                ((4*width+255) & ~(NSUInteger)255)*height > 16*1024*1024)
+                return 2;
+        }
+        NSRect rect = NSMakeRect(floor(NSMidX(area)-width/2.0),floor(NSMidY(area)-height/2.0),width,height);
         NSWindow *window = [[NSWindow alloc] initWithContentRect:rect styleMask:NSWindowStyleMaskBorderless
                                                      backing:NSBackingStoreBuffered defer:NO];
         window.releasedWhenClosed = NO;
         window.opaque = YES;
         window.hasShadow = NO;
-        window.level = NSFloatingWindowLevel;
+        window.level = full ? NSPopUpMenuWindowLevel : NSFloatingWindowLevel;
         window.contentView.wantsLayer = YES;
         CAMetalLayer *layer = [CAMetalLayer layer];
         layer.device = device;

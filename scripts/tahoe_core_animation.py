@@ -13,7 +13,6 @@ from tahoe_multiplex import fields
 from vm_screen import screen
 
 SIZE = (1920, 1080)
-BYTES = 1920 * 1080 * 4
 IMAGE = 1280 * 768 * 4
 SOURCE = ROOT / "guest-metal/CoreAnimation.m"
 
@@ -48,7 +47,7 @@ def identity(imports):
     )
 
 
-def exercise(g, s, base, folder, primary, renew, monitor):
+def exercise(g, s, base, folder, primary, renew, monitor, *, full=False):
     path = base + "/core-animation"
     out = folder / "animation"
     out.mkdir()
@@ -83,14 +82,14 @@ def exercise(g, s, base, folder, primary, renew, monitor):
         "binary": g.read("/usr/bin/shasum", "-a", "256", path).split()[0],
         "imports": imports.splitlines(),
         "primary": primary,
+        "full": full,
         "frames": [],
     }
     log = out / "client.txt"
     with screen(g.ssh.get_transport().get_username(), g.login) as capture:
         renew()
-        src, stdout, stderr = g.ssh.exec_command(
-            shlex.join([path] + (["--primary"] if primary else [])), timeout=60
-        )
+        mode = ["--display-output"] if full else ["--primary"] if primary else []
+        src, stdout, stderr = g.ssh.exec_command(shlex.join([path, *mode]), timeout=60)
         rows = []
         try:
             for line in stdout:
@@ -100,15 +99,18 @@ def exercise(g, s, base, folder, primary, renew, monitor):
                     i = len(report["frames"])
                     x, y = info["x"], info["y"]
                     check(
-                        i < 5 and info["index"] == i and (info["width"], info["height"]) == SIZE,
+                        i < 5 and info["index"] == i,
                         "图层序号或大小不同",
                     )
                     with capture() as im:
+                        w, h = im.size if full else SIZE
                         check(
-                            x + SIZE[0] <= im.width and y + SIZE[1] <= im.height,
+                            (info["width"], info["height"]) == (w, h)
+                            and x + w <= im.width
+                            and y + h <= im.height,
                             "合成窗口越过屏幕",
                         )
-                        part = im.crop((x, y, x + SIZE[0], y + SIZE[1]))
+                        part = im.crop((x, y, x + w, y + h))
                         part.save(out / f"{i}.png")
                         report["frames"].append(
                             info
@@ -135,8 +137,8 @@ def exercise(g, s, base, folder, primary, renew, monitor):
     return report
 
 
-def reference(index):
-    img = Image.new("RGB", (1920, 1080), (18, 34, 58))
+def reference(index, size=SIZE):
+    img = Image.new("RGB", size, (18, 34, 58))
     src = Image.new("RGB", (1280, 768))
     draw = ImageDraw.Draw(src)
     sun = 834 if index < 3 else 476
@@ -170,7 +172,23 @@ def records(lines, tag):
     return [fields(row, tag) for row in lines if row.startswith(tag + b" ")]
 
 
+def geometry(report):
+    if not report.get("full"):
+        return SIZE
+    check(report["primary"] and len(report["frames"]) == 5, "全屏输出需要五个主屏样本")
+    w, h = report["frames"][0]["screen"]
+    check(
+        1920 <= w <= 4096
+        and 1080 <= h <= 4096
+        and ((w * 4 + 255) & ~255) * h <= 16 * 1024 * 1024
+        and all(f["screen"] == [w, h] and not (f["x"] or f["y"]) for f in report["frames"]),
+        "全屏尺寸或位置错误",
+    )
+    return w, h
+
+
 def pixels(folder, report, client):
+    size = geometry(report)
     copies = re.findall(
         rb"^LAYER_COPY surface=(\d+) bytes=(\d+) sha256=([a-f0-9]{64})$",
         b"\n".join(client),
@@ -182,18 +200,18 @@ def pixels(folder, report, client):
     check(
         len(copies) == len(regions) == len(report["frames"]) == 5
         and len(ids) == len(set(ids)) == 2
-        and all((r["width"], r["height"], r["format"]) == (*SIZE, 80) for r in surfaces)
+        and all((r["width"], r["height"], r["format"]) == (*size, 80) for r in surfaces)
         and sorted(r["surface"] for r in records(client, b"LAYER_RELEASE")) == sorted(ids),
         "双缓冲回读、应用输出或图层生命周期不同",
     )
     result = []
     for i, (row, capture, copy) in enumerate(zip(regions, report["frames"], copies, strict=True)):
         surface, n, sha = copy
-        rgb = reference(i)
+        rgb = reference(i, size)
         bgra = hashlib.sha256(rgb.convert("RGBA").tobytes("raw", "BGRA")).hexdigest()
         with Image.open(folder / f"{i}.png") as im:
             check(
-                im.size == SIZE
+                im.size == size
                 and im.mode == "RGB"
                 and im.tobytes() == rgb.tobytes()
                 and capture["rgb"] == hashlib.sha256(im.tobytes()).hexdigest(),
@@ -202,12 +220,12 @@ def pixels(folder, report, client):
         w, h = capture["screen"]
         check(
             int(surface) in ids
-            and int(n) == BYTES
+            and int(n) == size[0] * size[1] * 4
             and sha.decode() == bgra
             and row["index"] == i
-            and (row["width"], row["height"]) == SIZE
-            and row["x"] + SIZE[0] <= w
-            and row["y"] + SIZE[1] <= h
+            and (row["width"], row["height"]) == size
+            and row["x"] + size[0] <= w
+            and row["y"] + size[1] <= h
             and all(capture[k] == v for k, v in row.items()),
             f"GPU 第 {i} 幅回读或窗口定位不符",
         )
@@ -219,6 +237,103 @@ def pixels(folder, report, client):
     return result
 
 
+def verify_display_output(folder, run, host, passes, reads, size):
+    import json
+
+    from tahoe_boot_display import verify as boot
+
+    study = boot(folder / "boot")
+    config = json.loads((folder / "boot/armed.json").read_bytes())
+    ws = study["ws"]["pid"]
+    entry = study["entry"]
+    history = run["access"]["before_close"]
+    provider = run["ready"]["pid"]
+    check(
+        config.get("display_output")
+        and run["primary"]
+        and run["main_device"] == entry
+        and study == run["boot_study"]
+        and ws == int(run["window_server"])
+        and history["entry"] == entry
+        and not history["dropped"]
+        and not history["pending"],
+        "主屏身份、提交或访问历史不完整",
+    )
+    commits = [r for r in history["rows"] if r["kind"] == 27]
+    queries = [r for r in history["rows"] if r["kind"] == 28 and r["pid"] == provider]
+    flushes = sum(
+        r["count"]
+        for r in study["window_server"]
+        if r["kind"] == 7 and r["key"] == 10 and not r["result"]
+    )
+    frames = records(host, b"OUTPUT_FRAME")
+    tables = records(host, b"OUTPUT_TABLE")
+    check(
+        len(frames) == 5
+        and tables
+        and flushes
+        and commits
+        and queries
+        and all(c["pid"] == ws and c["count"] == 1 for c in commits)
+        and sum(q["count"] for q in queries) >= len(frames)
+        and b"OUTPUT_WITHDRAWN" not in (folder / "provider.txt").read_bytes(),
+        "未取得显示进程的提交、刷新或五次宿主输出",
+    )
+    previous = None
+    pending = iter(tables)
+    current = None
+    for row, render, read in zip(frames, passes[1:], reads, strict=True):
+        key = (row["generation"], row["hash"])
+        if current is None or current["generation"] != row["generation"]:
+            current = next(pending, None)
+            check(
+                current
+                and current["entries"] in range(2, 1025)
+                and current["parts"] == (current["entries"] + 255) // 256
+                and current["ack"] > 0,
+                "颜色表分块或原生呈现应答缺失",
+            )
+        (commit,) = [c for c in commits if (c["key"], c["result"]) == key]
+        (query,) = [q for q in queries if (q["key"], q["result"]) == key]
+        check(
+            commit["first"] < query["first"]
+            and row["entry"] == entry
+            and row["owner"] == ws
+            and all(
+                row[k] == current[k]
+                for k in ("entry", "owner", "transaction", "generation", "hash", "ack")
+            )
+            and (row["width"], row["height"]) == size == (row["screen_w"], row["screen_h"])
+            and row["stride"] >= size[0] * 4
+            and row["pitch"] == (size[0] * 4 + 255) & ~255
+            and row["texture"] == render["target"]
+            and row["seq"] == render["seq"] + 1 == read["index"] + 1
+            and row["bytes"] == read["bytes"] == row["pitch"] * size[1]
+            and 0 < row["flushes"] <= flushes
+            and row["elapsed_us"] > 0
+            and (
+                previous is None
+                or (
+                    row["flushes"] >= previous["flushes"]
+                    and row["generation"] >= previous["generation"]
+                )
+            ),
+            "输出的颜色表、刷新代次、绘制目标、应答或尺寸不一致",
+        )
+        previous = row
+    check(next(pending, None) is None, "存在没有对应画面的宿主颜色事务")
+    return {
+        "window_server": ws,
+        "provider": provider,
+        "events": history["events"],
+        "flushes": flushes,
+        "commits": commits,
+        "queries": queries,
+        "tables": tables,
+        "frames": frames,
+    }
+
+
 def verify(folder, run):
     import json
 
@@ -227,6 +342,14 @@ def verify(folder, run):
     out = folder / "animation"
     log = out / "client.txt"
     report = run["animation_client"]
+    size = geometry(report)
+    full = bool(run.get("display_output"))
+    frame_bytes = ((size[0] * 4 + 255) & ~255) * size[1]
+    source_file = (
+        SOURCE
+        if "full" in report
+        else ROOT / "evidence/2026-12-14/ca-renderer/CoreAnimation-1080p.m"
+    )
     identity("\n".join(report["imports"]))
     client = log.read_bytes().splitlines()
     ca = counters(log, "CA_DEVICE")
@@ -235,7 +358,8 @@ def verify(folder, run):
     check(
         report == json.loads((out / "capture.json").read_bytes())
         and digest(log) == report["log"]
-        and report["source"] == digest(SOURCE)
+        and report["source"] == digest(source_file)
+        and full == bool(report.get("full"))
         and re.fullmatch("[0-9a-f]{64}", report["binary"])
         and report["rc"] == 0
         and client.count(b"CA_WARM") == 1
@@ -327,17 +451,28 @@ def verify(folder, run):
         and len({s["seed"] for s in sync[:4]}) == len({s["seed"] for s in sync[4:]}) == 1
         and sync[0]["seed"] != sync[-1]["seed"]
         and [r["index"] for r in reads] == [3, 6, 9, 12, 15]
-        and all((r["op"], r["requests"], r["bytes"]) == (9, 1, BYTES) for r in reads)
+        and all(
+            (r["op"], r["requests"], r["bytes"]) == (12 if full else 9, 1, frame_bytes)
+            for r in reads
+        )
         and stats["gpu_ns"] == service["gpu_ns"] > 0
         and stats["upload"] == service["upload"] >= 2 * IMAGE
         and stats["submits"] == service["commands"] == service["interrupts"] == 16
         and service["created"] == service["released"]
-        and stats["readback"] == service["readback"] == 5 * BYTES
-        and counters(log, "LAYER_READS") == {"blocks": 80, "bytes": 5 * BYTES, "chunk": 524288}
+        and stats["readback"] == service["readback"] == 5 * frame_bytes
+        and counters(log, "LAYER_READS")
+        == {
+            "blocks": 5 * ((frame_bytes + 524287) // 524288),
+            "bytes": 5 * frame_bytes,
+            "chunk": 524288,
+        }
         and counters(log, "METAL_EXIT_CLOSE") == {"commands": 16},
         "输入表面同步、GPU 执行或回读清理不完整",
     )
     verified = pixels(out, report, client)
+    display = (
+        {"output": verify_display_output(folder, run, host, passes, reads, size)} if full else {}
+    )
     check(
         len({p["target"] for p in passes[1:]}) == 2
         and len({(p["target"], r["surface"]) for p, r in zip(passes[1:], verified, strict=True)})
@@ -345,6 +480,7 @@ def verify(folder, run):
         "合成目标未对应两个显示表面",
     )
     return {
+        **display,
         "pid": pid,
         "window_server": int(run["window_server"]),
         "entry": entry,
@@ -358,6 +494,6 @@ def verify(folder, run):
         "sampler": sampler,
         "source": source,
         "frames": verified,
-        "pixels": SIZE[0] * SIZE[1] * len(verified),
+        "pixels": size[0] * size[1] * len(verified),
         "service": service,
     }
