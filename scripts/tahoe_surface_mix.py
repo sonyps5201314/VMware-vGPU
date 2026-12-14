@@ -14,6 +14,7 @@ from datetime import datetime
 from pathlib import Path
 
 import tahoe_boot_display as boot_display
+import tahoe_device_queues
 from client_test import HOST
 from PIL import Image
 from prepare_tahoe import CACHE, ROOT, check, digest
@@ -26,13 +27,13 @@ from tahoe_catalog import (
     publication,
 )
 from tahoe_display_pipe import DisplayStudy, verify_study
-from tahoe_driver import Guest, driver_config, exclusive, staging, write
+from tahoe_driver import driver_config, exclusive, staging, write
 from tahoe_launchd import activation, verify_process
 from tahoe_metal import console_ready, counters
 from tahoe_multiplex import fields, owners
 from tahoe_probe import preflight
-from tahoe_ssh import guest_info, session
-from tahoe_system_metal import installed, prepare, route_diagnostic
+from tahoe_ssh import guest_info
+from tahoe_system_metal import existing_build, installed, prepare, route_diagnostic
 from vm_screen import screen
 
 W, H = 511, 317
@@ -41,7 +42,9 @@ SIZE = PITCH * H
 FRAMES = 5
 
 
-def compile_app(g, s, root, folder, gpu_producer, retry=False, multiple=False, primary=False):
+def compile_app(
+    g, s, root, folder, gpu_producer, retry=False, multiple=False, primary=False, dual=False
+):
     app = root + "/SurfaceMix.app"
     helper = app + "/Contents/XPCServices/SurfaceProducer.xpc"
     record = {}
@@ -93,6 +96,7 @@ def compile_app(g, s, root, folder, gpu_producer, retry=False, multiple=False, p
             f"-DMIX_RETRY={int(retry)}",
             f"-DMIX_MULTIPLE={int(multiple)}",
             f"-DMIX_PRIMARY={int(primary)}",
+            f"-DMIX_DUAL={int(dual)}",
             remote,
             "-o",
             exe,
@@ -417,6 +421,10 @@ def verify(folder):
         )
         if run.get("multiple"):
             result["sources"] = verify_multiple(output_rows, log, app, result["producer"])
+        if run.get("dual"):
+            check(run.get("multiple"), "双队列验收需要两个绘制管线")
+            result["app_queues"] = tahoe_device_queues.measure(rows, 3, 2, log)
+            result["producer_queues"] = tahoe_device_queues.measure(output_rows, 2, 3)
         if run.get("retry"):
             result["recovery"] = verify_recovery(output_rows)
     for slot in slots:
@@ -437,7 +445,7 @@ def verify(folder):
         and stats["upload"] == svc["upload"] == sum(result["upload_bytes"]) == SIZE * 5
         and stats["readback"] == svc["readback"] == SIZE * FRAMES
         and stats["gpu_ns"] == svc["gpu_ns"] > 0
-        and svc["created"] == svc["released"] == 18
+        and svc["created"] == svc["released"] == (27 if run.get("dual") else 18)
         and counters(log, "LAYER_READS")
         == {"blocks": 2 * FRAMES, "bytes": SIZE * FRAMES, "chunk": 524288},
         "GPU 提交、回读或资源回收不符",
@@ -553,6 +561,7 @@ def run(
     probe_display=False,
     retry=False,
     multiple=False,
+    dual=False,
     pci=False,
     early=None,
 ):
@@ -563,6 +572,8 @@ def run(
         )
         pci = True
         early_node = boot_display.published(g, s, early)
+        mode = json.loads((early / "armed.json").read_bytes())["mode"]
+    check(not dual or multiple, "双队列模式需要多管线生产者")
     check(
         gpu_producer or not (probe_display or retry or multiple), "这一模式需要两个独立 GPU 客户端"
     )
@@ -587,6 +598,7 @@ def run(
         "probe_display": probe_display,
         "retry": retry,
         "multiple": multiple,
+        "dual": dual,
         "pci": pci,
         "boot_publication": early.name if early else None,
         "backend": node,
@@ -600,7 +612,7 @@ def run(
         with staging(g.ssh, s) as root:
             prepare(g, s, root, source, info, service=True, folder=folder)
             app, info["applications"] = compile_app(
-                g, s, root, folder, gpu_producer, retry, multiple, early is not None
+                g, s, root, folder, gpu_producer, retry, multiple, early is not None, dual
             )
             study = DisplayStudy(g, s, root, folder, info) if probe_display else None
             close = None
@@ -615,7 +627,7 @@ def run(
                 diagnose = route_diagnostic(g, s, tools, info)
 
                 def keep():
-                    check(exposed(g) == [early_node], "启动节点已退出")
+                    boot_display.renew(g, s, early_node)
 
                 def close():
                     boot_display.stop_publication(g, s, early)
@@ -633,6 +645,10 @@ def run(
             ):
                 verify_process(g, info)
                 if early is not None:
+                    if mode in boot_display.DEFERRED:
+                        info["display_node"] = early_node
+                        early_node = boot_display.activate(g, s, early_node, mode)
+                        info["node"] = early_node
                     renew()
                     info["route"] = diagnose()
                     info["main_sample"] = aqua(g, s, tools, "active")
@@ -674,11 +690,13 @@ if __name__ == "__main__":
     parser.add_argument("--host-key")
     parser.add_argument("--build", help="复用 artifacts 下已验证的系统服务构建")
     parser.add_argument("--pci", action="store_true", help="将发布节点挂接到 VMware 显示控制器")
+    parser.add_argument("--primary", action="store_true", help="重启并自动接续开机主屏节点")
     parser.add_argument(
         "--boot-publication",
         help="使用本次开机保留的 PCI 节点，从主屏 API 取设备，结束时撤销和清理",
     )
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--dual-queues", action="store_true", help="生产者和合成程序各用两条独立队列")
     mode.add_argument(
         "--multiple-pipelines",
         action="store_true",
@@ -699,6 +717,8 @@ if __name__ == "__main__":
     if args.verify:
         result = verify(args.verify)
     else:
+        from tahoe_system_service import start_session
+
         check(args.user and args.host_key, "实机运行需要账号和已确认的主机公钥指纹")
         cfg = preflight(require_media=False)
         folder = CACHE / datetime.now().strftime("surface-mix-%Y%m%d-%H%M%S-%f")
@@ -710,14 +730,32 @@ if __name__ == "__main__":
             check(early.parent == CACHE.resolve() and early.is_dir(), "开机任务目录错误")
         if source is not None:
             check(source.parent == CACHE.resolve() and source.is_dir(), "构建目录错误")
+        if args.primary:
+            check(
+                not early
+                and not args.probe_display
+                and not args.cpu_producer
+                and source is not None
+                and existing_build(source).get("pci"),
+                "自动主屏模式需要已验证的 PCI 服务构建和 GPU 生产者",
+            )
         login = getpass.getpass("Tahoe local account: ")
         with (
             exclusive(),
-            session(cfg, args.user, args.host_key, login=login) as ssh,
-            ssh.open_sftp() as s,
+            start_session(
+                cfg,
+                args.user,
+                args.host_key,
+                login,
+                folder,
+                args.primary,
+                pipe=args.primary,
+                surfaces=args.primary,
+                defer="rematch-metal" if args.primary else None,
+            ) as (g, s, cfg, automatic),
         ):
             result = run(
-                Guest(ssh, login),
+                g,
                 s,
                 cfg,
                 folder,
@@ -725,9 +763,10 @@ if __name__ == "__main__":
                 gpu_producer=not args.cpu_producer,
                 probe_display=args.probe_display,
                 retry=args.retry_shaders,
-                multiple=args.multiple_pipelines,
+                multiple=args.multiple_pipelines or args.dual_queues,
+                dual=args.dual_queues,
                 pci=args.pci,
-                early=early,
+                early=automatic or early,
             )
         write(folder / "verified.json", result)
     print(json.dumps(result, ensure_ascii=False, indent=2))

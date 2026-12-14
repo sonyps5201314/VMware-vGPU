@@ -61,7 +61,12 @@ bool compose(id<MTLDevice> device, CAMetalLayer *layer, NSWindow *window, xpc_co
     }
 #if MIX_MULTIPLE
     auto queue = [device newCommandQueue];
-    if (!queue || queue.device != device || [device newCommandQueue])
+    if (!queue || queue.device != device)
+        return false;
+#endif
+#if MIX_DUAL
+    auto alternate = [device newCommandQueueWithMaxCommandBufferCount:3];
+    if (!alternate || alternate.device != device || alternate == queue)
         return false;
 #endif
     id<MTLTexture> textures[2] = {nil,nil};
@@ -104,9 +109,14 @@ bool compose(id<MTLDevice> device, CAMetalLayer *layer, NSWindow *window, xpc_co
                          xpc_dictionary_get_uint64(reply,"backgroundSeed"), xpc_dictionary_get_uint64(reply,"overlaySeed"));
             std::fprintf(stderr, "MIX_PRODUCER index=%u entry=%llu gpu_ns=%llu\n", i,
                          xpc_dictionary_get_uint64(reply,"producerDevice"), xpc_dictionary_get_uint64(reply,"gpuNs"));
-            auto command = [queue commandBuffer];
+            auto active = queue;
+#if MIX_DUAL
+            if (i % 2)
+                active = alternate;
+#endif
+            auto command = [active commandBuffer];
             auto drawable = [layer nextDrawable];
-            if (!command || !drawable)
+            if (!command || command.commandQueue != active || !drawable)
                 return false;
             auto *pass = [MTLRenderPassDescriptor renderPassDescriptor];
             auto *target = pass.colorAttachments[0];

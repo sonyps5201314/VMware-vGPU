@@ -45,6 +45,10 @@
 @class JKWindowDevice;
 
 #if JK_IOGPU_BASE
+@interface RgfxCommandQueue (JKQueueLimit)
+- (void)jkSetUnclaimedLimit:(NSUInteger)count;
+@end
+
 static size_t readbackPitch(NSUInteger width) {
     return (width * 4 + 255) & ~size_t{255};
 }
@@ -400,6 +404,7 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
     const RgfxCaps *_caps;
     Context *_ctx;
     RgfxCommandQueue *_queue;
+    RgfxCommandQueue *_secondQueue;
     bool _queueClaimed;
     bool _atExit;
     bool _runtime;
@@ -672,11 +677,30 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
 
 - (id<MTLCommandQueue>)newCommandQueueWithMaxCommandBufferCount:(NSUInteger)count {
     @synchronized(self) {
-        if (_queueClaimed || count != 8)
+        if (!count || count > 64 || _secondQueue)
             return nil;
+        if (_queueClaimed || count != 8) {
+#if JK_IOGPU_BASE
+            if (!_discovery || !_discovery->pooled ||
+                !jk::ProviderLink().supportsDual(_discovery->endpoint))
+                return nil;
+            if (_queueClaimed) {
+                _secondQueue = [self makeQueue:count];
+                if (_secondQueue)
+                    _secondQueue.replyReader = _queue.replyReader;
+                return _secondQueue;
+            }
+#else
+            return nil;
+#endif
+        }
         const bool prepared = _queue != nil;
         if (![self jkPrepareQueue])
             return nil;
+#if JK_IOGPU_BASE
+        if (count != 8)
+            [_queue jkSetUnclaimedLimit:count];
+#endif
         _queueClaimed = true;
         if (prepared)
             std::fprintf(stderr, "METAL_QUEUE_CLAIM entry=%llu\n", _entryID);
@@ -728,10 +752,10 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
     }
 }
 
-- (id<MTLCommandQueue>)buildQueue:(NSUInteger)count {
+- (RgfxCommandQueue *)makeQueue:(NSUInteger)count {
     if (!_ctx)
         return nil;
-    _queue = [RgfxCommandQueue queueWithSubmitRing:&_ctx->writer
+    return [RgfxCommandQueue queueWithSubmitRing:&_ctx->writer
                                      submitOffset:Context::base + JK_SUBMIT
                                    completeOffset:Context::base + JK_COMPLETE
                                  completeDataSize:16384
@@ -739,6 +763,10 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
                                          maxCount:count
                                            device:self
                                        serializer:&_ctx->serializer];
+}
+
+- (id<MTLCommandQueue>)buildQueue:(NSUInteger)count {
+    _queue = [self makeQueue:count];
     if (!_queue)
         return nil;
     [_queue adoptReplyReader:new RgfxReplyReader(_ctx->window + JK_COMPLETE, 16384)];
@@ -1036,6 +1064,7 @@ static JKWindowDevice *openMapped(bool accelerator, int &status);
 
 - (void)finish {
     _ctx->drain();
+    _secondQueue = nil;
     _queue = nil;
     _queueClaimed = false;
     _ctx = nullptr;

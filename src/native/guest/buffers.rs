@@ -298,7 +298,9 @@ impl Native {
         let mut queried = false;
         let mut gpu_ns = 0;
         let mut grouped = batch::Totals::default();
-        let mut ring = self.setup_queue(0)?;
+        let mut ring = self.setup_queue_at(0, QUEUE, !metal)?;
+        let mut second: Option<(u64, Ring)> = None;
+        let mut second_gpu = 0;
         out.write_all(&[seed])?;
         out.flush()?;
         let mut uploaded = 0usize;
@@ -314,7 +316,7 @@ impl Native {
             let mut data = vec![0; len];
             input.read_exact(&mut data)?;
             match (op, len) {
-                (8, 1..=65536) if metal && queried => {
+                (8, 1..=65536) if metal && queried && second.is_none() => {
                     let jobs = batch::plan(&data, &pool, &mut objects, ring.seq)?;
                     let reply = self.submit_group(&mut ring, &jobs, &mut grouped)?;
                     out.write_all(&reply)?;
@@ -433,7 +435,27 @@ impl Native {
                     textures += 1;
                     out.write_all(&[1])?;
                 }
+                (1, 56)
+                    if live
+                        && metal
+                        && queried
+                        && data.starts_with(&RGFX_CMD_QUEUE_CREATE.to_le_bytes()) =>
+                {
+                    objects.create(&data)?;
+                    let q =
+                        RgfxQueueCreate::read_from_bytes(&data).map_err(|_| "队列消息不完整")?;
+                    let next = self.setup_queue_at(1, q.obj_id, false)?;
+                    self.trace(format_args!(
+                        "METAL_SECOND_OPEN queue={} primary_sq={} primary_cq={} sq={} cq={}",
+                        q.obj_id, ring.sq, ring.cq, next.sq, next.cq
+                    ));
+                    second = Some((q.obj_id, next));
+                    out.write_all(&[1])?;
+                }
                 (1, 24 | 56) if metal => {
+                    if data.starts_with(&RGFX_CMD_QUEUE_CREATE.to_le_bytes()) {
+                        return Err("队列连接尚未就绪".into());
+                    }
                     if let Some(b) = objects.create(&data)? {
                         let (id, offset, fresh) = if let Some(slot) =
                             metal_wire::surface_slot(b.region_offset, b.length)
@@ -533,7 +555,8 @@ impl Native {
                                     | 968
                             )) =>
                 {
-                    let packet = objects.decode(ring.seq + 1, &data)?;
+                    let seq = ring.seq + second.as_ref().map_or(0, |(_, q)| q.seq) + 1;
+                    let packet = objects.decode(seq, &data)?;
                     let id = packet.id;
                     for span in packet.src.iter().chain(packet.dst.iter()) {
                         let extent = u64::from(span.offset) + u64::from(span.len);
@@ -545,11 +568,31 @@ impl Native {
                         pool.range(span.id, u64::from(span.offset), u64::from(span.len))?;
                     }
                     let mut message = Vec::new();
-                    self.submit_blit(&mut ring, &data, &mut message, Some(id))?;
-                    let done = RgfxCbComplete::read_from_bytes(&message)
+                    let (header, _) = ops::RgfxCommandBuffer::read_from_prefix(&data)
+                        .map_err(|_| "命令头过短")?;
+                    let target = if header.queue_obj_id == QUEUE {
+                        &mut ring
+                    } else {
+                        &mut second
+                            .as_mut()
+                            .filter(|(qid, _)| *qid == header.queue_obj_id)
+                            .ok_or("队列未创建")?
+                            .1
+                    };
+                    self.submit_blit(target, &data, &mut message, Some(id))?;
+                    let mut done = RgfxCbComplete::read_from_bytes(&message)
                         .map_err(|_| "Metal 完成消息错误")?;
-                    gpu_ns += done.gpu_end_ns - done.gpu_start_ns;
-                    out.write_all(&message)?;
+                    if done.header.seqno != target.seq {
+                        return Err("队列完成序号不符".into());
+                    }
+                    let elapsed = done.gpu_end_ns - done.gpu_start_ns;
+                    gpu_ns += elapsed;
+                    if header.queue_obj_id != QUEUE {
+                        second_gpu += elapsed;
+                    }
+                    // 设备按队列回执，客体共用的 Reims 完成环按原提交顺序分发。
+                    done.header.seqno = seq;
+                    out.write_all(done.as_bytes())?;
                 }
                 (6, 0)
                     if pool.slots.iter().all(Option::is_none)
@@ -560,6 +603,14 @@ impl Native {
                         uploaded += grouped.upload;
                         downloaded += grouped.readback;
                         gpu_ns += grouped.gpu_ns;
+                        let mut total = ring.seq;
+                        if let Some((id, other)) = second {
+                            total += other.seq;
+                            self.trace(format_args!(
+                                "METAL_QUEUES primary={QUEUE} secondary={id} first_count={} second_count={} first_gpu_ns={} second_gpu_ns={second_gpu}",
+                                ring.seq, other.seq, gpu_ns - second_gpu
+                            ));
+                        }
                         self.trace(format_args!(
                             "RGFX07_IMAGE_BATCH textures={} renders={} writes_only={}",
                             grouped.texture_jobs, grouped.render_jobs, grouped.writes_only,
@@ -575,7 +626,7 @@ impl Native {
                         ));
                         self.trace(format_args!(
                             "RGFX07 buffers={} fences={fences} submits={} upload={uploaded} readback={downloaded} gpu_ns={gpu_ns} textures={textures} clears={} libraries={libraries} pipelines={pipelines} draws={}",
-                            pool.serial, ring.seq, objects.clears, objects.draws
+                            pool.serial, total, objects.clears, objects.draws
                         ));
                     } else {
                         eprintln!(

@@ -159,11 +159,16 @@ class LayerTests(unittest.TestCase):
 
     def test_source_change_requires_one_original_site(self):
         template = b'#import "RgfxCommandObjects.h"\n\tRgfxCommandQueue *queue = _queue;\n\t[queue rgfxNotePresents];'
+        limit = b"\n- (NSUInteger)maxCommandBufferCount\n{\n\treturn _maxCount;\n}"
+        template += limit
+        self.assertEqual(drawable_source(template).count(b"jkSetUnclaimedLimit:"), 1)
         self.assertEqual(drawable_source(template).count(b"if (jkPresent("), 1)
         for invalid in (
             b"",
             template + template,
             template.replace(b"rgfxNotePresents", b"other"),
+            template.replace(limit, b""),
+            template + limit,
         ):
             with self.assertRaises(ValueError):
                 drawable_source(invalid)

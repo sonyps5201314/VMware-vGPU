@@ -13,6 +13,7 @@ from contextlib import ExitStack, contextmanager, nullcontext
 from datetime import datetime
 
 import tahoe_boot_display as startup
+import tahoe_device_queues
 import tahoe_hotplug
 from client_test import HOST
 from paramiko import SSHException
@@ -129,6 +130,7 @@ def serve(
     pci=False,
     early=None,
     verify_hotplug=False,
+    verify_queues=False,
 ):
     name, bundle, _, target = driver_config("catalog")[:4]
     driver = g.observe(s, name, bundle, target)
@@ -267,6 +269,11 @@ def serve(
                     f"应用默认 Metal 设备 {entry}，主屏 Metal 设备 {info['main_device'] or '未关联'}，可用队列 {slots}，接入方式 {transport}。按 Q 停止。",
                     flush=True,
                 )
+                if verify_queues:
+                    info["queue_client"] = tahoe_device_queues.run(g, s, tools, folder, entry)
+                    renew()
+                    monitor()
+                    print("双队列交叉读写与并发回调通过", flush=True)
                 count = 0
                 next_check = start
                 reason = "interrupt"
@@ -342,6 +349,8 @@ def serve(
             and preflight(require_media=False) == cfg,
             "停服后的系统设备、主屏路由或会话未恢复",
         )
+        if verify_queues:
+            info["queue_execution"] = tahoe_device_queues.verify(folder, info)
         write(folder / "stopped.json", info)
         print("系统 Metal 服务已停止", info["stop"], flush=True)
     finally:
@@ -394,6 +403,9 @@ if __name__ == "__main__":
         "--verify-hotplug",
         action="store_true",
         help="在后端上线前启动普通客户端，通过设备加入通知提交复制",
+    )
+    parser.add_argument(
+        "--verify-queues", action="store_true", help="验证同一设备的两条 Metal 命令队列"
     )
     args = parser.parse_args()
     if (
@@ -455,4 +467,5 @@ if __name__ == "__main__":
             pci=args.pci,
             early=early,
             verify_hotplug=args.verify_hotplug,
+            verify_queues=args.verify_queues,
         )

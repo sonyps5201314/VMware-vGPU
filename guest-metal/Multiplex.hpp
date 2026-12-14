@@ -120,7 +120,7 @@ class Multiplex {
             sendAll(fd, &enabled, 1);
             return true;
         }
-        if (!std::memcmp(request, "JKDRAW\n", 7)) {
+        if (!std::memcmp(request, "JKDRAW\n", 7) || !std::memcmp(request, "JKDUAL\n", 7)) {
             const uint8_t enabled = live ? 1 : 0;
             sendAll(fd, &enabled, 1);
             return true;

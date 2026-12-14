@@ -295,12 +295,17 @@ impl Native {
     }
 
     fn setup_queue(&mut self, i: u64) -> Result<Ring> {
+        let id = (2u64 << RGFX_CONTEXT_OBJ_ID_SHIFT) + 2 * i + 1;
+        self.setup_queue_at(i, id, true)
+    }
+
+    fn setup_queue_at(&mut self, i: u64, id: u64, test_buffer: bool) -> Result<Ring> {
         let sq = RGFX_CONTEXT_ALLOCATIONS_OFFSET + i * 0x80000;
         let cq = sq + 0x20000;
         let block = sq + 0x40000;
         let context = 2;
-        let id = (u64::from(context) << RGFX_CONTEXT_OBJ_ID_SHIFT) + 2 * i + 1;
-        for (offset, size) in [(sq, HEADER + DATA), (cq, HEADER + DATA), (block, 0x10000)] {
+        let regions = [(sq, HEADER + DATA), (cq, HEADER + DATA), (block, 0x10000)];
+        for &(offset, size) in &regions[..2 + usize::from(test_buffer)] {
             let grant = RgfxBlockGrant {
                 context,
                 offset,
@@ -322,13 +327,15 @@ impl Native {
         if done.header.r#type != RGFX_EVT_COMPLETE || done.status != RGFX_STATUS_OK {
             return Err(format!("队列创建失败 {done:?}").into());
         }
-        let buffer = RgfxBufferOverHostMemory {
-            obj_id: id + 1,
-            region_offset: block,
-            length: 0x10000,
-            ..Default::default()
-        };
-        self.control_post(RGFX_CMD_BUFFER_OVER_HOST_MEMORY, &buffer.as_bytes()[16..])?;
+        if test_buffer {
+            let buffer = RgfxBufferOverHostMemory {
+                obj_id: id + 1,
+                region_offset: block,
+                length: 0x10000,
+                ..Default::default()
+            };
+            self.control_post(RGFX_CMD_BUFFER_OVER_HOST_MEMORY, &buffer.as_bytes()[16..])?;
+        }
         Ok(Ring {
             sq,
             cq,

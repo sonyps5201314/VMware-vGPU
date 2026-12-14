@@ -53,10 +53,19 @@ pub const LIBRARY_BYTES: usize = (size_of::<RgfxLibraryCreate>() + PAINT.len()).
 pub const PIPELINE_BYTES: usize = (size_of::<RgfxRenderPipelineCreate>() + 10).next_multiple_of(8);
 
 #[derive(Default)]
+struct SecondQueue {
+    id: u64,
+    fences: Vec<u64>,
+    encoders: u64,
+    closed: bool,
+}
+
+#[derive(Default)]
 pub struct Table {
     pub live: bool,
     buffers: Vec<RgfxBufferOverHostMemory>,
     fences: Vec<u64>,
+    second: Option<SecondQueue>,
     last: u64,
     pending_commands: u64,
     textures: Vec<Texture>,
@@ -138,15 +147,41 @@ impl Table {
             RgfxMsgHeader::read_from_prefix(data).map_err(|_| Error::other("缺少创建头"))?;
         require(h.size as usize == data.len(), "创建长度不符")?;
         match h.r#type {
+            RGFX_CMD_QUEUE_CREATE if self.live => {
+                let q = RgfxQueueCreate::read_from_bytes(data)
+                    .map_err(|_| Error::other("第二条队列布局错误"))?;
+                self.unique(q.obj_id)?;
+                require(
+                    self.second.is_none()
+                        && self.fences.len() == 8
+                        && q.submit_offset == RGFX_CONTEXT_ALLOCATIONS_OFFSET
+                        && q.complete_offset == RGFX_CONTEXT_ALLOCATIONS_OFFSET + 0x10000
+                        && q.submit_data_size == 32768
+                        && q.complete_data_size == 16384
+                        && q.priority == 0
+                        && q.vector == 0,
+                    "当前连接不能新建该队列",
+                )?;
+                self.second = Some(SecondQueue {
+                    id: q.obj_id,
+                    ..Default::default()
+                });
+                self.note_id(q.obj_id);
+                Ok(None)
+            }
             RGFX_CMD_FENCE_CREATE => {
                 let f = RgfxObjectCreate::read_from_bytes(data)
                     .map_err(|_| Error::other("无效栅栏"))?;
                 self.unique(f.obj_id)?;
-                require(
-                    self.fences.len() < 8 && self.buffers.is_empty(),
-                    "队列最多持有八个栅栏",
-                )?;
-                self.fences.push(f.obj_id);
+                let fences = if let Some(second) = &mut self.second {
+                    require(!second.closed && self.fences.len() == 8, "队列已关闭")?;
+                    &mut second.fences
+                } else {
+                    require(self.buffers.is_empty(), "首条队列的栅栏必须先于缓冲区创建")?;
+                    &mut self.fences
+                };
+                require(fences.len() < 8, "队列最多持有八个栅栏")?;
+                fences.push(f.obj_id);
                 self.note_id(f.obj_id);
                 Ok(None)
             }
@@ -175,6 +210,17 @@ impl Table {
     }
 
     pub fn release(&mut self, id: u64) -> Result<bool> {
+        if let Some(second) = &mut self.second {
+            if id == second.id {
+                require(!second.closed, "队列重复关闭")?;
+                second.closed = true;
+                return Ok(false);
+            }
+            if let Some(i) = second.fences.iter().position(|&f| f == id) {
+                second.fences.remove(i);
+                return Ok(false);
+            }
+        }
         if self.pipelines.remove(&id).is_some() || self.libraries.remove(&id) {
             return Ok(false);
         }
@@ -205,6 +251,10 @@ impl Table {
 
     pub fn empty(&self) -> bool {
         self.fences.is_empty()
+            && self
+                .second
+                .as_ref()
+                .is_none_or(|q| q.closed && q.fences.is_empty())
             && self.buffers.is_empty()
             && self.textures.is_empty()
             && self.surfaces.is_empty()
@@ -700,10 +750,20 @@ impl Table {
         Ok(tail)
     }
 
+    #[cfg(test)]
     fn render<'a>(
         &self,
         ops: &'a [u8],
         encoder: u64,
+    ) -> Result<(&'a [u8], Option<Span>, u64, u64)> {
+        self.render_on(ops, encoder, &self.fences)
+    }
+
+    fn render_on<'a>(
+        &self,
+        ops: &'a [u8],
+        encoder: u64,
+        fences: &[u64],
     ) -> Result<(&'a [u8], Option<Span>, u64, u64)> {
         let slot = (encoder % 8) as usize;
         let pass = op(ops, ops::RGFX_OP_ENCODER_BEGIN_RENDER, 248)?;
@@ -783,7 +843,7 @@ impl Table {
             }
             let data = op(tail, tag, 24)?;
             require(
-                data.get(..8) == Some(self.fences[slot].to_le_bytes().as_slice())
+                data.get(..8) == Some(fences[slot].to_le_bytes().as_slice())
                     && data.get(8..16) == Some(3u64.to_le_bytes().as_slice()),
                 "渲染栅栏编号或阶段错误",
             )?;
@@ -800,17 +860,30 @@ impl Table {
                 && head.header.r#type == RGFX_CMD_COMMAND_BUFFER
                 && head.header.seqno == seq
                 && head.header.size as usize == cmd.len()
-                && head.queue_obj_id == QUEUE
                 && head.op_bytes == ops.len() as u64,
             "Metal 命令头错误",
         )?;
         self.command_id(head.cb_obj_id)?;
-        require(self.fences.len() == 8, "队列栅栏未就绪")?;
-        // 队列按编码器而非命令缓冲轮转八个栅栏。清屏和后续读回分别消耗一槽。
-        let index = seq - 1 + self.extra_encoders;
+        // 传输序号跨队列递增。每个队列的八个栅栏则按本队列的编码器数量独立轮转。
+        let secondary = head.queue_obj_id != QUEUE;
+        let (index, fences) = if secondary {
+            let q = self
+                .second
+                .as_ref()
+                .filter(|q| !q.closed && q.id == head.queue_obj_id)
+                .ok_or_else(|| Error::other("命令指向未打开的队列"))?;
+            (q.encoders, &q.fences)
+        } else {
+            let other = self.second.as_ref().map_or(0, |q| q.encoders);
+            let step = (seq - 1 + self.extra_encoders)
+                .checked_sub(other)
+                .ok_or_else(|| Error::other("命令早于前次提交"))?;
+            (step, &self.fences)
+        };
+        require(fences.len() == 8, "队列栅栏未就绪")?;
         let render = ops.starts_with(&ops::RGFX_OP_ENCODER_BEGIN_RENDER.to_le_bytes());
         let (ops, uniforms, target, draws) = if render {
-            let (next, constants, id, n) = self.render(ops, index)?;
+            let (next, constants, id, n) = self.render_on(ops, index, fences)?;
             (next, constants, Some(id), n)
         } else {
             (ops, None, None, 0)
@@ -820,6 +893,9 @@ impl Table {
         {
             let dst = self.output_span(id)?;
             self.note_id(head.cb_obj_id);
+            if let Some(q) = self.second.as_mut().filter(|_| secondary) {
+                q.encoders += 1;
+            }
             self.clears += 1;
             self.draws += draws;
             self.initialized(id);
@@ -831,7 +907,7 @@ impl Table {
             });
         }
         let index = index + u64::from(render);
-        let fence = self.fences[(index % 8) as usize];
+        let fence = fences[(index % 8) as usize];
         let mut body = op(ops, ops::RGFX_OP_ENCODER_BEGIN_BLIT, 8)?;
         if index >= 8 {
             body = barrier(body, RGFX_OP_BLIT_WAIT_FOR_FENCE, fence)?;
@@ -892,6 +968,9 @@ impl Table {
         )?;
         self.note_id(head.cb_obj_id);
         self.extra_encoders += u64::from(render);
+        if let Some(q) = self.second.as_mut().filter(|_| secondary) {
+            q.encoders += 1 + u64::from(render);
+        }
         self.clears += u64::from(render);
         self.draws += draws;
         if let Some(id) = initialized {
@@ -1978,6 +2057,96 @@ pub(crate) mod tests {
         assert!(table.command_id(QUEUE + 3).is_ok());
         table.note_id(QUEUE + 130);
         assert!(table.command_id(QUEUE + 3).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn independent_queues_share_buffers_but_not_barrier_slots() -> Result<()> {
+        let mut table = Table {
+            fences: (1..=8).map(|i| QUEUE + i).collect(),
+            last: QUEUE + 8,
+            ..Default::default()
+        };
+        let buffer = RgfxBufferOverHostMemory {
+            header: header::<RgfxBufferOverHostMemory>(RGFX_CMD_BUFFER_OVER_HOST_MEMORY, 0),
+            obj_id: QUEUE + 9,
+            length: LIMIT,
+            region_offset: OUTPUT,
+            ..Default::default()
+        };
+        table.create(buffer.as_bytes())?;
+        let second = QUEUE + 10;
+        let q = RgfxQueueCreate {
+            header: header::<RgfxQueueCreate>(RGFX_CMD_QUEUE_CREATE, 0),
+            obj_id: second,
+            submit_offset: RGFX_CONTEXT_ALLOCATIONS_OFFSET,
+            complete_offset: RGFX_CONTEXT_ALLOCATIONS_OFFSET + 0x10000,
+            submit_data_size: 32768,
+            complete_data_size: 16384,
+            ..Default::default()
+        };
+        assert!(table.create(q.as_bytes()).is_err());
+        table.live = true;
+        for at in [4, 16, 24, 32, 40, 44, 48, 52] {
+            let mut bad = q.as_bytes().to_vec();
+            bad[at] ^= 1;
+            if at == 16 {
+                bad[16..24].copy_from_slice(&buffer.obj_id.to_le_bytes());
+            }
+            assert!(table.create(&bad).is_err());
+        }
+        table.create(q.as_bytes())?;
+        let third = RgfxQueueCreate {
+            obj_id: second + 1,
+            ..q
+        };
+        assert!(table.create(third.as_bytes()).is_err());
+        let command = |seq: u64, index: u64, queue: u64| {
+            let mut data = fill(index);
+            let fence = queue + 1 + (index - 1) % 8;
+            data[8..16].copy_from_slice(&seq.to_le_bytes());
+            data[16..24].copy_from_slice(&queue.to_le_bytes());
+            data[24..32].copy_from_slice(&(second + 8 + seq).to_le_bytes());
+            let at = data.len() - 16;
+            data[at..at + 8].copy_from_slice(&fence.to_le_bytes());
+            if index > 8 {
+                data[56..64].copy_from_slice(&fence.to_le_bytes());
+            }
+            data
+        };
+        for i in 1..=8 {
+            assert!(table.decode(1, &command(1, 1, second)).is_err());
+            let fence = RgfxObjectCreate {
+                header: header::<RgfxObjectCreate>(RGFX_CMD_FENCE_CREATE, 0),
+                obj_id: second + i,
+            };
+            table.create(fence.as_bytes())?;
+        }
+        for seq in 1u64..=48 {
+            let queue = if seq % 2 == 1 { second } else { QUEUE };
+            let index = seq.div_ceil(2);
+            let cmd = command(seq, index, queue);
+            let mut wrong = cmd.clone();
+            let other = if queue == second { QUEUE } else { second };
+            wrong[16..24].copy_from_slice(&other.to_le_bytes());
+            assert!(table.decode(seq, &wrong).is_err());
+            assert!(
+                table
+                    .decode(seq, &command(seq, index, third.obj_id))
+                    .is_err()
+            );
+            assert_eq!(table.decode(seq, &cmd)?.dst.unwrap().id, buffer.obj_id);
+        }
+        assert!(!table.release(second)?);
+        assert!(table.release(second).is_err());
+        assert!(table.decode(49, &command(49, 25, second)).is_err());
+        assert!(table.release(buffer.obj_id)?);
+        for i in 1..=8 {
+            assert!(!table.release(QUEUE + i)?);
+            assert!(!table.empty());
+            assert!(!table.release(second + i)?);
+        }
+        assert!(table.empty());
         Ok(())
     }
 

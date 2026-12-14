@@ -78,6 +78,20 @@ def drawable_source(source):
     # 只扩展本项目编译的命令缓冲，保留原始 Reims.bundle 作对照。
     anchor = b'#import "RgfxCommandObjects.h"'
     present = b"\tRgfxCommandQueue *queue = _queue;\n\t[queue rgfxNotePresents];"
+    limit = b"- (NSUInteger)maxCommandBufferCount\n{\n\treturn _maxCount;\n}"
+    check(source.count(limit) == 1, "上游队列配额实现已变化")
+    # 资源先创建时已分配首条队列，第一次交给应用前按请求设置在途配额。
+    source = source.replace(
+        limit,
+        limit
+        + b"""
+- (void)jkSetUnclaimedLimit:(NSUInteger)count
+{
+    _maxCount = count;
+    _slots = dispatch_semaphore_create(static_cast<long>(count));
+}
+""",
+    )
     check(source.count(anchor) == 1 and source.count(present) == 1, "上游命令缓冲结构已变化")
     return source.replace(
         anchor,

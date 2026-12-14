@@ -59,6 +59,8 @@ class WindowTransport {
     std::mutex wire, state;
     std::condition_variable work, replies;
     bool pending = false, closing = false, drained = false, opened = false;
+    uint64_t secondQueue = 0;
+    uint64_t secondCommands = 0;
     uint64_t serial = 2, uploads = 0, readbacks = 0, commands = 0, cpuBells = 0;
     uint64_t signals = 0, created = 0, released = 0, gpuNs = 0;
     uint64_t wideReads = 0, wideBytes = 0;
@@ -259,7 +261,8 @@ class WindowTransport {
         ensure(length >= sizeof(job.cmd), "命令头截断");
         std::memcpy(&job.cmd, data, sizeof(job.cmd));
         const auto &cmd = job.cmd;
-        ensure(opened && cmd.queue_obj_id == queue && cmd.header.seqno == seq &&
+        ensure(opened && (cmd.queue_obj_id == queue || (secondQueue && cmd.queue_obj_id == secondQueue)) &&
+                   cmd.header.seqno == seq &&
                    cmd.header.type == RGFX_CMD_COMMAND_BUFFER && cmd.header.size == length &&
                    cmd.op_bytes == length - sizeof(cmd), "命令头");
         size_t at = sizeof(cmd);
@@ -420,6 +423,7 @@ class WindowTransport {
         uploads += job.src.length;
         readbacks += job.dst.length;
         gpuNs += done.gpu_end_ns - done.gpu_start_ns;
+        secondCommands += job.cmd.queue_obj_id != queue;
         ++commands;
         publish(done);
     }
@@ -453,6 +457,8 @@ class WindowTransport {
 
     uint64_t submitReady(uint64_t produced) {
         std::lock_guard<std::mutex> guard(wire);
+        if (secondQueue)
+            return 0;
         std::array<Job, 8> jobs{};
         size_t count = 0;
         uint64_t cursor = taken;
@@ -645,6 +651,9 @@ class WindowTransport {
             char pass[9];
             receive(pass, sizeof(pass));
             ensure(std::memcmp(pass, "RGFXPASS\n", 9) == 0, "退出确认");
+            if (secondQueue)
+                std::fprintf(stderr, "METAL_QUEUES primary=%llu secondary=%llu first_count=%llu second_count=%llu\n",
+                             queue, secondQueue, commands - secondCommands, secondCommands);
             std::fprintf(
                 stderr,
                 "METAL_SERVICE commands=%llu created=%llu released=%llu upload=%llu readback=%llu "
@@ -665,13 +674,23 @@ class WindowTransport {
         ensure(!retired || header.type == RGFX_CMD_OBJECT_DESTROY, "退出后不能创建对象");
         if (header.type == RGFX_CMD_QUEUE_CREATE) {
             RgfxQueueCreate q{};
-            ensure(n == sizeof(q) && !opened, "创建队列");
+            ensure(n == sizeof(q), "创建队列");
             std::memcpy(&q, data, sizeof(q));
-            ensure(q.obj_id == queue && q.submit_offset == base + JK_SUBMIT &&
+            ensure(q.submit_offset == base + JK_SUBMIT && !q.priority && !q.vector &&
                        q.complete_offset == base + JK_COMPLETE && q.submit_data_size == sqSize &&
                        q.complete_data_size == cqSize,
                    "队列布局");
-            opened = true;
+            if (!opened) {
+                ensure(q.obj_id == queue, "首条队列编号不符");
+                opened = true;
+            } else {
+                ensure(pooled && !secondQueue && q.obj_id > queue, "没有可用的第二条队列");
+                request(1, data, n);
+                ack(1);
+                secondQueue = q.obj_id;
+                objects.push_back(secondQueue);
+                ++created;
+            }
         } else if (header.type == RGFX_CMD_BUFFER_DID_MODIFY_RANGE) {
             RgfxBufferDidModifyRange change{};
             ensure(opened && pooled && n == sizeof(change), "托管缓冲更新消息错误");

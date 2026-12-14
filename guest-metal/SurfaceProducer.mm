@@ -18,6 +18,9 @@ struct Layers {
 #if MIX_METAL_PRODUCER
     id<MTLDevice> device = nil;
     id<MTLCommandQueue> queue = nil;
+#if MIX_DUAL
+    id<MTLCommandQueue> foreground = nil;
+#endif
     id<MTLTexture> targets[2] = {nil, nil};
     id<MTLBuffer> parameters = nil;
     id<MTLRenderPipelineState> pipeline = nil;
@@ -134,8 +137,13 @@ struct Layers {
 #if MIX_MULTIPLE
         if (!queue) {
             queue = [device newCommandQueue];
-            if (!queue || queue.device != device || [device newCommandQueue])
+            if (!queue || queue.device != device)
                 return false;
+#if MIX_DUAL
+            foreground = [device newCommandQueueWithMaxCommandBufferCount:2];
+            if (!foreground || foreground.device != device || foreground == queue)
+                return false;
+#endif
         }
         // 第一个管线只输出背景。选择错误的管线会在真实画面中丢失前景。
         const float args[4] = {0, float(frame)};
@@ -144,7 +152,14 @@ struct Layers {
 #endif
         std::memcpy(parameters.contents, args, sizeof(args));
         [parameters didModifyRange:NSMakeRange(0,sizeof(args))];
-        auto command = [queue commandBuffer];
+        auto active = queue;
+#if MIX_DUAL
+        if (plane)
+            active = foreground;
+#endif
+        auto command = [active commandBuffer];
+        if (command.commandQueue != active)
+            return false;
         auto *pass = [MTLRenderPassDescriptor renderPassDescriptor];
         pass.colorAttachments[0].texture = targets[plane];
         pass.colorAttachments[0].loadAction = MTLLoadActionClear;
