@@ -1143,18 +1143,6 @@ impl Table {
                             && draws.count < 128,
                         "合成绘制类型或绑定不完整",
                     )?;
-                    let width = 2 << ty;
-                    let size = width * count;
-                    require(
-                        offset.is_multiple_of(width)
-                            && size <= LIMIT
-                            && self.buffers.iter().any(|b| {
-                                b.obj_id == buffer
-                                    && b.options == 16
-                                    && offset.checked_add(size).is_some_and(|n| n <= b.length)
-                            }),
-                        "合成索引越界",
-                    )?;
                     let layouts = self
                         .vertex_layouts
                         .get(&bindings.pipeline)
@@ -1165,21 +1153,22 @@ impl Table {
                             .ok_or_else(|| Error::other("顶点布局没有对应的缓冲"))?;
                         vertices.push((id, base, stride));
                     }
-                    bindings.indexed.push(IndexedDraw {
+                    let draw = IndexedDraw {
                         pipeline: bindings.pipeline,
                         buffer,
                         offset,
                         count,
-                        width,
+                        width: 2 << ty,
                         vertices,
-                    });
+                    };
+                    let size = self.check_indexed_ranges(&draw)?;
                     draws.count += 1;
-                    draws.blended += u64::from(self.blended.contains(&bindings.pipeline));
-                    indices += count;
+                    draws.blended += u64::from(self.blended.contains(&draw.pipeline));
+                    indices += draw.count;
                     bytes += size;
+                    bindings.indexed.push(draw);
                     tail = rest;
                     barrier = false;
-                    continue;
                 }
                 _ => {
                     return Err(Error::other(format!(
@@ -1194,6 +1183,33 @@ impl Table {
         draws.indices = Some((indices, bytes));
         draws.bindings = Some(bindings);
         Ok((tail, draws))
+    }
+
+    // 这里能证明索引区间和每个顶点槽至少容纳一个元素。实际最大索引由宿主读取后核对。
+    fn check_indexed_ranges(&self, draw: &IndexedDraw) -> Result<u64> {
+        let size = draw.width * draw.count;
+        let fits = |id, offset: u64, length| {
+            self.buffers.iter().any(|b| {
+                b.obj_id == id
+                    && b.options == 16
+                    && offset.checked_add(length).is_some_and(|n| n <= b.length)
+            })
+        };
+        require(
+            draw.offset.is_multiple_of(draw.width)
+                && size <= LIMIT
+                && fits(draw.buffer, draw.offset, size),
+            "合成索引越界",
+        )?;
+        require(
+            !draw.vertices.is_empty()
+                && draw
+                    .vertices
+                    .iter()
+                    .all(|&(id, base, stride)| fits(id, base, u64::from(stride))),
+            "合成顶点首元素超出托管缓冲区",
+        )?;
+        Ok(size)
     }
 
     fn draw_managed<'a>(&self, body: &'a [u8]) -> Result<(&'a [u8], Draws)> {
@@ -2443,6 +2459,7 @@ pub(crate) mod tests {
             build(1, 129, 640, 672),
             build(1, 128, LIMIT - 8, 672),
             build(1, 128, 640, LIMIT),
+            build(1, 128, 640, LIMIT - 4),
         ] {
             assert!(table.draw_layers(&bad, &tex.desc, tex.obj_id).is_err());
         }

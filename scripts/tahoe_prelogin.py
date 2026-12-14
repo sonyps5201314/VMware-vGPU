@@ -164,6 +164,28 @@ def record_declines(g, folder):
     )
 
 
+def live_clients(g, folder, run):
+    # 只核对这次服务尚未结束的队列，不记录应用命令行或完整路径。
+    active = {}
+    for row in (folder / "provider.log").read_bytes().splitlines():
+        if row.startswith(b"SYSTEM_QUEUE "):
+            peer = fields(row, b"SYSTEM_QUEUE")
+            active[peer["slot"]] = peer
+        elif row.startswith((b"MUX_DONE ", b"MUX_CANCEL ", b"MUX_REJECT ")):
+            active.pop(fields(row, row.split(b" ", 1)[0])["slot"], None)
+    peers = []
+    for peer in active.values():
+        rc, out, _ = g.execute(
+            ["/bin/ps", "-p", str(peer["client"]), "-o", "pid=,uid=,comm="], allow_failure=True
+        )
+        if not rc:
+            pid, uid, path = out.strip().split(None, 2)
+            if (int(pid), int(uid)) == (peer["client"], peer["uid"]):
+                peers.append(peer | {"name": Path(path).name})
+    check(g.boot() == run["boot"], "采集队列身份期间系统已经重启")
+    return peers
+
+
 def retired_clients(folder, run):
     provider = (folder / "provider.txt").read_bytes().splitlines()
     host = (folder / "host.txt").read_bytes().splitlines()
@@ -227,7 +249,26 @@ def retired_clients(folder, run):
             and (release["frames"], release["down"]) == (end["frames"], end["down"]),
             "未确认停服前的队列归属、请求排空或宿主回收",
         )
-        result.append({"start": start, "end": end, "host": release})
+        item = {"start": start, "end": end, "host": release}
+        if "live_clients" in run:
+            prefix = f"MUX_TRACE slot={token} ".encode()
+            (usage,) = [
+                fields(line[len(prefix):], b"METAL_DISCONNECTED")
+                for line in host if line.startswith(prefix + b"METAL_DISCONNECTED ")
+            ]
+            check(
+                usage["completed"] >= start["submits"]
+                and usage["empty"] + usage["empty_blits"] <= usage["completed"]
+                and usage["draws"] >= usage["layers"],
+                "停服时后台客户端的完成统计不一致",
+            )
+            matches = [p for p in run["live_clients"] if p["slot"] == token]
+            if matches:
+                (person,) = matches
+                check(all(person[k] == client[k] for k in client), "停服时队列身份不同")
+                item["name"] = person["name"]
+            item["activity"] = usage
+        result.append(item)
     return result
 
 

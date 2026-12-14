@@ -335,7 +335,16 @@ impl Native {
         let mut downloaded = 0usize;
         for _ in 0..max_requests {
             let mut head = [0; 8];
-            input.read_exact(&mut head)?;
+            if let Err(error) = input.read_exact(&mut head) {
+                if live && queried && error.kind() == std::io::ErrorKind::ConnectionAborted {
+                    // 持久应用在停服时可以没有结束包。这里只报告已完成的命令，是否有序回收另由队列回执确认。
+                    let completed = ring.seq + second.as_ref().map_or(0, |(_, q)| q.seq);
+                    self.trace(format_args!(
+                        "METAL_DISCONNECTED completed={completed} empty={} empty_blits={} clears={} draws={} layers={} pipelines={pipelines} libraries={libraries} gpu_ns={}",
+                        objects.empty_commands,objects.empty_blits,objects.clears,objects.draws,objects.composition_draws,gpu_ns+grouped.gpu_ns));
+                }
+                return Err(error.into());
+            }
             let op = u32::from_le_bytes(head[..4].try_into()?);
             let len = u32::from_le_bytes(head[4..].try_into()?) as usize;
             if len > SIZE + 12 {

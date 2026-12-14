@@ -526,6 +526,9 @@ def serve(
                         write(folder / "progress.json", info)
                         next_check = now + 3
                     stop.wait(0.12)
+                if prelogin:
+                    monitor()
+                    info["live_clients"] = tahoe_prelogin.live_clients(g, folder, info)
                 info.update(
                     reason=reason,
                     active_seconds=round(time.monotonic() - start, 3),
