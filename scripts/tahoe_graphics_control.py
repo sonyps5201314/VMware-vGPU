@@ -3,9 +3,16 @@
 import json
 import plistlib
 import re
+import time
 
 from prepare_tahoe import ROOT, check, digest
-from tahoe_catalog import DEFERRED, graphics_controls, validate_access
+from tahoe_catalog import (
+    DEFERRED,
+    aqua,
+    display_link,
+    graphics_controls,
+    validate_access,
+)
 from tahoe_driver import write
 from tahoe_ssh import command
 
@@ -55,6 +62,82 @@ def capability_reader(g, s, tools, info):
         return detail
 
     return read
+
+
+def exercise_modes(g, s, tools, info, renew, diagnose):
+    from tahoe_display_pipe import RESOLUTION, main_display
+    from vm_screen import screen
+
+    display = main_display(info["active"])
+    original = [display["width"], display["height"]]
+    alternate = [2048, 1280] if original != [2048, 1280] else [1920, 1200]
+    modes = info["modes"] = {
+        "tool": g.read("/usr/bin/shasum", "-a", "256", RESOLUTION).split()[0],
+        "original": original,
+        "alternate": alternate,
+        "steps": [],
+    }
+
+    def resize(size):
+        renew()
+        g.read(RESOLUTION, *map(str, size))
+        time.sleep(0.9)
+
+    with screen(g.ssh.get_transport().get_username(), g.login) as capture:
+
+        def observe(stage):
+            renew()
+            view = aqua(g, s, tools, "mode-" + stage)
+            with capture() as image:
+                actual = list(image.size)
+            modes["steps"].append(
+                {
+                    "name": stage,
+                    "snapshot": view,
+                    "vix": actual,
+                    "route": diagnose(),
+                    "ws": g.read("/usr/bin/pgrep", "-x", "WindowServer"),
+                }
+            )
+
+        observe("before")
+        try:
+            resize(alternate)
+            observe("alternate")
+        finally:
+            # 设备即使中途撤销也要通过原 VMware Tools 实用程序恢复原分辨率。
+            g.read(RESOLUTION, *map(str, original))
+            time.sleep(0.9)
+        observe("restored")
+    verify_modes(info)
+
+
+def verify_modes(run):
+    mode = run["modes"]
+    entry = run["main_device"]
+    expected = mode["original"]
+    other = mode["alternate"]
+    (initial,) = [d for d in run["active"]["displays"] if d["main"]]
+    check(
+        expected == [initial["width"], initial["height"]]
+        and expected != other
+        and [t["name"] for t in mode["steps"]] == ["before", "alternate", "restored"],
+        "分辨率验证阶段缺失或原始尺寸不符",
+    )
+    for step, size in zip(mode["steps"], [expected, other, expected], strict=True):
+        data = step["snapshot"]
+        (current,) = [d for d in data["displays"] if d["main"]]
+        route = step["route"]
+        check(
+            step["ws"] == run["window_server"]
+            and step["vix"] == size == [current["width"], current["height"]]
+            and display_link(data, entry) == run["route"]
+            and current["gpu"]["id"] == data["default"]["id"] == entry
+            and entry == route["default"]["registry"] == route["current"] == route["iokit"]["entry"]
+            and route["default"]["port"] == route["screen"]["port"] == route["iokit"]["port"] != 0,
+            "切换显示模式时尺寸、窗口会话或显示器设备发生异常",
+        )
+    return [s["vix"] for s in mode["steps"]]
 
 
 def parse_tree(roots, control):
@@ -358,4 +441,10 @@ def verify(folder):
             "queries": queries,
             "attributes": [r for r in ws_rows if r["kind"] in (17, 18, 19)],
         }
+    if "modes" in run:
+        check(
+            json.loads((folder / "modes.json").read_bytes()) == run["modes"],
+            "切换记录与停服报告不一致",
+        )
+        report["modes"] = verify_modes(run)
     return report

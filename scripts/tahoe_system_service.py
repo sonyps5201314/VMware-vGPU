@@ -220,6 +220,7 @@ def serve(
     verify_arguments=False,
     verify_instancing=False,
     verify_depth=False,
+    verify_modes=False,
 ):
     extra_samples = verify_arguments or verify_instancing or verify_depth
     name, bundle, _, target = driver_config("catalog")[:4]
@@ -411,6 +412,10 @@ def serve(
                     monitor()
                     write(folder / "transactions.json", info)
                     print("已验证同一主屏设备在 GPU 提交后开启显示事务", flush=True)
+                    if verify_modes:
+                        tahoe_graphics_control.exercise_modes(g, s, tools, info, renew, diagnose)
+                        write(folder / "modes.json", info["modes"])
+                        print("已核对显示模式切换、恢复及同一主屏 GPU 路由", flush=True)
                 if verify_queues:
                     info["queue_client"] = tahoe_device_queues.run(g, s, tools, folder, entry)
                     renew()
@@ -620,7 +625,16 @@ if __name__ == "__main__":
         action="store_true",
         help="核对深度读写、大缓冲区和原版透视、光照示例的 VIX 画面",
     )
+    parser.add_argument(
+        "--verify-modes",
+        action="store_true",
+        help="在 control-metal 模式开启显示事务后切换并恢复主屏分辨率",
+    )
     args = parser.parse_args()
+    check(
+        not args.verify_modes or args.defer_metal == "control-metal",
+        "切换显示模式需要 control-metal",
+    )
     check(
         not args.verify_isolation or (args.slots >= 2 and args.transport != "private"),
         "隔离验收需要至少两个槽位和系统服务",
@@ -690,6 +704,7 @@ if __name__ == "__main__":
             verify_arguments=args.verify_arguments,
             verify_instancing=args.verify_instancing,
             verify_depth=args.verify_depth,
+            verify_modes=args.verify_modes,
         )
     if args.defer_metal == "control-metal":
         proof = tahoe_graphics_control.verify(folder)

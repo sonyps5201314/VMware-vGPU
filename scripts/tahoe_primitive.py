@@ -193,12 +193,12 @@ def exercise(g, s, base, folder, renew, sample=TARGET):
                         "动画窗口位置变化",
                     )
                 data = {"window": w}
-                if sample in DEPTH:
+                if sample in (*DEPTH, INSTANCING):
                     data["copies_before"] = complete_copies()
                 start = time.monotonic_ns()
                 with capture() as image:
                     duration = time.monotonic_ns() - start
-                    if sample in DEPTH:
+                    if sample in (*DEPTH, INSTANCING):
                         data["vix_ns"] = duration
                         data["copies_after"] = complete_copies()
                     check(
