@@ -514,4 +514,5 @@ if __name__ == "__main__":
             verify_hotplug=args.verify_hotplug,
             verify_queues=args.verify_queues,
             verify_isolation=args.verify_isolation,
+            verify_primitive=args.verify_primitive,
         )
