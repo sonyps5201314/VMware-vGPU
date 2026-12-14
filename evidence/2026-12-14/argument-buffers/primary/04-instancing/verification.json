@@ -1,0 +1,112 @@
+{
+  "rotation_step": 65,
+  "region": [
+    20,
+    20,
+    472,
+    472
+  ],
+  "instance_max_channel_error": {
+    "0": 12515,
+    "1": 1632
+  },
+  "background_max_channel_error": {
+    "0": 208637
+  },
+  "center": [
+    255,
+    0,
+    0
+  ],
+  "rgb_sha256": "97217efb19634c582320562c2b6fe81b11bebc2bcdb8e62c34362366c94df4ad",
+  "samples": [
+    {
+      "rotation_step": 65,
+      "region": [
+        20,
+        20,
+        472,
+        472
+      ],
+      "instance_max_channel_error": {
+        "0": 12515,
+        "1": 1632
+      },
+      "background_max_channel_error": {
+        "0": 208637
+      },
+      "center": [
+        255,
+        0,
+        0
+      ],
+      "rgb_sha256": "97217efb19634c582320562c2b6fe81b11bebc2bcdb8e62c34362366c94df4ad"
+    },
+    {
+      "rotation_step": 87,
+      "region": [
+        20,
+        20,
+        472,
+        472
+      ],
+      "instance_max_channel_error": {
+        "0": 12414,
+        "1": 1807
+      },
+      "background_max_channel_error": {
+        "0": 208563
+      },
+      "center": [
+        255,
+        0,
+        0
+      ],
+      "rgb_sha256": "4d76adf024bf1f2b6ef0c532dc322dbb7b39af6f539607e30f9df5264f9d50f7"
+    },
+    {
+      "rotation_step": 106,
+      "region": [
+        20,
+        20,
+        472,
+        472
+      ],
+      "instance_max_channel_error": {
+        "1": 2794,
+        "0": 11224
+      },
+      "background_max_channel_error": {
+        "0": 208766
+      },
+      "center": [
+        255,
+        0,
+        0
+      ],
+      "rgb_sha256": "f7090809875dcc7a810726358ccb62fadaa84df039baf1cbdd190bc27aecdd59"
+    }
+  ],
+  "geometry": {
+    "indexed": 171,
+    "index_count": 1026,
+    "index_bytes": 2052,
+    "instanced": 171,
+    "instances": 5472
+  },
+  "host": {
+    "buffers": 8,
+    "fences": 8,
+    "submits": 171,
+    "upload": 1313356,
+    "readback": 179306496,
+    "gpu_ns": 19644608,
+    "textures": 3,
+    "clears": 171,
+    "libraries": 1,
+    "pipelines": 1,
+    "draws": 171
+  },
+  "client_sha256": "0244d5771766d28378b7793752c7a188a0c34cbd84258a39dde43b59b35d40f6",
+  "bgra_sha256": "9c638182c0324c7442d8073afa570117ab59b841d15c9a6760ef5f5f85dc0a8a"
+}

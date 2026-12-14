@@ -1,0 +1,19 @@
+QUEUE_ACTIVE pid=1523 entry=4294968514
+QUEUE_ERROR index=0 callbacks=1 status=5 code=1
+QUEUE_LOST_WRITE bytes=16
+QUEUE_UNCHANGED surface=0 buffer=4096 same=1
+METAL_IOGPU entry=4294968514 initialized=1
+METAL_DISCOVER entry=4294968514 parent=4294967874 mapped=0
+METAL_FEATURE_PROFILE value=10002
+METAL_FEATURE_PROFILE value=10002
+METAL_FEATURE_PROFILE value=10002
+METAL_PCI entry=4294968514 pci=4294967874 endpoint=4294968508
+METAL_PROVIDER entry=4294968508
+METAL_CAPS version=3 info=3 name_bytes=34 formats=151 families=21 features=3864250907893397508
+METAL_PROFILE sha256=c3c356d4fce44889a8f6fda8a566f111f47df99fd5c9e6005ec9628f91f1a329
+METAL_WINDOW mode=pooled bytes=393216
+METAL_POOLED entry=4294968514 parent=4294967874
+METAL_UNSUPPORTED operation=操作长度错误
+RGFX: a write (message type 532) into 0x2000000000c was not posted: it waits, and the command buffers committed until it goes fail
+METAL_IRQ received=2
+METAL_ABORT completed=1 errors=1
