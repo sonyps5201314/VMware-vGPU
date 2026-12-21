@@ -1,0 +1,14 @@
+{
+ "dll": "F:\\MyCppProjects\\VMware-vGPU\\target\\reims\\release\\reims_vgpu_c.dll",
+ "config_size": 104,
+ "status": 0,
+ "message": "success",
+ "magic": 1481000786,
+ "magic_ok": true,
+ "version": 3,
+ "features": 3864250907893397548,
+ "status_reg": 0,
+ "region_size_reg": 1073741824,
+ "region_base_page_aligned": true,
+ "region_size": 1073741824
+}

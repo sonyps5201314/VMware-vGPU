@@ -1,9 +1,11 @@
 $ErrorActionPreference = 'Stop'
+# 锁定的上游版本。reims-vgpu 取最新 nightly（nightly-2026-12-17.85d71eb），
+# metal2vulkan 取该 nightly 的 Cargo.toml 指定的 rev，两者配套。
 $repos = [ordered]@{
     'DrDonk/OC4VM'             = 'd96aa006be696b70adaf2025e3289e52a4f1a709'
-    'steelbrain/reims-vgpu'    = 'd06718de7bf23fa45668bd84c056a1ec6045c893'
-    'steelbrain/reims-util'    = '92ec95fa5cb351613c4505627c5076e0163a9884'
-    'steelbrain/metal2vulkan'  = 'be289d6d80ebe0f837402283ef1805ba4ab09677'
+    'steelbrain/reims-vgpu'    = '85d71eb0220e3e71d7670c792057a36fe324b54c'
+    'steelbrain/reims-util'    = '056f53c8648cacf7b5b60fec3076ad23ed915659'
+    'steelbrain/metal2vulkan'  = '1d75f200c12d139ebdf0ed71e0e1db5debbe4f61'
     'vmware/open-vm-tools'     = 'ec3aeb7d90dcbb04604110f1c7a0ee60c7061cb0'
 }
 
