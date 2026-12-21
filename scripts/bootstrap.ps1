@@ -19,7 +19,10 @@ try {
             if ($LASTEXITCODE) { throw "$name 克隆失败" }
         }
         $current = git -C $name rev-parse HEAD
-        if ($LASTEXITCODE -or $current -ne $rev) { throw "$name 与锁定版本不符，保留当前检出" }
+        if ($LASTEXITCODE) { throw "$name 无法读取当前提交" }
+        # 锁定版本本身，或其上的本地移植提交（如 reims-vgpu 的 vmware-port 分支）。
+        git -C $name merge-base --is-ancestor $rev HEAD
+        if ($LASTEXITCODE) { throw "$name 与锁定版本不符，保留当前检出" }
         Write-Output "$name $current"
         if (!(Test-Path -LiteralPath "$name\.codegraph")) {
             Push-Location $name
