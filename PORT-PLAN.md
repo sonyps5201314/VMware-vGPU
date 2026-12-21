@@ -116,7 +116,15 @@ ReimsGraphics 的显示器（2560x1440）上线，WindowServer 已在用它。�
 28 是宿主心跳（100 ms 一步）。宿主撤魔数、换纪元或心跳停 5 s，nub 就 `terminate()` 设备，等驱动全停后在 24
 写 SPENT。宿主启动时先接手页（撤掉死去前任留下的魔数、把 BUSY 槽答全 1），见 SPENT 就提示"重启客体后才能再用"，
 等客体重启（nub 把 24 清 0）后自动接上。实测：Reims 作主显示器、Chess 在画时停宿主或杀宿主，设备几秒内撤下，
-WindowServer 和 Chess 都活着，Metal 立刻报无设备；撤下后再退出 Chess 也不 panic。
+WindowServer 和 Chess 都活着，Metal 立刻报无设备；撤下后再退出 Chess 也不 panic。负载重时（Safari WebGL
+Aquarium 5000 条）WindowServer 活不下来：Reims 是客体里唯一的 Metal 设备，WindowServer 不论主显示器是谁都经它
+合成，撤下后它第一次建 Metal 对象失败，CoreAnimation（pipeline）或 SkyLight（IOSurface 纹理）就主动 abort，
+会话丢失、回到 SVGA 上的登录窗口，和真机拔掉唯一的 GPU 一样。内核和第三方 Metal 程序不受影响：程序拿到
+command buffer 错误后正常退出（`hot-unplug/scenarios.txt` F–H）。要不丢会话只能别在客体运行时停宿主。
+- **撤下时进程的映射交给进程自己。** IOKit 终止用户客户端后会立刻 free 它，进程却还在读写窗口里的
+  surface 头、纹理的 shadow；原来 stop/free 时放掉窗口，WindowServer 就在 reims-graphics 里段错误。fork 现在在
+  设备撤下的 stop 里用 `exportObjectToClient` 把窗口、池块、门铃页的映射变成任务自己的 send right，进程退出才拆
+  （fork 42d380f8c）；设备一次启动只用一次，这些内存不会给别的进程。
 - **一次启动只发布一台设备。** 上游客体驱动按"每台客体一台设备、状态活到内核结束"设计：contexts 状态、
   release worker 等 thread call、IOSurface device cache 的控制函数都拿着加速器裸指针，bundle 的注册状态也是
   全局的（第二个加速器永远停在 `!registered`）。同一次启动换第二台设备得把这些都改成按设备管理，

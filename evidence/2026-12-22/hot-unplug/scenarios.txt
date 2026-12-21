@@ -35,3 +35,28 @@ D  强杀宿主进程（Stop-Process -Force）
          no other device until the guest restarts
    WindowServer 活着；metal_check：default device: none。
    新宿主（run 13）：页上留有上一个宿主的魔数（它没能停下）：已撤下 → 报客体设备已撤下、等客体重启。
+
+负载下撤下（run 19–23；Reims 作主显示器并 --mirror、Safari WebGL Aquarium 5000 条在画时用停止文件停宿主）
+F  原 kext：WindowServer SIGSEGV 在 reims-graphics 里
+     -[RgfxCmdBuffer commit] → rgfxIOSurfaceNameUses+259，读窗口里 surface 头的 cpuGen。
+   原因：stop → releaseContext → closeWindow 把进程的窗口（整段 1 GiB 映射）拿走了，进程还在用。
+   只在 stop 时保留窗口、等 free 再放（windowKept）：仍 SIGSEGV，
+     -[RgfxTexture dealloc] → ~RgfxSurfaceShadow → RgfxSurfaceShadow::emptyWriters+56，
+     地址 0x134cf2028 "not in any region"。串口显示各 context 的窗口统计行紧跟 "the device is gone"：
+   IOKit 终止用户客户端后立刻 free 它，进程却还活着，free 里放窗口一样拿走映射。
+G  fork 42d380f8c（设备撤下时 exportObjectToClient 把窗口、池块、门铃页的映射交给进程本身，到进程退出才拆）：
+     RgfxAccelerator: context 1: the device went: its window (mapped), its doorbell page (none) and 0 pool
+     blocks stay mapped in the process until it exits（每个 context 一行）
+   reims-graphics 里不再有段错误。WindowServer 改为 CoreAnimation 自己 abort：
+     termination COREANIMATION "render pipeline: create did not fit the ring"
+     CA::OGL::MetalContext::create_pipeline_state ← dispatch_async_pipeline
+   即撤下后 CA 异步建 pipeline 拿到 nil 就退出。
+H  Reims 不作主显示器（SVGA 主），Safari Aquarium 5000（WebKit GPU 进程用 Reims）+ metal_fishes 循环，停宿主：
+     metal_fishes：indices private: status 5 ... "Discarded (victim of GPU error/recovery)
+       (00000005:kIOGPUCommandBufferCallbackErrorInnocentVictim)"，exit 1；之后每次启动 "no Metal device"。
+     WindowServer 仍 SIGABRT：SkyLight MetalBacking::AbortWithTextureInfo ← MetalIOSurfaceBacking::PrepareForUse
+       ← CaptureSurfaceMetal::Populate（状态栏项的克隆）：建 IOSurface 纹理失败就 abort。
+   Reims 是客体里唯一的 Metal 设备，WindowServer 不论主显示器是谁都经它合成；撤下等于拔掉唯一的 GPU，
+   SkyLight/CoreAnimation 在之后第一次建 Metal 对象失败时退出。B、D 里 WindowServer 活下来是因为负载轻，
+   撤下后到它自己发现之前没有新建对象。结果：会话丢失，WindowServer 重启到 SVGA 上的登录窗口；内核、
+   第三方 Metal 程序（拿到 command buffer 错误后正常退出）都不崩。
