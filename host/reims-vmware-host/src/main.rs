@@ -1,0 +1,275 @@
+//! VMware 宿主：把运行中 VMware 虚拟机的客体 RAM 交给 Reims 宿主库，充当 reims-graphics 设备。
+//!
+//! 设备的 BAR 在 OpenCore UEFI/ReservedMemory 预留的客体 RAM 中（PORT-PLAN.md 5b）：BAR 0 是
+//! 一页信箱（mailbox.rs），BAR 2 是库的 region（region_memory）。客体侧由 guest/vmware-pci 的
+//! nub kext 以同样的物理地址发布这台 PCI 设备，上游 kext 不改匹配直接绑定。
+//!
+//! 用法：reims-vmware-host [--vmx <path>] [--headless] [--no-ram-map]
+//! 需管理员权限（复制 vmware-vmx.exe 的句柄），reims_vgpu_c.dll 须在 PATH 中。
+
+mod guest_ram;
+mod mailbox;
+mod rvg;
+
+use std::ffi::c_void;
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::*};
+use std::time::{Duration, Instant};
+use std::{io, ptr, thread};
+
+use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
+use windows_sys::core::BOOL;
+use windows_sys::Win32::System::Console::SetConsoleCtrlHandler;
+use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess, WaitForSingleObject};
+
+use guest_ram::GIB;
+use mailbox::{IRQS, PAGE, Page, READS, WRITES};
+
+const DEFAULT_VMX: &str = r"F:\Virtual Machines\VMware-vGPU-Tahoe26\macos.vmx";
+/// guest/vmware-pci/Info.plist 的 ReimsBar0、ReimsBar2、ReimsBar2Length，两边须一致；OpenCore
+/// 预留 [BAR0_PHYS, BAR2_PHYS + BAR2_LENGTH)。
+const BAR0_PHYS: u64 = 0x1_FFE0_0000;
+const BAR2_PHYS: u64 = 0x2_0000_0000;
+const BAR2_LENGTH: u64 = GIB;
+
+static STOP: AtomicBool = AtomicBool::new(false);
+/// 出现即停止（相对工作目录，桌面启动器把它设为项目根）：供脚本干净地停下宿主。
+const STOP_FILE: &str = r"artifacts\reims-vmware-host.stop";
+
+struct Args {
+    vmx: PathBuf,
+    window: bool,
+    ram_map: bool,
+}
+
+fn args() -> Result<Args, String> {
+    let mut a = Args { vmx: DEFAULT_VMX.into(), window: true, ram_map: true };
+    let mut it = std::env::args().skip(1);
+    while let Some(arg) = it.next() {
+        match arg.as_str() {
+            "--vmx" => a.vmx = it.next().ok_or("--vmx 缺路径")?.into(),
+            "--headless" => a.window = false,
+            "--no-ram-map" => a.ram_map = false,
+            _ => return Err(format!("未知参数 {arg}；用法：[--vmx <path>] [--headless] [--no-ram-map]")),
+        }
+    }
+    Ok(a)
+}
+
+unsafe extern "C" fn raise_interrupt(ctx: *mut c_void, vector: u32) {
+    // SAFETY: ctx 是信箱页的待处理中断字，进程结束前一直映射。
+    let pending = unsafe { &*(ctx as *const AtomicU32) };
+    pending.fetch_or(1 << (vector & 31), SeqCst);
+    IRQS.fetch_add(1, Relaxed);
+}
+
+unsafe extern "C" fn window_closed(_: *mut c_void) {
+    println!("窗口已关闭：停止");
+    STOP.store(true, Relaxed);
+}
+
+unsafe extern "system" fn console_ctrl(_: u32) -> BOOL {
+    STOP.store(true, Relaxed);
+    1
+}
+
+/// RAM 各段去掉 [start, end) 后的 (物理地址, 长度, section 偏移)。
+fn ram_without(memsize: u64, start: u64, end: u64) -> Vec<(u64, u64, u64)> {
+    let mut out = Vec::new();
+    for (p, l, off) in guest_ram::ram_ranges(memsize) {
+        if p < start {
+            let len = l.min(start - p);
+            out.push((p, len, off));
+        }
+        if p + l > end {
+            let from = p.max(end);
+            out.push((from, p + l - from, off + (from - p)));
+        }
+    }
+    out
+}
+
+fn run(a: Args) -> io::Result<bool> {
+    let memsize = guest_ram::memsize(&a.vmx)?;
+    let (pid, process) = guest_ram::vmx_process(&a.vmx)?;
+    let section = guest_ram::guest_ram_section(pid, &process, memsize)?;
+    let view = guest_ram::map_whole(&section, memsize)?;
+    let place = |phys, len| {
+        guest_ram::section_offset(memsize, phys, len)
+            .ok_or_else(|| io::Error::other(format!("{phys:#x}+{len:#x} 不在 {memsize:#x} 字节客体 RAM 中")))
+    };
+    let bar0_at = place(BAR0_PHYS, PAGE)?;
+    let bar2_at = place(BAR2_PHYS, BAR2_LENGTH)?;
+    println!("vmx {pid}，客体 RAM {} GiB；BAR0 {BAR0_PHYS:#x}（section {bar0_at:#x}），BAR2 {BAR2_PHYS:#x}（section {bar2_at:#x}）", memsize / GIB);
+
+    // 库按页导入客体 RAM 时不碰 BAR 所在的预留区。
+    let ram = ram_without(memsize, BAR0_PHYS, BAR2_PHYS + BAR2_LENGTH);
+    let ranges: Vec<rvg::MemoryRange> = ram
+        .iter()
+        // SAFETY: 偏移都在整个 section 的视图内。
+        .map(|&(p, l, off)| rvg::MemoryRange {
+            physical_address: p,
+            physical_length: l,
+            host_address: unsafe { view.add(off as usize) }.cast(),
+        })
+        .collect();
+    let files: Vec<rvg::MemoryRangeFile> =
+        ram.iter().map(|&(_, _, off)| rvg::MemoryRangeFile { handle: section.0, flags: 0, offset: off }).collect();
+    let map = rvg::MemoryMap { ranges: ranges.as_ptr(), range_count: ranges.len() };
+    for &(p, l, off) in &ram {
+        println!("  RAM {p:#011x} +{l:#011x} ← section {off:#011x}");
+    }
+
+    // SAFETY: BAR0 偏移页对齐，在视图内。
+    let page = unsafe { Page::new(view.add(bar0_at as usize)) };
+    let callbacks = rvg::GraphicsCallbacks {
+        struct_size: size_of::<rvg::GraphicsCallbacks>() as u32,
+        ctx: ptr::from_ref(page.pending()).cast_mut().cast(),
+        destroy: None,
+        raise_interrupt: Some(raise_interrupt),
+        cursor_glyph: None,
+        cursor_show: None,
+        cursor_move: None,
+        route_doorbell: None,
+        route_doorbell_page: None,
+        cursor_glyph_at: None,
+        cursor_show_at: None,
+        cursor_move_at: None,
+        pool_add: None,
+        pool_remove: None,
+        scanout_written: None,
+    };
+    let window_callbacks = rvg::WindowCallbacks {
+        struct_size: size_of::<rvg::WindowCallbacks>() as u32,
+        ctx: ptr::null_mut(),
+        destroy: None,
+        pointer: None,
+        wheel: None,
+        key: None,
+        close: Some(window_closed),
+        scroll: None,
+    };
+    let window = rvg::WindowConfig {
+        struct_size: size_of::<rvg::WindowConfig>() as u32,
+        callbacks: &window_callbacks,
+        mode_width: 0,
+        mode_height: 0,
+        ratio_width: 0,
+        ratio_height: 0,
+    };
+    let config = rvg::GraphicsDeviceConfig {
+        struct_size: size_of::<rvg::GraphicsDeviceConfig>() as u32,
+        callbacks: &callbacks,
+        window: if a.window { &window } else { ptr::null() },
+        memory_map: if a.ram_map { &map } else { ptr::null() },
+        memory_files: if a.ram_map { files.as_ptr() } else { ptr::null() },
+        guest_arch: rvg::RVG_GUEST_ARCH_X86_64,
+        doorbell_pages: 0,
+        display_count: 1,
+        display_windows: ptr::null(),
+        pool_physical_address: 0,
+        pool_physical_length: 0,
+        pool_host_memory: 0,
+        headless_mode_width: 0,
+        headless_mode_height: 0,
+        headless_modes: ptr::null(),
+        connected_displays: 0,
+        // SAFETY: BAR2 偏移页对齐，其后 BAR2_LENGTH 字节在视图内。
+        region_memory: unsafe { view.add(bar2_at as usize) }.cast(),
+    };
+
+    // SAFETY: 处理函数只置一个原子标志。
+    unsafe { SetConsoleCtrlHandler(Some(console_ctrl), 1) };
+    thread::scope(|s| {
+        s.spawn(|| watch(&process));
+        // 每次客体启动一台设备：BAR 所在的 RAM 由客体固件在该次启动预留之后才是设备的，
+        // 此前只读客体内存。
+        while page.wait_for_guest(&STOP) {
+            println!("客体 nub 心跳已见：BAR 的 RAM 已预留");
+            let started = Instant::now();
+            let mut handle = ptr::null_mut();
+            // SAFETY: config 及其指向的表在调用期间有效（且活到设备释放之后）。
+            let status = unsafe { rvg::rvg_graphics_device_create(&config, &mut handle) };
+            if status != rvg::RVG_OK {
+                return Err(io::Error::other(format!("rvg_graphics_device_create: {}", rvg::status_message(status))));
+            }
+            let mut size = 0u64;
+            // SAFETY: 设备刚创建。
+            let region = unsafe { rvg::rvg_graphics_device_region(handle, &mut size) };
+            println!("设备已创建（{:.3} s）：region {size:#x} 字节", started.elapsed().as_secs_f64());
+            if region.cast::<u8>() != config.region_memory.cast::<u8>() || size > BAR2_LENGTH {
+                // SAFETY: 设备未被其他线程使用。
+                unsafe { rvg::rvg_graphics_device_release(handle) };
+                return Err(io::Error::other("region 不在 BAR2 中"));
+            }
+            let epoch = page.open();
+            println!("信箱页已开放（纪元 {epoch}）：等客体 nub 发布设备；Ctrl+C 或关窗口停止");
+            let ended = mailbox::serve(page, rvg::Device(handle), &STOP);
+            // SAFETY: 服务线程已结束，设备不再被使用。
+            unsafe {
+                rvg::rvg_write_counts();
+                rvg::rvg_graphics_device_release(handle);
+            }
+            match ended {
+                mailbox::Ended::Stopped => {
+                    println!("信箱页已撤下；设备已释放");
+                    break;
+                }
+                mailbox::Ended::GuestRestarted => println!("客体重启：设备已释放，等新一次启动的心跳"),
+            }
+        }
+        STOP.store(true, Relaxed);
+        Ok(())
+    })?;
+    // SAFETY: 所有设备已释放，库的调用都已返回。
+    Ok(unsafe { rvg::rvg_quiesce_for_exit(10_000) })
+}
+
+/// vmware-vmx 退出或停止文件出现即停止；访问计数有变时每 5 s 报一次。STOP 后返回。
+fn watch(process: &guest_ram::Handle) {
+    let mut told = (0, 0, 0);
+    let mut last_tell = Instant::now();
+    while !STOP.load(Relaxed) {
+        // SAFETY: 进程句柄带 SYNCHRONIZE。
+        if unsafe { WaitForSingleObject(process.0, 250) } == WAIT_OBJECT_0 {
+            println!("vmware-vmx 已退出：停止");
+            STOP.store(true, Relaxed);
+            break;
+        }
+        if std::fs::remove_file(STOP_FILE).is_ok() {
+            println!("见到 {STOP_FILE}：停止");
+            STOP.store(true, Relaxed);
+            break;
+        }
+        let now = (READS.load(Relaxed), WRITES.load(Relaxed), IRQS.load(Relaxed));
+        if now != told && last_tell.elapsed() >= Duration::from_secs(5) {
+            println!("访问：读 {} 写 {}，中断 {}", now.0, now.1, now.2);
+            told = now;
+            last_tell = Instant::now();
+        }
+    }
+}
+fn main() -> ExitCode {
+    let a = match args() {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("{e}");
+            return ExitCode::from(2);
+        }
+    };
+    match run(a) {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => {
+            // 库未能静默：照头文件所说不走 exit。
+            println!("库未在时限内静默：直接结束进程");
+            // SAFETY: 结束本进程。
+            unsafe { TerminateProcess(GetCurrentProcess(), 3) };
+            ExitCode::from(3)
+        }
+        Err(e) => {
+            eprintln!("失败：{e}");
+            ExitCode::FAILURE
+        }
+    }
+}

@@ -1,0 +1,147 @@
+//! 宿主库 C API（reims-vgpu 的 reims_vgpu.h）中本程序用到的部分，布局与头文件一致。
+//! 库以 raw-dylib 方式链接 reims_vgpu_c.dll：运行时 DLL 须在 PATH 中（host/step.ps1 负责）。
+
+use std::ffi::{CStr, c_char, c_void};
+
+pub const RVG_OK: u32 = 0;
+pub const RVG_GUEST_ARCH_X86_64: u32 = 0;
+/// BAR 0 中 MSI-X 表起点：库只接受此偏移以下的寄存器访问。
+pub const RVG_GRAPHICS_MSIX_OFFSET: u32 = 2048;
+/// reims_graphics_wire.h 的 RGFX_REG_STATUS；写 0 复位设备，会等 GPU 上已提交的工作。
+pub const RGFX_REG_STATUS: u32 = 16;
+
+pub type DestroyFn = unsafe extern "C" fn(ctx: *mut c_void);
+pub type RaiseFn = unsafe extern "C" fn(ctx: *mut c_void, vector: u32);
+pub type WindowCloseFn = unsafe extern "C" fn(ctx: *mut c_void);
+/// 本程序不提供的回调：只占位，保持结构体布局。
+pub type Unused = Option<unsafe extern "C" fn()>;
+
+#[repr(C)]
+pub struct GraphicsCallbacks {
+    pub struct_size: u32,
+    pub ctx: *mut c_void,
+    pub destroy: Option<DestroyFn>,
+    pub raise_interrupt: Option<RaiseFn>,
+    pub cursor_glyph: Unused,
+    pub cursor_show: Unused,
+    pub cursor_move: Unused,
+    pub route_doorbell: Unused,
+    pub route_doorbell_page: Unused,
+    pub cursor_glyph_at: Unused,
+    pub cursor_show_at: Unused,
+    pub cursor_move_at: Unused,
+    pub pool_add: Unused,
+    pub pool_remove: Unused,
+    pub scanout_written: Unused,
+}
+
+#[repr(C)]
+pub struct WindowCallbacks {
+    pub struct_size: u32,
+    pub ctx: *mut c_void,
+    pub destroy: Option<DestroyFn>,
+    pub pointer: Unused,
+    pub wheel: Unused,
+    pub key: Unused,
+    pub close: Option<WindowCloseFn>,
+    pub scroll: Unused,
+}
+
+#[repr(C)]
+pub struct WindowConfig {
+    pub struct_size: u32,
+    pub callbacks: *const WindowCallbacks,
+    pub mode_width: u16,
+    pub mode_height: u16,
+    pub ratio_width: u16,
+    pub ratio_height: u16,
+}
+
+#[repr(C)]
+pub struct MemoryRange {
+    pub physical_address: u64,
+    pub physical_length: u64,
+    pub host_address: *mut c_void,
+}
+
+#[repr(C)]
+pub struct MemoryMap {
+    pub ranges: *const MemoryRange,
+    pub range_count: usize,
+}
+
+/// Windows 形式：范围背后的 section 句柄与其中偏移。
+#[repr(C)]
+pub struct MemoryRangeFile {
+    pub handle: *mut c_void,
+    pub flags: u32,
+    pub offset: u64,
+}
+
+#[repr(C)]
+pub struct GraphicsDeviceConfig {
+    pub struct_size: u32,
+    pub callbacks: *const GraphicsCallbacks,
+    pub window: *const WindowConfig,
+    pub memory_map: *const MemoryMap,
+    pub memory_files: *const MemoryRangeFile,
+    pub guest_arch: u32,
+    pub doorbell_pages: u32,
+    pub display_count: u32,
+    pub display_windows: *const *const WindowConfig,
+    pub pool_physical_address: u64,
+    pub pool_physical_length: u64,
+    pub pool_host_memory: u32,
+    pub headless_mode_width: u16,
+    pub headless_mode_height: u16,
+    pub headless_modes: *const c_void,
+    pub connected_displays: u32,
+    pub region_memory: *mut c_void,
+}
+
+const _: () = assert!(size_of::<GraphicsDeviceConfig>() == 112);
+const _: () = assert!(size_of::<GraphicsCallbacks>() == 120);
+
+#[repr(C)]
+pub struct GraphicsDevice {
+    _opaque: [u8; 0],
+}
+
+#[link(name = "reims_vgpu_c", kind = "raw-dylib")]
+unsafe extern "C" {
+    pub fn rvg_status_message(status: u32) -> *const c_char;
+    pub fn rvg_graphics_device_create(
+        config: *const GraphicsDeviceConfig,
+        device: *mut *mut GraphicsDevice,
+    ) -> u32;
+    pub fn rvg_graphics_device_release(device: *mut GraphicsDevice);
+    pub fn rvg_graphics_device_region(device: *const GraphicsDevice, size: *mut u64) -> *mut c_void;
+    pub fn rvg_graphics_device_mmio_read(device: *mut GraphicsDevice, offset: u64) -> u32;
+    pub fn rvg_graphics_device_mmio_write_taking(device: *mut GraphicsDevice, offset: u64, value: u32);
+    pub fn rvg_quiesce_for_exit(timeout_ms: u64) -> bool;
+    pub fn rvg_write_counts();
+}
+
+pub fn status_message(status: u32) -> String {
+    // SAFETY: 库对任何值都返回静态的 NUL 结尾字符串。
+    unsafe { CStr::from_ptr(rvg_status_message(status)) }.to_string_lossy().into_owned()
+}
+
+/// 设备句柄：库允许在任意线程调用其 rvg_graphics_device_* 函数。
+#[derive(Clone, Copy)]
+pub struct Device(pub *mut GraphicsDevice);
+// SAFETY: 见上；释放只在所有使用者结束后由主线程进行。
+unsafe impl Send for Device {}
+unsafe impl Sync for Device {}
+
+impl Device {
+    pub fn mmio_read(self, offset: u32) -> u32 {
+        // SAFETY: 设备在服务线程结束前不释放。
+        unsafe { rvg_graphics_device_mmio_read(self.0, offset.into()) }
+    }
+
+    pub fn mmio_write(self, offset: u32, value: u32) {
+        // SAFETY: 同上。
+        unsafe { rvg_graphics_device_mmio_write_taking(self.0, offset.into(), value) }
+    }
+}
