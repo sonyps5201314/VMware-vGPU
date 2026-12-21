@@ -112,13 +112,32 @@ ReimsGraphics 的显示器（2560x1440）上线，WindowServer 已在用它。�
   `OSDynamicCast(IODeviceMemory, …)` 引用的 `IODeviceMemory::metaClass` 内核并不定义，而 kmutil 依 KPI
   符号集仍判其可解析，OpenCore 链接后 GOT 是野值。`make check` 现在逐个核对未定义符号都在内核或 IOPCIFamily 里。
 
+**宿主停/死时设备像拔出那样撤下**（`evidence/2026-12-22/hot-unplug/`）。信箱页 24 是客体设备所属纪元，
+28 是宿主心跳（100 ms 一步）。宿主撤魔数、换纪元或心跳停 5 s，nub 就 `terminate()` 设备，等驱动全停后在 24
+写 SPENT。宿主启动时先接手页（撤掉死去前任留下的魔数、把 BUSY 槽答全 1），见 SPENT 就提示"重启客体后才能再用"，
+等客体重启（nub 把 24 清 0）后自动接上。实测：Reims 作主显示器、Chess 在画时停宿主或杀宿主，设备几秒内撤下，
+WindowServer 和 Chess 都活着，Metal 立刻报无设备；撤下后再退出 Chess 也不 panic。
+- **一次启动只发布一台设备。** 上游客体驱动按"每台客体一台设备、状态活到内核结束"设计：contexts 状态、
+  release worker 等 thread call、IOSurface device cache 的控制函数都拿着加速器裸指针，bundle 的注册状态也是
+  全局的（第二个加速器永远停在 `!registered`）。同一次启动换第二台设备得把这些都改成按设备管理，
+  其中 device cache 会比加速器活得久，代价和风险都大，所以没做。
+- **上游的终止路径从未跑过**（QEMU 不会拔设备），fork 里修了四处：IOFramebuffer::stop 在 quiesce 之后
+  注销中断仍会 kick 工作循环（空指针 panic）；用户客户端的 completion 等待到 stop 才放，而 IOKit 要等在途调用
+  返回才 stop（死锁）；framebuffer 到 stop 前一直 ready，每个 context 关闭都白等 10 s；加速器在驱动停下后
+  可能被释放，而上述裸指针还会用到它（现在建 contexts 状态时 retain 自己）。
+- **AGPM 拿着 GPU nub 的裸指针不放。** AGPMController 给每个 IOFramebuffer 的 IOPCIDevice 祖先建一个 AGPM，
+  存在只增不减的数组里，`AGPM+0xB0` 存 GPU 指针但不 retain；之后每有 AppleGraphicsDeviceControl 发布，
+  `DevHandlerAGDC` 就对每个条目调 `getName`。nub 被释放后再发布 AGDC 就会 panic（`hot-unplug/panic-agpm-republish.txt`，
+  CR2 0x388、RAX 0：vtable 已被清零）。撤下后的 nub 由 bridge 一直持有。
+
 下一步：
 1. ~~主显示器关联~~：`guest/tools/main_display.swift` 把 Reims 显示器放到原点即成主显示器，宿主
    "Reims vGPU" 窗口里是 WindowServer 经 Reims GPU 合成的整个桌面（菜单栏、玻璃效果，
-   `first-light/host-window-reims-main.png`）。目前只按本次登录设置（`--session`）；待宿主中途退出的
-   表现摸清后再决定是否永久保存、是否撤掉 SVGA 显示器。
-2. 第三方 Metal 应用与 WindowServer 合成的实机验收（截图/帧率证据）。
-3. 宿主重启/客体重启的恢复：宿主中途退出时客体的 ReimsGraphics 会怎样，需能干净地重连或至少不 panic。
+   `first-light/host-window-reims-main.png`）。目前只按本次登录设置（`--session`）；宿主中途退出时
+   设备会干净撤下、桌面退回 SVGA，可以考虑永久保存；是否撤掉 SVGA 显示器待定（它是设备撤下后的退路）。
+2. 第三方 Metal 应用与 WindowServer 合成的实机验收（截图/帧率证据）。Chess（SceneKit 3D）已在 Reims 窗口里
+   正确渲染（`first-light/host-window-chess-scenekit.png`）。
+3. ~~宿主重启/客体重启的恢复~~：见上文"宿主停/死时设备像拔出那样撤下"；同一次启动里重新发布设备暂不支持。
 4. 轮询换更好的通知机制，量 CPU 占用与延迟。
 
 ## 6. 待确认/风险

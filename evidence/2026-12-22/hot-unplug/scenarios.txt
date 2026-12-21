@@ -1,0 +1,37 @@
+宿主停/死/重启与客体重启的实机验收（2026-12-22，VMware Workstation，macOS 26.7 客体，RTX 4060 Laptop 宿主）
+host.txt 是宿主日志的状态行，guest-serial.txt 是客体串口里 nub 与加速器的行（串口偶有两路输出交错成乱码）。
+
+修复前（run 8）
+  宿主停后重启 → 客体重新发布 nub → AGPM 的 DevHandlerAGDC 解引用已释放的旧 nub → panic
+  （panic-agpm-republish.txt；CR2 0x388、RAX 0 即旧 nub 的 vtable 已被清零）。
+  bridge 留住撤下的 nub 后（run 10）不再 panic，但第二个 RgfxAccelerator 停在 !registered，Metal 报
+  "default device: none"：上游的 bundle 注册状态等都是全局的，按一次启动一台设备设计。于是改为一次启动
+  只发布一台设备。
+
+A  首次启动宿主（run 11，纪元 9）
+   device AMD - GeForce RTX 4060 Laptop GPU registryID 0x1000007ec lowPower false headless false
+   default device: AMD - GeForce RTX 4060 Laptop GPU
+   display 836014534 main 0 active 1 vendor 0x4ac7 model 0x5247 2560x1440 metal AMD - GeForce RTX 4060 Laptop GPU
+   compute: status 4, 0 of 1048576 wrong, 9.3 ms in all, 0.716 ms on the GPU
+
+B  main_display --session 让 Reims 成主显示器，开 Chess（SceneKit），再用停止文件停宿主
+   客体：the host stopped serving BAR 0: taking the device away / the device is gone /
+         no other device until the guest restarts
+   WindowServer（pid 203）与 Chess（pid 825）都活着；metal_check：default device: none（立即返回）。
+   之后退出 Chess：它的 context 关闭各自报 "the device did not answer its close"，旧加速器的 release
+   worker 还在跑（dormant surface blocks 一行），无 panic。
+
+C' 设备已撤下时启动宿主（run 12）
+   客体本次启动的设备已撤下（之前的宿主停了），Reims 的客体驱动一次启动只驱动一台设备：重启客体后才能再用；等客体重启
+   不建设备。
+
+E  重启客体，run 12 的宿主不动
+   客体已重启：等新一次启动的心跳 → 心跳已见 → 设备已创建（0.699 s）→ 信箱页已开放（纪元 10）
+   default device: AMD - GeForce RTX 4060 Laptop GPU
+   compute: status 4, 0 of 1048576 wrong, 72.1 ms in all, 5.290 ms on the GPU
+
+D  强杀宿主进程（Stop-Process -Force）
+   客体：the host's heartbeat stopped: taking the device away / the device is gone /
+         no other device until the guest restarts
+   WindowServer 活着；metal_check：default device: none。
+   新宿主（run 13）：页上留有上一个宿主的魔数（它没能停下）：已撤下 → 报客体设备已撤下、等客体重启。

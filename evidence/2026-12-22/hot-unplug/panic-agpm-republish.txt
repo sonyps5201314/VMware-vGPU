@@ -1,0 +1,57 @@
+Debugger called: <panic>
+panic(cpu 1 caller 0xffffff801cad5aca): Kernel trap at 0xffffff7fb1099def, type = 14=page fault, registers:
+CR0: 0x000000008001003b, CR2: 0x00007ff8191e0860, CR3: 0x000000002118f000, CR4: 0x00000000003606e0
+RAX: 0x0000000000000000, RBX: 0xffffff8b5b7f4680, RCX: 0x0000000000000004, RDX: 0xffffff84f4fd5170
+RSP: 0xffffffc6bf868d00, RBP: 0xffffffc6bf868e60, RSI: 0x0000000000000000, RDI: 0xffffff8b5b406600
+R8:  0x0000000000000000, R9:  0x0000000000000000, R10: 0x0000000000002d00, R11: 0x0000000000000008
+R12: 0xffffff8b5b40fa00, R13: 0x0000000000000001, R14: 0xffffff8b5b7f3780, R15: 0xffffff99c1be0820
+RFL: 0x0000000000010246, RIP: 0xffffff7fb1099def, CS:  0x0000000000000008, SS:  0x0000000000000000
+Fault CR2: 0x0000000000000388, Error code: 0x0000000000000000, Fault CPU: 0x0 VMM, PL: 0, VF: 1
+
+Panicked task 0xffffff94f504d9a0: 204 threads: pid 0: kernel_task
+Backtrace (CPU 1), panicked thread: 0xffffff8b5c9b7548, Frame : Return Address
+0xffffffc6bf8684a0 : 0xffffff801c959061 mach_kernel : _handle_debugger_trap + 0x421
+0xffffffc6bf8684f0 : 0xffffff801cae61c2 mach_kernel : _kdp_i386_trap + 0x122
+0xffffffc6bf868530 : 0xffffff801cad5478 mach_kernel : _kernel_trap + 0x778
+0xffffffc6bf8685f0 : 0xffffff801c8eb971 mach_kernel : _return_from_trap + 0xc1
+0xffffffc6bf868610 : 0xffffff801c959437 mach_kernel : _DebuggerTrapWithState + 0x67
+0xffffffc6bf868710 : 0xffffff801c958ac9 mach_kernel : _panic_trap_to_debugger + 0x269
+0xffffffc6bf868880 : 0xffffff801d1a3b6d mach_kernel : _panic + 0x81
+0xffffffc6bf868970 : 0xffffff801cad5aca mach_kernel : _sync_iss_to_iks + 0x3fa
+0xffffffc6bf868b30 : 0xffffff801cad5684 mach_kernel : _kernel_trap + 0x984
+0xffffffc6bf868bf0 : 0xffffff801c8eb971 mach_kernel : _return_from_trap + 0xc1
+0xffffffc6bf868c10 : 0xffffff7fb1099def com.apple.driver.AGPM : __ZN14AGPMController14DevHandlerAGDCEPvS0_P9IOService + 0x333
+0xffffffc6bf868e60 : 0xffffff801d099eed mach_kernel : __ZN9IOService14invokeNotifierEP18_IOServiceNotifier + 0xed
+0xffffffc6bf868ec0 : 0xffffff801d09d78b mach_kernel : __ZN9IOService14doServiceMatchEj + 0x29b
+0xffffffc6bf868f20 : 0xffffff801d0a0cc9 mach_kernel : __ZN15_IOConfigThread4mainEPvi + 0x159
+0xffffffc6bf868fa0 : 0xffffff801c8eb19e mach_kernel : _call_continuation + 0x2e
+      Kernel Extensions in backtrace:
+         com.apple.driver.AGPM(137.0)[7E4404A8-BF10-3776-810D-C7E907B554AB]@0xffffff7fb108c000->0xffffff7fb10aafff
+            dependency: com.apple.AppleGraphicsDeviceControl(8.1.12)[02FECF8A-3227-3BBB-B0EB-1DB31965ADB9]@0xffffff7fb1028000->0xffffff7fb102bfff
+            dependency: com.apple.driver.IOPlatformPluginFamily(6.0.0d8)[8318EAAF-19A1-3CF1-9A9B-378E47D63702]@0xffffff7fb2035000->0xffffff7fb2038fff
+            dependency: com.apple.iokit.IOGraphicsFamily(600)[74AA6483-8AB4-3A94-8143-5E306C16D7DA]@0xffffff7fb1fcd000->0xffffff7fb1ffbfff
+            dependency: com.apple.iokit.IONDRVSupport(600)[7CD8B8F3-ACFE-3104-809B-93F0B5736E69]@0xffffff7fb2026000->0xffffff7fb202efff
+            dependency: com.apple.iokit.IOPCIFamily(2.9)[227771C6-ADC2-30C7-8408-263F723CF81C]@0xffffff801efea000->0xffffff801f03dfff
+
+Process name corresponding to current thread (0xffffff8b5c9b7548): kernel_task
+Boot args: keepsyms=1 -lilubetaall -no_compat_check -no_panic_dialog cwad -v serial=1 debug=0x8
+
+Mac OS version:
+25G342
+
+Kernel version:
+Darwin Kernel Version 25.6.0: Mon Oct 12 00:33:09 PDT 2026; root:xnu-12377.161.15.701.48~2/RELEASE_X86_64
+Kernel UUID: 28267FD5-3E1E-3686-8A1C-E73E2466FCFB
+roots installed: 0
+KernelCache slide: 0x000000001c600000
+KernelCache base:  0xffffff801c800000
+Kernel slide:      0x000000001c6e8000
+Kernel text base:  0xffffff801c8e8000
+__HIB  text base: 0xffffff801c700000
+System model name: VMware20,1 (440BX Desktop Reference Platform)
+System shutdown begun: NO
+Panic diags file available: YES (0x0)
+Hibernation exit count: 0
+
+System uptime in nanoseconds: 147829289592
+Last Sleep:           absolute           base_tsc          base_nano

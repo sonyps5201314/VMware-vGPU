@@ -1,0 +1,189 @@
+ReimsVmware: BAR 0 at 0x1ffe00000, BAR 2 at 0x200000000 (0x40000000 bytes)
+ReimsVmware: waiting for the host to serve BAR 0
+ReimsVmware: the host serves BAR 0 (epoch 2): publishing the device
+RgfxAccelerator: ready, region 0x40000000 bytes, framebuffer named; registers once /Library/GPUBundles/reims-graphics.bundle/Contents/MacOS/reims-graphics and /Library/GPUBundles/reims-graphics.bundle/Contents/Resources/wire-version-3 are on disk
+ReimsVmware: the host stopped serving BAR 0: taking the device away
+Fault CR2: 0x0000000000000000, Error code: 0x0000000000000000, Fault CPU: 0x3 VMM, PL: 0, VF: 1
+==== boot
+ReimsVmware: BAR 0 at 0x1ffe00000, BAR 2 at 0x200000000 (0x40000000 bytes)
+ReimsVmware: waiting for the host to serve BAR 0
+ReimsVmware: the host serves BAR 0 (epoch 3): publishing the device
+RgfxAccelerator: ready, region 0x40000000 bytes, framebuffer named; registers once /Library/GPUBundles/reims-graphics.bundle/Contents/MacOS/reims-graphics and /Library/GPUBundles/reims-graphics.bundle/Contents/Resources/wire-version-3 are on disk
+ReimsVmware: the host stopped serving BAR 0: taking the device away
+ReimsVmware: the device's drivers have not all stopped after 5 s
+ReimsVmware: the device's drivers have not all stopped after 10 s
+ReimsVmware: the device's drivers have not all stopped after 15 s
+ReimsVmware: the device's drivers have not all stopped after 20 s
+ReimsVmware: the device's drivers have not all stopped after 25 s
+ReimsVmware: the device's drivers have not all stopped after 30 s
+ReimsVmware: the device's drivers have not all stopped after 35 s
+ReimsVmware: the device's drivers have not all stopped after 40 s
+ReimsVmware: the device's drivers have not all stopped after 45 s
+ReimsVmware: the device's drivers have not all stopped after 50 s
+ReimsVmware: the device's drivers have not all stopped after 55 s
+ReimsVmware: the device's drivers have not all stopped after 60 s
+ReimsVmware: the device's drivers have not all stopped after 65 s
+ReimsVmware: the device's drivers have not all stopped after 70 s
+ReimsVmware: the device's drivers have not all stopped after 75 s
+ReimsVmware: the device's drivers have not all stopped after 80 s
+ReimsVmware: the device's drivers have not all stopped after 85 s
+ReimsVmware: the device's drivers have not all stopped after 90 s
+ReimsVmware: the device's drivers have not all stopped after 95 s
+ReimsVmware: the device's drivers have not all stopped after 100 s
+ReimsVmware: the device's drivers have not all stopped after 105 s
+ReimsVmware: the device's drivers have not all stopped after 110 s
+ReimsVmware: the device's drivers have not all stopped after 115 s
+ReimsVmware: the device's drivers have not all stopped after 120 s
+ReimsVmware: the device's drivers have not all stopped after 125 s
+ReimsVmware: the device's drivers have not all stopped after 130 s
+ReimsVmware: the device's drivers have not all stopped after 135 s
+ReimsVmware: the device's drivers have not all stopped after 140 s
+ReimsVmware: the device's drivers have not all stopped after 146 s
+ReimsVmware: the device's drivers have not all stopped after 151 s
+ReimsVmware: the device's drivers have not all stopped after 156 s
+ReimsVmware: the device's drivers have not all stopped after 161 s
+ReimsVmware: the device's drivers have not all stopped after 166 s
+ReimsVmware: the device's drivers have not all stopped after 171 s
+ReimsVmware: the device's drivers have not all stopped after 176 s
+ReimsVmware: the device's drivers have not all stopped after 181 s
+ReimsVmware: the device's drivers have not all stopped after 186 s
+ReimsVmware: the device's drivers have not all stopped after 191 s
+ReimsVmware: the device's drivers have not all stopped after 196 s
+ReimsVmware: the device's drivers have not all stopped after 201 s
+ReimsVmware: the device's drivers have not all stopped after 206 s
+ReimsVmware: the device's drivers have not all stopped after 211 s
+ReimsVmware: the device's drivers have not all stopped after 216 s
+ReimsVmware: the device's drivers have not all stopped after 221 s
+ReimsVmware: the device's drivers have not all stopped after 226 s
+ReimsVmware: the device's drivers have not all stopped after 231 s
+ReimsVmware: the device's drivers have not all stopped after 236 s
+ReimsVmware: the device's drivers have not all stopped after 241 s
+ReimsVmware: the device's drivers have not all stopped after 246 s
+ReimsVmware: the device's drivers have not all stopped after 251 s
+ReimsVmware: the device's drivers have not all stopped after 256 s
+ReimsVmware: the device's drivers have not all stopped after 261 s
+ReimsVmware: the device's drivers have not all stopped after 266 s
+ReimsVmware: the device's drivers have not all stopped after 271 s
+ReimsVmware: the device's drivers have not all stopped after 276 s
+ReimsVmware: the host serves BAR 0 (epoch 4): publishing the device
+RgfxAccelerator: ready, region 0x40000000 bytes, framebuffer named; registers once /Library/GPUBundles/reims-graphics.bundle/Contents/MacOS/reims-graphics and /Library/GPUBundles/reims-graphics.bundle/Contents/Resources/wire-version-3 are on disk
+ReimsVmware: the device's drivers have not all stopped after 5 s
+ReimsVmware: the device's drivers have not all stopped after 10 s
+ReimsVmware: the device's drivers have not all stopped after 15 s
+ReimsVmware: the device's drivers have not all stopped after 20 s
+ReimsVmware: the device's drivers have not all stopped after 25 s
+ReimsVmware: the device's drivers have not all stopped after 30 s
+ReimsVmware: the device's drivers have not all stopped after 35 s
+ReimsVmware: the device's drivers have not all stopped after 40 s
+ReimsVmware: the device's drivers have not all stopped after 45 s
+ReimsVmware: the device's drivers have not all stopped after 50 s
+ReimsVmware: the device's drivers have not all stopped after 55 s
+ReimsVmware: the device's drivers have not all stopped after 60 s
+ReimsVmware: the device's drivers have not all stopped after 70 s
+ReimsVmware: the device's drivers have not all stopped after 75 s
+ReimsVmware: the device's drivers have not all stopped after 80 s
+ReimsVmware: the device's drivers have not all stopped after 85 s
+ReimsVmware: the device's drivers have not all stopped after 90 s
+ReimsVmware: the device's drivers have not all stopped after 95 s
+ReimsVmware: the device's drivers have not all stopped after 100 s
+ReimsVmware: the device's drivers have not all stopped after 105 s
+ReimsVmware: the device's drivers have not all stopped after 110 s
+ReimsVmware: the device's drivers have not all stopped after 115 s
+ReimsVmware: the device's drivers have not all stopped after 120 s
+ReimsVmware: the device's drivers have not all stopped after 125 s
+ReimsVmware: the device's drivers have not all stopped after 130 s
+ReimsVmware: the device's drivers have not all stopped after 135 s
+ReimsVmware: the device's drivers have not all stopped after 140 s
+ReimsVmware: the device's drivers have not all stopped after 145 s
+ReimsVmware: the device's drivers have not all stopped after 150 s
+ReimsVmware: the device's drivers have not all stopped after 155 s
+ReimsVmware: the device's drivers have not all stopped after 160 s
+ReimsVmware: the device's drivers have not all stopped after 166 s
+ReimsVmware: the device's drivers have not all stopped after 171 s
+ReimsVmware: the device's drivers have not all stopped after 176 s
+ReimsVmware: the device's drivers have not all stopped after 181 s
+ReimsVmware: the device is gone
+ReimsVmware: waiting for the host to serve BAR 0
+ReimsVmware: wSaKi:t innegt afgoern tt hies  heonsatb ltedo  bsye rdveef aBAR u0lt
+ReimsVmware: the host serves BAR 0 (epoch 5): publishing the device
+RgfxAccelerator: ready, region 0x40000000 bytes, framebuffer named; registers once /Library/GPUBundles/reims-graphics.bundle/Contents/MacOS/reims-graphics and /Library/GPUBundles/reims-graphics.bundle/Contents/Resources/wire-version-3 are on disk
+ReimsVmware: the host stopped serving BAR 0: taking the device away
+ReimsVmware: the device is gone
+ReimsVmware: waiting for the host to serve BAR 0
+ReimsVmware: the host serves BAR 0 (epoch 6): publishing the device
+RgfxAccelerator: ready, region 0x40000000 bytes, framebuffer named; registers once /Library/GPUBundles/reims-graphics.bundle/Contents/MacOS/reims-graphics and /Library/GPUBundles/reims-graphics.bundle/Contents/Resources/wire-version-3 are on disk
+Fault CR2: 0x0000000000000388, Error code: 0x0000000000000000, Fault CPU: 0x0 VMM, PL: 0, VF: 1
+0xffffffc6bf868c10 : 0xffffff7fb1099def com.apple.driver.AGPM : __ZN14AGPMController14DevHandlerAGDCEPvS0_P9IOService + 0x333
+==== boot
+ReimsVmware: BAR 0 at 0x1ffe00000, BAR 2 at 0x200000000 (0x40000000 bytes)
+ReimsVmware: waiting for the host to serve BAR 0
+ReimsVmware: the host serves BAR 0 (epoch 7): publishing the device
+RgfxAccelerator: ready, region 0x40000000 bytes, framebuffer named; registers once /Library/GPUBundles/reims-graphics.bundle/Contents/MacOS/reims-graphics and /Library/GPUBundles/reims-graphics.bundle/Contents/Resources/wire-version-3 are on disk
+ReimsVmware: the host stopped serving BAR 0: taking the device away
+ReimsVmware: the device is gone
+ReimsVmware: waiting for the host to serve BAR 0
+ReimsVmware: the host serves BAR 0 (epoch 8): publishing the device
+RgfxAccelerator: ready, region 0x40000000 bytes, framebuffer named; registers once /Library/GPUBundles/reims-graphics.bundle/Contents/MacOS/reims-graphics and /Library/GPUBundles/reims-graphics.bundle/Contents/Resources/wire-version-3 are on disk
+ReimsVmware: the host stopped serving BAR 0: taking the device away
+ReimsVmware: the device is gone
+ReimsVmware: waiting for the host to serve BAR 0
+ReimsVmware: the host serves BAR 0 (epoch 9): publishing the device
+RgfxAccelerator: ready, region 0x40000000 bytes, framebuffer named; registers once /Library/GPUBundles/reims-graphics.bundle/Contents/MacOS/reims-graphics and /Library/GPUBundles/reims-graphics.bundle/Contents/Resources/wire-version-3 are on disk
+ReimsVmware: the host stopped serving BAR 0: taking the device away
+RgfxAccelerator: context 1: the device did not answer its close (0xe00002d8, status 0): what it held, its 1 GPU address units from 0 among it, is kept from use for good
+RgfxAccelerator: 1 blocks kept from use: their context's close was not answered
+RgfxAccelerator: context 7: the device did not answer its close (0xe00002d8, status 0): what it held, its 1 GPU address units from 6 among it, is kept from use for good
+RgfxAccelerator: 1 blocks kept from use: their context's close was not answered
+RgfxAccelerator: context 12: the device did not answer its close (0xe00002d8, status 0): what it held, its 1 GPU address units from 11 among it, is kept from use for good
+RgfxAccelerator: 1 blocks kept from use: their context's close was not answered
+RgfxAccelerator: context 2: the device did not answer its close (0xe00002d8, status 0): what it held, its 1 GPU address units from 1 among it, is kept from use for good
+RgfxAccelerator: 1 blocks kept from use: their context's close was not answered
+RgfxAccelerator: context 9: the device did not answer its close (0xe00002d8, status 0): what it held, its 1 GPU address units from 8 among it, is kept from use for good
+RgfxAccelerator: 1 blocks kept from use: their context's close was not answered
+RgfxAccelerator: context 3: the device did not answer its close (0xe00002d8, status 0): what it held, its 1 GPU address units from 2 among it, is kept from use for good
+RgfxAccelerator: 1 blocks kept from use: their context's close was not answered
+RgfxAccelerator: context 4: the device did not answer its close (0xe00002d8, status 0): what it held, its 1 GPU address units from 3 among it, is kept from use for good
+RgfxAccelerator: 1 blocks kept from use: their context's close was not answered
+RgfxAccelerator: context 5: the device did not answer its close (0xe00002d8, status 0): what it held, its 1 GPU address units from 4 among it, is kept from use for good
+RgfxAccelerator: 1 blocks kept from use: their context's close was not answered
+RgfxAccelerator: context 6: the device did not answer its close (0xe00002d8, status 0): what it held, its 1 GPU address units from 5 among it, is kept from use for good
+RgfxAccelerator: 1 blocks kept from use: their context's close was not answered
+RgfxAccelerator: context 8: the device did not answer its close (0xe00002d8, status 0): what it held, its 1 GPU address units from 7 among it, is kept from use for good
+RgfxAccelerator: 1 blocks kept from use: their context's close was not answered
+RgfxAccelerator: context 11: the device did not answer its close (0xe00002d8, status 0): what it held, its 1 GPU address units from 10 among it, is kept from use for good
+RgfxAccelerator: 1 blocks kept from use: their context's close was not answered
+RgfxAccelerator: context 10: the device did not answer its close (0xe00002d8, status 0): what it held, its 1 GPU address units from 9 among it, is kept from use for good
+RgfxAccelerator: 1 blocks kept from use: their context's close was not answered
+RgfxAccelerator: context 14: the device did not answer its close (0xe00002d8, status 0): what it held, its 1 GPU address units from 13 among it, is kept from use for good
+RgfxAccelerator: 1 blocks kept from use: their context's close was not answered
+RgfxAccelerator: context 13: the device did not answer its close (0xe00002d8, status 0): what it held, its 1 GPU address units from 12 among it, is kept from use for good
+RgfxAccelerator: 1 blocks kept from use: their context's close was not answered
+RgfxAccelerator: context 15: the device did not answer its close (0xe00002d8, status 0): what it held, its 1 GPU address units from 14 among it, is kept from use for good
+RgfxAccelerator: 1 blocks kept from use: their context's close was not answered
+RgfxAccelerator: context 16: the device did not answer its close (0xe00002d8, status 0): what it held, its 1 GPU address units from 15 among it, is kept from use for good
+RgfxAccelerator: 1 blocks kept from use: their context's close was not answered
+RgfxAccelerator: context 17: the device did not answer its close (0xe00002d8, status 0): what it held, its 1 GPU address units from 16 among it, is kept from use for good
+RgfxAccelerator: 1 blocks kept from use: their context's close was not answered
+RgfxAccelerator: context 18: the device did not answer its close (0xe00002d8, status 0): what it held, its 1 GPU address units from 17 among it, is kept from use for good
+RgfxAccelerator: 1 blocks kept from use: their context's close was not answered
+RgfxAccelerator: context 19: the device did not answer its close (0xe00002d8, status 0): what it held, its 1 GPU address units from 18 among it, is kept from use for good
+RgfxAccelerator: 1 blocks kept from use: their context's close was not answered
+RgfxAccelerator: context 20: the device did not answer its close (0xe00002d8, status 0): what it held, its 1 GPU address units from 19 among it, is kept from use for good
+RgfxAccelerator: 1 blocks kept from use: their context's close was not answered
+RgfxAccelerator: context 21: the device did not answer its close (0xe00002d8, status 0): what it held, its 1 GPU address units from 20 among it, is kept from use for good
+RgfxAccelerator: 1 blocks kept from use: their context's close was not answered
+RgfxAccelerator: context 24: the device did not answer its close (0xe00002d8, status 0): what it held, its 1 GPU address units from 23 among it, is kept from use for good
+RgfxAccelerator: 17 blocks kept from use: their context's close was not answered
+RgfxAccelerator: context 25: the device did not answer its close (0xe00002d8, status 0): what it held, its 1 GPU address units from 24 among it, is kept from use for good
+RgfxAccelerator: 1 blocks kept from use: their context's close was not answered
+RgfxAccelerator: context 26: the device did not answer its close (0xe00002d8, status 0): what it held, its 1 GPU address units from 25 among it, is kept from use for good
+RgfxAccelerator: 1 blocks kept from use: their context's close was not answered
+ReimsVmware: the device is gone
+ReimsVmware: no other device until the guest restarts
+ReimsVmware: BAR  f0o uantd  0xR1TfCf es0e0r0v0i0c,e
+ReimsVmware: the host serves BAR 0 (epoch 10): publishing the device
+RgfxAccelerator: ready, region 0x40000000 bytes, framebuffer named; registers once /Library/GPUBundles/reims-graphics.bundle/Contents/MacOS/reims-graphics and /Library/GPUBundles/reims-graphics.bundle/Contents/Resources/wire-version-3 are on disk
+RgfxAccelerator: the bundle is at /Library/GPUBundles/reims-graphics.bundle/Contents/MacOS/reims-graphics: registered
+ReimsVmware: the host's heartbeat stopped: taking the device away
+ReimsVmware: the device is gone
+ReimsVmware: no other device until the guest restarts
