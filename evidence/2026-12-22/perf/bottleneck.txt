@@ -1,0 +1,28 @@
+Aquarium 多鱼时的瓶颈摸底（2026-12-22，vmx 计时器节流已解除之后）
+
+== 宿主 GPU（nvidia-smi -q -d UTILIZATION，Gpu/Memory，每秒一采）==
+客体空闲（Safari 退出）:     0 %/0 %
+Aquarium 500 条（60 fps）:  37 %/2 %
+Aquarium 5000 条（57 fps）: 100 %/2 %, 100 %/3 %, 92 %/2 %
+Aquarium 20000 条（14 fps）: 100 %/1 %（2520 MHz）
+同时：宿主进程 0.08–0.13 核，客体 WebKit GPU 进程 36%、WebContent 30%（单核百分比）。
+=> 多鱼时宿主 GPU 吃满，GPU 的显存控制器却几乎空闲；20000 条一帧约 71 ms，约 3.5 us GPU 时间一条鱼。
+
+== guest/tools/metal_draws.swift 20000 1500 10（每帧一个 command buffer，1024x1024 目标）==
+device AMD - GeForce RTX 4060 Laptop GPU, unified memory false, draws 20000, vertices 1500
+shared, 1500 vertices: mean 24.82 ms, best 16.13 ms, 0.81 us a draw
+private, 1500 vertices: mean 14.36 ms, best 12.98 ms, 0.65 us a draw
+shared, 3 vertices: mean 5.83 ms, best 5.54 ms, 0.28 us a draw
+private, 3 vertices: mean 5.85 ms, best 5.53 ms, 0.28 us a draw
+managed texture, 32x32 quads: mean 6.41 ms, best 6.04 ms
+private texture, 32x32 quads: mean 6.40 ms, best 5.95 ms
+（另一次：shared 1500 mean 29.93 / best 21.79 ms；private 1500 mean 16.98 / best 15.99 ms）
+
+结论：
+- 每次绘制的固定开销 0.28 us（含 setVertexBytes），20000 次绘制 5.6 ms，不是瓶颈；
+- 顶点数据放客体 RAM（shared）比放显存（private）慢 1.2–1.8 倍，但 3000 万顶点一帧也只要 16–25 ms；
+- managed 纹理与 private 纹理一样快（Reims 在显存里留了副本），纹理不经 PCIe 采样；
+- 客体收中断靠轮询（中断后每 50 us，受客体计时器约 0.5 ms 一跳限制），Metal 往返 p50 0.49 ms，
+  对 60 fps 的帧不构成瓶颈。
+所以 Aquarium 多鱼时的 3.5 us/条 落在翻译后的着色器与渲染遍本身（上游 metal2vulkan/Reims 的范围，
+与 VMware 传输无关；同一宿主上 QEMU 应当一样）。下一步用 REIMS_VGPU_TRACE 时间线拆一帧。

@@ -146,8 +146,11 @@ EXECUTION_SPEED | IGNORE_TIMER_RESOLUTION、state 0（两类都不节流），�
 2. ~~第三方 Metal 应用与 WindowServer 合成的实机验收~~：Chess（SceneKit 3D，
    `first-light/host-window-chess-scenekit.png`）、Safari WebGL Aquarium（`perf/`）都在 Reims 主显示器上正确渲染。
 3. ~~宿主重启/客体重启的恢复~~：见上文"宿主停/死时设备像拔出那样撤下"；同一次启动里重新发布设备暂不支持。
-4. 性能：Aquarium 20000 条鱼 14 fps，宿主进程 0.13 核、客体 WebKit 也没吃满，先查一帧的时间花在哪
-   （宿主 GPU 上的翻译结果、同步等待还是信箱往返）；再看轮询换更好的通知机制。
+4. 性能：Aquarium 5000 条起宿主 GPU 就 100%（显存控制器 1–2%），20000 条 14 fps，约 3.5 us GPU 时间一条鱼。
+   `guest/tools/metal_draws.swift` 量过：每次绘制固定开销 0.28 us，顶点放客体 RAM 比放显存慢 1.2–1.8 倍，
+   managed 纹理与 private 一样快，Metal 往返 0.49 ms 都不是瓶颈（`perf/bottleneck.txt`）。剩下的在翻译后的
+   着色器与渲染遍本身（上游范围）；下一步用 `REIMS_VGPU_TRACE` 时间线拆一帧，确认没有传输层的份。
+   客体收中断仍是轮询（受客体约 0.5 ms 的计时器一跳限制），要更低延迟得另找通知机制。
 
 ## 6. 待确认/风险
 
