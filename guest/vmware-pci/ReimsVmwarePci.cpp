@@ -679,7 +679,7 @@ bool ReimsVmwareBridge::start(IOService *provider)
 		OSSafeReleaseNULL(controlMemory);
 		return false;
 	}
-	control = reinterpret_cast<volatile uint8_t *>(controlMap->getVirtualAddress());
+	words = reinterpret_cast<volatile uint32_t *>(controlMap->getVirtualAddress());
 	stopping = false;
 	ended = false;
 	retain();
@@ -720,54 +720,85 @@ void ReimsVmwareBridge::threadMain(void *self, wait_result_t)
 
 void ReimsVmwareBridge::run()
 {
-	volatile uint32_t *words = reinterpret_cast<volatile uint32_t *>(control);
-	bool told = false;
 	uint32_t beat = 0;
 	// A magic in the page now is another boot's host's (guest RAM outlives a reset): only a host
 	// that writes it again serves this boot (RgfxRegisterMailbox.hpp).
 	__atomic_store_n(&words[RGFX_MAILBOX_MAGIC_OFFSET / 4], 0u, __ATOMIC_RELEASE);
+	__atomic_store_n(&words[RGFX_MAILBOX_SERVED_OFFSET / 4], 0u, __ATOMIC_RELEASE);
+	const uint32_t epoch = waitForHost(&beat);
+	if (!epoch || !publish(epoch))
+		return;
+	const char *why = serve(&beat, epoch);
+	if (!why)
+		return;
+	IOLog("ReimsVmware: %s: taking the device away\n", why);
+	withdraw(&beat);
+	// One device a boot: the kext keeps what it made for the device for the kernel's life
+	// (RgfxRegisterMailbox.hpp). The heartbeat goes on, for the host to tell its user so.
+	IOLog("ReimsVmware: no other device until the guest restarts\n");
 	while (!stopping) {
+		heartbeat(words, &beat);
+		IOSleep(250);
+	}
+}
+
+// The epoch of a host that serves the page; 0 once the bridge stops.
+uint32_t ReimsVmwareBridge::waitForHost(uint32_t *beat)
+{
+	bool told = false;
+	while (!stopping) {
+		const uint32_t epoch = words[RGFX_MAILBOX_EPOCH_OFFSET / 4];
 		if (__atomic_load_n(&words[RGFX_MAILBOX_MAGIC_OFFSET / 4], __ATOMIC_ACQUIRE) ==
 		        RGFX_MAILBOX_MAGIC &&
-		    words[RGFX_MAILBOX_VERSION_OFFSET / 4] == RGFX_MAILBOX_VERSION)
-			break;
+		    words[RGFX_MAILBOX_VERSION_OFFSET / 4] == RGFX_MAILBOX_VERSION && epoch)
+			return epoch;
 		// The heartbeat tells the host the firmware set the BARs' RAM aside in this boot: it
 		// writes nothing there before it sees the count step (RgfxRegisterMailbox.hpp).
-		heartbeat(words, &beat);
+		heartbeat(words, beat);
 		if (!told) {
 			IOLog("ReimsVmware: waiting for the host to serve BAR 0\n");
 			told = true;
 		}
 		IOSleep(250);
 	}
-	if (stopping)
-		return;
-	const uint32_t epoch = words[RGFX_MAILBOX_EPOCH_OFFSET / 4];
+	return 0;
+}
+
+bool ReimsVmwareBridge::publish(uint32_t epoch)
+{
 	IOLog("ReimsVmware: the host serves BAR 0 (epoch %u): publishing the device\n", epoch);
 	setProperty("ReimsHostEpoch", epoch, 32);
 	IOService *hostBridge =
 	    IOService::waitForMatchingService(IOService::serviceMatching(kHostBridgeClass), kHostBridgeWaitNs);
 	if (!hostBridge) {
 		IOLog("ReimsVmware: no %s to put the device under: not publishing it\n", kHostBridgeClass);
-		return;
+		return false;
 	}
 	nub = ReimsVmwarePciDevice::withBars(bar0, PAGE_SIZE, bar2, bar2Length);
-	if (!nub || !nub->attach(hostBridge)) {
+	const bool attached = nub && nub->attach(hostBridge);
+	hostBridge->release();
+	if (!attached) {
 		IOLog("ReimsVmware: the device was not made\n");
 		OSSafeReleaseNULL(nub);
-		hostBridge->release();
-		return;
+		return false;
 	}
-	hostBridge->release();
+	__atomic_store_n(&words[RGFX_MAILBOX_SERVED_OFFSET / 4], epoch, __ATOMIC_RELEASE);
 	nub->registerService();
+	return true;
+}
 
-	// The vector's interrupts: polled every 50 us for 50 ms after one, then every 1 ms. The
-	// heartbeat goes on every 250 ms, for a host started later.
-	uint64_t busy = 0, beatEvery = 0;
+// Takes the vector's interrupts to the driver until the host of `epoch` stops serving the page:
+// what ended it, or nullptr once the bridge stops.
+const char *ReimsVmwareBridge::serve(uint32_t *beat, uint32_t epoch)
+{
+	// Polled every 50 us for 50 ms after an interrupt, then every 1 ms. The guest's heartbeat
+	// goes on every 250 ms, for a host started later.
+	uint64_t busy = 0, beatEvery = 0, hostGone = 0;
 	nanoseconds_to_absolutetime(50 * NSEC_PER_MSEC, &busy);
 	nanoseconds_to_absolutetime(250 * NSEC_PER_MSEC, &beatEvery);
-	uint64_t last = 0, lastBeat = mach_absolute_time();
-	bool toldEpoch = false;
+	nanoseconds_to_absolutetime(RGFX_MAILBOX_HOST_GONE_NS, &hostGone);
+	uint64_t last = 0, lastBeat = mach_absolute_time(), hostStepped = lastBeat;
+	uint32_t hostBeat = words[RGFX_MAILBOX_HOST_BEAT_OFFSET / 4];
 	while (!stopping) {
 		const uint32_t pending = __atomic_exchange_n(&words[RGFX_MAILBOX_PENDING_OFFSET / 4], 0u,
 		                                             __ATOMIC_ACQ_REL);
@@ -777,16 +808,57 @@ void ReimsVmwareBridge::run()
 			last = now;
 		}
 		if (now - lastBeat >= beatEvery) {
-			heartbeat(words, &beat);
+			heartbeat(words, beat);
 			lastBeat = now;
 		}
-		if (!toldEpoch && words[RGFX_MAILBOX_EPOCH_OFFSET / 4] != epoch) {
-			IOLog("ReimsVmware: the host restarted (epoch %u): the device's state is lost\n",
-			      words[RGFX_MAILBOX_EPOCH_OFFSET / 4]);
-			toldEpoch = true;
+		if (__atomic_load_n(&words[RGFX_MAILBOX_MAGIC_OFFSET / 4], __ATOMIC_ACQUIRE) !=
+		    RGFX_MAILBOX_MAGIC)
+			return "the host stopped serving BAR 0";
+		if (words[RGFX_MAILBOX_EPOCH_OFFSET / 4] != epoch)
+			return "the host started over";
+		const uint32_t seen = words[RGFX_MAILBOX_HOST_BEAT_OFFSET / 4];
+		if (seen != hostBeat) {
+			hostBeat = seen;
+			hostStepped = now;
+		} else if (now - hostStepped >= hostGone) {
+			return "the host's heartbeat stopped";
 		}
 		assert_wait_timeout(reinterpret_cast<event_t>(&thread), THREAD_UNINT,
 		                    now - last < busy ? 50 : 1000, NSEC_PER_USEC);
 		thread_block(THREAD_CONTINUE_NULL);
 	}
+	return nullptr;
+}
+
+// The device leaves as a device pulled out does: IOKit stops its drivers, whose stop ends every
+// wait on the device (ReimsGraphics::quiesce; the host answers nothing now, and an access answers
+// all ones at once), and the nub leaves the host bridge once they all have. Then offset 24 says
+// the guest's device is spent, which a host starting over reads.
+//
+// The nub stays the bridge's, never freed: AGPM's controller keeps the AGPM it made for each GPU
+// for good, with a pointer to the GPU it holds no reference on, and reads the GPU's name through
+// it whenever an AppleGraphicsDeviceControl is published (AGPMController::DevHandlerAGDC). A
+// freed nub there is a panic.
+void ReimsVmwareBridge::withdraw(uint32_t *beat)
+{
+	nub->terminate();
+	uint64_t every = 0;
+	nanoseconds_to_absolutetime(5 * NSEC_PER_SEC, &every);
+	const uint64_t since = mach_absolute_time();
+	uint64_t told = since;
+	while (nub->getProvider() && !stopping) {
+		heartbeat(words, beat);
+		IOSleep(50);
+		const uint64_t now = mach_absolute_time();
+		if (now - told >= every) {
+			uint64_t ns = 0;
+			absolutetime_to_nanoseconds(now - since, &ns);
+			IOLog("ReimsVmware: the device's drivers have not all stopped after %llu s\n",
+			      ns / NSEC_PER_SEC);
+			told = now;
+		}
+	}
+	__atomic_store_n(&words[RGFX_MAILBOX_SERVED_OFFSET / 4], RGFX_MAILBOX_SERVED_SPENT,
+	                 __ATOMIC_RELEASE);
+	IOLog("ReimsVmware: the device is gone\n");
 }

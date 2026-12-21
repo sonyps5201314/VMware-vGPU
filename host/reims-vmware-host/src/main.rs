@@ -5,7 +5,7 @@
 //! nub kext 以同样的物理地址发布这台 PCI 设备，上游 kext 不改匹配直接绑定。
 //!
 //! 用法：reims-vmware-host [--vmx <path>] [--headless] [--no-ram-map]
-//! 需管理员权限（复制 vmware-vmx.exe 的句柄），reims_vgpu_c.dll 须在 PATH 中。
+//! 与 vmware-vmx.exe 同一用户运行即可（复制其句柄无需管理员），reims_vgpu_c.dll 须在 PATH 中。
 
 mod guest_ram;
 mod mailbox;
@@ -183,10 +183,18 @@ fn run(a: Args) -> io::Result<bool> {
     unsafe { SetConsoleCtrlHandler(Some(console_ctrl), 1) };
     thread::scope(|s| {
         s.spawn(|| watch(&process));
-        // 每次客体启动一台设备：BAR 所在的 RAM 由客体固件在该次启动预留之后才是设备的，
-        // 此前只读客体内存。
+        // 每次启动一台设备：BAR 所在的 RAM 由客体固件在该次启动预留之后才是设备的，此前只读
+        // 客体内存；客体撤掉设备之后，等它重启才开新纪元（mailbox.rs）。
         while page.wait_for_guest(&STOP) {
             println!("客体 nub 心跳已见：BAR 的 RAM 已预留");
+            match page.take_over(&STOP) {
+                mailbox::TakeOver::Ready => {}
+                mailbox::TakeOver::GuestRestarted => {
+                    println!("客体已重启：等新一次启动的心跳");
+                    continue;
+                }
+                mailbox::TakeOver::Stopped => break,
+            }
             let started = Instant::now();
             let mut handle = ptr::null_mut();
             // SAFETY: config 及其指向的表在调用期间有效（且活到设备释放之后）。
@@ -205,7 +213,7 @@ fn run(a: Args) -> io::Result<bool> {
             }
             let epoch = page.open();
             println!("信箱页已开放（纪元 {epoch}）：等客体 nub 发布设备；Ctrl+C 或关窗口停止");
-            let ended = mailbox::serve(page, rvg::Device(handle), &STOP);
+            let ended = mailbox::serve(page, rvg::Device(handle), epoch, &STOP);
             // SAFETY: 服务线程已结束，设备不再被使用。
             unsafe {
                 rvg::rvg_write_counts();
@@ -217,6 +225,7 @@ fn run(a: Args) -> io::Result<bool> {
                     break;
                 }
                 mailbox::Ended::GuestRestarted => println!("客体重启：设备已释放，等新一次启动的心跳"),
+                mailbox::Ended::GuestWithdrew => println!("客体撤掉了纪元 {epoch} 的设备：已释放"),
             }
         }
         STOP.store(true, Relaxed);

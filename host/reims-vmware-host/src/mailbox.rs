@@ -1,8 +1,13 @@
 //! BAR 0 的信箱页：reims-vgpu guest/kext/src/RgfxRegisterMailbox.hpp 协议的宿主一侧。
 //!
-//! 页内（小端 u32）：0 魔数，4 版本，8 宿主纪元，12 待处理中断位，64 起 32 个 16 字节槽
+//! 页内（小端 u32）：0 魔数，4 版本，8 宿主纪元，12 待处理中断位，16 客体魔数，20 客体心跳，
+//! 24 客体设备所属的纪元（尚无设备时 0，撤下后 SPENT），28 宿主心跳，64 起 32 个 16 字节槽
 //! （state, op, offset, value）。客体 FREE→CLAIMED→POSTED，宿主 POSTED→BUSY→DONE，客体取回
-//! 答案后 DONE→FREE；客体等 POSTED 超过 2 s 会自行收回（POSTED→FREE）。
+//! 答案后 DONE→FREE；客体等 POSTED 超过 2 s 或见魔数撤下会自行收回（POSTED→FREE）。
+//!
+//! 客体设备只活一个纪元：宿主撤下魔数、换纪元或心跳停 5 s，客体 nub 就像拔出设备那样撤掉它，
+//! 驱动都停下后把 24 写成 SPENT。Reims 的客体驱动一次启动只驱动一台设备（它为设备建的状态
+//! 活到内核结束），所以此后客体不再发布设备，直到重启时 nub 把 24 清回 0。
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::*};
 use std::sync::mpsc;
@@ -27,6 +32,10 @@ const PENDING_AT: usize = 12;
 const GUEST_MAGIC: u32 = 0x474D_5652; // "RVMG"
 const GUEST_AT: usize = 16;
 const HEARTBEAT_AT: usize = 20;
+const SERVED_AT: usize = 24;
+/// 24 处：客体本次启动的设备已撤下，重启前不再发布。
+const SPENT: u32 = u32::MAX;
+const HOST_BEAT_AT: usize = 28;
 const SLOTS_AT: usize = 64;
 const SLOT_SIZE: usize = 16;
 const SLOTS: usize = 32;
@@ -43,6 +52,8 @@ const YIELD_FOR: Duration = Duration::from_millis(2);
 const IDLE_WAIT_100NS: i64 = 5_000;
 /// 停止时先撤下魔数，再把已发出的请求答完这么久。
 const DRAIN_FOR: Duration = Duration::from_millis(100);
+/// 宿主心跳的步进间隔：客体见它停 5 s 即当宿主已死。
+const HOST_BEAT_EVERY: Duration = Duration::from_millis(100);
 /// 开头逐条打印的访问数，便于对照客体的启动序列。
 const TRACE_FIRST: u64 = 64;
 
@@ -103,29 +114,64 @@ impl Page {
         false
     }
 
-    /// 开始服务：返回新纪元。页尚未被服务过（魔数不对）时整页清零；否则保留客体在途的槽，
-    /// 上一个宿主取走未答的（BUSY）答全 1，像无人应答的读。魔数最后写入。
-    pub fn open(&self) -> u32 {
-        if self.word(MAGIC_AT).load(Acquire) != MAGIC {
-            for at in (0..PAGE as usize).step_by(4) {
-                self.word(at).store(0, Relaxed);
-            }
-        } else {
-            for i in 0..SLOTS {
-                if self.slot(i, 0).load(Acquire) == BUSY {
-                    self.slot(i, 3).store(u32::MAX, Relaxed);
-                    self.slot(i, 0).store(DONE, Release);
-                }
+    /// 接手页：上一个宿主没撤下魔数就死了时先撤下，它取走未答的槽（BUSY）答全 1，像无人应答
+    /// 的读；再等客体把上一纪元的设备撤完（24 离开那个纪元）。客体本次启动的设备已撤下（SPENT）
+    /// 时等它重启：nub 在新一次启动把 24 清回 0。
+    pub fn take_over(&self, stop: &AtomicBool) -> TakeOver {
+        if self.served() {
+            self.close();
+            println!("页上留有上一个宿主的魔数（它没能停下）：已撤下");
+        }
+        for i in 0..SLOTS {
+            if self.slot(i, 0).load(Acquire) == BUSY {
+                self.answer(i, u32::MAX);
             }
         }
-        let epoch = self.word(EPOCH_AT).load(Relaxed).wrapping_add(1);
+        let mut told = false;
+        let mut spent = false;
+        loop {
+            match self.word(SERVED_AT).load(Acquire) {
+                0 if spent => return TakeOver::GuestRestarted,
+                0 => return TakeOver::Ready,
+                SPENT if !spent => {
+                    println!(
+                        "客体本次启动的设备已撤下（之前的宿主停了），Reims 的客体驱动一次启动只驱动一台设备：\
+                         重启客体后才能再用；等客体重启"
+                    );
+                    spent = true;
+                }
+                SPENT => {}
+                epoch if !told => {
+                    println!("等客体撤下纪元 {epoch} 的设备");
+                    told = true;
+                }
+                _ => {}
+            }
+            if stop.load(Relaxed) {
+                return TakeOver::Stopped;
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    /// 开始服务（take_over 之后，客体此时没有设备）：清掉槽与待处理中断，返回新纪元（不为 0，
+    /// 与上一个不同）。客体自己的字（16..32）不动。魔数最后写入。
+    pub fn open(&self) -> u32 {
+        for at in (SLOTS_AT..PAGE as usize).step_by(4) {
+            self.word(at).store(0, Relaxed);
+        }
+        self.word(PENDING_AT).store(0, Relaxed);
+        let epoch = match self.word(EPOCH_AT).load(Relaxed).wrapping_add(1) {
+            0 => 1,
+            e => e,
+        };
         self.word(VERSION_AT).store(VERSION, Relaxed);
         self.word(EPOCH_AT).store(epoch, Relaxed);
         self.word(MAGIC_AT).store(MAGIC, Release);
         epoch
     }
 
-    /// 停止服务：之后客体的新访问立即得到全 1。
+    /// 停止服务：之后客体的新访问立即得到全 1，客体 nub 随即撤掉设备。
     pub fn close(&self) {
         self.word(MAGIC_AT).store(0, Release);
     }
@@ -133,6 +179,15 @@ impl Page {
     /// 魔数仍是本宿主写下的：客体 nub 在每次启动时清掉它，所以它消失即客体重启了。
     fn served(&self) -> bool {
         self.word(MAGIC_AT).load(Acquire) == MAGIC
+    }
+
+    /// 客体设备所属的纪元，无设备时 0。
+    fn guest_epoch(&self) -> u32 {
+        self.word(SERVED_AT).load(Acquire)
+    }
+
+    fn step_host_beat(&self) {
+        self.word(HOST_BEAT_AT).fetch_add(1, Release);
     }
 
     fn take(&self, i: usize) -> bool {
@@ -161,6 +216,17 @@ fn trace(op: &str, offset: u32, value: u32) {
     }
 }
 
+/// take_over 的结果。
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TakeOver {
+    /// 客体此时没有设备，可以开新纪元。
+    Ready,
+    /// 客体在等待中重启了：BAR 所在 RAM 待新的心跳再确认。
+    GuestRestarted,
+    /// `stop`。
+    Stopped,
+}
+
 /// 服务为何结束。
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Ended {
@@ -168,10 +234,13 @@ pub enum Ended {
     Stopped,
     /// 客体重启（魔数被 nub 清掉）：设备的状态随之作废，BAR 所在 RAM 待新的心跳再确认。
     GuestRestarted,
+    /// 客体撤掉了本纪元的设备（24 从本纪元变为 SPENT，例如它以为宿主已死）：它重启前不再发布。
+    GuestWithdrew,
 }
 
-/// 服务信箱页直到 `stop`（撤下魔数并把在途请求答完）或客体重启。
-pub fn serve(page: Page, device: Device, stop: &AtomicBool) -> Ended {
+/// 服务信箱页上的纪元 `epoch`，直到 `stop`（撤下魔数并把在途请求答完）、客体重启或客体撤掉
+/// 设备。
+pub fn serve(page: Page, device: Device, epoch: u32, stop: &AtomicBool) -> Ended {
     let timer = idle_timer();
     thread::scope(|s| {
         // 写 STATUS 为 0 会等 GPU 上已提交的工作：放到自己的线程，免得别的槽等到超时。
@@ -184,6 +253,8 @@ pub fn serve(page: Page, device: Device, stop: &AtomicBool) -> Ended {
         });
 
         let mut last = Instant::now();
+        let mut beat_at = last;
+        let mut published = false;
         let mut drain_until: Option<Instant> = None;
         let ended = loop {
             let now = Instant::now();
@@ -195,6 +266,20 @@ pub fn serve(page: Page, device: Device, stop: &AtomicBool) -> Ended {
                 None if !page.served() => break Ended::GuestRestarted,
                 Some(t) if now >= t => break Ended::Stopped,
                 _ => {}
+            }
+            if drain_until.is_none() {
+                match page.guest_epoch() {
+                    e if e == epoch => published = true,
+                    0 | SPENT if published => {
+                        page.close();
+                        break Ended::GuestWithdrew;
+                    }
+                    _ => {}
+                }
+            }
+            if now - beat_at >= HOST_BEAT_EVERY {
+                page.step_host_beat();
+                beat_at = now;
             }
 
             let mut any = false;

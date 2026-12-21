@@ -13,7 +13,9 @@
  * RgfxAccelerator and RgfxDeviceControl match and drive it as they drive QEMU's device. The
  * vector's interrupts are bits the host sets in BAR 0's page; the bridge's thread takes them and
  * calls the handler the driver registered, with interrupts disabled, as a primary interrupt
- * would.
+ * would. When the host stops, restarts or dies, the bridge takes the device away as a device
+ * pulled out; the kext drives one device a boot, so the next is the next boot's
+ * (RgfxRegisterMailbox.hpp).
  */
 
 #ifndef REIMS_VMWARE_PCI_HPP
@@ -142,6 +144,10 @@ public:
 private:
 	static void threadMain(void *self, wait_result_t result);
 	void run();
+	uint32_t waitForHost(uint32_t *beat);
+	bool publish(uint32_t epoch);
+	const char *serve(uint32_t *beat, uint32_t epoch);
+	void withdraw(uint32_t *beat);
 	bool number(const char *key, uint64_t *value);
 
 	uint64_t bar0;
@@ -149,7 +155,8 @@ private:
 	uint64_t bar2Length;
 	IODeviceMemory *controlMemory;
 	IOMemoryMap *controlMap;
-	volatile uint8_t *control;
+	volatile uint32_t *words;
+	// The device published, and once taken away the same nub, kept for AGPM (withdraw).
 	ReimsVmwarePciDevice *nub;
 	thread_t thread;
 	volatile bool stopping;
