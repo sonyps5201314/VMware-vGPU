@@ -40,12 +40,37 @@ fixed-function 顶点抓取（GCN 起在着色器里取顶点），所以 macOS 
 == 4. 试过：所有管线都改成着色器拉取属性（metal2vulkan pull_every 恒真，未提交、已还原）==
 不能直接用：WindowServer 的 UberCompositeVertex 等 32 个管线被拒
 （InvalidDescriptor(VertexAttribute { attribute: 0 })，rt-refused-translation），桌面合成会坏。
+实际后果：那次启动里 WindowServer 5 分钟内崩了 5 次（/Library/Logs/DiagnosticReports/WindowServer-*.ips，
+Termination Reason: Namespace COREANIMATION, Code 4, spec=PBGRAXb_Xc, pipeline: the device refused the
+pipeline），自动登录也没完成；还原后重启一切正常。
+
+== 4b. 重做：pull_every 恒真，另把 SEMANTICS_VERSION 改成 1_002_469（未提交、已还原）==
+第一次被拒的原因（代码探索推断，这次实测印证）：Reims 的 rt 磁盘缓存（reims-vgpu-rt）按描述符键加
+SEMANTICS_VERSION 命名记录，名字不含顶点投影，读回的是之前按 fixed-function 编译的顶点 lowering，
+link 按拉取重算投影就对不上（link/vertex.rs 的投影不一致拒绝）。换个版本号让旧记录全部不中：
+  管线被拒 0 次，WindowServer 正常，自动登录正常。
+metal_fishes 20000（每种情况另读回目标图数被画到的像素，各情况应一致）：
+  base（shared 顶点流 + shared 索引）: 0.57–0.92 us 一次绘制（GPU 时钟爬升前的头几项偏高），184945 像素
+  not indexed:                        0.05 us，184945 像素
+  vertex pulling / streams private / streams managed: 0.53–0.54 us，184945 像素
+  indices private:                    0.03 us，184945 像素   ← 实验前的库上同样成立（拉取只管属性）
+  streams and indices private:        0.03 us，184945 像素
+=> 拉取后剩下的 0.5 us/次 是 fixed-function 索引抓取从客体 RAM 读 uint16 索引；索引放显存只要 0.03 us。
+   NVIDIA 的输入装配（顶点属性、索引）跨 PCIe 读导入的宿主内存都慢：属性 ~3 us、索引 ~0.5 us 一次绘制。
+Aquarium 20000 条：14 fps → 37 fps（aquarium-20000-pulled-experiment-37fps.png，画面正确）；
+  此时宿主 GPU 55–58%，客体 WebKit 两进程 63%/58%，瓶颈转到客体 CPU。
+另：拉取实验那次启动之前的一次（还原后的库）停宿主撤设备时，WindowServer 在 Reims Metal bundle 里段错误
+  （-[RgfxCmdBuffer commit] → rgfxIOSurfaceNameUses 读已解除映射的地址），见 PORT-PLAN 热拔插项。
 metal2vulkan 的拉取路径只给 de-indexed / private list / 间接命令缓冲那几种形式用，对一般描述符另有约束；
 且它的设计规定"不按设备身份（厂商/型号）决定任何行为"（device/derive.rs，有测试守着）。
 
 == 5. 修法方向（待定，属上游 metal2vulkan/Reims）==
-a) 绘制时选变体：绑定的顶点 buffer 是导入的宿主内存时，用拉取属性的管线变体（VariantKey 已有按绘制状态
-   选变体的机制，如 private_list）；按 buffer 在哪选，不按设备身份。
-b) 或者 Reims 给作顶点流的 shared buffer 在显存留副本、按页比对同步（copied.rs 已有按块比对的机制），
-   代价是每次提交的比对。
-按 metal_fishes 的数字估算，a) 能让 Aquarium 20000 条从 ~70 ms 一帧降到 ~11 ms（约 60 fps）。
+a) 绘制时选变体：绑定的顶点 buffer 在宿主内存时（rt 可判断：BufferInner 无 device copy 且其 block 的
+   memory 非 device_local，按 Vulkan 内存类型而非设备身份），用拉取属性的管线变体；rt 的 link 现在总在
+   VariantKey::new() 下跑，要改成按同一变体 link，拉取的内容不读不写磁盘记录。代码探索估计 10–14 个文件、
+   500–800 行（含测试）。索引在宿主内存时还要 de-indexed 形式（translator 已有，rt 未用）才能免掉索引抓取。
+b) 或者 rt 在 render pass 开始前把该 pass 用到的、在宿主内存里的顶点/索引范围复制进设备内存的暂存区，
+   绘制改读暂存区：保留 fixed-function，顶点和索引一起解决，按 pass 复制一次（Aquarium 的网格只有几百 KB）；
+   要处理同一 command buffer 里先写后读的顺序。
+c) Reims 侧给 shared buffer 留显存影子、按页比对同步：正确性有洞（同一 cb 里 GPU 写后读），不推荐。
+按 metal_fishes 的数字，a)+de-indexed 或 b) 能让每次绘制从 ~3.5 us 降到 ~0.03 us。

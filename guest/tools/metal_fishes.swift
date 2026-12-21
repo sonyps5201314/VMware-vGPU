@@ -1,9 +1,9 @@
 // metal_fishes: which part of a draw like a WebGL scene's of many small meshes costs the GPU most.
 // Each frame is one command buffer of `draws` indexed draws of a 138-vertex, 46-triangle mesh (a
 // small fish's) with five vertex attributes, depth tested, its fragments sampling a texture, and
-// per-draw uniforms from setVertexBytes, its vertex streams shared buffers (the guest's RAM): the
-// base case; each other case changes one thing. Prints
-// each case's GPU time a frame (the command buffer's GPUEndTime less its GPUStartTime) and a draw.
+// per-draw uniforms from setVertexBytes, its vertex streams and uint16 indices shared buffers (the
+// guest's RAM): the base case; each other case changes one thing. Prints each case's GPU time a frame (the command buffer's GPUEndTime less its GPUStartTime) and a draw,
+// and the pixels its frame drew, which every case should agree on.
 //
 //   swiftc -O metal_fishes.swift -o metal_fishes && ./metal_fishes [draws] [frames]
 import Foundation
@@ -83,6 +83,16 @@ func copies(_ mode: MTLResourceOptions) -> [MTLBuffer] {
     return made
 }
 let privateStreams = copies(.storageModePrivate)
+let privateIndices: MTLBuffer = {
+    let b = device.makeBuffer(length: indexBuffer.length, options: .storageModePrivate)!
+    let cb = queue.makeCommandBuffer()!
+    let e = cb.makeBlitCommandEncoder()!
+    e.copy(from: indexBuffer, sourceOffset: 0, to: b, destinationOffset: 0, size: indexBuffer.length)
+    e.endEncoding()
+    cb.commit()
+    cb.waitUntilCompleted()
+    return b
+}()
 let managedStreams: [MTLBuffer] = sharedStreams.map { s in
     let b = device.makeBuffer(length: s.length, options: .storageModeManaged)!
     b.contents().copyMemory(from: s.contents(), byteCount: s.length)
@@ -141,13 +151,19 @@ struct Case {
     var fragmentBytes = false
     var rebindEachDraw = false
     var streams = "shared"
+    var indicesPrivate = false
 }
 
-func frame(_ c: Case, _ state: MTLRenderPipelineState) -> Double {
+/// The pixels the frame drew (not the clear color), read back: every case draws the same meshes at
+/// the same places, so each should cover as many.
+var readback: MTLBuffer?
+
+func frame(_ c: Case, _ state: MTLRenderPipelineState, count: Bool = false) -> Double {
     let rp = MTLRenderPassDescriptor()
     rp.colorAttachments[0].texture = color
     rp.colorAttachments[0].loadAction = .clear
     rp.colorAttachments[0].storeAction = .store
+    rp.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 0)
     if c.depth {
         rp.depthAttachment.texture = depthTarget
         rp.depthAttachment.loadAction = .clear
@@ -176,12 +192,21 @@ func frame(_ c: Case, _ state: MTLRenderPipelineState) -> Double {
         }
         if c.indexed {
             e.drawIndexedPrimitives(type: .triangle, indexCount: indices.count, indexType: .uint16,
-                                    indexBuffer: indexBuffer, indexBufferOffset: 0)
+                                    indexBuffer: c.indicesPrivate ? privateIndices : indexBuffer, indexBufferOffset: 0)
         } else {
             e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: vertexCount)
         }
     }
     e.endEncoding()
+    if count {
+        let out = device.makeBuffer(length: 1024 * 1024 * 4, options: .storageModeShared)!
+        let b = cb.makeBlitCommandEncoder()!
+        b.copy(from: color, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0),
+               sourceSize: MTLSize(width: 1024, height: 1024, depth: 1), to: out, destinationOffset: 0,
+               destinationBytesPerRow: 4096, destinationBytesPerImage: 4096 * 1024)
+        b.endEncoding()
+        readback = out
+    }
     cb.commit()
     cb.waitUntilCompleted()
     if cb.status != .completed {
@@ -203,6 +228,8 @@ let cases = [
     Case(name: "streams private", streams: "private"),
     Case(name: "streams managed", streams: "managed"),
     Case(name: "vertex pulling, streams private", pull: true, streams: "private"),
+    Case(name: "indices private", indicesPrivate: true),
+    Case(name: "streams and indices private", streams: "private", indicesPrivate: true),
 ]
 for c in cases {
     let state = pipeline(vertex: c.pull ? "vsPull" : "vs", fragment: c.textured ? "fs" : "fsPlain", depth: c.depth,
@@ -212,6 +239,9 @@ for c in cases {
     for _ in 0..<frames { t.append(frame(c, state)) }
     t.sort()
     let median = t[t.count / 2]
-    print(String(format: "%@: GPU %.2f ms a frame (best %.2f), %.2f us a draw", c.name, median, t[0],
-                 median * 1000 / Double(draws)))
+    _ = frame(c, state, count: true)
+    let px = readback!.contents().bindMemory(to: UInt32.self, capacity: 1024 * 1024)
+    let covered = (0..<(1024 * 1024)).reduce(0) { $0 + (px[$1] != 0 ? 1 : 0) }
+    print(String(format: "%@: GPU %.2f ms a frame (best %.2f), %.2f us a draw, %d pixels drawn", c.name, median,
+                 t[0], median * 1000 / Double(draws), covered))
 }
