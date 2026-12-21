@@ -1,0 +1,38 @@
+客体计时器精度与 Metal 往返延迟（2026-12-22，Tahoe 26 客体，宿主 RTX 4060 Laptop，Windows 11 23H2）
+
+工具：guest/tools/metal_latency.swift（commit→waitUntilCompleted，300 轮），客体 usleep 测试（200 次，clock_gettime 量实际睡眠）。
+
+== 修复前：vmware-vmx 的 ProcessPowerThrottling 为 VMware 自设的 control 0x1 state 0x0 ==
+（只关了执行速度节流；Windows 11 对无窗口的 vmx 忽略其计时器分辨率请求，客体计时器按 15.6 ms 滴答走）
+usleep 50:   p50 7476 us
+usleep 1000: p50 15085 us
+usleep 5000: p50 15323 us
+metal_latency（Safari 跑 Aquarium 时）:
+  empty:      p50 696 us, p90 13242 us, p99 15088 us
+  blit 4 KiB: p50 1670 us, p90 14198 us
+宿主进程自己 timeBeginPeriod(1) 无效（客体空闲时 empty p50 反而 ~15 ms）：卡的是 vmx 进程，不是宿主。
+WebGL Aquarium 500 条鱼：28 fps（aquarium-500-before-28fps.png）
+
+== 修复：vmx 的 ProcessPowerThrottling 设为 control 0x5 state 0x0 ==
+（EXECUTION_SPEED | IGNORE_TIMER_RESOLUTION 由我们掌管且都不节流；只设 0x4 会丢掉执行速度位，延迟长尾变长）
+现由 reims-vmware-host 启动时设、每 5 s 复查（host/reims-vmware-host/src/throttle.rs），宿主日志：
+  vmx 电源节流 control 0x1 state 0x0 → 不节流执行速度、不忽略计时器分辨率
+
+== 修复后（客体重启后、宿主 run16 自动设置）==
+usleep 50:   p50 536 p90 632 p99 1040 max 1041 us
+usleep 1000: p50 1626 p90 1786 p99 2258 max 2605 us
+usleep 5000: p50 6563 p90 6798 p99 7266 max 7824 us
+metal_latency:
+  empty:      mean 489 us, p50 493, p90 573, p99 1004, min 79, max 1008
+  blit 4 KiB: mean 928 us, p50 973, p90 1407, p99 3912, min 279, max 4215
+（手动用脚本设置时的一次：empty p50 492 / p90 839 / p99 2140 us；blit p50 520 / p99 2691 us）
+
+WebGL Aquarium（webglsamples.org，1024x1024 画布，Safari 窗口在 Reims 主显示器上）：
+  500 条鱼   60 fps（aquarium-500-60fps.png，到刷新率上限）
+  5000 条鱼  57 fps（aquarium-5000-57fps.png）
+  20000 条鱼 14 fps（aquarium-20000-14fps.png）
+20000 条时：宿主进程 0.13 核、客体 WebKit GPU 进程 36%、WebContent 30%、WindowServer 8%（单核百分比）——
+两边 CPU 都没吃满，瓶颈在延迟或宿主 GPU 侧的翻译结果，待查。
+
+注：为把 Safari 窗口放到 Reims 显示器上，用了 `main_display --session --mirror`（SVGA 镜像 Reims，
+Reims 随之切到 SVGA 的 2059x1372）；Safari 恢复窗口位置不看容器里的 BrowserWindowFrame。

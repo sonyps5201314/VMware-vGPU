@@ -10,6 +10,7 @@
 mod guest_ram;
 mod mailbox;
 mod rvg;
+mod throttle;
 
 use std::ffi::c_void;
 use std::path::PathBuf;
@@ -181,8 +182,11 @@ fn run(a: Args) -> io::Result<bool> {
 
     // SAFETY: 处理函数只置一个原子标志。
     unsafe { SetConsoleCtrlHandler(Some(console_ctrl), 1) };
+    let vmx = throttle::Vmx::open(pid)
+        .inspect_err(|e| println!("警告：打不开 vmx 设电源节流（{e}）：客体计时器可能只有 15.6 ms 精度"))
+        .ok();
     thread::scope(|s| {
-        s.spawn(|| watch(&process));
+        s.spawn(|| watch(&process, vmx.as_ref()));
         // 每次启动一台设备：BAR 所在的 RAM 由客体固件在该次启动预留之后才是设备的，此前只读
         // 客体内存；客体撤掉设备之后，等它重启才开新纪元（mailbox.rs）。
         while page.wait_for_guest(&STOP) {
@@ -235,11 +239,25 @@ fn run(a: Args) -> io::Result<bool> {
     Ok(unsafe { rvg::rvg_quiesce_for_exit(10_000) })
 }
 
-/// vmware-vmx 退出或停止文件出现即停止；访问计数有变时每 5 s 报一次。STOP 后返回。
-fn watch(process: &guest_ram::Handle) {
+/// vmware-vmx 退出或停止文件出现即停止；访问计数有变时每 5 s 报一次；vmx 的电源节流每 5 s 查一次，
+/// 被改回就重设（throttle.rs）。STOP 后返回。
+fn watch(process: &guest_ram::Handle, vmx: Option<&throttle::Vmx>) {
     let mut told = (0, 0, 0);
     let mut last_tell = Instant::now();
+    let mut last_check: Option<Instant> = None;
     while !STOP.load(Relaxed) {
+        if let Some(vmx) = vmx
+            && last_check.is_none_or(|t| t.elapsed() >= Duration::from_secs(5))
+        {
+            match vmx.unthrottle() {
+                Ok(Some((control, state))) => println!(
+                    "vmx 电源节流 control {control:#x} state {state:#x} → 不节流执行速度、不忽略计时器分辨率"
+                ),
+                Ok(None) => {}
+                Err(e) => println!("警告：设 vmx 电源节流失败：{e}"),
+            }
+            last_check = Some(Instant::now());
+        }
         // SAFETY: 进程句柄带 SYNCHRONIZE。
         if unsafe { WaitForSingleObject(process.0, 250) } == WAIT_OBJECT_0 {
             println!("vmware-vmx 已退出：停止");

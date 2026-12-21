@@ -130,15 +130,24 @@ WindowServer 和 Chess 都活着，Metal 立刻报无设备；撤下后再退出
   `DevHandlerAGDC` 就对每个条目调 `getName`。nub 被释放后再发布 AGDC 就会 panic（`hot-unplug/panic-agpm-republish.txt`，
   CR2 0x388、RAX 0：vtable 已被清零）。撤下后的 nub 由 bridge 一直持有。
 
+**客体计时器原本只有 15.6 ms 精度**（`evidence/2026-12-22/perf/`）。客体 `usleep(1000)` 实际睡 15 ms，
+Metal 往返 p90 13 ms，WebGL Aquarium 500 条鱼只有 28 fps，两边 CPU 都很闲。原因在 vmware-vmx：它没有窗口，
+Windows 11 的电源节流忽略它替客体要的计时器分辨率（VMware 自己只关了执行速度节流，ProcessPowerThrottling
+control 0x1）；宿主进程自己 `timeBeginPeriod` 无济于事。reims-vmware-host 启动时把 vmx 的 control 设成
+EXECUTION_SPEED | IGNORE_TIMER_RESOLUTION、state 0（两类都不节流），每 5 s 复查（`throttle.rs`），之后
+`usleep(1000)` 1.6 ms，Metal 空命令往返 p50 0.49 ms / p99 1 ms，Aquarium 500 条 60 fps、5000 条 57 fps。
+
 下一步：
 1. ~~主显示器关联~~：`guest/tools/main_display.swift` 把 Reims 显示器放到原点即成主显示器，宿主
    "Reims vGPU" 窗口里是 WindowServer 经 Reims GPU 合成的整个桌面（菜单栏、玻璃效果，
    `first-light/host-window-reims-main.png`）。目前只按本次登录设置（`--session`）；宿主中途退出时
    设备会干净撤下、桌面退回 SVGA，可以考虑永久保存；是否撤掉 SVGA 显示器待定（它是设备撤下后的退路）。
-2. 第三方 Metal 应用与 WindowServer 合成的实机验收（截图/帧率证据）。Chess（SceneKit 3D）已在 Reims 窗口里
-   正确渲染（`first-light/host-window-chess-scenekit.png`）。
+   `--mirror` 让 SVGA 镜像 Reims，所有窗口都落到 Reims 上（Reims 随之用 SVGA 的分辨率）。
+2. ~~第三方 Metal 应用与 WindowServer 合成的实机验收~~：Chess（SceneKit 3D，
+   `first-light/host-window-chess-scenekit.png`）、Safari WebGL Aquarium（`perf/`）都在 Reims 主显示器上正确渲染。
 3. ~~宿主重启/客体重启的恢复~~：见上文"宿主停/死时设备像拔出那样撤下"；同一次启动里重新发布设备暂不支持。
-4. 轮询换更好的通知机制，量 CPU 占用与延迟。
+4. 性能：Aquarium 20000 条鱼 14 fps，宿主进程 0.13 核、客体 WebKit 也没吃满，先查一帧的时间花在哪
+   （宿主 GPU 上的翻译结果、同步等待还是信箱往返）；再看轮询换更好的通知机制。
 
 ## 6. 待确认/风险
 
