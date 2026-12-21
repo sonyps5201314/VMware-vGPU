@@ -1,0 +1,66 @@
+# Reims vGPU → VMware 移植计划（reims-upstream-port 分支）
+
+本分支与 Codex 时期的路线做断舍离。核心原则（用户指令）：**直接在上游 Reims 源码上动刀，只替换与虚拟化平台绑定的那一层，不再另起炉灶重写 Metal 设备/命令解析/加速器**，以降低维护成本、避免再造屎山、保持结构清晰。
+
+本文件是 2026-12-21 基于实测的摸底与第一步方案，供审阅纠偏。只写已验证的事实。
+
+## 1. 已拉取到最新的依赖（基于最新版开发）
+
+| 仓库 | 跳转 | 现 HEAD | 日期 |
+|---|---|---|---|
+| reims-vgpu | +10034 提交 | `dac3cec19` | 12-21 |
+| metal2vulkan | +838 提交 | `97e6de6` | 12-21 |
+| reims-util | +7 提交 | `056f53c` | 12-18 |
+| open-vm-tools | 无变化 | `ec3aeb7` | 12-01 |
+| OC4VM | 无变化 | `d96aa00` | 11-30 |
+
+拉取前确认各仓库无本地改动，均 `--ff-only` 快进。
+
+## 2. 关键摸底结论（已实测）
+
+- **宿主 Rust 端扛住了大版本跳跃。** `cargo check --workspace --all-targets` 在新上游下 **0 警告 0 错误**（`artifacts/upstream-bump-check.txt`）。宿主消费的是 `reims-vgpu-graphics`、`metal2vulkan-runtime` 等 crate 的 path 依赖，API 仍兼容。
+- **客体/宿主 wire 协议自动同步。** 客体 C++（`guest-metal/*`、`guest-macos/kernel/*`）与宿主都**直接 include 上游** `reims-vgpu/crates/reims-vgpu-graphics/include/reims_graphics_wire.h`（Makefile include 路径指向上游，无 vendored 旧副本）。当前 `RGFX_VERSION 3`、`RGFX_MAGIC 1481000786`。
+- **PCI 耦合刀口极窄且干净。** 上游 `reims-vgpu/guest/kext/src/ReimsGraphics.{cpp,hpp}`（.cpp 3952 行）里，整条驱动对 PCI 的依赖收敛在 `ReimsGraphics::start()` 约 1981–2327 行，funnel 只有几处：
+  - BAR0 寄存器：全部走 `readRegister()`/`writeRegister()` 两个方法 → `rgfxRegisterRead32/Write32(registers + offset)`（.cpp:246-255）。`registers` 来自 `mapDeviceMemoryWithRegister(BaseAddress0)`。
+  - BAR2 大共享区：单个 `IODeviceMemory *region` + `regionSize` + `mapRoom(offset,length)`，来自 `getDeviceMemoryWithRegister(BaseAddress2)`。
+  - 门铃：一次 `writeRegister(RGFX_REG_DOORBELL, ...)`。
+  - 中断：一个 `IOInterruptEventSource`/`IOFilterInterruptEventSource`（MSI-X）。
+  - BAR5 scanout：`getDeviceMemoryWithRegister(BaseAddress5)`（可选 feature）。
+- **RgfxGate 是走上游的根本理由。** 上游 `guest/rgfxgate`（RgfxGate.kext，约 4300 行）挂接 6 个 XNU MAC 检查点，在 SIP 开启下让 WindowServer 加载未签名的 `reims-graphics.bundle`。设计文档 `reims-vgpu/docs/graphics-kext/design.md` 第 8346–8371、8505–8540 行实测：x86-64 macOS 26.6.1 + SIP 开启，WindowServer 用其 Metal 设备合成桌面、Safari WebGL 正常。**这正是 JK 自研路线一直卡住（Library Validation 拒载 JKIOGPU.bundle）的那道墙。**
+
+## 3. 保留 vs 动刀
+
+**原样保留上游（不改）：**
+- `guest/kext/src` 的加速器、显示管线、用户客户端、命令环（除下述刀口外）
+- `guest/rgfxgate`（RgfxGate.kext）—— 签名/加载放行
+- `guest/graft`（Graft.kext）—— kext 底层接入
+- `guest/bundle`（reims-graphics.bundle）—— Metal 用户态驱动
+- `crates/reims-vgpu-graphics`（wire/协议）、`metal2vulkan`、`reims-vgpu-vulkan`（Vulkan 后端）
+
+**要动刀（只此一层）：** 在上游 `ReimsGraphics` 的设备访问 funnel 上做平台适配：
+- `readRegister`/`writeRegister` → VMware 传输上的寄存器语义
+- `region`/`mapRoom`（BAR2）→ 宿主暴露给客体的共享区
+- 门铃 → 传输的 notify
+- 中断源 → 传输的完成信号
+
+**要收缩/退役：** JK 自研的 `guest-metal/Device.mm`、`guest-wire/metal.rs`、JKVgpu* kext 等约 1.75 万行自研实现，随上游栈接通后分批退役；暂时保留作功能对照，不立即删。
+
+## 4. 分支与上游跟踪策略（针对上游节奏）
+
+上游 reims-vgpu 近 9 天 +10034 提交（~1000/日），**不能跟 master 边改边被冲**。方案：
+- `reims-vgpu/` 在父仓库 `.gitignore` 中，是**独立 git 仓库**。对它的修改在它自己的仓库里、自己的分支上提交（如 `vmware-port`），基于一个**固定的 nightly tag**（上游提供 `nightly-YYYY-MM-DD.<sha>` 标签），而非 master HEAD。
+- 升级上游按计划周期性 rebase 我方 `vmware-port` 分支到新 nightly tag，刀口集中才能让 rebase 可控。
+- 父仓库 `VMware-vGPU` 只跟踪：宿主 Rust、客体胶水/脚本、evidence、文档。
+- 当前工作树仍停在上游 master HEAD（`dac3cec19`，编译通过）；**选定并切到 pin tag 的动作留到本计划审阅后再做**，以免影响已验证状态。
+
+## 5. 第一步落点（下一轮起）
+
+1. 现场核对：测试机 VMware-vGPU-Tahoe26 的 SIP 状态、已装驱动、SSH/CUA/脚本可用性（会话 1 曾关过 SIP，需实测确认）。
+2. 在 reims-vgpu 克隆内建 `vmware-port` 分支并 pin 到选定 nightly tag。
+3. 为上游 `ReimsGraphics` 的设备访问 funnel 设计最小传输适配接口（寄存器读写 / 共享区 / 门铃 / 中断四件事），复用现有 Windows 后端与 VMnet 传输作为首个后端实现。先把上游栈在 VMware 下加载并走通离屏，再谈共享内存零拷贝与 vmx 注入优化。
+
+## 6. 待确认/风险
+
+- 上游 nightly tag 的具体选择（稳定性 vs 新特性）。
+- BAR2 共享区语义：首版用 TCP 中转把数据搬过去即可验证功能；性能优化（真正共享页/vmx 内存访问）是后续。
+- 退役 JK 自研代码的节奏，保证每步都有实机验收证据再删。
