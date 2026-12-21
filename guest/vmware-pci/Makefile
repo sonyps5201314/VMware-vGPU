@@ -3,7 +3,8 @@
 # SDK's Kernel.framework; OpenCore injects it (Kernel > Add) before Graft's set.
 #
 #   make        build/ReimsVmwarePci.kext
-#   make check  its undefined symbols and the libraries kmutil resolves them from
+#   make check  the libraries kmutil resolves its symbols from, and that the kernel defines
+#               each one IOPCIFamily does not
 
 SDK     ?= $(shell xcrun --sdk macosx --show-sdk-path)
 KERNEL   = $(SDK)/System/Library/Frameworks/Kernel.framework/Headers
@@ -34,9 +35,14 @@ $(OUT)/Info.plist: Info.plist
 	@mkdir -p $(@D)
 	cp $< $@
 
+# kmutil resolves against the KPI symbol sets, which still list symbols the kernel no longer
+# defines (IODeviceMemory::metaClass): OpenCore's link leaves such a symbol's pointer wild.
 check: all
-	xcrun nm -u $(BIN)
 	kmutil libraries --bundle-path build/ReimsVmwarePci.kext
+	@xcrun nm -gU /System/Library/Kernels/kernel | awk '{ print $$3 }' | sort -u > build/kernel.syms
+	@xcrun nm -u $(BIN) | sort -u | comm -23 - build/kernel.syms | grep -v IOPCI > build/missing.syms; \
+	if [ -s build/missing.syms ]; then echo 'the kernel does not define:'; cat build/missing.syms; exit 1; fi; \
+	echo 'every symbol is the kernel'"'"'s or IOPCIFamily'"'"'s'
 
 clean:
 	rm -rf build

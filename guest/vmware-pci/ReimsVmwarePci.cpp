@@ -10,6 +10,8 @@
 #include <kern/sched_prim.h>
 #include <libkern/OSByteOrder.h>
 #include <mach/clock_types.h>
+#include <pexpert/i386/boot.h>
+#include <pexpert/pexpert.h>
 
 #include "RgfxRegisterMailbox.hpp"
 
@@ -24,6 +26,15 @@ constexpr uint32_t kClassCode = 0x038000;
 // QEMU's subsystem IDs, which the device reads as on QEMU.
 constexpr uint16_t kSubsystemVendor = 0x1af4;
 constexpr uint16_t kSubsystem = 0x1100;
+// The device's slot on the host bridge's bus 0: one VMware's bus leaves empty (it has 0, 1, 7,
+// 0xf, 0x11 and 0x15 to 0x18), and none an Intel chipset gives a meaning (2 is the integrated
+// GPU, 0x1f the LPC bridge).
+constexpr uint8_t kDeviceNumber = 0x10;
+// The PCI host bridge the device sits under, as a GPU of the chipset's does on a Mac: Apple's
+// GPU drivers walk from a GPU's IOPCIDevice up to its IOPCIBridge (AppleGPUWrangler dereferences
+// the one it finds without a check, and panics where there is none).
+constexpr const char *kHostBridgeClass = "AppleACPIPCI";
+constexpr uint64_t kHostBridgeWaitNs = 60ull * NSEC_PER_SEC;
 
 IOPMPowerState gPowerStates[2] = {
     {kIOPMPowerStateVersion1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
@@ -81,6 +92,45 @@ bool parseId(const char *&p, uint32_t *value, uint32_t *mask)
 	return true;
 }
 
+// Whether the boot's EFI memory map, which the booter hands the kernel (boot_args), holds
+// [start, end) whole as EfiReservedMemoryType: what OpenCore's UEFI/ReservedMemory makes of the
+// range where its allocation at that address succeeded, and nothing does where it failed. The
+// descriptors are read where they lie in physical memory.
+bool firmwareReserved(uint64_t start, uint64_t end)
+{
+	const boot_args *args = static_cast<const boot_args *>(PE_state.bootArgs);
+	if (!args || !args->MemoryMap || args->MemoryMapDescriptorSize < sizeof(EfiMemoryRange))
+		return false;
+	const uint32_t count = args->MemoryMapSize / args->MemoryMapDescriptorSize;
+	uint64_t at = start;
+	// Each pass takes the reserved descriptor that holds `at`, until one ends at or past `end`.
+	for (uint32_t pass = 0; pass <= count && at < end; pass++) {
+		bool advanced = false;
+		for (uint32_t i = 0; i < count && !advanced; i++) {
+			const IOPhysicalAddress d = args->MemoryMap + i * args->MemoryMapDescriptorSize;
+			if (IOMappedRead32(d + offsetof(EfiMemoryRange, Type)) != kEfiReservedMemoryType)
+				continue;
+			const uint64_t from = IOMappedRead64(d + offsetof(EfiMemoryRange, PhysicalStart));
+			const uint64_t to =
+			    from + IOMappedRead64(d + offsetof(EfiMemoryRange, NumberOfPages)) * PAGE_SIZE;
+			if (from <= at && at < to) {
+				at = to;
+				advanced = true;
+			}
+		}
+		if (!advanced)
+			return false;
+	}
+	return at >= end;
+}
+
+// One step of the guest's heartbeat, under the guest's magic (RgfxRegisterMailbox.hpp).
+void heartbeat(volatile uint32_t *words, uint32_t *beat)
+{
+	words[RGFX_MAILBOX_GUEST_OFFSET / 4] = RGFX_MAILBOX_GUEST_MAGIC;
+	__atomic_store_n(&words[RGFX_MAILBOX_HEARTBEAT_OFFSET / 4], ++*beat, __ATOMIC_RELEASE);
+}
+
 } // namespace
 
 OSDefineMetaClassAndStructors(ReimsVmwarePciDevice, IOPCIDevice)
@@ -107,6 +157,11 @@ ReimsVmwarePciDevice *ReimsVmwarePciDevice::withBars(uint64_t bar0, uint64_t bar
 	if (!device)
 		return nullptr;
 	device->setName("display");
+	char location[8];
+	snprintf(location, sizeof(location), "%x", kDeviceNumber);
+	device->setLocation(location);
+	device->space.bits = 0;
+	device->space.s.deviceNum = kDeviceNumber;
 
 	IODeviceMemory *registers = IODeviceMemory::withRange(bar0, bar0Length);
 	IODeviceMemory *region = IODeviceMemory::withRange(bar2, bar2Length);
@@ -499,7 +554,7 @@ UInt8 ReimsVmwarePciDevice::getBusNumber()
 
 UInt8 ReimsVmwarePciDevice::getDeviceNumber()
 {
-	return 0;
+	return kDeviceNumber;
 }
 
 UInt8 ReimsVmwarePciDevice::getFunctionNumber()
@@ -507,17 +562,16 @@ UInt8 ReimsVmwarePciDevice::getFunctionNumber()
 	return 0;
 }
 
+// IODeviceMemory::withRange makes plain IOMemoryDescriptors (the kernel defines no
+// IODeviceMemory metaclass any more), so the entries are taken as they are, as IOService's
+// getDeviceMemoryWithIndex takes them.
 IODeviceMemory *ReimsVmwarePciDevice::getDeviceMemoryWithRegister(UInt8 reg)
 {
-	OSArray *bars = getDeviceMemory();
-	if (!bars)
-		return nullptr;
-	for (unsigned int i = 0; i < bars->getCount(); i++) {
-		IODeviceMemory *bar = OSDynamicCast(IODeviceMemory, bars->getObject(i));
-		if (bar && (bar->getTag() & 0xff) == reg)
+	for (unsigned int i = 0;; i++) {
+		IODeviceMemory *bar = getDeviceMemoryWithIndex(i);
+		if (!bar || (bar->getTag() & 0xff) == reg)
 			return bar;
 	}
-	return nullptr;
 }
 
 // The BARs are RAM the host maps write-back: a mapping that asks for no cache mode gets
@@ -609,6 +663,15 @@ bool ReimsVmwareBridge::start(IOService *provider)
 		IOLog("ReimsVmware: no ReimsBar0, ReimsBar2 or ReimsBar2Length: not starting\n");
 		return false;
 	}
+	// The BARs are RAM the firmware sets aside (OpenCore's UEFI/ReservedMemory); a reservation
+	// that failed sets nothing aside, and the RAM is the kernel's own: touch none of it then, and
+	// give the host no heartbeat.
+	if (!firmwareReserved(bar0, bar2 + bar2Length)) {
+		IOLog("ReimsVmware: the boot's memory map does not reserve 0x%llx-0x%llx for the BARs: "
+		      "the firmware did not set them aside: not starting\n",
+		      bar0, bar2 + bar2Length);
+		return false;
+	}
 	controlMemory = IODeviceMemory::withRange(bar0, PAGE_SIZE);
 	controlMap = controlMemory ? controlMemory->map(kIOMapCopybackCache) : nullptr;
 	if (!controlMap) {
@@ -659,11 +722,18 @@ void ReimsVmwareBridge::run()
 {
 	volatile uint32_t *words = reinterpret_cast<volatile uint32_t *>(control);
 	bool told = false;
+	uint32_t beat = 0;
+	// A magic in the page now is another boot's host's (guest RAM outlives a reset): only a host
+	// that writes it again serves this boot (RgfxRegisterMailbox.hpp).
+	__atomic_store_n(&words[RGFX_MAILBOX_MAGIC_OFFSET / 4], 0u, __ATOMIC_RELEASE);
 	while (!stopping) {
 		if (__atomic_load_n(&words[RGFX_MAILBOX_MAGIC_OFFSET / 4], __ATOMIC_ACQUIRE) ==
 		        RGFX_MAILBOX_MAGIC &&
 		    words[RGFX_MAILBOX_VERSION_OFFSET / 4] == RGFX_MAILBOX_VERSION)
 			break;
+		// The heartbeat tells the host the firmware set the BARs' RAM aside in this boot: it
+		// writes nothing there before it sees the count step (RgfxRegisterMailbox.hpp).
+		heartbeat(words, &beat);
 		if (!told) {
 			IOLog("ReimsVmware: waiting for the host to serve BAR 0\n");
 			told = true;
@@ -675,18 +745,28 @@ void ReimsVmwareBridge::run()
 	const uint32_t epoch = words[RGFX_MAILBOX_EPOCH_OFFSET / 4];
 	IOLog("ReimsVmware: the host serves BAR 0 (epoch %u): publishing the device\n", epoch);
 	setProperty("ReimsHostEpoch", epoch, 32);
-	nub = ReimsVmwarePciDevice::withBars(bar0, PAGE_SIZE, bar2, bar2Length);
-	if (!nub || !nub->attach(this)) {
-		IOLog("ReimsVmware: the device was not made\n");
-		OSSafeReleaseNULL(nub);
+	IOService *hostBridge =
+	    IOService::waitForMatchingService(IOService::serviceMatching(kHostBridgeClass), kHostBridgeWaitNs);
+	if (!hostBridge) {
+		IOLog("ReimsVmware: no %s to put the device under: not publishing it\n", kHostBridgeClass);
 		return;
 	}
+	nub = ReimsVmwarePciDevice::withBars(bar0, PAGE_SIZE, bar2, bar2Length);
+	if (!nub || !nub->attach(hostBridge)) {
+		IOLog("ReimsVmware: the device was not made\n");
+		OSSafeReleaseNULL(nub);
+		hostBridge->release();
+		return;
+	}
+	hostBridge->release();
 	nub->registerService();
 
-	// The vector's interrupts: polled every 50 us for 50 ms after one, then every 1 ms.
-	uint64_t busy = 0;
+	// The vector's interrupts: polled every 50 us for 50 ms after one, then every 1 ms. The
+	// heartbeat goes on every 250 ms, for a host started later.
+	uint64_t busy = 0, beatEvery = 0;
 	nanoseconds_to_absolutetime(50 * NSEC_PER_MSEC, &busy);
-	uint64_t last = 0;
+	nanoseconds_to_absolutetime(250 * NSEC_PER_MSEC, &beatEvery);
+	uint64_t last = 0, lastBeat = mach_absolute_time();
 	bool toldEpoch = false;
 	while (!stopping) {
 		const uint32_t pending = __atomic_exchange_n(&words[RGFX_MAILBOX_PENDING_OFFSET / 4], 0u,
@@ -695,6 +775,10 @@ void ReimsVmwareBridge::run()
 		if (pending) {
 			nub->dispatch(pending);
 			last = now;
+		}
+		if (now - lastBeat >= beatEvery) {
+			heartbeat(words, &beat);
+			lastBeat = now;
 		}
 		if (!toldEpoch && words[RGFX_MAILBOX_EPOCH_OFFSET / 4] != epoch) {
 			IOLog("ReimsVmware: the host restarted (epoch %u): the device's state is lost\n",
