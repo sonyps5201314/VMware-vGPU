@@ -113,7 +113,10 @@ ReimsGraphics 的显示器（2560x1440）上线，WindowServer 已在用它。�
   符号集仍判其可解析，OpenCore 链接后 GOT 是野值。`make check` 现在逐个核对未定义符号都在内核或 IOPCIFamily 里。
 
 下一步：
-1. 主显示器关联：让 Reims 显示器成为主显示器（目前 VMware SVGA 仍为主），再看是否撤掉 SVGA 显示器。
+1. ~~主显示器关联~~：`guest/tools/main_display.swift` 把 Reims 显示器放到原点即成主显示器，宿主
+   "Reims vGPU" 窗口里是 WindowServer 经 Reims GPU 合成的整个桌面（菜单栏、玻璃效果，
+   `first-light/host-window-reims-main.png`）。目前只按本次登录设置（`--session`）；待宿主中途退出的
+   表现摸清后再决定是否永久保存、是否撤掉 SVGA 显示器。
 2. 第三方 Metal 应用与 WindowServer 合成的实机验收（截图/帧率证据）。
 3. 宿主重启/客体重启的恢复：宿主中途退出时客体的 ReimsGraphics 会怎样，需能干净地重连或至少不 panic。
 4. 轮询换更好的通知机制，量 CPU 占用与延迟。

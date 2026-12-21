@@ -1,0 +1,4 @@
+configure: 0
+display 1535231424 model 0x717 main 0 at (2560, 0) 2059x1372
+display 836014534 model 0x5247 main 1 at (0, 0) 2560x1440
+exit=0
