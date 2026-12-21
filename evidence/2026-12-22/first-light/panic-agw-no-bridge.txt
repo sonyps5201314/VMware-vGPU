@@ -1,0 +1,31 @@
+panic(cpu 3 caller 0xffffff80092d5aca): Kernel trap at 0xffffff7f9d81d8c5, type = 14=page fault, registers:
+CR0: 0x000000008001003b, CR2: 0x0000000000000000, CR3: 0x000000000d98f000, CR4: 0x00000000003606e0
+RAX: 0x0000000000000000, RBX: 0xffffffa014afa140, RCX: 0x0000000000000001, RDX: 0x000000000003000b
+RSP: 0xffffffde5b928dd0, RBP: 0xffffffde5b928e00, RSI: 0xffffff800b845f28, RDI: 0x0000000000000000
+R8:  0x0000000000000000, R9:  0xffffff9014e5dd20, R10: 0x0000000000003000, R11: 0x0000000000000040
+R12: 0x0000000000000000, R13: 0xffffff800b845f28, R14: 0x0000000015d45e01, R15: 0xffffff9b47f51400
+RFL: 0x0000000000010246, RIP: 0xffffff7f9d81d8c5, CS:  0x0000000000000008, SS:  0x0000000000000010
+Fault CR2: 0x0000000000000000, Error code: 0x0000000000000000, Fault CPU: 0x3 VMM, PL: 0, VF: 1
+
+Panicked task 0xffffffa4e1bbb9a0: 175 threads: pid 0: kernel_task
+Backtrace (CPU 3), panicked thread: 0xffffff9b48802f88, Frame : Return Address
+0xffffffde5b928570 : 0xffffff8009159061 mach_kernel : _handle_debugger_trap + 0x421
+0xffffffde5b9285c0 : 0xffffff80092e61c2 mach_kernel : _kdp_i386_trap + 0x122
+0xffffffde5b928600 : 0xffffff80092d5478 mach_kernel : _kernel_trap + 0x778
+0xffffffde5b9286c0 : 0xffffff80090eb971 mach_kernel : _return_from_trap + 0xc1
+0xffffffde5b9286e0 : 0xffffff8009159437 mach_kernel : _DebuggerTrapWithState + 0x67
+0xffffffde5b9287e0 : 0xffffff8009158ac9 mach_kernel : _panic_trap_to_debugger + 0x269
+0xffffffde5b928950 : 0xffffff80099a3b6d mach_kernel : _panic + 0x81
+0xffffffde5b928a40 : 0xffffff80092d5aca mach_kernel : _sync_iss_to_iks + 0x3fa
+0xffffffde5b928c00 : 0xffffff80092d5684 mach_kernel : _kernel_trap + 0x984
+0xffffffde5b928cc0 : 0xffffff80090eb971 mach_kernel : _return_from_trap + 0xc1
+0xffffffde5b928ce0 : 0xffffff7f9d81d8c5 com.apple.AppleGPUWrangler : _IOFreeData + 0x13d348c5
+0xffffffde5b928e00 : 0xffffff7f9d81d663 com.apple.AppleGPUWrangler : _IOFreeData + 0x13d34663
+0xffffffde5b928e30 : 0xffffff7f9d820285 com.apple.AppleGPUWrangler : _IOFreeData + 0x13d37285
+0xffffffde5b928e70 : 0xffffff7f9d821ecd com.apple.AppleGPUWrangler : _IOFreeData + 0x13d38ecd
+0xffffffde5b928ea0 : 0xffffff7f9d8206dd com.apple.AppleGPUWrangler : _IOFreeData + 0x13d376dd
+0xffffffde5b928ed0 : 0xffffff80098ccd22 mach_kernel : __ZN22IOInterruptEventSource12checkForWorkEv + 0x122
+0xffffffde5b928f20 : 0xffffff80098cb73e mach_kernel : __ZN10IOWorkLoop15runEventSourcesEv + 0xee
+0xffffffde5b928f60 : 0xffffff80098cad97 mach_kernel : __ZN10IOWorkLoop10threadMainEv + 0x47
+0xffffffde5b928fa0 : 0xffffff80090eb19e mach_kernel : _call_continuation + 0x2e
+      Kernel Extensions in backtrace:

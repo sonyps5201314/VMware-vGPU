@@ -1,0 +1,6 @@
+device AMD - GeForce RTX 4060 Laptop GPU registryID 0x100000537 lowPower false headless false
+default device: AMD - GeForce RTX 4060 Laptop GPU
+display 1535231424 main 1 active 1 vendor 0x756e6b6e model 0x717 2059x1372 metal AMD - GeForce RTX 4060 Laptop GPU
+display 836014534 main 0 active 1 vendor 0x4ac7 model 0x5247 2560x1440 metal AMD - GeForce RTX 4060 Laptop GPU
+compute: status 4, 0 of 1048576 wrong, 123.5 ms in all, 5.321 ms on the GPU
+exit=0

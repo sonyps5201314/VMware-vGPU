@@ -1,0 +1,317 @@
+graft: ai.aneesiqbal.ReimsGraphics: waiting: com.apple.iokit.IOGraphicsFamily is not registered
+graft: ai.aneesiqbal.RgfxGate: routed: 6 kernel routes installed
+graft: ai.aneesiqbal.RgfxGate: hooks installed
+graft: ai.aneesiqbal.RgfxGate: xstate: not installed: XNU has no AVX-512 state (leaf 0xD lists none)
+graft: ai.aneesiqbal.RgfxGate: routed: 1 kernel routes installed
+graft: ai.aneesiqbal.RgfxGate: routed: 6 kernel routes installed
+graft: ai.aneesiqbal.RgfxGate: free order: routed: vm_page_free_queue_grab's lists are reversed once the link is checked
+ReimsVmware: waiting for the hSoKs:t  nteot asgeernvt ei sB AeRn a0bl
+graft: ai.aneesiqbal.RgfxGate: HEVC driver link /Library/GPUBundles/AppleIntelSKLGraphicsVADriver.bundle/Contents/MacOS/AppleIntelSKLGraphicsVADriver: current
+graft: ai.aneesiqbal.RgfxGate: place: the link is in place
+graft: ai.aneesiqbal.RgfxGate: bundle current and tagged; no install
+graft: ai.aneesiqbal.RgfxGate: AppleGVA preferences already set
+graft: ai.aneesiqbal.RgfxGate: Global preferences already set
+graft: ai.aneesiqbal.RgfxGate: stop job kept
+graft: ai.aneesiqbal.ReimsGraphics: bound: imports and vtables committed; waiting for a provider of personality ReimsGraphics, RgfxAccelerator, RgfxDeviceControl to open the gate
+ReimsVmware: the host serves BAR 0 (epoch 1): publishing the device
+graft: ai.aneesiqbal.ReimsGraphics: bound: imports and vtables committed; activation gate open on a provider of personality ReimsGraphics
+ReimsGraphics: boot framebuffer at 0xf0000001 (1440x900, 5760 bytes a row, 32 bits)
+ReimsGraphics: PAT entry 2 write-back on 4 CPUs (start): 4 changed, 38 us; entry 2 before 0:UC- 1:UC- 2:UC- 3:UC-, after 0:WB 1:WB 2:WB 3:WB
+ReimsGraphics: features offered 0x35a8b7bb9ffffaaf, taken 0x3528b7bb9ffffaa8 of 0x3528b7bb9ffffaa8
+ReimsGraphics: features 64 to 95 offered 0xe9, taken 0xe8
+ReimsGraphics: ring 0 at 29.318 s: 1 posts in 1 publishes, 1 doorbells; by kind, posts/doorbells: 1 1/1, others 0/0
+ReimsGraphics: di[sApGlPaMy] 0[,I N7F Om o]d[eCsO,N TrReOgLiLoEnR  0 x]4[0c0r0e0a0t0e0A GbPyMtCelsas
+RgfxAccelerator: H.264 encode
+RgfxAccelerator: HEVC decode, 3 profiles, level 186
+RgfxAccelerator: IOSurface aligns the bytes per row and plane offsets it works out to 128, as the host's GPU takes linear images in place
+RgfxAccelerator: IOSurface answers surfaces of at most 16384 x 16384 and 262144 bytes a row, as the device's textures take them
+RgfxAccelerator: ready, region 0x40000000 bytes, framebuffer named; registers once /Library/GPUBundles/reims-graphics.bundle/Contents/MacOS/reims-graphics and /Library/GPUBundles/reims-graphics.bundle/Contents/Resources/wire-version-3 are on disk
+RgfxDeviceControl: attribute 0x1 in 0 [0x0 0x0] out 44: 0x0
+RgfxDeviceControl: attribute 0x980 in 0 [0x0 0x0] out 220: 0x0
+RgfxDeviceControl: start done
+RgfxDeviceControl: attribute 0x1 in 0 [0x0 0x0] out 44: 0x0
+RgfxDeviceControl: attribute 0x3 in 0 [0x0 0x0] out 4: 0x0
+RgfxDeviceControl: attribute 0x3 in 4 [0x0 0x0] out 0: 0x0
+RgfxDeviceControl: attribute 0x1 in 0 [0x0 0x0] out 44: 0x0
+RgfxDeviceControl: attribute 0x980 in 0 [0x0 0x0] out 220: 0x0
+RgfxDeviceControl: attribute 0x980 in 220 [0x2 0x0] out 220: 0x0
+RgfxDeviceControl: attribute 0x941 in 48 [0x0 0x0] out 48: 0xe00002c7
+RgfxDeviceControl: attribute 0x1 in 44 [0x10000 0x6d696552] out 44: 0x0
+RgfxAccelerator: the blocks' range is kept mapped write-back for their zeros: 891 MiB, made in 7240 us
+RgfxAccelerator: the blocks' range is kept mapped write-combined for their zeros: 891 MiB, made in 7494 us
+RgfxAccelerator: blocks 0x8400000-0x3ffc0000, 1024 contexts of 64 GiB of GPU addresses (maxBufferLength 2048 MiB), surfaces in place, deferred blocks' budget 1797 MiB; WindowServer's reserve: 4096 of 16384 entries, 160 MiB
+RgfxAccelerator: context 1 opened at unit 0 (1 units)
+RgfxAccelerator: zeroed blocks, write-back: 1 (64 KiB), each mean 17986 ns, p50 17986 ns, p99 17986 ns, max 17986 ns; zeroed the first time this boot 64 KiB in 17 us, again 0 KiB in 0 us
+RgfxAccelerator: zeroed blocks: 1 in all, 0 us in mappings, 17 us in stores, 0 not mapped
+RgfxAccelerator: kernel mappings made after the start: 0 for zeros, 0 for pages blocks, 0 for surface runs, 0 for ring headers
+RgfxAccelerator: the contexts' lock: 0 takes waited, 0 us in all, max 0 us; sole holders' asks: 0, their walks under it 0 us in all, max 0 us
+ReimsGraphics: ring 0 at 93.698 s: 7 posts in 7 publishes, 7 doorbells; by kind, posts/doorbells: 1 1/1, 517 1/1, 11 1/1, 12 1/1, 755 1/1, 761 1/1, 573 1/1, others 0/0
+RgfxAccelerator: context 1's window: 1 spans mapped in (7 us, max 7 us a span), 0 taken back (0 us, max 0 us a span)
+RgfxAccelerator: context 1 closed (unit 0, 1 units)
+RgfxAccelerator: 1 blocks freed
+RgfxAccelerator: context 2 opened at unit 1 (1 units)
+RgfxAccelerator: context 2's window: 4 spans mapped in (29 us, max 17 us a span), 0 taken back (0 us, max 0 us a span)
+RgfxAccelerator: context 2 closed (unit 1, 1 units)
+RgfxAccelerator: 5 blocks freed
+RgfxDeviceControl: attribute 0x1 in 0 [0x0 0x0] out 44: 0x0
+RgfxDeviceControl: attribute 0x2001 in 4 [0x0 0x0] out 0: 0xe00002c7
+RgfxDeviceControl: attribute 0x1 in 0 [0x0 0x0] out 44: 0x0
+RgfxDeviceControl: attribute 0x980 in 0 [0x0 0x0] out 220: 0x0
+RgfxDeviceControl: attribute 0x2001 in 4 [0x0 0x0] out 0: 0xe00002c7
+ReimsGraphics: display 0: scanout 2560x1440 at 240.000 Hz, stride 10240
+ReimsGraphics: the VRAM range is refused to WindowServer[203]
+RgfxDeviceControl: attribute 0x1 in 0 [0x0 0x0] out 44: 0x0
+RgfxDeviceControl: attribute 0x2001 in 4 [0x0 0x0] out 0: 0xe00002c7
+RgfxDeviceControl: attribute 0x1 in 0 [0x0 0x0] out 44: 0x0
+RgfxDeviceControl: attribute 0x980 in 0 [0x0 0x0] out 220: 0x0
+RgfxDeviceControl: attribute 0x2001 in 4 [0x0 0x0] out 0: 0xe00002c7
+RgfxDeviceControl: attribute 0x1 in 0 [0x0 0x0] out 44: 0x0
+RgfxDeviceControl: attribute 0x921 in 176 [0x0 0x0] out 176: 0x0
+RgfxDeviceControl: attribute 0x925 in 12 [0x0 0x0] out 12: 0xe00002bc
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x10] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x8] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x4] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x2] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x1] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x40] out 6508: 0xe00002c7
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x20] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x200] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x80] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x100] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x400] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x800] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x1000] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x2000] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x4000] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x8000] out 6508: 0x0
+RgfxDeviceControl: attribute 0x925 in 12 [0x0 0x0] out 12: 0xe00002bc
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x10] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x8] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x4] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x2] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x1] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x40] out 6508: 0xe00002c7
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x20] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x200] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x80] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x100] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x400] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x800] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x1000] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x2000] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x4000] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x8000] out 6508: 0x0
+RgfxAccelerator: WindowServer's client, whose blocks may take the reserve
+RgfxAccelerator: WindowServer's client, whose blocks may take the reserve
+RgfxAccelerator: context 3 opened at unit 2 (1 units)
+RgfxDeviceControl: attribute 0x1 in 0 [0x0 0x0] out 44: 0x0
+RgfxDeviceControl: attribute 0x2001 in 4 [0x0 0x0] out 0: 0xe00002c7
+RgfxAccelerator: releases: 1 answered (0 kept, 0 late), 1 in flight at most; freed to answered p50 1897 us, p99 1897 us, max 1897 us; dormant reaps 0, waited p50 0 us, p99 0 us, max 0 us; room waits 0 (0 found none); write-back waits 0 (0 late); lock waitRGFX: newUserClient type=0 from WindowServer[203]
+ReimsGraphics: the VRAM range is refused to WindowServer[203]
+RgfxDeviceControl: attribute 0x921 in 176 [0x0 0x0] out 176: 0x0
+RgfxDeviceControl: attribute 0x925 in 12 [0x0 0x0] out 12: 0xe00002bc
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x10] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x8] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x4] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x2] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x1] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x40] out 6508: 0xe00002c7
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x20] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x200] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x80] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x100] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x400] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x800] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x1000] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x2000] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x4000] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x8000] out 6508: 0x0
+RgfxDeviceControl: attribute 0x921 in 176 [0x0 0x0] out 176: 0x0
+RgfxDeviceControl: attribute 0x925 in 12 [0x0 0x0] out 12: 0xe00002bc
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x10] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x8] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x4] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x2] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x1] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x40] out 6508: 0xe00002c7
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x20] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x200] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x80] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x100] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x400] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x800] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x1000] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x2000] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x4000] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x8000] out 6508: 0x0
+RgfxAccelerator: IOSurface accelerator ID 1
+RgfxAccelerator: counting an IOSurface's 14400 KiB of pages took 25 us, the longest yet: counted, 0 resident, 0 compressed or paged out
+RgfxAccelerator: context 3: resource-id chunk 0 of 16 ids (1 of 1020 units held)
+ReimsGraphics: display 0: the boot screen cleared (14745600 bytes of the scanout)
+RgfxAccelerator: context 3: resource-id chunk 1 of 16 ids (2 of 1020 units held)
+RgfxDeviceControl: attribute 0x925 in 12 [0x0 0x0] out 12: 0xe00002bc
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x10] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x8] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x4] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x2] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x1] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x40] out 6508: 0xe00002c7
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x20] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x200] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x80] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x100] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x400] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x800] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x1000] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x2000] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x4000] out 6508: 0x0
+RgfxDeviceControl: attribute 0x711 in 6508 [0x0 0x8000] out 6508: 0x0
+RgfxAccelerator: context 4 opened at unit 3 (1 units)
+RgfxAccelerator: dormant surface blocks: 0 held (0 of 1024 MiB); 0 slept, 0 revived; let go: 0 purged (0 with a cache written), 0 made empty, 0 with no client at sleep, 0 past the count, 0 past the bytes, 0 for a table entry, 0 for the region's room (0 ofRgfxAccelerator: deferrals of listed pages: 0 carried them, 0 found none resident; not deferred: 0 touched, 0 not counted, 0 with other pages resident, compressed or paged out, 0 not wired with no fault, 0 counted otherwise after the wire, 0 with no runs
+RgfxAccelerator: context 5 opened at unit 4 (1 units)
+RgfxAccelerator: context 6 opened at unit 5 (1 units)
+RgfxAccelerator: context 6: resource-id chunk 2 of 16 ids (3 of 1020 units held)
+RgfxAccelerator: counting an IOSurface's 32 KiB of pages took 159 us, the longest yet: counted, 0 resident, 0 compressed or paged out
+RgfxAccelerator: counting an IOSurface's 32400 KiB of pages took 261 us, the longest yet: counted, 8100 resident, 0 compressed or paged out
+RgfxAccelerator: IOSurface 7's device cache <ptr>, retain count 1
+RgfxAccelerator: context 3: resource-id chunk 3 of 16 ids (4 of 1020 units held)
+RgfxAccelerator: context 7 opened at unit 6 (1 units)
+RgfxAccelerator: context 3: resource-id chunk 4 of 16 ids (5 of 1020 units held)
+RgfxAccelerator: context 8 opened at unit 7 (1 units)
+RgfxAccelerator: context 4's window: 1 spans mapped in (5 us, max 5 us a span), 0 taken back (0 us, max 0 us a span)
+RgfxAccelerator: context 4 closed (unit 3, 1 units)
+RgfxAccelerator: 1 blocks freed
+RgfxAccelerator: context 9 opened at unit 8 (1 units)
+RgfxAccelerator: context 10 opened at unit 9 (1 units)
+RgfxAccelerator: zeroed blocks, bodies: 3 (192 KiB), each mean 4544 ns, p50 4702 ns, p99 4702 ns, max 4702 ns; zeroed the first time this boot 0 KiB in 0 us, again 192 KiB in 12 us
+RgfxAccelerator: zeroed blocks, split: 11 (6036 KiB), each mean 197165 ns, p50 3328 ns, p99 1082050 ns, max 1082050 ns; zeroed the first time this boot 4388 KiB in 2046 us, again 1648 KiB in 114 us
+RgfxAccelerator: zeroed blocks, write-back: 15 (820 KiB), each mean 7322 ns, p50 7168 ns, p99 17986 ns, max 17986 ns; zeroed the first time this boot 100 KiB in 28 us, again 720 KiB in 74 us
+RgfxAccelerator: zeroed blocks, surface headers: 10 (40 KiB), each mean 868 ns, p50 896 ns, p99 1270 ns, max 1270 ns; zeroed the first time this boot 0 KiB in 0 us, again 40 KiB in 5 us
+RgfxAccelerator: zeroed blocks: 39 in all, 0 us in mappings, 2281 us in stores, 0 not mapped
+RgfxAccelerator: kernel mappings made after the start: 0 for zeros, 0 for pages blocks, 0 for surface runs, 0 for ring headers
+RgfxAccelerator: the contexts' lock: 9 takes waited, 4 us in all, max 2 us; sole holders' asks: 0, their walks under it 0 us in all, max 0 us
+RgfxAccelerator: context 8: resource-id chunk 5 of 16 ids (6 of 1020 units held)
+RgfxAccelerator: context 8: resource-id chunk 6 of 16 ids (7 of 1020 units held)
+RgfxAccelerator: context 6: resource-id chunk 7 of 16 ids (8 of 1020 units held)
+RgfxAccelerator: context 6: resource-id chunk 8 of 16 ids (9 of 1020 units held)
+RgfxAccelerator: context 11 opened at unit 10 (1 units)
+RgfxAccelerator: context 12 opened at unit 11 (1 units)
+RgfxAccelerator: context 12's window: 1 spans mapped in (11 us, max 11 us a span), 0 taken back (0 us, max 0 us a span)
+RgfxAccelerator: context 12 closed (unit 11, 1 units)
+RgfxAccelerator: 1 blocks freed
+ReimsGraphics: ring 0 at 154.665 s: 1451 posts in 1069 publishes, 1029 doorbells; by kind, posts/doorbells: 513 353/128, 525 141/132, 519 138/34, 532 103/100, 755 95/92, 758 83/82, 520 62/61, 754 61/47, 542 50/43, 518 42/13, 562 26/26, 521 25/23, 6 21/21,IOUC AppleKeyStoreUserClient failed MACF in process pid 640, assistantd
+RgfxAccelerator: zeroed blocks, bodies: 4 (256 KiB), each mean 4457 ns, p50 4608 ns, p99 4702 ns, max 4702 ns; zeroed the first time this boot 0 KiB in 0 us, again 256 KiB in 15 us
+RgfxAccelerator: zeroed blocks, split: 13 (6180 KiB), each mean 167538 ns, p50 3328 ns, p99 1082050 ns, max 1082050 ns; zeroed the first time this boot 4388 KiB in 2046 us, again 1792 KiB in 122 us
+RgfxAccelerator: zeroed blocks, write-back: 19 (1020 KiB), each mean 7177 ns, p50 7168 ns, p99 17986 ns, max 17986 ns; zeroed the first time this boot 100 KiB in 28 us, again 920 KiB in 98 us
+RgfxAccelerator: zeroed blocks, surface headers: 19 (76 KiB), each mean 2462 ns, p50 896 ns, p99 31454 ns, max 31454 ns; zeroed the first time this boot 0 KiB in 0 us, again 76 KiB in 10 us
+RgfxAccelerator: zeroed blocks: 55 in all, 0 us in mappings, 2322 us in stores, 0 not mapped
+RgfxAccelerator: kernel mappings made after the start: 0 for zeros, 0 for pages blocks, 0 for surface runs, 0 for ring headers
+RgfxAccelerator: the contexts' lock: 11 takes waited, 64 us in all, max 60 us; sole holders' asks: 0, their walks under it 0 us in all, max 0 us
+RgfxAccelerator: dormant surface blocks: 0 held (0 of 1024 MiB); 9 slept, 0 revived; let go: 9 purged (4 with a cache written), 0 made empty, 0 with no client at sleep, 0 past the count, 0 past the bytes, 0 for a table entry, 0 for the region's room (0 ofRgfxAccelerator: deferrals of listed pages: 0 carried them, 0 found none resident; not deferred: 0 touched, 0 not counted, 0 with other pages resident, compressed or paged out, 0 not wired with no fault, 0 counted otherwise after the wire, 0 with no runs
+RgfxAccelerator: releases: 77 answered (0 kept, 0 late), 3 in flight at most; freed to answered p50 1179 us, p99 29477 us, max 29477 us; dormant reaps 9, waited p50 16 us, p99 109 us, max 109 us; room waits 0 (0 found none); write-back waits 0 (0 late); lIOUC IOSurfaceRootUserClient failed MACF in process pid 495, talagentd
+RgfxAccelerator: WindowServer's blocks: 31 (18652 KiB), at most 34 (18652 KiB); its reserve: 4096 entries, 160 MiB; the table holds 46; its queues: 2 of 3 watched (reserve 64)
+RgfxAccelerator: context 13 opened at unit 12 (1 units)
+RgfxAccelerator: in-place surface blocks: 16 live, at most 16; their hold pages take 64 KiB of the region, at most 64 KiB
+RgfxAccelerator: context 14 opened at unit 13 (1 units)
+RgfxAccelerator: context 15 opened at unit 14 (1 units)
+RgfxAccelerator: context 16 opened at unit 15 (1 units)
+RgfxAccelerator: context 17 opened at unit 16 (1 units)
+RgfxAccelerator: IOSurface 19's device cache <ptr>, retain count 1
+RgfxAccelerator: in-place surface blocks: 32 live, at most 32; their hold pages take 128 KiB of the region, at most 128 KiB
+RgfxAccelerator: context 18 opened at unit 17 (1 units)
+RgfxAccelerator: context 19 opened at unit 18 (1 units)
+RgfxAccelerator: context 19: resource-id chunk 9 of 16 ids (10 of 1020 units held)
+RgfxAccelerator: IOSurface 34's device cache <ptr>, retain count 1
+RgfxAccelerator: WindowServer's blocks: 47 (25320 KiB), at most 51 (25320 KiB); its reserve: 4096 entries, 160 MiB; the table holds 90; its queues: 2 of 6 watched (reserve 64)
+RgfxAccelerator: counting an IOSurface's 64804 KiB of pages took 113 us: counted, 0 resident, 0 compressed or paged out
+RgfxAccelerator: counting an IOSurface's 64804 KiB of pages took 30 us: counted, 0 resident, 0 compressed or paged out
+RgfxAccelerator: counting an IOSurface's 64804 KiB of pages took 26 us: counted, 0 resident, 0 compressed or paged out
+RgfxAccelerator: context 6: resource-id chunk 10 of 16 ids (11 of 1020 units held)
+RgfxAccelerator: WindowServer's blocks: 47 (51192 KiB), at most 51 (51192 KiB); its reserve: 4096 entries, 160 MiB; the table holds 90; its queues: 2 of 5 watched (reserve 64)
+RgfxAccelerator: context 20 opened at unit 19 (1 units)
+RgfxAccelerator: counting an IOSurface's 64804 KiB of pages took 68 us: counted, 0 resident, 0 compressed or paged out
+RgfxAccelerator: counting an IOSurface's 64804 KiB of pages took 37 us: counted, 0 resident, 0 compressed or paged out
+RgfxAccelerator: counting an IOSurface's 64804 KiB of pages took 30 us: counted, 0 resident, 0 compressed or paged out
+RgfxAccelerator: context 21 opened at unit 20 (1 units)
+RgfxAccelerator: context 22 opened at unit 21 (1 units)
+RgfxAccelerator: context 23 opened at unit 22 (1 units)
+RgfxAccelerator: context 23: resource-id chunk 11 of 16 ids (12 of 1020 units held)
+RgfxAccelerator: context 23: resource-id chunk 12 of 16 ids (13 of 1020 units held)
+RgfxAccelerator: context 24 opened at unit 23 (1 units)
+RgfxAccelerator: context 6: resource-id chunk 13 of 16 ids (14 of 1020 units held)
+RgfxAccelerator: context 25 opened at unit 24 (1 units)
+RgfxAccelerator: IOSurface 41's device cache <ptr>, retain count 1
+RgfxAccelerator: context 6: resource-id chunk 14 of 16 ids (15 of 1020 units held)
+RgfxAccelerator: context 26 opened at unit 25 (1 units)
+RgfxAccelerator: context 6: resource-id chunk 15 of 16 ids (16 of 1020 units held)
+RgfxAccelerator: context 6: resource-id chunk 16 of 16 ids (17 of 1020 units held)
+RgfxAccelerator: context 16: resource-id chunk 17 of 16 ids (18 of 1020 units held)
+RgfxAccelerator: context 16: resource-id chunk 18 of 16 ids (19 of 1020 units held)
+RgfxAccelerator: context 16: resource-id chunk 19 of 16 ids (20 of 1020 units held)
+RgfxAccelerator: context 6: resource-id chunk 20 of 16 ids (21 of 1020 units held)
+RgfxAccelerator: context 6: resource-id chunk 21 of 16 ids (22 of 1020 units held)
+RgfxAccelerator: context 6: resource-id chunk 22 of 16 ids (23 of 1020 units held)
+RgfxAccelerator: context 6: resource-id chunk 23 of 16 ids (24 of 1020 units held)
+RgfxAccelerator: context 6: resource-id chunk 24 of 16 ids (25 of 1020 units held)
+RgfxAccelerator: context 6: resource-id chunk 25 of 16 ids (26 of 1020 units held)
+RgfxAccelerator: in-place surface blocks: 48 live, at most 48; their hold pages take 192 KiB of the region, at most 192 KiB
+RgfxAccelerator: context 6: resource-id chunk 26 of 16 ids (27 of 1020 units held)
+RgfxAccelerator: zeroed blocks, bodies: 5 (320 KiB), each mean 30596 ns, p50 5120 ns, p99 135152 ns, max 135152 ns; zeroed the first time this boot 64 KiB in 134 us, again 256 KiB in 15 us
+RgfxAccelerator: context 6: resource-id chunk 27 of 16 ids (28 of 1020 units held)
+RgfxAccelerator: zeroed blocks, split: 68 (32948 KiB), each mean 107157 ns, p50 3328 ns, p99 4539197 ns, max 4539197 ns; zeroed the first time this boot 19380 KiB in 6479 us, again 13568 KiB in 760 us
+RgfxAccelerator: zeroed blocks, write-back: 76 (3464 KiB), each mean 4668 ns, p50 3840 ns, p99 18802 ns, max 18802 ns; zeroed the first time this boot 208 KiB in 69 us, again 3256 KiB in 258 us
+RgfxAccelerator: zeroed blocks, surface copies: 5 (126380 KiB), each mean 4502752 ns, p50 4718592 ns, p99 7696377 ns, max 7696377 ns; zeroed the first time this boot 59280 KiB in 17539 us, again 67100 KiB in 4967 us
+RgfxAccelerator: zeroed blocks, surface headers: 126 (504 KiB), each mean 1019 ns, p50 704 ns, p99 5632 ns, max 31454 ns; zeroed the first time this boot 8 KiB in 8 us, again 496 KiB in 48 us
+RgfxAccelerator: zeroed blocks: 280 in all, 0 us in mappings, 30282 us in stores, 0 not mapped
+RgfxAccelerator: kernel mappings made after the start: 0 for zeros, 0 for pages blocks, 0 for surface runs, 0 for ring headers
+RgfxAccelerator: the contexts' lock: 48 takes waited, 440 us in all, max 109 us; sole holders' asks: 0, their walks under it 0 us in all, max 0 us
+RgfxAccelerator: context 6: resource-id chunk 28 of 16 ids (29 of 1020 units held)
+RgfxAccelerator: context 6: resource-id chunk 29 of 16 ids (30 of 1020 units held)
+RgfxAccelerator: context 6: resource-id chunk 30 of 16 ids (31 of 1020 units held)
+RgfxAccelerator: context 3: resource-id chunk 31 of 16 ids (32 of 1020 units held)
+RgfxAccelerator: context 3: resource-id chunk 32 of 16 ids (33 of 1020 units held)
+RgfxAccelerator: context 3: resource-id chunk 33 of 16 ids (34 of 1020 units held)
+RgfxAccelerator: context 3: resource-id chunk 34 of 16 ids (35 of 1020 units held)
+RgfxAccelerator: context 3: resource-id chunk 35 of 16 ids (36 of 1020 units held)
+RgfxAccelerator: context 3: resource-id chunk 36 of 16 ids (37 of 1020 units held)
+RgfxAccelerator: context 3: resource-id chunk 37 of 16 ids (38 of 1020 units held)
+RgfxAccelerator: context 3: resource-id chunk 38 of 16 ids (39 of 1020 units held)
+RgfxAccelerator: context 3: resource-id chunk 39 of 16 ids (40 of 1020 units held)
+RgfxAccelerator: context 3: resource-id chunk 40 of 16 ids (41 of 1020 units held)
+RgfxAccelerator: WindowServer's blocks: 152 (51844 KiB), at most 152 (51844 KiB); its reserve: 4096 entries, 160 MiB; the table holds 222; its queues: 2 of 7 watched (reserve 64)
+RgfxAccelerator: context 3: resource-id chunk 41 of 16 ids (42 of 1020 units held)
+RgfxAccelerator: context 3: resource-id chunk 42 of 16 ids (43 of 1020 units held)
+RgfxAccelerator: context 3: resource-id chunk 43 of 16 ids (44 of 1020 units held)
+RgfxAccelerator: context 3: resource-id chunk 44 of 16 ids (45 of 1020 units held)
+RgfxAccelerator: context 6: resource-id chunk 45 of 16 ids (46 of 1020 units held)
+RgfxAccelerator: context 6: resource-id chunk 46 of 16 ids (47 of 1020 units held)
+RgfxAccelerator: context 6: resource-id chunk 47 of 16 ids (48 of 1020 units held)
+RgfxAccelerator: context 6: resource-id chunk 48 of 16 ids (49 of 1020 units held)
+RgfxAccelerator: context 6: resource-id chunk 49 of 16 ids (50 of 1020 units held)
+RgfxAccelerator: context 6: resource-id chunk 50 of 16 ids (51 of 1020 units held)
+RgfxAccelerator: context 6: resource-id chunk 51 of 16 ids (52 of 1020 units held)
+RgfxAccelerator: context 6: resource-id chunk 52 of 16 ids (53 of 1020 units held)
+RgfxAccelerator: context 6: resource-id chunk 53 of 16 ids (54 of 1020 units held)
+RgfxAccelerator: context 27 opened at unit 26 (1 units)
+RgfxAccelerator: context 27: resource-id chunk 54 of 16 ids (55 of 1020 units held)
+RgfxAccelerator: a dormant block let go for its age: IOSurface 18, 24 KiB, deferred, the GPU's writes copied, 1 clients, 4 retains (this line's own among them); its ID finds it in 1 of the 23 contexts open: pid 203, WindowServer
+RgfxAccelerator: a dormant block let go for its age: IOSurface 38, 8 KiB, deferred, the GPU's writes copied, 1 clients, 4 retains (this line's own among them); its ID finds it in 1 of the 23 contexts open: pid 203, WindowServer
+RgfxAccelerator: a dormant block let go for its age: IOSurface 42, 8 KiB, deferred, the GPU's writes copied, 1 clients, 4 retains (this line's own among them); its ID finds it in 1 of the 23 contexts open: pid 203, WindowServer
+RgfxAccelerator: a dormant block let go for its age: IOSurface 66, 11320 KiB, deferred, the GPU's writes copied, 1 clients, 4 retains (this line's own among them); its ID finds it in 1 of the 23 contexts open: pid 203, WindowServer
+RgfxAccelerator: a dormant block let go for its age: IOSurface 63, 8 KiB, deferred, the GPU's writes copied, 1 clients, 4 retains (this line's own among them); its ID finds it in 1 of the 23 contexts open: pid 203, WindowServer
+RgfxAccelerator: a dormant block let go for its age: IOSurface 65, 8 KiB, deferred, the GPU's writes copied, 1 clients, 4 retains (this line's own among them); its ID finds it in 1 of the 23 contexts open: pid 203, WindowServer
+RgfxAccelerator: a dormant block let go for its age: IOSurface 7, 24 KiB, deferred, the GPU's writes copied, 1 clients, 4 retains (this line's own among them); its ID finds it in 1 of the 23 contexts open: pid 203, WindowServer
+RgfxAccelerator: a dormant block let go for its age: IOSurface 17, 8 KiB, deferred, the GPU's writes copied, 1 clients, 4 retains (this line's own among them); its ID finds it in 1 of the 23 contexts open: pid 203, WindowServer
+ReimsGraphics: ring 0 at 215.506 s: 10033 posts in 7383 publishes, 6989 doorbells; by kind, posts/doorbells: 513 3014/1199, 519 750/270, 758 694/685, 521 608/566, 525 431/393, 518 427/152, 754 420/324, 755 380/367, 531 374/354, 759 352/351, 532 326/319, 7RGFX: newUserClient type=5 from swift-frontend[831]
+RgfxAccelerator: context 28 opened at unit 27 (1 units)
+RgfxAccelerator: zeroed blocks, bodies: 9 (704 KiB), each mean 23261 ns, p50 8192 ns, p99 135152 ns, max 135152 ns; zeroed the first time this boot 64 KiB in 134 us, again 640 KiB in 70 us
+RgfxAccelerator: zeroed blocks, split: 70 (33020 KiB), each mean 104206 ns, p50 3328 ns, p99 4539197 ns, max 4539197 ns; zeroed the first time this boot 19380 KiB in 6479 us, again 13640 KiB in 766 us
+RgfxAccelerator: zeroed blocks, write-back: 80 (3664 KiB), each mean 4637 ns, p50 3840 ns, p99 18802 ns, max 18802 ns; zeroed the first time this boot 208 KiB in 69 us, again 3456 KiB in 274 us
+RgfxAccelerator: zeroed blocks, surface copies: 6 (126756 KiB), each mean 3755804 ns, p50 1441792 ns, p99 7696377 ns, max 7696377 ns; zeroed the first time this boot 59280 KiB in 17539 us, again 67476 KiB in 4988 us
+RgfxAccelerator: zeroed blocks, surface headers: 263 (1052 KiB), each mean 826 ns, p50 640 ns, p99 5632 ns, max 31454 ns; zeroed the first time this boot 8 KiB in 8 us, again 1044 KiB in 96 us
+RgfxAccelerator: zeroed blocks: 428 in all, 0 us in mappings, 30427 us in stores, 0 not mapped
+RgfxAccelerator: kernel mappings made after the start: 0 for zeros, 0 for pages blocks, 0 for surface runs, 0 for ring headers
+RgfxAccelerator: the contexts' lock: 164 takes waited, 2781 us in all, max 603 us; sole holders' asks: 3, their walks under it 201 us in all, max 107 us
+RgfxAccelerator: context 28's window: 4 spans mapped in (38 us, max 23 us a span), 0 taken back (0 us, max 0 us a span)
+RgfxAccelerator: context 28 closed (unit 27, 1 units)
+RgfxAccelerator: 5 blocks freed

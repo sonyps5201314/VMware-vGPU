@@ -1,0 +1,33 @@
+panic(cpu 2 caller 0xffffff80156d5aca): Kernel trap at 0xffffff801940b390, type = 14=page fault, registers:
+CR0: 0x0000000080010033, CR2: 0xffffff8055200000, CR3: 0x0000000019d8f000, CR4: 0x00000000003606e0
+RAX: 0xffffff8055200000, RBX: 0x0000000000000010, RCX: 0xffffff801659fe88, RDX: 0x0000000001000000
+RSP: 0xffffffd958f08cc0, RBP: 0xffffffd958f08cf0, RSI: 0xffffff8c609dbc70, RDI: 0xffffff95fa8dda50
+R8:  0xffffff95fa051a80, R9:  0xfffffe833ac61e00, R10: 0x0000000000000082, R11: 0x0000000000000001
+R12: 0x0000000000000000, R13: 0xffffff8c5fd41901, R14: 0xffffff95fa8dda50, R15: 0x0000000000000000
+RFL: 0x0000000000010202, RIP: 0xffffff801940b390, CS:  0x0000000000000008, SS:  0x0000000000000010
+Fault CR2: 0xffffff8055200000, Error code: 0x0000000000000000, Fault CPU: 0x2 VMM, PL: 0, VF: 1
+
+Panicked task 0xffffff95f9f1a9a0: 181 threads: pid 0: kernel_task
+Backtrace (CPU 2), panicked thread: 0xffffff95fa2ce520, Frame : Return Address
+0xffffffd958f08460 : 0xffffff8015559061 mach_kernel : _handle_debugger_trap + 0x421
+0xffffffd958f084b0 : 0xffffff80156e61c2 mach_kernel : _kdp_i386_trap + 0x122
+0xffffffd958f084f0 : 0xffffff80156d5478 mach_kernel : _kernel_trap + 0x778
+0xffffffd958f085b0 : 0xffffff80154eb971 mach_kernel : _return_from_trap + 0xc1
+0xffffffd958f085d0 : 0xffffff8015559437 mach_kernel : _DebuggerTrapWithState + 0x67
+0xffffffd958f086d0 : 0xffffff8015558ac9 mach_kernel : _panic_trap_to_debugger + 0x269
+0xffffffd958f08840 : 0xffffff8015da3b6d mach_kernel : _panic + 0x81
+0xffffffd958f08930 : 0xffffff80156d5aca mach_kernel : _sync_iss_to_iks + 0x3fa
+0xffffffd958f08af0 : 0xffffff80156d5684 mach_kernel : _kernel_trap + 0x984
+0xffffffd958f08bb0 : 0xffffff80154eb971 mach_kernel : _return_from_trap + 0xc1
+0xffffffd958f08bd0 : 0xffffff801940b390 local.vmware-vgpu.ReimsVmwarePci : __ZN20ReimsVmwarePciDevice27getDeviceMemoryWithRegisterEh + 0x38
+0xffffffd958f08cf0 : 0xffffff801940b403 local.vmware-vgpu.ReimsVmwarePci : __ZN20ReimsVmwarePciDevice27mapDeviceMemoryWithRegisterEhj + 0x11
+0xffffffd958f08d10 : 0xffffff80194445c2 ai.aneesiqbal.ReimsGraphics : __ZN13ReimsGraphics5startEP9IOService + 0x318
+0xffffffd958f08d80 : 0xffffff8015c9f047 mach_kernel : __ZN9IOService14startCandidateEPS_ + 0xf7
+0xffffffd958f08de0 : 0xffffff8015c9e9a8 mach_kernel : __ZN9IOService15probeCandidatesEP12OSOrderedSet + 0xfc8
+0xffffffd958f08ec0 : 0xffffff8015c9d85b mach_kernel : __ZN9IOService14doServiceMatchEj + 0x36b
+0xffffffd958f08f20 : 0xffffff8015ca0cc9 mach_kernel : __ZN15_IOConfigThread4mainEPvi + 0x159
+0xffffffd958f08fa0 : 0xffffff80154eb19e mach_kernel : _call_continuation + 0x2e
+      Kernel Extensions in backtrace:
+         local.vmware-vgpu.ReimsVmwarePci(1.0)[4B191F56-C878-3D26-8B71-480FE0256966]@0xffffff801940a000->0xffffff8019415fff
+            dependency: com.apple.iokit.IOPCIFamily(2.9)[227771C6-ADC2-30C7-8408-263F723CF81C]@0xffffff8017bea000->0xffffff8017c3dfff
+         ai.aneesiqbal.ReimsGraphics(1.0)[F0C41E70-E4E0-3E27-8DEE-A92E4CB3E2F3]@0xffffff801943e000->0xffffff80194d0fff

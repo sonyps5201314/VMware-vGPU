@@ -89,10 +89,34 @@ VMware 不能加自定义 PCI 设备，所以设备的四个 BAR 都改由客体
 待实测的风险：
 - NVIDIA 是否接受以 `HOST_ALLOCATION` 导入 `.vmem` 文件映射的视图：**本机 RTX 4060 实测接受**
   （VirtualAlloc、pagefile section、文件 section 三种视图均可导入，GPU 读写与 CPU 互见，对齐 4096，
-  `evidence/2026-12-22/vk-import/`）；仍待在 vmx 的 section 上直接复核，不行再设
-  `mainMem.useNamedFile = "FALSE"`。
+  `evidence/2026-12-22/vk-import/`）；**vmx 的 section 上已直接复核**：region 就落在 section 视图里，
+  客体 Metal compute 结果正确（见 5c）。
 - 轮询的延迟与 CPU 占用：先跑通，再换更好的通知机制。
-- 合成 IOPCIDevice 在 IOGraphics/IOAccelerator 族里有无依赖真实 IOPCIBridge 的路径（以启动日志与 panic 为准逐个补）。
+- 合成 IOPCIDevice 在 IOGraphics/IOAccelerator 族里有无依赖真实 IOPCIBridge 的路径：**有一处，已绕开**（见 5c）。
+
+## 5c. 实测进展（2026-12-22，`evidence/2026-12-22/first-light/`）
+
+已打通：客体 `MTLCopyAllDevices()` 与 `MTLCreateSystemDefaultDevice()` 都是 Reims 设备
+（"AMD - GeForce RTX 4060 Laptop GPU"，非 headless），1M 元素的 compute 全对（GPU 5.3 ms）；
+ReimsGraphics 的显示器（2560x1440）上线，WindowServer 已在用它。验收脚本：`guest/tools/metal_check.swift`。
+
+一路踩到并已固化的结论：
+- **宿主先等客体心跳再写。** 未预留窗口时那块是客体在用的 RAM（曾经一次写零直接把客体写挂）。
+  nub 启动先清宿主 magic，之后每 250 ms 步进心跳；宿主只读等到心跳在客体 magic 下步进才建设备、开信箱；
+  宿主见 magic 消失即视为客体重启：放掉设备、等新心跳再建。nub 另外自查 EFI 内存图（`PE_state.bootArgs`），
+  窗口不全在 `EfiReservedMemoryType` 里就不启动（内核里 `sysctlbyname("machdep.memmap.*")` 返回 EPERM，不能用）。
+- **AppleGPUWrangler 要求 GPU nub 上面有 IOPCIBridge。** 它从 nub 沿 provider 找第一个 IOPCIBridge，
+  不判空就解引用（挂在自建 bridge 下即 panic）。nub 改为挂在真实主桥 AppleACPIPCI 下、bus 0 device 0x10，
+  形同核显（主桥的 provider 转成 IOPCIDevice 为空，与核显的情形一致）。VMware bus 0 已占用 0/1/7/0xF/0x11/0x15–0x18。
+- **这版内核没有 `IODeviceMemory` 元类。** `IODeviceMemory::withRange` 给的是普通 IOMemoryDescriptor，
+  `OSDynamicCast(IODeviceMemory, …)` 引用的 `IODeviceMemory::metaClass` 内核并不定义，而 kmutil 依 KPI
+  符号集仍判其可解析，OpenCore 链接后 GOT 是野值。`make check` 现在逐个核对未定义符号都在内核或 IOPCIFamily 里。
+
+下一步：
+1. 主显示器关联：让 Reims 显示器成为主显示器（目前 VMware SVGA 仍为主），再看是否撤掉 SVGA 显示器。
+2. 第三方 Metal 应用与 WindowServer 合成的实机验收（截图/帧率证据）。
+3. 宿主重启/客体重启的恢复：宿主中途退出时客体的 ReimsGraphics 会怎样，需能干净地重连或至少不 panic。
+4. 轮询换更好的通知机制，量 CPU 占用与延迟。
 
 ## 6. 待确认/风险
 
