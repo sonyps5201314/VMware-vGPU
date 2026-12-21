@@ -59,6 +59,41 @@
 2. 在 reims-vgpu 克隆内建 `vmware-port` 分支并 pin 到选定 nightly tag。
 3. 为上游 `ReimsGraphics` 的设备访问 funnel 设计最小传输适配接口（寄存器读写 / 共享区 / 门铃 / 中断四件事），复用现有 Windows 后端与 VMnet 传输作为首个后端实现。先把上游栈在 VMware 下加载并走通离屏，再谈共享内存零拷贝与 vmx 注入优化。
 
+## 5b. VMware 传输设计（2026-12-22，取代 5.3 的 TCP 中转首版）
+
+已实测的前提：宿主进程可读写运行中客体的全部物理内存（vmx 的客体 RAM section，
+`evidence/2026-12-22/vmem/`），新版库接受它作为 `memory_map`（`evidence/2026-12-22/guest-ram/`）。
+VMware 不能加自定义 PCI 设备，所以设备的四个 BAR 都改由客体 RAM 承载：
+
+| 上游（QEMU） | VMware 端口 |
+|---|---|
+| BAR2 region（1 GiB，宿主内存） | OpenCore `UEFI/ReservedMemory` 留出的客体物理窗口；宿主经 section 视图把同一块内存交给库（新增 config 字段，`Region::over`） |
+| BAR0 寄存器（MMIO，读写有副作用） | 窗口首页的寄存器信箱：客机写请求、自旋等宿主应答；宿主线程轮询，转给 `rvg_graphics_device_mmio_read/write` |
+| MSI-X 中断 | 宿主在信箱页置挂起位；客机 nub 轮询后调用已注册的中断处理函数 |
+| BAR4 门铃页 | 首版不提供（`doorbell_pages=0`，进程经 kext 的 DOORBELL 寄存器敲门） |
+| BAR5 scanouts 尾部 | 首版不提供（`connected_displays=0`） |
+
+客机侧：
+- 新增一个小 kext，发布合成的 `IOPCIDevice` 子类 nub（vendor 0x1234 / device 0x5247，配置空间在内存里，
+  BAR0/BAR2 的 `IODeviceMemory` 指向保留窗口，重写中断注册与电源相关虚函数），上游
+  ReimsGraphics/RgfxAccelerator/RgfxDeviceControl 照原样按 PCI 匹配。Metal 设备发现依赖的
+  IOPCIDevice 属性（model、class-code、VRAM）由上游 kext 自己写在 nub 上。
+- 上游唯一改动：`ReimsGraphics` 与 `RgfxAccelerator` 的 `readRegister/writeRegister`
+  （全部寄存器访问只经这 4 处）在 nub 声明信箱时走信箱。
+- 部署照上游 reims-ctl：kext 由 OpenCore `Kernel/Add` 注入（测试机的 OpenCore 在可写 USB 盘上，
+  客机内 jk 用户可直接改 `config.plist`，无需 sudo）；客机里用 CLT 的 clang + MacOSX.sdk 编译。
+
+宿主侧：新的 VMware 宿主程序（Rust，走库的 C API，与 QEMU 同一接缝）：取客体 RAM section、
+建 `memory_map`（不含保留窗口）、把窗口交给库作 region、跑信箱/中断线程、开库的显示窗口。
+
+待实测的风险：
+- NVIDIA 是否接受以 `HOST_ALLOCATION` 导入 `.vmem` 文件映射的视图：**本机 RTX 4060 实测接受**
+  （VirtualAlloc、pagefile section、文件 section 三种视图均可导入，GPU 读写与 CPU 互见，对齐 4096，
+  `evidence/2026-12-22/vk-import/`）；仍待在 vmx 的 section 上直接复核，不行再设
+  `mainMem.useNamedFile = "FALSE"`。
+- 轮询的延迟与 CPU 占用：先跑通，再换更好的通知机制。
+- 合成 IOPCIDevice 在 IOGraphics/IOAccelerator 族里有无依赖真实 IOPCIBridge 的路径（以启动日志与 panic 为准逐个补）。
+
 ## 6. 待确认/风险
 
 - **上游 pin 目标（需拍板）：** 两个候选——

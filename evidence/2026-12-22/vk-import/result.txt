@@ -1,0 +1,4 @@
+gpu: NVIDIA GeForce RTX 4060 Laptop GPU; minImportedHostPointerAlignment 4096
+VirtualAlloc: imported (type 2, bits 0xc); gpu write seen by cpu: true; gpu read of cpu bytes: true
+pagefile section view: imported (type 2, bits 0xc); gpu write seen by cpu: true; gpu read of cpu bytes: true
+file section view: imported (type 2, bits 0xc); gpu write seen by cpu: true; gpu read of cpu bytes: true
