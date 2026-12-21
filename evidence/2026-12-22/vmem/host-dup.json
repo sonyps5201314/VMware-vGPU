@@ -1,0 +1,14 @@
+{
+ "offset": 6589702144,
+ "guest_size": 8589934592,
+ "section_count": 120,
+ "guest_ram_sections": [
+  {
+   "handle": "0x738",
+   "access": "0xf0007",
+   "size": 8589934592,
+   "matches_file_view": true,
+   "file_view_sees_write": true
+  }
+ ]
+}
