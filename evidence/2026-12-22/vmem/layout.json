@@ -1,0 +1,21 @@
+{
+ "source": "F:/Virtual Machines/VMware-vGPU-Tahoe26/564d8c1c-b0a0-bc63-150a-9223de2e4b14.vmem (8 GiB, memsize=8192)",
+ "method": "scan .vmem for the EFI memory descriptor array (stride 48); pick the candidate whose RAM types total ~8 GiB (56 entries)",
+ "efi_ram_spans": [
+  ["0x0", "0xa0000"],
+  ["0x100000", "0xbe65d000"],
+  ["0xbe661000", "0xc0000000"],
+  ["0x100000000", "0x240000000"]
+ ],
+ "holes": [
+  ["0xa0000", "0x100000", "legacy VGA/option ROM"],
+  ["0xbe65d000", "0xbe661000", "ACPI tables (XSDT 0xbe661000 just above)"],
+  ["0xc0000000", "0x100000000", "PCI MMIO hole"]
+ ],
+ "acpi": {"rsdp_vmem_offset": "0xbfbf4000", "revision": 2, "rsdt": "0xbe661060", "xsdt": "0xbe661000"},
+ "vmem_mapping": "physical [0, 3 GiB) = file [0, 3 GiB); physical [4 GiB, 9 GiB) = file [3 GiB, 8 GiB). Low-part linear identity is confirmed by the RSDP/XSDT offsets; the high-part offset follows from 8 GiB = 3 GiB + 5 GiB.",
+ "memory_map_given_to_reims": [
+  {"physical": "0x0", "length": "0xc0000000", "section_offset": "0x0"},
+  {"physical": "0x100000000", "length": "0x140000000", "section_offset": "0xc0000000"}
+ ]
+}
