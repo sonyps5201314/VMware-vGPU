@@ -147,9 +147,13 @@ EXECUTION_SPEED | IGNORE_TIMER_RESOLUTION、state 0（两类都不节流），�
    `first-light/host-window-chess-scenekit.png`）、Safari WebGL Aquarium（`perf/`）都在 Reims 主显示器上正确渲染。
 3. ~~宿主重启/客体重启的恢复~~：见上文"宿主停/死时设备像拔出那样撤下"；同一次启动里重新发布设备暂不支持。
 4. 性能：Aquarium 5000 条起宿主 GPU 就 100%（显存控制器 1–2%），20000 条 14 fps，约 3.5 us GPU 时间一条鱼。
-   `guest/tools/metal_draws.swift` 量过：每次绘制固定开销 0.28 us，顶点放客体 RAM 比放显存慢 1.2–1.8 倍，
-   managed 纹理与 private 一样快，Metal 往返 0.49 ms 都不是瓶颈（`perf/bottleneck.txt`）。剩下的在翻译后的
-   着色器与渲染遍本身（上游范围）；下一步用 `REIMS_VGPU_TRACE` 时间线拆一帧，确认没有传输层的份。
+   `guest/tools/metal_draws.swift` 量过：每次绘制固定开销 0.28 us，managed 纹理与 private 一样快，Metal 往返
+   0.49 ms 都不是瓶颈（`perf/bottleneck.txt`）。`REIMS_VGPU_TRACE` 时间线显示多鱼时每帧一个 ~50 ms 的
+   command buffer，barrier/pass/over-copy 每帧不变，画布缩到 256² 也不变；`guest/tools/metal_fishes.swift`
+   找到原因：**经顶点描述符（Vulkan fixed-function 顶点输入）从导入的客体 RAM 抓顶点，RTX 4060 上每次绘制
+   多 3 us**，同一块内存由着色器自己读或放显存只要 0.54 us（`perf/vertex-fetch.txt`）。与 VMware 传输无关，
+   属上游 metal2vulkan/Reims：试过让所有管线都拉取属性，WindowServer 的合成管线被拒，不能直接用；可行的
+   方向是绘制时按绑定的顶点 buffer 是否宿主内存选拉取变体（估计 Aquarium 20000 条能到 ~60 fps），待定。
    客体收中断仍是轮询（受客体约 0.5 ms 的计时器一跳限制），要更低延迟得另找通知机制。
 
 ## 6. 待确认/风险

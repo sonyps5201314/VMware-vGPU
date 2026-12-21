@@ -26,3 +26,6 @@ private texture, 32x32 quads: mean 6.40 ms, best 5.95 ms
   对 60 fps 的帧不构成瓶颈。
 所以 Aquarium 多鱼时的 3.5 us/条 落在翻译后的着色器与渲染遍本身（上游 metal2vulkan/Reims 的范围，
 与 VMware 传输无关；同一宿主上 QEMU 应当一样）。下一步用 REIMS_VGPU_TRACE 时间线拆一帧。
+
+后续（同日）：上面"落在翻译后的着色器与渲染遍本身"已查清，是经顶点描述符从客体 RAM 抓顶点的每次绘制开销，
+见 vertex-fetch.txt。

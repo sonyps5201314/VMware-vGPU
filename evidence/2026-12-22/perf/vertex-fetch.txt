@@ -1,0 +1,51 @@
+Aquarium 多鱼慢在哪：NVIDIA 的 fixed-function 顶点输入跨 PCIe 读客体 RAM（2026-12-22）
+
+== 1. REIMS_VGPU_TRACE 时间线（宿主 run17，scripts/reims-trace-gpu.py、reims-trace-counts.py 汇总）==
+每秒：command buffer 数、GPU 忙时（cbdone 的 GPU 区间取并集）、最长 cb 的 GPU 时间、commit→GPU 开始 p50、op 数
+  500 条（60 fps）:   ~300 cb/s，GPU 忙 130–173 ms/s，最长 cb ~2.2 ms，commit→GPU 开始 2.2 ms，~109k op/s
+  20000 条（19 fps，trace 开着）: ~95 cb/s，GPU 忙 900–958 ms/s，每帧一个 ~50 ms 的 cb，commit→GPU 开始 46 ms
+                    （GPU 排着队），~775k op/s（每条鱼约 2 个 op：bytes + draw）
+rt 每帧计数（rtcounts 两点相减）:
+  500 条:   barriers 30.1, passes 9.0, over-copies 2.00（24.88 MB），submissions 4.0
+  20000 条: barriers 32.6, passes 8.9, over-copies 1.97（24.55 MB），submissions 4.0
+=> 固定开销（barrier、pass、整面 over-copy）不随鱼数涨；涨的只有绘制，约 2.5 us GPU 时间一条鱼。
+
+== 2. 画布大小不影响帧率 ==
+20000 条：1024² 14–19 fps，512² 19 fps，256² 15 fps => 不是片元/填充率瓶颈。
+每条小鱼（SmallFishA）只有 138 个顶点、46 个三角形（20000 条里约 19676 条是它），
+每帧不到 300 万顶点 => 顶点运算量也很小，是每次绘制的固定 GPU 开销。
+
+== 3. guest/tools/metal_fishes.swift 20000（仿 Aquarium：索引绘制、5 个 float3/float2 属性经顶点描述符、
+深度测试、纹理、每次绘制 setVertexBytes；GPU 时间取 GPUEndTime − GPUStartTime）==
+base（顶点流为 shared buffer，即客体 RAM）: 70.47 ms 一帧，3.52 us 一次绘制
+bytes once:                    71.83 ms, 3.59 us
+fragment bytes too:            70.54 ms, 3.53 us
+state set again each draw:     70.20 ms, 3.51 us
+not indexed:                   68.85 ms, 3.44 us
+no depth:                      70.43 ms, 3.52 us
+no texture:                    70.75 ms, 3.54 us
+vertex pulling, no descriptor: 10.77 ms, 0.54 us   ← 同一块 shared 内存，着色器自己按地址读
+streams private:               10.78 ms, 0.54 us   ← 顶点流在显存
+streams managed:               10.74 ms, 0.54 us   ← Reims 给 managed buffer 在显存留了副本
+vertex pulling, streams private: 10.76 ms, 0.54 us
+（另一轮：base 62.39 ms / 3.12 us，pulling 10.76 ms / 0.54 us）
+
+结论：经顶点描述符（Vulkan fixed-function 顶点输入）从导入的宿主内存（客体 RAM）抓顶点，
+在 RTX 4060 上每次绘制多出约 3 us；同样的内存由着色器自己读（L2 缓存得住）或放显存都只要 0.54 us。
+Aquarium 的顶点 buffer 显然是 shared（每条鱼 2.5–3.5 us 与 base 一致）。真 Intel Mac 的 AMD 独显没有
+fixed-function 顶点抓取（GCN 起在着色器里取顶点），所以 macOS 上的 Metal 应用按 shared 放顶点不吃这个亏。
+这与 VMware 传输无关：同一宿主上 QEMU 的客体 RAM 也是导入的宿主内存（推断，未在 QEMU 上实测）。
+上游的 Windows 测试机是 UHD 630（核显、统一内存），量不到这个。
+
+== 4. 试过：所有管线都改成着色器拉取属性（metal2vulkan pull_every 恒真，未提交、已还原）==
+不能直接用：WindowServer 的 UberCompositeVertex 等 32 个管线被拒
+（InvalidDescriptor(VertexAttribute { attribute: 0 })，rt-refused-translation），桌面合成会坏。
+metal2vulkan 的拉取路径只给 de-indexed / private list / 间接命令缓冲那几种形式用，对一般描述符另有约束；
+且它的设计规定"不按设备身份（厂商/型号）决定任何行为"（device/derive.rs，有测试守着）。
+
+== 5. 修法方向（待定，属上游 metal2vulkan/Reims）==
+a) 绘制时选变体：绑定的顶点 buffer 是导入的宿主内存时，用拉取属性的管线变体（VariantKey 已有按绘制状态
+   选变体的机制，如 private_list）；按 buffer 在哪选，不按设备身份。
+b) 或者 Reims 给作顶点流的 shared buffer 在显存留副本、按页比对同步（copied.rs 已有按块比对的机制），
+   代价是每次提交的比对。
+按 metal_fishes 的数字估算，a) 能让 Aquarium 20000 条从 ~70 ms 一帧降到 ~11 ms（约 60 fps）。
