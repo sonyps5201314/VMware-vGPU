@@ -8,10 +8,9 @@ import json
 import shlex
 import sys
 from contextlib import contextmanager
-from getpass import getpass
 
 import paramiko
-from prepare_tahoe import ROOT, check, digest
+from prepare_tahoe import ROOT, check, digest, tahoe_password, interactive
 from tahoe_probe import preflight, run
 
 
@@ -29,13 +28,13 @@ def session(cfg, user, fingerprint, *, login=None):
                 "测试机公钥不符，停止连接",
             )
 
-    check(sys.stdin.isatty(), "请在终端中输入本地测试机密码")
+    check(interactive(), "请在终端中输入本地测试机密码")
     with paramiko.SSHClient() as ssh:
         ssh.set_missing_host_key_policy(CheckedHost())
         ssh.connect(
             cfg["peer"],
             username=user,
-            password=getpass("Tahoe local account: ") if login is None else login,
+            password=tahoe_password() if login is None else login,
             look_for_keys=False,
             allow_agent=False,
             timeout=9,

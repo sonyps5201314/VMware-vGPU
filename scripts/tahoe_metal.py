@@ -29,7 +29,7 @@ from metal_readback import (
     rect,
     verify_reply,
 )
-from prepare_tahoe import CACHE, ROOT, check, digest
+from prepare_tahoe import CACHE, ROOT, check, digest, tahoe_password, interactive
 from ssh_graphics import BIN, exchange
 from tahoe_probe import preflight
 from tahoe_ssh import command, guest_info, session
@@ -913,7 +913,6 @@ def exercise(
 
 
 if __name__ == "__main__":
-    import getpass
     import sys
 
     parser = argparse.ArgumentParser()
@@ -940,10 +939,10 @@ if __name__ == "__main__":
         options.standalone = options.accelerator = True
     if options.standalone:
         options.present = options.iokit = True
-    check(sys.stdin.isatty(), "请在终端中输入测试机本地密码")
+    check(interactive(), "请在终端中输入测试机本地密码")
     check(not options.present or options.iokit or options.accelerator, "显示验收需要驱动")
     config = preflight(require_media=False)
-    login = getpass.getpass("Tahoe local account: ") if options.present else None
+    login = tahoe_password() if options.present else None
     with session(config, options.user, options.host_key, login=login) as client:
         display = (options.user, login) if options.present else None
         exercise(

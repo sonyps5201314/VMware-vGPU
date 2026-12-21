@@ -1,7 +1,6 @@
 """单独测量临时加速器的附加、系统匹配、Metal 枚举和窗口回收。"""
 
 import argparse
-import getpass
 import json
 import plistlib
 import re
@@ -12,7 +11,7 @@ from contextlib import contextmanager
 from datetime import datetime
 
 from client_test import HOST
-from prepare_tahoe import CACHE, ROOT, check, digest
+from prepare_tahoe import CACHE, ROOT, check, digest, tahoe_password
 from tahoe_driver import Guest, driver_config, staging, write
 from tahoe_metal import (
     CATALOG_HEADER,
@@ -744,7 +743,7 @@ if __name__ == "__main__":
     folder = CACHE / datetime.now().strftime("tahoe-catalog-%Y%m%d-%H%M%S-%f")
     folder.mkdir()
     print(folder, flush=True)
-    login = getpass.getpass("Tahoe local account: ")
+    login = tahoe_password()
     with session(cfg, args.user, args.host_key, login=login) as ssh, ssh.open_sftp() as s:
         report = {
             "revision": subprocess.check_output(

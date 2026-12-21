@@ -1,7 +1,6 @@
 """在指定 Tahoe 测试机上构建、核对、按需安装并验收项目驱动。系统审批走系统设置。"""
 
 import argparse
-import getpass
 import hashlib
 import json
 import plistlib
@@ -16,7 +15,7 @@ from datetime import datetime
 
 import paramiko
 from driver_state import attached_node, decide, identity, load_result, validate_window
-from prepare_tahoe import CACHE, ROOT, check, digest
+from prepare_tahoe import CACHE, ROOT, check, digest, tahoe_password, interactive
 from tahoe_probe import preflight
 from tahoe_ssh import command, guest_info, session
 
@@ -616,7 +615,7 @@ def main():
         or (opts.driver in ("bridge", "accelerator", "metal", "catalog") and opts.regress),
         "显示验收要求桥接或加速器驱动，并启用 --regress",
     )
-    check(sys.stdin.isatty(), "请在本机终端执行")
+    check(interactive(), "请在本机终端执行")
     check(0 <= opts.wait <= 86400, "等待时长超出范围")
     check(
         release or not (opts.regress or opts.wait or opts.manual_approval),
@@ -639,7 +638,7 @@ def main():
     name, bundle, files, target, marker = driver_config(opts.driver)
     report.update(bundle=bundle, target=target, sources={k: sha(v) for k, v in files.items()})
     journal = BASE / (sha((opts.host_key + bundle + target["uuid"]).encode()) + ".json")
-    login = getpass.getpass("Tahoe local account: ")
+    login = tahoe_password()
     deadline = time.monotonic() + opts.wait
     from tahoe_debug import BootWatch
 

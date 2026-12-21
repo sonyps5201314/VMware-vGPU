@@ -14,7 +14,7 @@ import time
 import uuid
 from pathlib import Path
 
-from prepare_tahoe import CACHE, check, digest
+from prepare_tahoe import CACHE, check, digest, tahoe_password
 from tahoe_driver import Guest, exclusive, write
 from tahoe_runtime import VM, settings, status, vmx_pids
 
@@ -643,9 +643,8 @@ def main():
             print(change_vmx(args.action == "host-off"))
     else:
         user, key = connection()
-        import getpass
 
-        login = getpass.getpass("Tahoe local account: ")
+        login = tahoe_password()
         with exclusive(), session(preflight(require_media=False), user, key, login=login) as ssh:
             g = Guest(ssh, login)
             if args.action == "board-status":

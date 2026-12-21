@@ -1,7 +1,6 @@
 """在已授权的 Tahoe 实验机上前台运行系统 Metal 服务。退出时撤销设备并清理临时插件。"""
 
 import argparse
-import getpass
 import json
 import msvcrt
 import signal
@@ -21,7 +20,7 @@ import tahoe_isolation
 import tahoe_prelogin
 from client_test import HOST
 from paramiko import SSHException
-from prepare_tahoe import CACHE, ROOT, check, digest
+from prepare_tahoe import CACHE, ROOT, check, digest, tahoe_password
 from tahoe_catalog import (
     DEFERRED,
     aqua,
@@ -784,7 +783,7 @@ if __name__ == "__main__":
     folder = CACHE / datetime.now().strftime("system-service-%Y%m%d-%H%M%S-%f")
     folder.mkdir()
     print(folder, flush=True)
-    login = getpass.getpass("Tahoe local account: ")
+    login = tahoe_password()
     with (
         exclusive(),
         start_session(

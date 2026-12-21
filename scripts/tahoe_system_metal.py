@@ -1,7 +1,6 @@
 """限时发布 JKIOGPU，用只链接系统框架的客户端测 Metal。"""
 
 import argparse
-import getpass
 import hashlib
 import json
 import plistlib
@@ -13,7 +12,7 @@ from contextlib import contextmanager
 from datetime import datetime
 
 from client_test import HOST
-from prepare_tahoe import CACHE, ROOT, check, digest
+from prepare_tahoe import CACHE, ROOT, check, digest, tahoe_password
 from tahoe_catalog import (
     aqua,
     backend,
@@ -638,7 +637,7 @@ if __name__ == "__main__":
     folder = CACHE / datetime.now().strftime("system-metal-%Y%m%d-%H%M%S-%f")
     folder.mkdir()
     print(folder, flush=True)
-    login = getpass.getpass("Tahoe local account: ")
+    login = tahoe_password()
     with (
         exclusive(),
         session(cfg, args.user, args.host_key, login=login) as ssh,

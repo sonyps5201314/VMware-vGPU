@@ -1,7 +1,6 @@
 """用 Apple CAMetalLayer 的实际 drawable 显示 GPU 图像，独立核对屏幕、回读和回收。"""
 
 import argparse
-import getpass
 import hashlib
 import re
 import shlex
@@ -14,7 +13,7 @@ from statistics import median
 
 from client_test import HOST
 from metal_readback import DRAW_START, FRAME, PROFILE_BYTES, paint
-from prepare_tahoe import CACHE, ROOT, check, digest
+from prepare_tahoe import CACHE, ROOT, check, digest, tahoe_password
 from tahoe_catalog import (
     MODES,
     aqua,
@@ -622,6 +621,6 @@ if __name__ == "__main__":
     parser.add_argument("--mode", choices=("iokit", "display"), default="iokit")
     args = parser.parse_args()
     cfg = preflight(require_media=False)
-    login = getpass.getpass("Tahoe local account: ")
+    login = tahoe_password()
     with session(cfg, args.user, args.host_key, login=login) as ssh:
         run(ssh, cfg, args.user, login, args.mode)

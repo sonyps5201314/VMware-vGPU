@@ -1,7 +1,6 @@
 """仅在 Tahoe 专用机用一次正常重启观察 VMware 主屏和项目加速器的启动顺序。"""
 
 import argparse
-import getpass
 import hashlib
 import itertools
 import json
@@ -12,7 +11,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from prepare_tahoe import CACHE, ROOT, check, digest
+from prepare_tahoe import CACHE, ROOT, check, digest, tahoe_password
 from tahoe_catalog import (
     CATALOG_HEADER,
     DEFERRED,
@@ -577,7 +576,7 @@ if __name__ == "__main__":
         if args.arm_for_next_boot:
             folder.mkdir()
         print(folder, flush=True)
-        login = getpass.getpass("Tahoe local account: ")
+        login = tahoe_password()
         with (
             exclusive(),
             session(cfg, args.user, args.host_key, login=login) as ssh,

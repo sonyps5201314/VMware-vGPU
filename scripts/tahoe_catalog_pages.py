@@ -1,12 +1,11 @@
 """只在专用 Tahoe 机用五十个独立进程校准类型 4、类型 5 和跨页目录快照。"""
 
 import argparse
-import getpass
 import json
 import subprocess
 from datetime import datetime
 
-from prepare_tahoe import CACHE, ROOT, check, digest
+from prepare_tahoe import CACHE, ROOT, check, digest, tahoe_password
 from tahoe_catalog import build_probes, exposed, publication
 from tahoe_driver import Guest, driver_config, exclusive, staging, write
 from tahoe_launchd import loaded
@@ -92,7 +91,7 @@ if __name__ == "__main__":
     folder.mkdir()
     print(folder, flush=True)
     cfg = preflight(require_media=False)
-    login = getpass.getpass("Tahoe local account: ")
+    login = tahoe_password()
     with (
         exclusive(),
         session(cfg, args.user, args.host_key, login=login) as ssh,

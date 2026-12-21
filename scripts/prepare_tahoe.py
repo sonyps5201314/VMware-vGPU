@@ -35,6 +35,22 @@ def check(ok, message):
         raise ValueError(message)
 
 
+def tahoe_password():
+    """测试机本地账号密码：优先取 TAHOE_PASSWORD 环境变量，否则在终端交互输入。不落盘。"""
+    import getpass
+    import os
+
+    return os.environ.get("TAHOE_PASSWORD") or getpass.getpass("Tahoe local account: ")
+
+
+def interactive():
+    """已由 TAHOE_PASSWORD 提供密码时，不再要求在终端中运行。"""
+    import os
+    import sys
+
+    return bool(os.environ.get("TAHOE_PASSWORD")) or sys.stdin.isatty()
+
+
 def digest(path):
     with path.open("rb") as f:
         return hashlib.file_digest(f, "sha256").hexdigest()

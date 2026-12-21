@@ -1,7 +1,6 @@
 """通过系统默认设备合成 XPC 生产者的两张 IOSurface，核对 VIX、GPU 回读和输入更新。"""
 
 import argparse
-import getpass
 import hashlib
 import json
 import plistlib
@@ -17,7 +16,7 @@ import tahoe_boot_display as boot_display
 import tahoe_device_queues
 from client_test import HOST
 from PIL import Image
-from prepare_tahoe import CACHE, ROOT, check, digest
+from prepare_tahoe import CACHE, ROOT, check, digest, tahoe_password
 from tahoe_catalog import (
     aqua,
     backend,
@@ -776,7 +775,7 @@ if __name__ == "__main__":
                 and existing_build(source).get("pci"),
                 "自动主屏模式需要已验证的 PCI 服务构建和 GPU 生产者",
             )
-        login = getpass.getpass("Tahoe local account: ")
+        login = tahoe_password()
         with (
             exclusive(),
             start_session(

@@ -1,13 +1,12 @@
 """在独立的普通进程中验证类型 0 的调用方缓冲区以及锁定规则。"""
 
 import argparse
-import getpass
 import json
 import subprocess
 from datetime import datetime
 from pathlib import Path
 
-from prepare_tahoe import CACHE, ROOT, check, digest
+from prepare_tahoe import CACHE, ROOT, check, digest, tahoe_password
 from tahoe_catalog import (
     CATALOG_HEADER,
     SYSTEM_MODES,
@@ -172,7 +171,7 @@ if __name__ == "__main__":
         folder = CACHE / datetime.now().strftime("ioaccel-surface-%Y%m%d-%H%M%S-%f")
         folder.mkdir()
         print(folder, flush=True)
-        login = getpass.getpass("Tahoe local account: ")
+        login = tahoe_password()
         with (
             exclusive(),
             session(cfg, args.user, args.host_key, login=login) as ssh,
