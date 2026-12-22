@@ -63,15 +63,22 @@ Reims、两块显示器与 Metal compute 照常。改前拍了冷快照 `Tahoe-2
 - 升级上游时把我方分支 rebase 到新锁定点，刀口集中才能让 rebase 可控。metal2vulkan 同样是独立仓库，我方改动在它的 `vmware-port` 分支上。
 - 父仓库 `VMware-vGPU` 只跟踪：宿主 Rust、客体胶水/脚本、evidence、文档。
 - 当前：reims-vgpu `vmware-port-master` 基于 `nightly-2026-12-22.6f5b0c8`，metal2vulkan `vmware-port` 基于 `4e796a71`（见第 1 节），
-  其上我方 3 个提交：e3635098（非统一内存设备拉取全部顶点属性）、44d2a6e2（补上前者漏改的运行时测试与文档）、
-  a20365e1（关光栅化的管线在附件不同的 pass 里绘制，见 5c 第 7 条）。
+  其上我方 6 个提交：e3635098（非统一内存设备拉取全部顶点属性）、44d2a6e2（补上前者漏改的运行时测试与文档）、
+  a20365e1（关光栅化的管线在附件不同的 pass 里绘制，见 5c 第 7 条）、0287a4076（API 签名表补记 e3635098 新增的
+  两个公开项）、a8114f512（validation 的 runtime 守卫哈希补上 e3635098 动过的 device/ 文件）、fadcebf48（槽位纹理
+  经参数缓冲区的采样器采样，见 5c 第 10 条；SEMANTICS_VERSION 2485）。
 - metal2vulkan 改动提交前跑运行时设备测试：`scripts/m2v-device-tests.sh <过滤串…>`（一例一进程，结果记 ok/ok-dup/
   SKIPPED/FAILED）。本机原先没有 llvm-as（`D:\Program Files\LLVM` 是官方安装版，不带 llvm-as/llvm-dis；msys2
   只装了 gdb），依赖 `.ll` 夹具的用例静默跳过还显示 ok，e3635098 就这样漏了两个被它改变行为的用例；现取固定
   nightly 的 rustup llvm-tools（C: 上 387 MB）。失败要和上游锁定点的 worktree 对照归因
   （`evidence/2026-12-22/m2v-tests/rt-device-suite.txt`：本机上游同样失败的有 12 个，mesh 1 个、核显 11 个）。
   上游 worktree 用时再建：`git -C metal2vulkan worktree add --detach artifacts/tmp/m2v-upstream <锁定点>`，
-  再 `M2V=artifacts/tmp/m2v-upstream OUT=<日志目录> scripts/m2v-device-tests.sh …`。
+  再 `M2V=artifacts/tmp/m2v-upstream OUT=<日志目录> scripts/m2v-device-tests.sh …`（OUT 要给绝对路径，脚本会先 cd）。
+- 翻译器 lib 测试要 spirv-val：`artifacts/tools/spirv-tools/` 放着 Khronos CI 构建的 SPIRV-Tools v2026.5-33
+  （只取 spirv-val/as/dis/opt 四个静态链接的 exe），用 `METAL2VULKAN_SPIRV_VAL` 等变量指过去，llvm-as/llvm-dis 取
+  固定 nightly 的 llvm-tools。fadcebf48 时全量 2807 过 10 败：金表与 engine 清单待 pin 时 bless（含上游
+  3369f2f19 留下的 runtime-floor 双源混合 6 格），另 4 个是全量负载下超时间预算、单跑都过。validation 的 runtime
+  守卫测试在 Windows 上不编译（cfg(not(windows))），哈希要按 Linux 的算法另算（正斜杠相对路径、LF 内容）。
 
 ## 5. 第一步落点（已完成，结果见 5b、5c）
 
@@ -234,9 +241,10 @@ EXECUTION_SPEED | IGNORE_TIMER_RESOLUTION、state 0（两类都不节流），�
    AppleMetalOpenGLRenderer，GL 经 Apple 的 OpenGL-on-Metal 跑在 Reims 上（GL_RENDERER 即 Reims 设备名，
    "4.1 Metal - 90.5"）。core 4.1 与 legacy 2.1 的清屏、绘制、scissor、blit、flat 着色两种约定、点大小、
    glDrawPixels 回读都对，每次绘制约 4.5 us。缺口是线宽，见第 6 节。
-10. **Blender 4.5.18 LTS（x64）**（`blender/blender.txt`）：Blender 选中 Reims 作 Metal 设备，Workbench 后台渲染正确。
-   EEVEE Next 的延迟光照管线被 metal2vulkan 拒绝（ArgumentBufferTextures / HeapSamplerOnSlotTexture），立方体全黑，
-   见第 6 节。Cycles 的 Metal 设备筛选跳过了 Reims（Blender 自己的规则，未到驱动），只能用 CPU。
+10. **Blender 4.5.18 LTS（x64）**（`blender/blender.txt`）：Blender 选中 Reims 作 Metal 设备，Workbench 与 EEVEE Next
+   后台渲染都正确。EEVEE 的延迟光照原先被 metal2vulkan 拒绝（槽位纹理经参数缓冲区的采样器采样，
+   HeapSamplerOnSlotTexture，上游 master 同样拒绝），立方体全黑；fork fadcebf48 补上后 run51 无拒绝、光照正确，
+   出图 3.92 s（原 7.74 s）。Cycles 的 Metal 设备筛选跳过了 Reims（Blender 自己的规则，未到驱动），只能用 CPU。
 
 ## 6. 待确认/风险
 
@@ -259,9 +267,6 @@ Aquarium 受客体 CPU 限制，可省的约 1.6% 在噪声内，不做）；Sha
   宿主把 Reims 合成的桌面写进这块缓冲、客体发 blit，VMware 窗口里就是加速桌面，输入与光标照旧走 VMware，
   省掉 WindowServer 镜像（流程见 `vmwgfx_scrn.c`）。难点：客体里 SVGA 归 VMware Tools 的闭源驱动管。SVGA 的
   IRQ（fence、命令缓冲）只有 vmx 能举，帮不上宿主叫醒客体。
-- **EEVEE 的延迟光照被拒**（5c 第 10 条）：采样器来自参数缓冲区（heap）、纹理在槽位上，metal2vulkan 的
-  `lower/sampler/select.rs` 报 NotImplemented（HeapSamplerOnSlotTexture）；上游 master 2c8cc5bc7 同样拒绝。
-  按约定在 fork 里补，下一轮做。
 - **rt 只有一条 VkQueue**：重负载进程会拖慢其他进程（包括 WindowServer）的往返，属上游设计，先记下。
 - **WebGPU 的 render bundle 与 timestamp query**（5c 第 7 条）：上游 rt 不做命令自带管线、由 CPU 编码的 ICB，
   上游客体 bundle 不做计数器采样。补前者要在 rt 里新做"CPU 录制管线、GPU 改写参数"的混合 ICB；让设备报参数缓冲

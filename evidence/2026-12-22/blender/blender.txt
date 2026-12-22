@@ -1,4 +1,4 @@
-Blender 4.5.18 LTS（macOS x64）在 Reims 上的后台渲染（2026-12-22，宿主 run50）
+Blender 4.5.18 LTS（macOS x64）在 Reims 上的后台渲染（2026-12-22，宿主 run50；EEVEE 修复后 run51）
 
 4.5 LTS 是最后一个支持 Intel Mac 的 Blender。它的界面和 EEVEE 都走 Metal，Cycles 也能用 Metal 计算，
 又能 -b 后台渲染，适合当第一个真实的第三方重度 Metal 应用。
@@ -10,7 +10,7 @@ Blender 4.5.18 LTS（macOS x64）在 Reims 上的后台渲染（2026-12-22，宿
   挂载 dmg 后直接运行，不拷进应用程序，免得 F: 上的 vmdk 再长。
 - 宿主 run50（reims_vgpu_c.dll 9870981B…，metal2vulkan vmware-port a20365e1）。
 - 场景：出厂默认（立方体、点光、相机），1920x1080，`Blender -b --factory-startup -E <引擎> -o … -F PNG -f 1`。
-- 图（缩到 640 宽）：workbench.png、eevee.png。
+- 图（缩到 640 宽）：workbench.png（run50）、eevee.png（run51，修复后）。
 
 == Workbench：正确
 
@@ -20,7 +20,7 @@ Blender 4.5.18 LTS（macOS x64）在 Reims 上的后台渲染（2026-12-22，宿
 （Reims 把设备报成 "AMD - <宿主 GPU 名>"，按名字判厂商的程序会当它是 AMD。）
 Time: 00:03.46（含保存 0.24 s）。立方体的工作室光照、边缘抗锯齿都对。
 
-== EEVEE Next：出图，但表面全黑
+== EEVEE Next（run50）：出图，但表面全黑
 
 Time: 00:07.74。背景（世界颜色）正常，立方体全黑：延迟光照的两条管线建不出来，客体日志 128 条，
 eevee_deferred_light_single、eevee_deferred_light_double 各 64：
@@ -36,6 +36,17 @@ eevee_deferred_light_single、eevee_deferred_light_double 各 64：
 crates/metal2vulkan/src/lower/sampler/select.rs 对这种组合报 NotImplemented。推测是 Blender 的 Metal 后端在
 采样器超过 16 个时改用参数缓冲区传采样器，延迟光照正好用到很多纹理；修的时候核对着色器再定。
 上游 master 2c8cc5bc7（2026-12-22）的 select.rs 第 299、2080 行同样拒绝，按约定在 fork 里补。
+
+== EEVEE Next（run51）：光照正确
+
+metal2vulkan fork fadcebf48（Sampling: a bound texture samples through an argument buffer's sampler）：槽位纹理
+按运行时采样器槽位的方式取图像，采样器按参数缓冲区纹理的方式取（资源 ID 的受保护下标、NonUniform 访问链进 set 1
+对应用途的采样器数组、再读 ID 的 word）；设备缺 runtimeDescriptorArray 等 4 个特性时改报带类型的 HeapFeatures。
+宿主 run51（reims_vgpu_c.dll B9E32DB6…），客体重启后同样的命令：
+  -E BLENDER_EEVEE_NEXT：64 采样，Time: 00:03.92（含保存 0.24 s），客体日志没有 "Failed to create PSO"
+  -E BLENDER_WORKBENCH：Time: 00:00.78（含保存 0.17 s），图与 run50 相同
+宿主 run51 日志没有 "refused it"。eevee.png 里立方体顶面最亮、右侧面有渐变、左侧面暗，与出厂场景右前上方的点光
+一致（没有 macOS 原生渲染作对照，只按场景判断）。
 
 == Cycles：Blender 自己的筛选跳过了 Reims，只能用 CPU
 
