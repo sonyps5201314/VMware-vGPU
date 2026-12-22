@@ -62,7 +62,13 @@ Reims、两块显示器与 Metal compute 照常。改前拍了冷快照 `Tahoe-2
 - `reims-vgpu/` 在父仓库 `.gitignore` 中，是**独立 git 仓库**。对它的修改在它自己的仓库里、自己的分支上提交，基于一个**固定的上游提交**（优先 nightly tag `nightly-YYYY-MM-DD.<sha>`；上游久不出 nightly 时取实测可用的 master 提交），而非跟着 master HEAD 走。
 - 升级上游时把我方分支 rebase 到新锁定点，刀口集中才能让 rebase 可控。metal2vulkan 同样是独立仓库，我方改动在它的 `vmware-port` 分支上。
 - 父仓库 `VMware-vGPU` 只跟踪：宿主 Rust、客体胶水/脚本、evidence、文档。
-- 当前：reims-vgpu `vmware-port-master` 基于 `nightly-2026-12-22.6f5b0c8`，metal2vulkan `vmware-port` 基于 `4e796a71`（见第 1 节）。
+- 当前：reims-vgpu `vmware-port-master` 基于 `nightly-2026-12-22.6f5b0c8`，metal2vulkan `vmware-port` 基于 `4e796a71`（见第 1 节），
+  其上我方 3 个提交：e3635098（非统一内存设备拉取全部顶点属性）、44d2a6e2（补上前者漏改的运行时测试与文档）、
+  a20365e1（关光栅化的管线在附件不同的 pass 里绘制，见 5c 第 7 条）。
+- metal2vulkan 改动提交前跑运行时设备测试：`scripts/m2v-device-tests.sh <过滤串…>`（一例一进程，结果记 ok/ok-dup/
+  SKIPPED/FAILED）。本机原先没有 llvm-as，依赖 `.ll` 夹具的用例静默跳过还显示 ok，e3635098 就这样漏了两个被它
+  改变行为的用例；现取固定 nightly 的 rustup llvm-tools。失败要和上游锁定点的 worktree 对照归因
+  （`evidence/2026-12-22/m2v-tests/rt-device-suite.txt`：本机上游同样失败的有 12 个，mesh 1 个、核显 11 个）。
 
 ## 5. 第一步落点（已完成，结果见 5b、5c）
 
@@ -214,6 +220,13 @@ EXECUTION_SPEED | IGNORE_TIMER_RESOLUTION、state 0（两类都不节流），�
    命令自带管线（inheritPipelineState=NO）、由 CPU 编码、执行前还要在 GPU 上改写，rt 不做这类 ICB
    （IndirectCommandsKind::CommandPipelines，上游写明原因：Vulkan 要靠 indirect execution set，AMD 卡不提供图形管线集合），
    rt 平台也没做 CPU 编码命令。timestampQuery 失败：上游客体 bundle 没做计数器采样。三者都是上游缺口，不在移植层。
+   **间接绘制已修**（`webgpu/indirect-draws.txt`）：自检加了 draw/drawIndexed/drawIndirect/drawIndexedIndirect 回读，
+   后两者原先什么都不画。WebKit 对 CPU 看不到的索引与间接参数，先在同一个 pass 里用只有顶点函数、无附件、关光栅化
+   的管线夹取；rt 要求管线附件与 pass 完全一致而拒绝（Draw-AttachmentFormats，run48 累计 424 次），参数缓冲保持 0。
+   上游 master 一样，metal2vulkan fork a20365e1 让这种管线按 pass 的附件格式另编一份内容：四种画法全 0 错，
+   宿主不再有 AttachmentFormats 拒绝。
+8. **Metal 框架可用**（`frameworks/metal-frameworks.txt`，`guest/tools/metal_frameworks.swift`）：MPS 矩阵乘与
+   高斯模糊、MPSGraph（matmul+relu）、Core Image 的 Metal CIContext（对软件渲染器最差 1/255）结果都对。
 
 ## 6. 待确认/风险
 

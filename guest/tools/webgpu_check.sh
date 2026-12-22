@@ -1,10 +1,13 @@
 #!/bin/zsh
 # Safari 的 WebGPU 在 Reims 设备上是否可用：经 WebDriver 在 https 页面里跑 compute 与渲染回读校验，
-# 再逐个打开 webgpu-samples 截图、收集页面错误。用法：webgpu_check.sh [输出目录] [示例…]
+# 再逐个打开 webgpu-samples 截图、收集页面错误。用法：webgpu_check.sh [输出目录] [示例… | selftest]
+# selftest 只跑自检（compute、渲染与四种画法的回读）。
 # 先要 `sudo safaridriver --enable` 一次；窗口开在 (100, 60)，即 Reims 主显示器上。跑完关窗口。
 OUT=${1:-/tmp/webgpu-check}
 (( $# )) && shift
-if (( $# )); then
+if [[ $1 == selftest ]]; then
+  SAMPLES=()  # 只跑自检
+elif (( $# )); then
   SAMPLES=("$@")
 else
   SAMPLES=(helloTriangle helloTriangleMSAA rotatingCube twoCubes texturedCube instancedCube fractalCube
@@ -106,6 +109,45 @@ const done = arguments[arguments.length - 1];
   let bad = 0; for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
     const o = y * 256 + x * 4; if (px[o] !== 255 || px[o + 1] !== 0 || px[o + 2] !== 0 || px[o + 3] !== 255) bad++; }
   r.renderWrong = bad; pix.unmap();
+  // 四种画法各画一个满屏三角形（绿），回读校验。索引每次经 GPU 拷进索引缓冲，WebKit 在 CPU 上看不到它们，
+  // 要在 GPU 上校验；有顶点缓冲约束时，间接绘制的参数也先经一个只有顶点函数的管线钳制进清零的暂存缓冲再画。
+  const vm = device.createShaderModule({code: `
+    @vertex fn vs(@location(0) p: vec2f) -> @builtin(position) vec4f { return vec4f(p, 0.0, 1.0); }
+    @fragment fn fs() -> @location(0) vec4f { return vec4f(0.0, 1.0, 0.0, 1.0); }`});
+  const vp = device.createRenderPipeline({layout: "auto",
+    vertex: {module: vm, entryPoint: "vs", buffers: [{arrayStride: 8,
+      attributes: [{shaderLocation: 0, offset: 0, format: "float32x2"}]}]},
+    fragment: {module: vm, entryPoint: "fs", targets: [{format: "rgba8unorm"}]}});
+  const vb = device.createBuffer({size: 24, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST});
+  device.queue.writeBuffer(vb, 0, new Float32Array([-1, -1, 3, -1, -1, 3]));
+  const isrc = device.createBuffer({size: 8, usage: GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST});
+  device.queue.writeBuffer(isrc, 0, new Uint16Array([0, 1, 2, 0]));
+  const ib = device.createBuffer({size: 8, usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST});
+  // drawIndirect 读前 4 个（3 个顶点、1 个实例），drawIndexedIndirect 读 5 个。
+  const args = device.createBuffer({size: 20, usage: GPUBufferUsage.INDIRECT | GPUBufferUsage.COPY_DST});
+  device.queue.writeBuffer(args, 0, new Uint32Array([3, 1, 0, 0, 0]));
+  r.draws = {};
+  for (const [name, draw] of [["draw", p => p.draw(3)], ["drawIndexed", p => p.drawIndexed(3)],
+      ["drawIndirect", p => p.drawIndirect(args, 0)],
+      ["drawIndexedIndirect", p => p.drawIndexedIndirect(args, 0)]]) {
+    const t = device.createTexture({size: [64, 64], format: "rgba8unorm",
+      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC});
+    const e = device.createCommandEncoder();
+    e.copyBufferToBuffer(isrc, 0, ib, 0, 8);
+    const p = e.beginRenderPass({colorAttachments: [{view: t.createView(), loadOp: "clear",
+      clearValue: [0, 0, 0, 1], storeOp: "store"}]});
+    p.setPipeline(vp); p.setVertexBuffer(0, vb); p.setIndexBuffer(ib, "uint16");
+    draw(p); p.end();
+    const out = device.createBuffer({size: 256 * 64, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST});
+    e.copyTextureToBuffer({texture: t}, {buffer: out, bytesPerRow: 256}, [64, 64]);
+    device.queue.submit([e.finish()]);
+    await out.mapAsync(GPUMapMode.READ);
+    const o8 = new Uint8Array(out.getMappedRange());
+    let wrong = 0; for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
+      const o = y * 256 + x * 4; if (o8[o] !== 0 || o8[o + 1] !== 255 || o8[o + 2] !== 0) wrong++; }
+    out.unmap();
+    r.draws[name] = wrong;
+  }
   await device.queue.onSubmittedWorkDone();
   r.errors = errors;
   done(r);

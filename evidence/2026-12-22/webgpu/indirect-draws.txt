@@ -1,0 +1,55 @@
+WebGPU 间接绘制什么都不画：rt 拒绝 WebKit 只有顶点函数的夹取管线（2026-12-22）
+
+== 现象（run49，宿主库 reims-vgpu f3e79342a + metal2vulkan vmware-port e3635098）
+
+webgpu_check.sh selftest 新加的四种画法回读：64x64 rgba8unorm，先清屏，再画满屏三角形写绿色；
+数出不是 (0,255,0) 的像素。四种画法共用同一条管线和同一个顶点缓冲；索引缓冲每次由 GPU
+copyBufferToBuffer 填（CPU 看不到内容）；间接参数是 [3,1,0,0,0]。结果：
+  {"draw": 0, "drawIndexed": 0, "drawIndirect": 4096, "drawIndexedIndirect": 4096}
+
+宿主日志 vmware-host-run49.log 第 343 行附近：
+  drawPrimitives:vertexStart:vertexCount:: metal2vulkan-runtime refused it (a draw with AttachmentFormats
+  is not built); ... vertex 6e5072a185188e1f.metallib #0 vsUshortIndexClamp
+该管线没有颜色、深度、模板附件，1 个采样。它所在的 pass（deferredRendering）是颜色 0 RGBA16Float、
+颜色 1 BGRA8Unorm、深度 Depth32Float。run48 全量扫示例时，Draw-AttachmentFormats 累计 424 次
+（vertex #1 400 次，#0 24 次）。
+
+== 原因
+
+WebKit 源码在 artifacts/tmp/webkit-src，见 Source/WebGPU/WebGPU。两种情况：
+- 对 CPU 看不到内容的索引缓冲做 drawIndexed；
+- 带顶点缓冲边界的 drawIndirect、drawIndexedIndirect。
+这时 WebKit 在应用自己的 render pass 里，先用 vertexOnlyRenderPipelineDescriptor（只有顶点函数、
+无附件、rasterizationEnabled=NO）跑一遍夹取。间接夹取把参数写进一个清零的暂存缓冲，真正的绘制再
+从那里读。
+
+rt 的 renders_into 要求管线的附件格式和采样数与 pass 完全一致，于是夹取被拒。暂存缓冲一直是 0，
+间接绘制就画 0 个顶点。上游 metal2vulkan master（4e796a71）这块没有改动，按约定我们自己修。
+
+== 修复：metal2vulkan vmware-port a20365e1
+
+提交名 "Render encoders: a state that rasterizes nothing draws in a pass of other attachments"。
+
+set_render_pipeline_state 遇到关了光栅化、附件又与 pass 不同的管线时：
+- 用它的描述符另编一份内容（RenderPipelineState::for_formats_of）：附件格式换成 pass 的（颜色不混合、
+  全通道写），深度、模板格式和采样数也取 pass 的；
+- 这份内容按 pass 的格式记在该管线的 memo 里；
+- 做不出这份内容时照旧拒绝。
+Vulkan 对关光栅化的管线忽略多重采样、深度模板和混合状态，所以写出的结果和原管线一样。
+
+新加的 GPU 测试修前红、修后绿；运行时全套件的对照见 ../m2v-tests/rt-device-suite.txt。
+
+== 验证（run50，宿主库 reims_vgpu_c.dll SHA256 9870981BB55EA9C9…，客体 macOS 26.7.5，重启后）
+
+metal_check：Reims 是主显示器；compute 0 of 1048576 wrong，GPU 5.30 ms。
+
+selftest（先 killall 开机自动恢复的 Safari，否则 safaridriver 建不起会话）：
+  {"errors": [], "computeWrong": 0, "computeMs": 45,
+   "draws": {"draw": 0, "drawIndexedIndirect": 0, "drawIndexed": 0, "drawIndirect": 0}, "renderWrong": 0, ...}
+
+示例 rotatingCube、deferredRendering、computeBoids、shadowMapping、cornell、particles、instancedCube：
+页面都没有错误。renderBundles 仍然是 ICB CommandPipelines 被拒（上游缺口，PORT-PLAN 5c 第 7 条），
+页面报 "MTLIndirectCommandBuffer allocation failed"。
+
+宿主日志 vmware-host-run50.log：AttachmentFormats 出现 0 次；被拒的只剩 newIndirectCommandBuffer
+（CommandPipelines）。

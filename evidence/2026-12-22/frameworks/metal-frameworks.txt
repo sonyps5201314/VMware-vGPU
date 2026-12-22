@@ -1,0 +1,19 @@
+Metal 框架在 Reims 设备上（guest/tools/metal_frameworks.swift，2026-12-22）
+
+每个用例都用 MTLCreateSystemDefaultDevice()，也就是 Reims。结果都和 CPU 参考（或软件渲染）对比。
+- mps-matmul：MPSMatrixMultiplication，256x320 乘 320x192，float；参考是 CPU 上的 double 乘法。
+- mps-blur：MPSImageGaussianBlur，sigma 2，作用在 128x96 rgba32Float 的 managed 纹理上。检查四项：
+  能量守恒、远处背景、峰值、对称性。
+- graph：MPSGraph 做 matmul+relu，用 graph.run(with: queue, ...)。
+- core-image：棋盘格依次做 CIGaussianBlur、CIColorControls、CIVignette。Metal CIContext 的 RGBA8 输出
+  和软件渲染器的输出比。
+
+run50（宿主库 SHA256 9870981BB55EA9C9…，客体 macOS 26.7.5）：
+  device AMD - GeForce RTX 4060 Laptop GPU MPSSupportsMTLDevice true
+  mps-matmul 256x320·320x192: ok worst 1.7166138e-05 (limit 0.001) 41.6 ms status 4
+  mps-blur 128x96 sigma 2: ok worst 1.1875359e-07 (limit 0.001) 11.6 ms status 4 c0 peak 0.2793 c1 peak 0.3183 c2 peak 0.3573 c3 peak 0.3963
+  graph matmul+relu: ok worst 1.4305115e-05 (limit 0.001) 1061.4 ms
+  core-image blur+colorcontrols+vignette vs software: ok worst 1.0 (limit 3.0) 399.7 ms (0 of 196608 channels differ by more than 2; gpu mean 135)
+
+run49 结果相同：matmul 最差 1.7e-5，blur 最差 1.2e-7，graph 最差 1.4e-5（1239 ms），core-image 最差 1/255。
+graph 的耗时是进程里第一次跑，包含 MPSGraph 的编译，没有单独拆开测。

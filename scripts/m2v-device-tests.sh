@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# 逐进程跑 metal2vulkan 运行时的设备用例（--cfg m2v_gpu）。上游用 nextest 一例一进程，
+# 设备用例也要求一个进程只开一个实例；本机没有 nextest，这里用测试二进制 --exact 逐个跑。
+#
+# 用法：scripts/m2v-device-tests.sh <过滤串…>
+#   例：scripts/m2v-device-tests.sh tests::draw:: tests::no_attachment
+# 结果：每例一行 ok/FAILED，日志在 artifacts/tmp/m2v-device-tests/<用例名>.log。
+# 另一份 checkout（例如上游基线的 worktree）：M2V=<目录> OUT=<日志目录> scripts/m2v-device-tests.sh …
+#
+# 本机环境：
+# - Intel 核显被同一 ICD 报成三个物理设备（GPU0/2/3，NVIDIA 是 GPU1），each_device 第二次
+#   到 Intel 时，标签检查在跑用例体之前 panic（“ran on it twice”）。此时 Intel 和 NVIDIA
+#   的用例体都已跑完并通过，记为 ok-dup。用 loader 过滤驱动行不通：本 shell 是提升权限，
+#   loader 会忽略 VK_LOADER_DRIVERS_SELECT。
+# - 无 Khronos 验证层：METAL2VULKAN_TEST_UNVALIDATED=1。
+# - llvm-as/llvm-dis 取固定 nightly 的 rustup llvm-tools 组件；缺了它，依赖 .ll 夹具的
+#   用例会打印 SKIPPED 后直接算通过。
+# - 上游的 scripts/rustc-wrapper 是 bash 脚本，Windows 上置空 RUSTC_WRAPPER。
+set -u
+root=$(cd "$(dirname "$0")/.." && pwd)
+m2v=${M2V:-$root/metal2vulkan}
+cd "$m2v" || exit 1
+tools=$(cygpath -w "$(rustc --print sysroot)/lib/rustlib/x86_64-pc-windows-msvc/bin")
+if [[ ! -f $tools/llvm-as.exe ]]; then
+  echo "缺 llvm-as：rustup component add llvm-tools（在 metal2vulkan 目录下执行）" >&2
+  exit 1
+fi
+export METAL2VULKAN_LLVM_AS="$tools\\llvm-as.exe" METAL2VULKAN_LLVM_DIS="$tools\\llvm-dis.exe"
+export RUSTC_WRAPPER= RUSTFLAGS='--cfg m2v_gpu' CARGO_TARGET_DIR=target/gpucfg
+export METAL2VULKAN_TEST_UNVALIDATED=1
+cargo test -p metal2vulkan-runtime --lib --no-run 2>&1 | tail -1
+exe=$(ls -t target/gpucfg/debug/build/metal2vulkan-runtime/*/out/metal2vulkan_runtime-*.exe | head -1)
+out=${OUT:-$root/artifacts/tmp/m2v-device-tests}
+rm -rf "$out"; mkdir -p "$out"
+"$exe" --list "$@" 2>/dev/null | sed -n 's/: test$//p' > "$out/list.txt"
+echo "$(wc -l < "$out/list.txt") 例"
+one() {
+  local exe=$1 out=$2 name=$3
+  local log=$out/${name//::/__}.log
+  if "$exe" --exact "$name" --nocapture --test-threads=1 > "$log" 2>&1; then
+    if grep -q '^SKIPPED' "$log"; then echo "SKIPPED $name"; else echo "ok $name"; fi
+  elif [[ $(grep -c 'panicked at' "$log") == 1 ]] &&
+       grep -q '^Intel.*: the label .* ran on it twice in this test' "$log"; then
+    echo "ok-dup $name"
+  else
+    echo "FAILED $name"
+  fi
+}
+export -f one
+xargs -P "${JOBS:-8}" -I{} bash -c 'one "$@"' _ "$exe" "$out" {} < "$out/list.txt" | sort > "$out/results.txt"
+grep -v '^ok' "$out/results.txt"
+n() { grep -c "^$1 " "$out/results.txt"; }
+echo "ok $(n ok)，ok-dup $(n ok-dup)，SKIPPED $(n SKIPPED)，FAILED $(n FAILED)"

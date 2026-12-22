@@ -1,0 +1,48 @@
+metal2vulkan 运行时设备测试（--cfg m2v_gpu，2026-12-22，宿主 Windows 11）
+
+== 环境与跑法：scripts/m2v-device-tests.sh
+
+- 卡：RTX 4060 Laptop GPU（NVIDIA 581.57）和 RaptorLake-S 核显（Intel 101.7088）。
+- 没装 Khronos 验证层，所以设 METAL2VULKAN_TEST_UNVALIDATED=1。
+- llvm-as 23.1.5 来自固定 nightly 的 rustup llvm-tools 组件。
+- 一例一进程，8 个并行。设备用例要求一个进程只开一个实例；上游用 nextest，本机没有。
+
+本机有几个坑：
+- 之前一直没有 llvm-as。依赖 .ll 夹具的用例会打印 SKIPPED 后直接返回，cargo test 照样显示 ok。
+  vmware-port 的 e3635098 当时只跑了翻译器 lib 测试，就因此漏了两个被它改变行为的设备用例（见下）。
+- Intel 的 ICD 把核显报成三个物理设备（vulkaninfo 里是 GPU0/2/3，NVIDIA 是 GPU1）。each_device
+  第二次到 Intel 时，标签检查在跑用例体之前就 panic（"ran on it twice"），这时两张卡的用例体都已
+  跑完。脚本把这种情况记为 ok-dup。
+- 想用 loader 只选一张卡不行：shell 是提升权限，loader 忽略 VK_LOADER_DRIVERS_SELECT，
+  runas /trustlevel 也起不来。
+
+== 全套件：vmware-port 工作树 = e3635098 + 新提交 a20365e1 的改动，44d2a6e2 的测试改动之前
+
+1497 例：ok 457，ok-dup 1026，SKIPPED 0，FAILED 14。
+
+逐个归因。上游基线是 metal2vulkan 4e796a71 的 worktree（artifacts/tmp/m2v-upstream），同一脚本跑：
+- render_encoder::offset_tests::on_device::draws_from_the_same_buffers_with_new_offsets
+  （核显的 two-copies 视图）和 tests::vertex_strides::...every_device_draws_each_vertex_at_the_stride_its_bind_set
+  （RTX 4060）：上游通过。它们是 e3635098 的预期行为，即无统一内存时拉取全部顶点属性：
+  - 没有固定功能绑定，换偏移改的是推送的地址；
+  - 越界偏移不再拒绝，拉取读按缓冲边界检查，越界读 0；
+  - 非 ICB 状态也在着色器里取属性。
+  测试由 44d2a6e2 按新约定改好，重跑两个模块 6 例：ok 1，ok-dup 5。
+- tests::mesh_state::on_device::a_mesh_draw_draws_metal_s_grids（RTX 4060，5 个 mesh 绘制错）：上游同样失败。
+- 核显上的 11 个，上游同样失败：
+  - heap_atomics 1 个；
+  - host_in_place 3 个（主机指针导入）；
+  - storage_element 1 个；
+  - texture_rows 1 个；
+  - real_size_overs 1 个、rows_attend 4 个：8 进程并行下等不到完成。上游跑时 real_size_overs 超时的更多。
+
+== 新用例：every_device_draws_a_state_that_rasterizes_nothing_in_a_pass_of_other_attachments
+
+在 RGBA16Float 颜色 + Depth32Float 深度的 pass 里，用一个写缓冲的顶点函数画点，管线关光栅化。
+分两种：不带附件；带 BGRA8Unorm 颜色。两张卡都对。把 encoder 里的新分支临时关掉，它失败：
+"no attachment: a draw with AttachmentFormats is not built"。
+
+lint：cargo fmt 干净。clippy -p metal2vulkan -p metal2vulkan-runtime --all-targets --all-features
+加 --cfg m2v_gpu 干净。refusal_surface.py --check 通过。
+private-items rustdoc 只报 surface.rs、texture.rs 里仅 Linux 有的条目（dma-buf、DRM modifier）的断链，
+和这几次改动无关。
