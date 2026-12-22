@@ -18,6 +18,9 @@
 12-17 之后上游再没出 nightly，12-22 改锁 reims-vgpu master `517d9e8e5`（我方改动在其上的 `vmware-port-master`
 分支；nightly 上的 `vmware-port` 分支保留），metal2vulkan 取该 master 指定的 `1cffdd8`（我方改动在其上的
 `vmware-port` 分支），见 `scripts/bootstrap.ps1`。master 实测可用（`evidence/2026-12-22/perf/vertex-fetch-master.txt`）。
+同日上游出了 `nightly-2026-12-22.6f5b0c8`（即当时的 master，metal2vulkan 随之锁 `4e796a71`），两个分支 rebase
+上去无冲突，实测与之前一致（`evidence/2026-12-22/upstream-sync/nightly-12-22.txt`）。下文与之前证据里的 fork
+提交号是 rebase 前的，旧 head 留在标签 `vmware-port-master-on-517d9e8`、`vmware-port-on-1cffdd8` 上，新旧对照见该文件。
 
 ## 2. 关键摸底结论（已实测）
 
@@ -59,7 +62,7 @@ Reims、两块显示器与 Metal compute 照常。改前拍了冷快照 `Tahoe-2
 - `reims-vgpu/` 在父仓库 `.gitignore` 中，是**独立 git 仓库**。对它的修改在它自己的仓库里、自己的分支上提交，基于一个**固定的上游提交**（优先 nightly tag `nightly-YYYY-MM-DD.<sha>`；上游久不出 nightly 时取实测可用的 master 提交），而非跟着 master HEAD 走。
 - 升级上游时把我方分支 rebase 到新锁定点，刀口集中才能让 rebase 可控。metal2vulkan 同样是独立仓库，我方改动在它的 `vmware-port` 分支上。
 - 父仓库 `VMware-vGPU` 只跟踪：宿主 Rust、客体胶水/脚本、evidence、文档。
-- 当前：reims-vgpu `vmware-port-master` 基于 master `517d9e8e5`，metal2vulkan `vmware-port` 基于 `1cffdd8`（见第 1 节）。
+- 当前：reims-vgpu `vmware-port-master` 基于 `nightly-2026-12-22.6f5b0c8`，metal2vulkan `vmware-port` 基于 `4e796a71`（见第 1 节）。
 
 ## 5. 第一步落点（已完成，结果见 5b、5c）
 
@@ -214,7 +217,7 @@ EXECUTION_SPEED | IGNORE_TIMER_RESOLUTION、state 0（两类都不节流），�
 
 ## 6. 待确认/风险
 
-已了结：上游 pin（第 1 节，现为 master）；虚拟机访问改为密钥 ssh、sudo 口令经 stdin 传、不落盘；
+已了结：上游 pin（第 1 节，现为 nightly-2026-12-22.6f5b0c8）；虚拟机访问改为密钥 ssh、sudo 口令经 stdin 传、不落盘；
 BAR2 共享区直接用 vmx 的客体 RAM section 零拷贝（5b，取代 TCP 中转）；JK 自研代码已退役（第 3 节）；
 顶点属性经宿主内存抓取慢（5c 第 4 条，已改为着色器拉取）；信箱轮询延迟（5c 第 5 条：客体一直自旋帧率不升，
 Aquarium 受客体 CPU 限制，可省的约 1.6% 在噪声内，不做）；Shared 缓冲的 gpuAddress（5c 第 6 条）。

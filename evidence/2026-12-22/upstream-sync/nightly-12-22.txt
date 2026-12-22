@@ -1,0 +1,66 @@
+上游同步到 nightly-2026-12-22.6f5b0c8：两个 fork 分支 rebase 无冲突，实测与 run48 一致
+====================================================================================
+
+环境：客体 macOS 26.7.5（VMware Workstation，4 vCPU / 8 GiB），宿主 Windows 11 + RTX 4060 Laptop（NVIDIA 581.57）。
+
+一、上游变化
+------------
+reims-vgpu：nightly-2026-12-22.6f5b0c8 即当时的 master 6f5b0c81a，比我方上次的基点 517d9e8e5 多 5 个提交，都在宿主侧：
+  6f5b0c81a :arrow_up: Build on metal2vulkan development 4e796a7104（锁定的 metal2vulkan 从 1cffdd8 移到 4e796a71；
+            SEMANTICS_VERSION 2484、RUNTIME_VERSION 2638，宿主磁盘上的翻译缓存会重做一遍）
+  f00c72353 :racehorse: Limit copied buffer writeback to writable draw slots
+  53c362289 :racehorse: Skip idle pipeline cancellation on object destroy
+  （另两个是这两个 PR 的合并提交）
+  改动的文件：Cargo.toml、rt_platform/copied.rs、rt_platform/render.rs、graphics/compile.rs、docs/accuracy-ledger.md，
+  与我方 12 个提交改的文件没有交集。客体代码没变，客体的 kext 与 bundle 不用重建。
+metal2vulkan：1cffdd8 → 4e796a71 共 26 个提交（BGR10_XR 混合在无 dualSrcBlend 设备上的做法、运行时的若干修复与提速）。
+  我方提交改的文件里 runtime/src/device.rs、metal2vulkan/src/pipeline/link/tests/render.rs 上游也改了，rebase 仍无冲突。
+reims-util：无新提交。
+
+二、rebase
+----------
+旧 head 打了标签留档：reims-vgpu 的 vmware-port-master-on-517d9e8（9e4b98120），metal2vulkan 的
+vmware-port-on-1cffdd8（310dbb3e）。PORT-PLAN 与之前的证据里写的是 rebase 前的提交号，对照：
+
+reims-vgpu vmware-port-master（基于 6f5b0c81a）：
+  acec51542 → e8606b0dc  :new: Let the host give the region's memory (VMware's guest RAM)
+  4f5aabbd0 → 1edb5b20f  :new: Reach the registers through a mailbox page where BAR 0 is RAM
+  2ed47f607 → ac0298c3a  :new: Let the guest's heartbeat gate the host's writes to the mailbox page
+  4373ff7c8 → 3edf4b632  :bug: Let the device's drivers end when its PCI function is pulled out
+  0867a46b2 → 9e66aecfa  :new: Take the device away when the mailbox page's host goes
+  c549fd8f7 → 45683df14  :bug: Leave a process its mappings when the device is pulled out
+  0a8a4d483 → b506babc6  :new: Let the host say how long the guest spins after an interrupt
+  06a2e7470 → f80b5a0b3  :new: Let the guest publish no device for a host that came after WindowServer
+  03dd11c58 → da6a260c3  :art: Format the guest RAM region's fallback
+  27107adb9 → 63d42c57a  :racehorse: Answer an ask through the askable buffers before it
+  37c8b66b5 → 4f2bb7a10  :new: Place a heap over pages at 0 at its block's view's address
+  9e4b98120 → f3e79342a  :bug: Place page slabs at the host's address, asked at first use
+metal2vulkan vmware-port（基于 4e796a71）：
+  310dbb3e → e3635098  Vertex input: pull every attribute on a device without unified memory
+
+三、测试
+--------
+metal2vulkan（RUSTC_WRAPPER 置空，其 scripts/rustc-wrapper 是 bash 脚本，Windows 上不能直接执行）：
+  cargo test -p metal2vulkan --lib pipeline::link::tests::render：33 passed（含我方的
+    a_profile_that_pulls_vertex_attributes_pulls_every_attribute）
+  cargo test -p metal2vulkan-runtime --lib one_path：5 passed
+reims-vgpu（scripts/test-reims.ps1，cargo test 全在一个进程里并发）：1251 passed、364 failed、49 ignored；失败的都是
+  GraphicsDevice 建不起来（Err(HostResources)）或读写进程全局状态的测试互相干扰，364 个逐个单独进程重跑
+  （`<exe> --exact <名字> --test-threads=1`，设 CARGO_MANIFEST_DIR，6 路并行 33 s）全部通过。上次在 517d9e8e5 上
+  是 331 个这样的失败，同样单独重跑全过。
+
+四、实测（宿主 run49：reims-vgpu f3e79342a，metal2vulkan e3635098；宿主日志首行
+"reims-vgpu f3e79342a... on metal2vulkan 4e796a7104..."）
+---------------------------------------------------------------------------------
+metal_check：Reims 设备是默认设备，Reims 显示器（2560x1440）仍是主显示器；compute status 4，0 of 1048576 wrong，
+  GPU 5.28 ms。
+metal_gpu_address：private、heap-private、managed、encoder-private、nocopy、shared、shared-offset、shared-large、
+  encoder-shared 都是 status 4 wrong 0 of 4096，设备没有丢失。
+Aquarium 20000 条（guest/tools/aquarium_fps.sh，每次 10 个样本）：
+  开机 2 分钟（load average 25）：40 40 46 44 46 38 44 39 43 40
+  开机 5 分钟：51 46 50 49 51 51 50 49 51 47（均值 49.5）
+  开机 8 分钟：52 46 47 53 49 46 47 50 43 44（均值 47.7）
+  run48 是 54 51 52 52 48 51 54 53 50 50（均值 51.5），之前几次是 47–51：在以往的波动范围内，没看到明显变化。
+WebGPU（guest/tools/webgpu_check.sh）：自检 computeWrong 0、renderWrong 0，features 与 run48 相同；rotatingCube、
+  deferredRendering、computeBoids、shadowMapping、cornell 正常，renderBundles 仍是 ICB 被拒（webgpu/notes.txt）。
+宿主日志：没有被拒管线、没有设备丢失；rt-gpu-address-unpinned-region 10（区域里客体挑的地址，见 PORT-PLAN 第 6 节）。
