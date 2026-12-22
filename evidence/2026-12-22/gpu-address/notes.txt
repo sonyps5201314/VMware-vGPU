@@ -1,0 +1,82 @@
+Shared 缓冲的 gpuAddress 在宿主上不成立（无 Shared pool 的宿主），修前会让设备永久丢失；修后成立
+====================================================================================
+
+环境：客体 macOS 26.7.5（VMware Workstation，4 vCPU / 8 GiB），宿主 Windows 11 + RTX 4060 Laptop（NVIDIA 581.57）。
+工具：guest/tools/metal_gpu_address.swift（把缓冲的 gpuAddress 写进参数缓冲，compute 经这个指针读 4096 个 float）。
+
+一、修前（宿主 run46/run47，客体 bundle 为上游 master 的）
+------------------------------------------------------
+probe：Shared 缓冲（4 KiB、1 MiB、64 MiB、write-combined）的 gpuAddress 都是客体自挑的地址（0x4170_xxxx_xxxx，
+≥ 2^46 即 RGFX_CONTEXT_VA_BASE），Managed、Private、no-copy 是宿主的地址。
+private / heap-private / managed / encoder-private / nocopy：都对（wrong 0 of 4096）。
+shared：宿主 GPU 读缺页，整台 rt 设备丢失，之后所有 command buffer 失败（包括 WindowServer 的），要停宿主并重启客体：
+
+  run46 1094: ... faulted: access READ_INVALID 0x423000000000 precision 0x1000, the bytes [0x423000000000, 0x423000001000):
+              in no live object ..., in no mapped block we know ...
+  run46 1090: the rt platform's device on NVIDIA GeForce RTX 4060 Laptop GPU (10de:28e0) was lost at vkWaitSemaphores
+              (ERROR_DEVICE_LOST), with 1 command buffers committed and not complete: every command buffer fails from here
+              on, and nothing makes the device again (rt-device-lost)
+  run46 1187: the guest's command buffer 0x240000000009 was lost in flight ... (rt-device-lost-in-flight)
+
+客体侧 command buffer 报 kIOGPUCommandBufferCallbackErrorHang。
+
+原因：没有 Shared pool（VMware 宿主给不了；上游在任何不提供 pool 的宿主上一样），客体 bundle 把 Shared 缓冲放在
+进程自己页面上的 slab 里，每个 slab 是 HEAP_OVER_PAGES 建的堆，地址由客体挑。metal2vulkan-runtime 只在它认识的
+block 里保留钉住的地址（pages block 视图的导入是这样的 block，客体挑的地址不在任何 block 里），于是堆落在运行时自己
+的地址上，客体以为的地址后面什么也没有。宿主日志里对应 rt-gpu-address-unpinned-pages：
+
+  run46: newHeapWithDescriptor:: the guest pinned it at 0x400000000000, in no block the device knows that it names,
+         so it lies at metal2vulkan-runtime's address, which the guest's pointers to it do not hold (rt-gpu-address-unpinned)
+  run46: an object the guest pinned at 0x400000000000 lies at 0x1f510000, the platform's address: the first pin of its
+         kind not kept (rt-gpu-address-unpinned-pages)
+
+应用经 gpuAddress（Metal 3）或 MTLArgumentEncoder（tier 2 把地址写进参数缓冲）在 GPU 上访问这类缓冲都会触发。
+
+二、修复（reims-vgpu fork vmware-port-master）
+--------------------------------------------
+37c8b66b5 宿主：客体取了 IMPORT_ADDRESSES_LATER 时，gpu_address 为 0 的 HEAP_OVER_PAGES 落在宿主给该 block 视图的
+          地址上（视图的已知导入），覆盖视图的字节，单段 block 也一样；PAGES_BUFFER_ADDRESS 可以问堆的地址。
+9e4b98120 客体：此时 slab 的堆以地址 0 建，缓冲第一次读 gpuAddress 时问宿主堆的地址（PAGES_BUFFER_ADDRESS），按
+          slab 缓存给同一 slab 的其他缓冲；大于 2 MiB 的独立缓冲问它自己的地址；宿主在拷贝地址建 Managed 缓冲时
+          （MANAGED_AT_COPY）建时就问拷贝的地址。
+单元测试：宿主 graphics::tests::a_heap_over_pages_at_0_lies_at_its_view_s_address_where_the_guest_took_import_addresses_later；
+客体 slab_tests 的 test_pages_slab_source_at_the_host_s_address_later（serializer_tests 61779 项全过）。
+
+三、修后（宿主 run48，客体 bundle CDHash 193d0124938dd3cd7e0f33f011ff408064ed054d，经 RgfxGate 安装）
+-------------------------------------------------------------------------------------------
+probe（对象留到最后才放）：
+  Shared 4 KiB                   0x2cabf0000 宿主的
+  Shared 1 MiB                   0x2cabf1000 宿主的      ← 同一 slab 堆，相距 4 KiB
+  Shared 64 MiB                  0x2d3530000 宿主的
+  Shared write-combined 64 KiB   0x2ca7f0000 宿主的
+  Managed 64 KiB                 0x2db420000 宿主的
+  Private 64 KiB                 0x2db438000 宿主的
+  Private 堆里 64 KiB            0x2db460000 宿主的
+  no-copy 1 MiB                  0x1c300000 宿主的
+
+private        gpuAddress 0x2db868000 status 4 wrong 0 of 4096 (out[0..2] 1 3 5)
+heap-private   gpuAddress 0x2db8b0000 status 4 wrong 0 of 4096 (out[0..2] 1 3 5)
+managed        gpuAddress 0x2db9a8000 status 4 wrong 0 of 4096 (out[0..2] 1 3 5)
+encoder-private gpuAddress 0x2db9b0000 status 4 wrong 0 of 4096（编码器写下的地址 = gpuAddress）
+nocopy         gpuAddress 0x2a2ffa000 status 4 wrong 0 of 4096 (out[0..2] 1 3 5)
+shared         gpuAddress 0x2b9b50000 status 4 wrong 0 of 4096 (out[0..2] 1 3 5)
+shared-offset  gpuAddress 0x2b9b59000 status 4 wrong 0 of 4096 (out[0..2] 1 3 5)
+shared-large   gpuAddress 0x2a8d50000 status 4 wrong 0 of 4096 (out[0..2] 1 3 5)   ← 3 MiB 独立缓冲，读靠后一段
+encoder-shared gpuAddress 0x2b9b68000 status 4 wrong 0 of 4096（编码器写下的地址 0x2b9b68000 = gpuAddress）
+
+设备没有丢失。metal_check：compute status 4，0 of 1048576 wrong，Reims 仍是主显示器。
+Aquarium 20000 条（Safari，guest/tools/aquarium_fps.sh）：54 51 52 52 48 51 54 53 50 50 fps（修前 47–51）。
+
+宿主降级计数（各自最后一行）：
+                                   run47（修前）   run48（修后）
+  rt-gpu-address-unpinned               29              8
+  rt-gpu-address-unpinned-pages         19              0
+  rt-gpu-address-unpinned-region        10              8
+  rt-imports-pages                      18              0     ← slab 堆不再另外导入客体 RAM，改用视图已有的导入
+
+四、剩下的
+--------
+rt-gpu-address-unpinned-region：BUFFER_OVER_HOST_MEMORY / HEAP_OVER_HOST_MEMORY 在设备区域（BAR）里客体挑的地址上，
+同样不被保留。来源是 bundle 内部的区域缓冲（上传暂存、IOSurface 影子、纹理 CPU 副本、扫描输出的 span）、pages 源
+建不了时退回的区域 slab，以及 newBufferWithBytesNoCopy 给的指针恰在区域里的情形。前几类应用拿不到 gpuAddress；
+后两类能拿到，待查（PORT-PLAN 第 6 节）。

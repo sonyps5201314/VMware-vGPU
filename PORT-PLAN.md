@@ -198,20 +198,29 @@ EXECUTION_SPEED | IGNORE_TIMER_RESOLUTION、state 0（两类都不节流），�
    它的 ask 按队列顺序先回答前面的（Metal 本就按序、提交后零点几毫秒内置 Scheduled）。Aquarium 20000 条 40 →
    47–51 fps。之后的瓶颈在客体 CPU：WebContent 主线程约 80%（JS 约 10.5 ms/帧，同步等 GPU 进程的 prepareForDisplay
    约 5 ms/帧），GPU 进程的 ANGLE 约 70%；每帧关键路径上还有约 1.3 ms 是信箱轮询延迟（门铃、SurfacePages、中断）。
+   让客体一直自旋（20000 us）帧率不升（49.75/50.1 → 48.9 fps，`perf/mailbox-spin-e1.txt`），信箱延迟不再压。
+6. **Shared 缓冲的 gpuAddress 已修**（`gpu-address/notes.txt`）：没有 Shared pool 时，客体把 Shared 缓冲放在自己页面
+   上的 slab 堆里，堆地址由客体挑，metal2vulkan-runtime 不在已知 block 里就不保留，堆落在别处；应用经 gpuAddress
+   （Metal 3）或 MTLArgumentEncoder 在 GPU 上读它就缺页，整台 rt 设备永久丢失（上游在任何无 pool 的宿主上一样）。
+   reims-vgpu fork 37c8b66b5（宿主：地址为 0 的 HEAP_OVER_PAGES 落在 block 视图的地址上，PAGES_BUFFER_ADDRESS
+   可问堆）、9e4b98120（客体：slab 堆以 0 建，缓冲第一次读 gpuAddress 时问宿主、按 slab 缓存）。Shared、带偏移、
+   3 MiB 独立缓冲、参数编码器四种读法都对，rt-gpu-address-unpinned-pages 19 → 0，Aquarium 20000 条 48–54 fps。
 
 ## 6. 待确认/风险
 
 已了结：上游 pin（第 1 节，现为 master）；虚拟机访问改为密钥 ssh、sudo 口令经 stdin 传、不落盘；
 BAR2 共享区直接用 vmx 的客体 RAM section 零拷贝（5b，取代 TCP 中转）；JK 自研代码已退役（第 3 节）；
-顶点属性经宿主内存抓取慢（5c 第 4 条，已改为着色器拉取）。
+顶点属性经宿主内存抓取慢（5c 第 4 条，已改为着色器拉取）；信箱轮询延迟（5c 第 5 条：客体一直自旋帧率不升，
+Aquarium 受客体 CPU 限制，可省的约 1.6% 在噪声内，不做）；Shared 缓冲的 gpuAddress（5c 第 6 条）。
 
 仍待定：
+- **设备区域里客体挑的地址同样不被保留**（`gpu-address/notes.txt` 第四节，rt-gpu-address-unpinned-region，
+  run48 有 8 个）：BUFFER_OVER_HOST_MEMORY / HEAP_OVER_HOST_MEMORY。多数是 bundle 内部的区域缓冲（上传暂存、
+  IOSurface 影子、纹理 CPU 副本），应用拿不到地址；pages 源退回的区域 slab、指针恰在区域里的
+  newBufferWithBytesNoCopy 应用能拿到，待查来源后照 pages 的办法（地址 0、按需问宿主）处理。
 - **索引经宿主内存抓取慢**（5c 第 4 条）：段首把绘制读到的宿主内存索引区间拷进显存（复用运行时 overs 的
   段首拷贝与写入跟踪），或对列表拓扑的小绘制用去索引形式；两者都要在 metal2vulkan 运行时动刀。实验表明
   Aquarium 现在不受 GPU 限制，优先级低。
-- **信箱轮询延迟**（5c 第 5 条）：宿主服务循环有活动后忙等 2 ms，之后每 0.5 ms（Windows 定时器下限）查一次，
-  帧间隔大于 2 ms 的负载每个同步往返多付约 0.3 ms。再快只能延长忙等（用一个宿主核换延迟，或按 KVM
-  halt-polling 那样自适应），收益约 5%，待评估。
 - **是否撤 SVGA 显示器**（5c 第 1 条；主显示器的排列已可永久保存）。
 - **rt 只有一条 VkQueue**：重负载进程会拖慢其他进程（包括 WindowServer）的往返，属上游设计，先记下。
 - **同一次启动内重新发布设备**：不支持（5c），宿主停后要重启客体。
