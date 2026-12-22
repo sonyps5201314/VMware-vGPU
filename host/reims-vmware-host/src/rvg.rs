@@ -4,7 +4,6 @@
 use std::ffi::{CStr, c_char, c_void};
 
 pub const RVG_OK: u32 = 0;
-pub const RVG_ERR_INVALID_ARGUMENT: u32 = 1;
 pub const RVG_GUEST_ARCH_X86_64: u32 = 0;
 /// BAR 0 中 MSI-X 表起点：库只接受此偏移以下的寄存器访问。
 pub const RVG_GRAPHICS_MSIX_OFFSET: u32 = 2048;
@@ -136,6 +135,12 @@ pub struct GraphicsDevice {
     _opaque: [u8; 0],
 }
 
+/// RvgDisplayFrame：显示器某一刻的画面，在库的内存里，交还之前库不再写它。
+#[repr(C)]
+pub struct DisplayFrame {
+    _opaque: [u8; 0],
+}
+
 #[link(name = "reims_vgpu_c", kind = "raw-dylib")]
 unsafe extern "C" {
     pub fn rvg_status_message(status: u32) -> *const c_char;
@@ -155,6 +160,16 @@ unsafe extern "C" {
         height: *mut u32,
     ) -> u32;
     pub fn rvg_graphics_device_cursor_position(device: *const GraphicsDevice) -> DisplayCoord;
+    pub fn rvg_graphics_device_display_frame_at(
+        device: *mut GraphicsDevice,
+        display: u32,
+        count: *mut u64,
+        frame: *mut *mut DisplayFrame,
+        pixels: *mut *mut u8,
+        width: *mut u32,
+        height: *mut u32,
+    ) -> u32;
+    pub fn rvg_display_frame_release(frame: *mut DisplayFrame);
     pub fn rvg_graphics_device_set_headless_mode(
         device: *mut GraphicsDevice,
         display: u32,

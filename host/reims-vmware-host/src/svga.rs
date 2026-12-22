@@ -1,9 +1,11 @@
 //! VMware 控制台上的 Reims 显示器：guest/vmware-pci/ReimsSvgaScanout 的宿主一侧。
 //!
 //! WindowServer 加速呈现之后，帧只在宿主显存里，客体内存里没有。宿主逐帧用
-//! rvg_graphics_device_read_display 把显示器所示读回，写进镜像区（OpenCore 的 UEFI/ReservedMemory
-//! 预留的客体 RAM，MIRROR_PHYS 起 MIRROR_LENGTH 字节，两个缓冲轮替），再在信箱页 BLOCK_AT 起的块里
-//! 发布；客体驱动把镜像区当一个 GMR，用 SVGA 的 BLIT_GMRFB_TO_SCREEN 把帧送上 VMware 的屏幕。
+//! rvg_graphics_device_display_frame_at 取显示器所示：库在 GPU 上画好、拷进它自己的（宿主带缓存的）内存，
+//! 宿主原地读，不经 CPU 拷贝；画面自上一帧没变时库什么也不做、只答没有新帧。宿主把它写进镜像区
+//! （OpenCore 的 UEFI/ReservedMemory 预留的客体 RAM，MIRROR_PHYS 起 MIRROR_LENGTH 字节，两个缓冲轮替），
+//! 再在信箱页 BLOCK_AT 起的块里发布；客体驱动把镜像区当一个 GMR，用 SVGA 的 BLIT_GMRFB_TO_SCREEN 把帧
+//! 送上 VMware 的屏幕。宿主手里留着最新一帧（Held），直到下一帧到来或镜像线程结束才交还，设备释放之前。
 //!
 //! 读回只画扫描输出或呈现的表面，不含硬件光标（库的窗口另画它）。光标经库的 cursor_* 回调到这里：
 //! 图像写进镜像区末尾 CURSOR_AREA 里的两个槽之一（图像 n 在槽 n & 1，预乘 alpha 的 BGRA），位置与
@@ -224,8 +226,11 @@ fn changed_rows(frame: &[u8], buf: &[u8], stride: usize, height: usize) -> Optio
 }
 
 struct Stats {
+    /// 取到新帧的次数与所用时间（库在 GPU 上画、拷，并等它画完）。
     reads: u64,
     read_time: Duration,
+    /// 显示器仍是手里那一帧的次数：库没动 GPU。
+    unchanged: u64,
     published: u64,
     rows: u64,
     cursor_images: u64,
@@ -238,12 +243,36 @@ impl Stats {
         Self {
             reads: 0,
             read_time: Duration::ZERO,
+            unchanged: 0,
             published: 0,
             rows: 0,
             cursor_images: 0,
             cursor_moves: 0,
             since: Instant::now(),
         }
+    }
+}
+
+/// 库给的一帧：BGRA，`height` 行、每行 `width * 4` 字节，交还（Drop）之前库不再写它。
+struct Held {
+    frame: *mut rvg::DisplayFrame,
+    pixels: *const u8,
+    width: u32,
+    height: u32,
+}
+
+impl Held {
+    fn pixels(&self) -> &[u8] {
+        // SAFETY: 库给的帧在交还之前一直映射、不变，正好这么多字节。
+        unsafe { std::slice::from_raw_parts(self.pixels, self.width as usize * self.height as usize * 4) }
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        // SAFETY: 帧来自 rvg_graphics_device_display_frame_at、只交还这一次；镜像线程在设备释放与
+        // rvg_quiesce_for_exit 之前结束，帧随它交还。
+        unsafe { rvg::rvg_display_frame_release(self.frame) };
     }
 }
 
@@ -264,7 +293,9 @@ struct Frames {
     /// 帧缓冲切到镜像，而开机时 WindowServer 起来之前 Reims 显示器全黑，内核的启动进度（苹果标志与
     /// 进度条，或 -v 的文字）画在固件的帧缓冲上，早切了 VMware 窗口就一直黑到登录。
     lit: bool,
-    buf: Vec<u8>,
+    /// 手里那一帧的编号（库给的，从 1 起；0 是还没有），下次取帧时交给库比较。
+    count: u64,
+    held: Option<Held>,
 }
 
 /// 设备活着时把显示器逐帧、光标随变送进镜像区，直到 `stop`。
@@ -280,7 +311,8 @@ pub fn mirror(page: Page, mirror: Mirror, device: Device, stop: &AtomicBool) {
         whole: true,
         failed: false,
         lit: false,
-        buf: Vec::new(),
+        count: 0,
+        held: None,
     };
     let mut cursor_image = word(CURSOR_IMAGE_AT).load(Relaxed);
     let mut cursor_move = word(CURSOR_MOVE_AT).load(Relaxed);
@@ -341,10 +373,11 @@ pub fn mirror(page: Page, mirror: Mirror, device: Device, stop: &AtomicBool) {
 
         if stats.since.elapsed() >= TELL_EVERY && (stats.published > 0 || stats.cursor_moves > 0) {
             println!(
-                "SVGA：{:.0} s 内读回 {} 次（平均 {:.2} ms），发布 {} 帧（平均 {} 行），光标图像 {} 次、位置 {} 次",
+                "SVGA：{:.0} s 内取到新帧 {} 次（平均 {:.2} ms）、画面未变 {} 次，发布 {} 帧（平均 {} 行），光标图像 {} 次、位置 {} 次",
                 stats.since.elapsed().as_secs_f64(),
                 stats.reads,
                 stats.read_time.as_secs_f64() * 1000.0 / stats.reads.max(1) as f64,
+                stats.unchanged,
                 stats.published,
                 stats.rows / stats.published.max(1),
                 stats.cursor_images,
@@ -356,33 +389,42 @@ pub fn mirror(page: Page, mirror: Mirror, device: Device, stop: &AtomicBool) {
     *WAKE.lock().unwrap() = None;
 }
 
-/// 读回一帧；与客体手里最新一帧不同就写进另一个缓冲并发布。
+/// 取显示器的新一帧（画面没变就没有，整屏发布时用手里那一帧）；与客体手里最新一帧不同就写进另一个
+/// 缓冲并发布。
 fn publish_frame(page: Page, mirror: Mirror, device: Device, f: &mut Frames, stats: &mut Stats) {
     let word = |at| -> &AtomicU32 { page.word(at) };
+    let mut count = f.count;
+    let mut frame = std::ptr::null_mut();
+    let mut pixels = std::ptr::null_mut();
     let (mut w, mut h) = (0u32, 0u32);
     let read_started = Instant::now();
-    // SAFETY: 设备在镜像线程结束前不释放；buf 可写 len 字节。
-    let mut status =
-        unsafe { rvg::rvg_graphics_device_read_display(device.0, f.buf.as_mut_ptr(), f.buf.len(), &mut w, &mut h) };
-    let need = w as usize * h as usize * 4;
-    if status == rvg::RVG_ERR_INVALID_ARGUMENT && need > f.buf.len() {
-        f.buf.resize(need, 0);
-        // SAFETY: 同上。
-        status = unsafe {
-            rvg::rvg_graphics_device_read_display(device.0, f.buf.as_mut_ptr(), f.buf.len(), &mut w, &mut h)
-        };
-    }
-    stats.reads += 1;
-    stats.read_time += read_started.elapsed();
+    // SAFETY: 设备在镜像线程结束前不释放；各出参可写，count 可读。
+    let status = unsafe {
+        rvg::rvg_graphics_device_display_frame_at(device.0, 0, &mut count, &mut frame, &mut pixels, &mut w, &mut h)
+    };
     if status != rvg::RVG_OK {
         if !f.failed {
-            println!("SVGA：读回显示器失败：{}", rvg::status_message(status));
+            println!("SVGA：取显示器的帧失败：{}", rvg::status_message(status));
             f.failed = true;
         }
         return;
     }
     f.failed = false;
-    let (width, height) = (w as usize, h as usize);
+    if frame.is_null() {
+        // 显示器仍是手里这一帧，库没动 GPU；只有整屏发布要再送它一次（还没出画面时它查过是黑的）。
+        stats.unchanged += 1;
+        if !f.whole || !f.lit {
+            return;
+        }
+    } else {
+        stats.reads += 1;
+        stats.read_time += read_started.elapsed();
+        f.count = count;
+        // 换下的上一帧交还给库，作它画下一帧的缓冲。
+        f.held = Some(Held { frame, pixels, width: w, height: h });
+    }
+    let Some(held) = &f.held else { return };
+    let (width, height) = (held.width as usize, held.height as usize);
     let stride = width * 4;
     let bytes = buffer_bytes(stride, height);
     if width == 0 || height == 0 || 2 * bytes as u64 > FRAMES_LENGTH {
@@ -397,7 +439,7 @@ fn publish_frame(page: Page, mirror: Mirror, device: Device, f: &mut Frames, sta
         f.size = (width, height);
         f.written = [false; 2];
     }
-    let frame = &f.buf[..stride * height];
+    let frame = held.pixels();
     if !f.lit {
         // BGRA：蓝绿红全 0 即黑，alpha 不论。
         if frame.as_chunks::<4>().0.iter().all(|p| p[..3] == [0, 0, 0]) {

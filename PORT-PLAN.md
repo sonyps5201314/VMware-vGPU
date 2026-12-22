@@ -266,9 +266,12 @@ EXECUTION_SPEED | IGNORE_TIMER_RESOLUTION、state 0（两类都不节流），�
 11. **VMware 窗口直接显示加速桌面**（`evidence/2026-12-23/svga-console/`、`svga-mirror/`）：
    客体 kext 的 ReimsSvgaScanout 以高于 VMwareGfx 的探测分接管 SVGA II，照 Linux vmwgfx 的 Screen Object 2 流程
    定义屏幕。OpenCore 在 BAR 0 之下另预留 126 MiB 镜像区，客体把它整段作一个 GMR。宿主（`svga.rs`）在设备活着时
-   以 60 Hz 为上限用上游 C API 的 `rvg_graphics_device_read_display` 读回 Reims 显示器，只把变了的行写进两个轮替
+   以 60 Hz 为上限用上游 C API 取 Reims 显示器的帧，只把变了的行写进两个轮替
    缓冲之一，在信箱页 0x800 的块里发布帧号、尺寸与变动行；客体每 4 ms 看一次，blit 变动行，fence 过了回报。
    Aquarium 500 条在 VMware 窗口里 60 fps（页面计），宿主约 55 帧/s 送到，读回平均约 4.2 ms，宿主进程约 0.12 核。
+   12-23 起取帧改用上游 master 新加的 `rvg_graphics_device_display_frame_at`（原为 `read_display`）：库在 GPU 上画好、
+   拷进它自己带缓存的内存，宿主原地读；画面没变时库只答没有新帧、不动 GPU。空闲桌面的宿主进程从单核 4.8% 降到
+   0.5%、GPU 利用率从 8–9% 降到 2–4%；Aquarium 500 条每帧 1.74 ms、约 57 帧/s 送到（`svga-mirror.txt` 末节）。
    光标：读回不含硬件光标，宿主接库的 cursor_* 回调把图像写进镜像区末尾、位置写进块，客体驱动发 SVGA 的
    alpha 光标与 CURSOR4，VMware 把它当宿主指针显示（macOS 箭头）。无宿主窗口时（`--headless`，桌面启动器的
    缺省）显示器的模式跟着 VMware 控制台视图的大小（`console.rs`，用 fork 2f94b85ed 加的
@@ -299,10 +302,9 @@ Aquarium 受客体 CPU 限制，可省的约 1.6% 在噪声内，不做）；Sha
 - **索引经宿主内存抓取慢**（5c 第 4 条）：段首把绘制读到的宿主内存索引区间拷进显存（复用运行时 overs 的
   段首拷贝与写入跟踪），或对列表拓扑的小绘制用去索引形式；两者都要在 metal2vulkan 运行时动刀。实验表明
   Aquarium 现在不受 GPU 限制，优先级低。
-- **VMware 窗口显示的收尾**（5c 第 11 条已通，光标、模式跟随、默认接管也已通）：读回走 CPU，
-  以后可让库在 GPU 上直接拷进导入的客体内存。上游 master 新加的 `rvg_graphics_device_display_frame_at` 已是一半：
-  GPU 画好后拷进库的内存，宿主原地读、不经 CPU 拷贝，画面没变时 `count` 不动、GPU 也不干活；下一步宿主改用它
-  代替 `read_display`。宿主在客体运行中退出时仍没有退路显示器（SVGA 已被接管，
+- **VMware 窗口显示的收尾**（5c 第 11 条已通，光标、模式跟随、默认接管也已通）：取帧已改用
+  `rvg_graphics_device_display_frame_at`（画面没变时 GPU 不干活、不经 CPU 拷贝读回），帧仍由 CPU 把变动行写进
+  客体内存，要省这一步得让库的 GPU 直接拷进导入的客体内存。宿主在客体运行中退出时仍没有退路显示器（SVGA 已被接管，
   VMware 窗口停在最后一帧），宿主不在时重启客体即回到 VMwareGfx。开机时 WindowServer 在 Reims 显示器上画出
   第一帧比 VMwareGfx 时晚约半分钟到一分钟（那段时间它已在动光标，读回仍全黑），窗口停在 -v 的文字上，
   待查是不是首批管线在宿主上编译。SVGA 协议的参考在根目录 `mesa/` 和 `linux/`（vmwgfx），由 bootstrap.ps1
