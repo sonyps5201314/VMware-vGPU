@@ -1,0 +1,43 @@
+关于本机的"处理器"：4 x 2.42 GHz 未知 → 2.42 GHz 八核Intel Core i9（2026-12-23）
+
+== 现象
+关于本机的处理器一栏显示"4 x 2.42 GHz 未知"（../svga-mirror/about-this-mac.png）。
+
+== 原因
+macOS 按两样东西在 AppleSystemInfo 的表里查处理器名：
+- SMBIOS type 131 的处理器类型，高字节是家族（0x10 = Intel Core i9）。OpenCore 的
+  config.plist 是 PlatformInfo:Automatic=false、UpdateSMBIOSMode=Create，起作用的是
+  PlatformInfo:SMBIOS:ProcessorType，原来是 0（Generic 下的同名键也是 0）。
+- 每个封装的核数 machdep.cpu.core_count。虚拟机原来是 4 个插槽、每个 1 核
+  （cpuid.coresPerSocket=1、numvcpus=4），所以是"4 x"，每个按单核查。
+表 /System/Library/PrivateFrameworks/AppleSystemInfo.framework/Versions/A/Resources/
+Processors.loctable 共 50 项。Core i9 只有 6-Core、8-Core、10-Core 三项，没有单核、双核、
+四核的 i9（单核只有 Xeon，四核只有 Core M/i3/i5/i7/m3/m5/m7 和 Xeon）。查不到就显示"未知"。
+上游 reims-ctl 的 crates/reims-ctl/src/processor.rs 按宿主 CPU 的 brand string 选家族：
+Core i9 写 0x1009，与这里同值（宿主 "13th Gen Intel(R) Core(TM) i9-13900HX"）。
+
+== 改动（用户选了"1 插槽 8 核"）
+1. 客体 OpenCore：/Volumes/OPENCORE/EFI/OC/config.plist 的 PlatformInfo:SMBIOS:ProcessorType
+   和 PlatformInfo:Generic:ProcessorType 由 0 改为 4105（0x1009）。只改了这两个整数。
+   备份在客体 ~/kext-backups/20261222-130441-before-processor-type/config.plist。
+2. 虚拟机：先在客体里 shutdown -h，再改 F:\Virtual Machines\VMware-vGPU-Tahoe26\macos.vmx：
+   cpuid.coresPerSocket "1" → "8"、numvcpus "4" → "8"，备份 macos.vmx.before-8cpu-20261223。
+   与备份比还多出 numa.autosize.*、cleanShutdown、softPowerOff 等几行，都是 VMware 开机时自己改写的。
+   随后用 vmrun start 开机。
+
+== 验证（冷启动后）
+sysctl：hw.packages 1、hw.physicalcpu 8、hw.logicalcpu 8、machdep.cpu.core_count 8、
+machdep.cpu.cores_per_package 8、machdep.cpu.thread_count 8，
+brand_string "13th Gen Intel(R) Core(TM) i9-13900HX"。
+system_profiler SPHardwareDataType：Processor Name: 8-Core Intel Core i9、Processor Speed: 2.42 GHz、
+Number of Processors: 1、Total Number of Cores: 8、Memory: 8 GB。
+system_profiler SPDisplaysDataType：GeForce RTX 4060 Laptop GPU、VRAM 7.8 GB、Metal Support: Metal 3，
+Reims Display 2048 x 1372、Main Display: Yes。
+关于本机（about-8core.png，序列号已涂掉）：处理器"2.42 GHz 八核Intel Core i9"，图形卡
+"GeForce RTX 4060 Laptop GPU 7.8 GB"，内存"8 GB 4800 MHz DRAM"，macOS Tahoe 26.7.5。
+表里 8-Core Intel Core i9 的中文是"八核Intel Core i9"（Apple 原文就没有空格）。
+宿主 reims-vmware-host --headless --stay（run63）在虚拟机关机时常驻等待，开机后自动起子进程接上，画面已点亮。
+
+== 影响
+之前 PORT-PLAN 和各证据里的性能数字（Aquarium 帧率、客体 CPU 占用等）都是 4 个 vCPU 时量的，
+与 8 个 vCPU 后的数字不能直接比。

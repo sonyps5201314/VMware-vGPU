@@ -286,6 +286,12 @@ EXECUTION_SPEED | IGNORE_TIMER_RESOLUTION、state 0（两类都不节流），�
    "GeForce RTX 4060 Laptop GPU 7.8 GB"，Metal 设备名照旧是 "AMD - GeForce RTX 4060 Laptop GPU"（合成器、GL 渲染器、
    应用按它认厂商）。宿主 `--stay` 常驻：等虚拟机开机，每次开机起一个子进程服务，关机后等下一次；桌面启动器
    缺省 `--headless --stay`。
+12. **关于本机的处理器**（`evidence/2026-12-23/processor/`）：原先是"4 x 2.42 GHz 未知"。macOS 拿 SMBIOS 处理器
+   类型（OpenCore `PlatformInfo` 的 `ProcessorType`，原为 0）和每个插槽的核数，到 AppleSystemInfo 的
+   Processors.loctable 里查名字。原来的虚拟机是 4 个单核插槽，而表里的 i9 只有 6、8、10 核。
+   OpenCore 的两处 `ProcessorType` 改为 0x1009（Core i9，与上游 reims-ctl `processor.rs` 同值），
+   vmx 改为 1 插槽 8 核（`numvcpus` 8、`cpuid.coresPerSocket` 8）。现在显示"2.42 GHz 八核Intel Core i9"。
+   **此前的性能数字都是 4 个 vCPU 时量的。**
 
 ## 6. 待确认/风险
 
