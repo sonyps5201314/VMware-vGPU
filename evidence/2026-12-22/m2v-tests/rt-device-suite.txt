@@ -10,6 +10,9 @@ metal2vulkan 运行时设备测试（--cfg m2v_gpu，2026-12-22，宿主 Windows
 本机有几个坑：
 - 之前一直没有 llvm-as。依赖 .ll 夹具的用例会打印 SKIPPED 后直接返回，cargo test 照样显示 ok。
   vmware-port 的 e3635098 当时只跑了翻译器 lib 测试，就因此漏了两个被它改变行为的设备用例（见下）。
+  本机已装的工具链都不带 llvm-as：D:\Program Files\LLVM 是官方 Windows 安装版（clang 23.1.7），只有
+  clang、clang-cl、lld-link 和 llvm-ar/nm/objcopy/objdump 等，没有 llvm-as、llvm-dis；msys2（D:\msys64）
+  只装了 gdb。C:、D: 两盘 8 层目录内都搜不到 llvm-as.exe。rustup 的 llvm-tools 组件 15 个文件、387 MB，在 C:。
 - Intel 的 ICD 把核显报成三个物理设备（vulkaninfo 里是 GPU0/2/3，NVIDIA 是 GPU1）。each_device
   第二次到 Intel 时，标签检查在跑用例体之前就 panic（"ran on it twice"），这时两张卡的用例体都已
   跑完。脚本把这种情况记为 ok-dup。

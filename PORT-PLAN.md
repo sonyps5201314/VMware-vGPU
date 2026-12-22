@@ -66,8 +66,9 @@ Reims、两块显示器与 Metal compute 照常。改前拍了冷快照 `Tahoe-2
   其上我方 3 个提交：e3635098（非统一内存设备拉取全部顶点属性）、44d2a6e2（补上前者漏改的运行时测试与文档）、
   a20365e1（关光栅化的管线在附件不同的 pass 里绘制，见 5c 第 7 条）。
 - metal2vulkan 改动提交前跑运行时设备测试：`scripts/m2v-device-tests.sh <过滤串…>`（一例一进程，结果记 ok/ok-dup/
-  SKIPPED/FAILED）。本机原先没有 llvm-as，依赖 `.ll` 夹具的用例静默跳过还显示 ok，e3635098 就这样漏了两个被它
-  改变行为的用例；现取固定 nightly 的 rustup llvm-tools。失败要和上游锁定点的 worktree 对照归因
+  SKIPPED/FAILED）。本机原先没有 llvm-as（`D:\Program Files\LLVM` 是官方安装版，不带 llvm-as/llvm-dis；msys2
+  只装了 gdb），依赖 `.ll` 夹具的用例静默跳过还显示 ok，e3635098 就这样漏了两个被它改变行为的用例；现取固定
+  nightly 的 rustup llvm-tools（C: 上 387 MB）。失败要和上游锁定点的 worktree 对照归因
   （`evidence/2026-12-22/m2v-tests/rt-device-suite.txt`：本机上游同样失败的有 12 个，mesh 1 个、核显 11 个）。
 
 ## 5. 第一步落点（已完成，结果见 5b、5c）

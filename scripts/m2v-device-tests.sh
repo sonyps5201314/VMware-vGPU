@@ -13,19 +13,21 @@
 #   的用例体都已跑完并通过，记为 ok-dup。用 loader 过滤驱动行不通：本 shell 是提升权限，
 #   loader 会忽略 VK_LOADER_DRIVERS_SELECT。
 # - 无 Khronos 验证层：METAL2VULKAN_TEST_UNVALIDATED=1。
-# - llvm-as/llvm-dis 取固定 nightly 的 rustup llvm-tools 组件；缺了它，依赖 .ll 夹具的
-#   用例会打印 SKIPPED 后直接算通过。
+# - llvm-as/llvm-dis 默认取固定 nightly 的 rustup llvm-tools 组件（官方 Windows 安装版
+#   LLVM 不带这两个工具），也可预先设 METAL2VULKAN_LLVM_AS/METAL2VULKAN_LLVM_DIS 指向别处。
+#   缺了它，依赖 .ll 夹具的用例会打印 SKIPPED 后直接算通过。
 # - 上游的 scripts/rustc-wrapper 是 bash 脚本，Windows 上置空 RUSTC_WRAPPER。
 set -u
 root=$(cd "$(dirname "$0")/.." && pwd)
 m2v=${M2V:-$root/metal2vulkan}
 cd "$m2v" || exit 1
 tools=$(cygpath -w "$(rustc --print sysroot)/lib/rustlib/x86_64-pc-windows-msvc/bin")
-if [[ ! -f $tools/llvm-as.exe ]]; then
-  echo "缺 llvm-as：rustup component add llvm-tools（在 metal2vulkan 目录下执行）" >&2
+export METAL2VULKAN_LLVM_AS="${METAL2VULKAN_LLVM_AS:-$tools\\llvm-as.exe}"
+export METAL2VULKAN_LLVM_DIS="${METAL2VULKAN_LLVM_DIS:-$tools\\llvm-dis.exe}"
+if [[ ! -f $METAL2VULKAN_LLVM_AS ]]; then
+  echo "缺 llvm-as（$METAL2VULKAN_LLVM_AS）：rustup component add llvm-tools（在 metal2vulkan 目录下执行）" >&2
   exit 1
 fi
-export METAL2VULKAN_LLVM_AS="$tools\\llvm-as.exe" METAL2VULKAN_LLVM_DIS="$tools\\llvm-dis.exe"
 export RUSTC_WRAPPER= RUSTFLAGS='--cfg m2v_gpu' CARGO_TARGET_DIR=target/gpucfg
 export METAL2VULKAN_TEST_UNVALIDATED=1
 cargo test -p metal2vulkan-runtime --lib --no-run 2>&1 | tail -1
