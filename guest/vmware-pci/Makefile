@@ -1,5 +1,6 @@
 # ReimsVmwarePci.kext: the reims-graphics device's PCI function as a VMware guest finds it
-# (ReimsVmwarePci.hpp). Builds on the guest with the Command Line Tools' clang and the macOS
+# (ReimsVmwarePci.hpp), and, under the boot argument reimssvga=1, the SVGA device that shows a
+# screen on VMware's console (ReimsSvgaScanout.hpp). Builds on the guest with the Command Line Tools' clang and the macOS
 # SDK's Kernel.framework; OpenCore injects it (Kernel > Add) before Graft's set.
 #
 #   make        build/ReimsVmwarePci.kext
@@ -22,11 +23,15 @@ build/ReimsVmwarePci.o: ReimsVmwarePci.cpp ReimsVmwarePci.hpp $(FORK)/guest/kext
 	@mkdir -p build
 	xcrun clang++ $(FLAGS) -std=c++17 -fapple-kext -fno-rtti -fno-exceptions -c $< -o $@
 
+build/ReimsSvgaScanout.o: ReimsSvgaScanout.cpp ReimsSvgaScanout.hpp Makefile
+	@mkdir -p build
+	xcrun clang++ $(FLAGS) -std=c++17 -fapple-kext -fno-rtti -fno-exceptions -c $< -o $@
+
 build/kmod_info.o: kmod_info.c Makefile
 	@mkdir -p build
 	xcrun clang $(FLAGS) -std=c11 -c $< -o $@
 
-$(BIN): build/ReimsVmwarePci.o build/kmod_info.o
+$(BIN): build/ReimsVmwarePci.o build/ReimsSvgaScanout.o build/kmod_info.o
 	@mkdir -p $(@D)
 	xcrun clang++ $(ARCH) -nostdlib -Wl,-kext $^ -lkmodc++ -lkmod -lcc_kext -o $@
 

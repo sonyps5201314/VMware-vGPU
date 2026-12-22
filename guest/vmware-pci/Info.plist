@@ -41,6 +41,23 @@
 			<key>ReimsBar2Length</key>
 			<integer>1073741824</integer>
 		</dict>
+		<!-- VMware's SVGA II device, in VMwareGfx's category above its probe score (30001): taken
+		     only under the boot argument reimssvga=1, which probe() reads (ReimsSvgaScanout.hpp). -->
+		<key>ReimsSvgaScanout</key>
+		<dict>
+			<key>CFBundleIdentifier</key>
+			<string>local.vmware-vgpu.ReimsVmwarePci</string>
+			<key>IOClass</key>
+			<string>ReimsSvgaScanout</string>
+			<key>IOMatchCategory</key>
+			<string>IOFramebuffer</string>
+			<key>IOPCIPrimaryMatch</key>
+			<string>0x040515AD</string>
+			<key>IOProbeScore</key>
+			<integer>30002</integer>
+			<key>IOProviderClass</key>
+			<string>IOPCIDevice</string>
+		</dict>
 	</dict>
 	<key>OSBundleLibraries</key>
 	<dict>

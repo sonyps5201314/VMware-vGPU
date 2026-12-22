@@ -1,0 +1,37 @@
+VMware 控制台显示客体内存里的画面：SVGA Screen Object 2 + GMRFB 一期探针（2026-12-23，宿主 run51）
+
+== 背景
+
+VMware 窗口显示的是客体 SVGA 设备的扫描输出。客体里 SVGA 原归 VMware Tools 的 VMwareGfx.kext
+（com.vmware.kext.VMwareGfx 2248.42.50，28 KB）：符号只有 SVGADevice::Init/Start/SetMode/FIFO*/
+光标，是老式帧缓冲（WindowServer 画进 VRAM，靠 TRACES 跟踪脏区），没有 Screen Object/GMR。两个驱动
+同写一个 FIFO 会冲突，所以由我们接管 SVGA。
+
+设备能力（vmware.log 与驱动读寄存器一致）：CAPABILITIES 0xfdff83e2（GMR2 0x00400000、
+SCREEN_OBJECT_2 0x00800000、命令缓冲、GB 对象都有），CAP2 0x0001efff，FIFO 能力 0x77f
+（RESERVE、GMR2、SCREEN_OBJECT_2），FIFO 262144 字节，VRAM 128 MiB，GMR 64 个 id、65536 页。
+
+== 做法（guest/vmware-pci/ReimsSvgaScanout.*）
+
+- 与 VMwareGfx 同一匹配类别（IOFramebuffer、IOPCIPrimaryMatch 0x040515AD），IOProbeScore 30002 >
+  30001；probe() 只在启动参数 reimssvga=1 时接手，否则让给 VMwareGfx。
+- 按 Linux vmwgfx 的顺序：SVGA_ID_2、读能力、ENABLE|HIDE、TRACES=0、FIFO 初始化、CONFIG_DONE、
+  ENABLE；只用老式 FIFO，不碰命令缓冲寄存器；硬件光标关掉（CURSOR4_ON=0）。
+- 屏幕 0：DEFINE_SCREEN（PRIMARY，后备存储在 VRAM 偏移 0）；画面：驱动自己的 8 MB 缓冲，
+  DEFINE_GMR2 + REMAP_GMR2（PPN64，2025 页）；每 100 ms 画一帧测试图（渐变底 + 移动的白竖条），
+  DEFINE_GMRFB + BLIT_GMRFB_TO_SCREEN + FENCE，上一帧 fence 过了才画下一帧。
+
+== 结果
+
+- 串口日志：port 0x2040，caps 如上；"100 blits, fence 101" … "600 blits, fence 601"（每 100 帧一行）。
+- vmware.log：SVGA-ScreenMgr: Screen type changed to ScreenObject；SWBScreen: Screen 1 Defined:
+  xywh(0, 0, 1920, 1080)。
+- VMware 窗口（stage1-a.png、stage1-b.png，两次截图间白条移动）：显示的正是 GMR 里的测试图。
+- ioreg：SVGA 上是 ReimsSvgaScanout，VMwareGfx 没有挂上；WindowServer 照常，macOS 只剩 Reims 一个
+  显示器（main_display：model 0x5247，main，2560x1440）。
+- vmrun captureScreen 在这个状态下不返回（等 Tools），截图改用 cua-driver 截 VMware 窗口。
+
+== 下一步（二期）
+
+GMR 改指 Reims 的扫描输出区（BAR2 偏移 0x40_0000，客体物理 0x2_0040_0000，连续），屏幕取 Reims
+显示器的模式；宿主每呈现一帧就把它写进扫描输出区（加速呈现后帧只在宿主显存），再通知客体 blit。
