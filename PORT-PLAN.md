@@ -78,7 +78,8 @@ Reims、两块显示器与 Metal compute 照常。改前拍了冷快照 `Tahoe-2
   （只取 spirv-val/as/dis/opt 四个静态链接的 exe），用 `METAL2VULKAN_SPIRV_VAL` 等变量指过去，llvm-as/llvm-dis 取
   固定 nightly 的 llvm-tools。fadcebf48 时全量 2807 过 10 败：金表与 engine 清单待 pin 时 bless（含上游
   3369f2f19 留下的 runtime-floor 双源混合 6 格），另 4 个是全量负载下超时间预算、单跑都过。validation 的 runtime
-  守卫测试在 Windows 上不编译（cfg(not(windows))），哈希要按 Linux 的算法另算（正斜杠相对路径、LF 内容）。
+  守卫测试在 Windows 上不编译（cfg(not(windows))），哈希用 `scripts/m2v-runtime-sources-hash.py <m2v> <rev>`
+  按 Linux 的算法另算（正斜杠相对路径、LF 内容）。
 
 ## 5. 第一步落点（已完成，结果见 5b、5c）
 
