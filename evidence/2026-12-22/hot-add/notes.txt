@@ -1,0 +1,53 @@
+WindowServer 运行中加入 Reims GPU 会断言退出（2026-12-22，macOS 26.7.3 25G342 客体，VMware Workstation，RTX 4060 Laptop 宿主）
+
+起因：验证"Reims 作主显示器"能否跨重启保留时，先开客体、登录后再启动宿主，客体会话丢失、回到登录窗口。
+（排列本身能跨重启保留：宿主先运行时，重启客体后不跑 main_display，Reims 仍是主显示器；
+排列存在 /Library/Preferences/com.apple.windowserver.plist 与用户的 ByHost/com.apple.windowserver.<UUID>.plist。）
+
+现象（每次相同）：nub 发布设备 → ReimsGraphics 启动 → WindowServer 收到 GpuAdded、建 FB、做一次显示器重配，
+"Reconfiguration finished" 后约 0.2 s 退出：
+  launchd: system/com.apple.WindowServer [203]: exited due to SIGABRT | sent by WindowServer[203]
+  ReportCrash ASI: Assertion failed: (gPendingUpdatePresents->display_number == 0),
+                   function WSDisplayPresentUpdateBegin, file DisplayPresent.cc, line 647.
+  崩溃线程：abort <- __assert_rtn <- WS::Updater::UpdateDisplays <- CGXUpdateDisplay
+            <- update_display_callback <- run_timer_pass <- ... <- server_loop
+  loginwindow: Window Server exited, closing down the session immediately（startDirectLogout，reason WindowServerExited）
+  崩溃前一行：coreanimation Render "synchronize timed out for ... with (15,14)"
+新的 WindowServer 起来时 Reims 已在，此后一切正常（登录窗口，需要手动登录）。
+
+逐项排除（每项：宿主停 → 重启客体 → 登录后再启动宿主；结果都是同一断言）：
+  1. 删掉两份显示排列（Reims 不再要求成为主显示器）                         仍崩
+  2. Reims 的 kConnectionFlags 改报非内建（0，原为 kIOConnectionBuiltIn）     仍崩
+  3. 登录后等 4 分钟（客体负载已降到 4）再启动宿主                           仍崩
+  4. 宿主 --spin-us 0（nub 取走中断后不自旋）                                仍崩
+  5. 宿主 --timer-throttle（客体计时器回到粗粒度，usleep(1000) 9 ms）         仍崩
+  6. 恢复退役前的 JK* kext 与原 AuxKC（JKVgpuAccelerator 开机即在）           仍崩
+  7. 关掉自动登录，停在登录窗口时启动宿主                                     仍崩
+结论：只要 WindowServer 在运行，Reims GPU 一出现它就断言退出；设备须在 WindowServer 起来之前发布。
+QEMU 上的上游从不热插入设备（设备从客体第一条指令起就在），所以没遇到过。
+（hot-unplug/scenarios.txt 的场景 A 里 WindowServer 活着，应是设备在启动阶段就发布了。）
+
+规避（nub + 宿主，fork 的 RgfxRegisterMailbox.hpp 加 RGFX_MAILBOX_SERVED_LATE）：
+  nub 等宿主时每 250 ms 看一次有无 IOFramebuffer 下挂着 IOFramebufferUserClient（WindowServer 打开
+  帧缓冲才有）。宿主来之前就有，nub 在信箱页 24 写 LATE、本次启动不发布设备，心跳照常；
+  宿主见 LATE 就提示重启客体并等它重启（同 SPENT），服务中见到则放掉已建的设备。
+
+验收：
+  A. 客体先登录、宿主后启动（run40）：
+     串口：ReimsVmware: WindowServer started before the host served BAR 0: no device until the guest
+           restarts (WindowServer aborts at a GPU that arrives while it runs)
+     宿主：客体的 WindowServer 已先于宿主起来：此时加入 GPU 会让它断言退出、丢掉会话，所以客体本次启动
+           不发布设备。重启客体即可接上（宿主会在客体启动时接上，请保持宿主运行）；等客体重启
+     客体：控制台仍是 jk，WindowServer 仍是 pid 203，没有 ReimsGraphics。
+  B. 宿主不动，重启客体：
+     宿主：客体已重启 → 心跳已见 → 设备已创建（2.283 s）→ 信箱页已开放（纪元 12）
+     客体（登录后，未跑 main_display）：
+       display 836014534 model 0x5247 main 1 mirrors 0 at (0, 0) 2560x1440
+       display 1535231424 model 0x717 main 0 mirrors 0 at (2560, 0) 2059x1372
+       default device: AMD - GeForce RTX 4060 Laptop GPU
+       compute: status 4, 0 of 1048576 wrong, 9.2 ms in all, 5.283 ms on the GPU
+     WindowServer pid 203（未重启）。
+
+另：宿主停时 Reims 是主显示器、刚登录（轻负载）也见过 WindowServer abort（MetalIOSurfaceBacking::PrepareForUse
+<- MetalBacking::CreateCompositeDestination <- MenuBarContext::update_per_connection_image），与 hot-unplug/
+"负载下撤下"同类：撤设备时 WindowServer 能否活下来不只看负载。

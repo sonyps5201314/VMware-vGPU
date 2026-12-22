@@ -131,6 +131,35 @@ void heartbeat(volatile uint32_t *words, uint32_t *beat)
 	__atomic_store_n(&words[RGFX_MAILBOX_HEARTBEAT_OFFSET / 4], ++*beat, __ATOMIC_RELEASE);
 }
 
+// Whether WindowServer has started: it opens each framebuffer with an IOFramebufferUserClient,
+// which IOKit attaches under the framebuffer, and nothing before it opens one.
+bool windowServerStarted()
+{
+	OSDictionary *matching = IOService::serviceMatching("IOFramebuffer");
+	OSIterator *framebuffers = matching ? IOService::getMatchingServices(matching) : nullptr;
+	OSSafeReleaseNULL(matching);
+	if (!framebuffers)
+		return false;
+	bool open = false;
+	while (!open) {
+		IOService *framebuffer = OSDynamicCast(IOService, framebuffers->getNextObject());
+		if (!framebuffer)
+			break;
+		OSIterator *children = framebuffer->getChildIterator(gIOServicePlane);
+		if (!children)
+			continue;
+		while (OSObject *child = children->getNextObject()) {
+			if (child->metaCast("IOFramebufferUserClient")) {
+				open = true;
+				break;
+			}
+		}
+		children->release();
+	}
+	framebuffers->release();
+	return open;
+}
+
 } // namespace
 
 OSDefineMetaClassAndStructors(ReimsVmwarePciDevice, IOPCIDevice)
@@ -742,13 +771,27 @@ void ReimsVmwareBridge::run()
 	}
 }
 
-// The epoch of a host that serves the page; 0 once the bridge stops.
+// The epoch of a host that serves the page; 0 once the bridge stops. A host not found before
+// WindowServer starts is too late for this boot: WindowServer aborts at a GPU that arrives while
+// it runs, at the login window as on the desktop (macOS 26.7.3: the assertion
+// gPendingUpdatePresents->display_number == 0 in WSDisplayPresentUpdateBegin, measured on every
+// try; evidence/2026-12-22/hot-add/). So the page then says so at offset 24
+// (RGFX_MAILBOX_SERVED_LATE) and no device comes until the guest restarts; the heartbeat goes on,
+// for the host to tell its user.
 uint32_t ReimsVmwareBridge::waitForHost(uint32_t *beat)
 {
-	bool told = false;
+	bool told = false, late = false;
 	while (!stopping) {
+		if (!late && windowServerStarted()) {
+			late = true;
+			__atomic_store_n(&words[RGFX_MAILBOX_SERVED_OFFSET / 4], RGFX_MAILBOX_SERVED_LATE,
+			                 __ATOMIC_RELEASE);
+			IOLog("ReimsVmware: WindowServer started before the host served BAR 0: no device until "
+			      "the guest restarts (WindowServer aborts at a GPU that arrives while it runs)\n");
+		}
 		const uint32_t epoch = words[RGFX_MAILBOX_EPOCH_OFFSET / 4];
-		if (__atomic_load_n(&words[RGFX_MAILBOX_MAGIC_OFFSET / 4], __ATOMIC_ACQUIRE) ==
+		if (!late &&
+		    __atomic_load_n(&words[RGFX_MAILBOX_MAGIC_OFFSET / 4], __ATOMIC_ACQUIRE) ==
 		        RGFX_MAILBOX_MAGIC &&
 		    words[RGFX_MAILBOX_VERSION_OFFSET / 4] == RGFX_MAILBOX_VERSION && epoch)
 			return epoch;

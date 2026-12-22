@@ -50,16 +50,18 @@ impl Vmx {
         if ok == 0 { Err(io::Error::last_os_error()) } else { Ok(s) }
     }
 
-    /// 不是我们要的状态就重设：返回重设前的 (ControlMask, StateMask)，已是则 None。
-    pub fn unthrottle(&self) -> io::Result<Option<(u32, u32)>> {
+    /// 不是我们要的状态就重设：返回重设前的 (ControlMask, StateMask)，已是则 None。`timers` 为假时
+    /// 反过来让 Windows 忽略 vmx 的计时器分辨率请求（诊断用，同 vmx 自己的设置下的情形）。
+    pub fn unthrottle(&self, timers: bool) -> io::Result<Option<(u32, u32)>> {
         let now = self.state()?;
-        if now.ControlMask & CONTROL == CONTROL && now.StateMask & CONTROL == 0 {
+        let state = if timers { 0 } else { PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION };
+        if now.ControlMask & CONTROL == CONTROL && now.StateMask & CONTROL == state {
             return Ok(None);
         }
         let want = PROCESS_POWER_THROTTLING_STATE {
             Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
             ControlMask: now.ControlMask | CONTROL,
-            StateMask: now.StateMask & !CONTROL,
+            StateMask: now.StateMask & !CONTROL | state,
         };
         // SAFETY: 传入一个完整的 PROCESS_POWER_THROTTLING_STATE。
         let ok = unsafe {

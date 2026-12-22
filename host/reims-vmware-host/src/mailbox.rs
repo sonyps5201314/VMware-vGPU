@@ -1,7 +1,7 @@
 //! BAR 0 的信箱页：reims-vgpu guest/kext/src/RgfxRegisterMailbox.hpp 协议的宿主一侧。
 //!
 //! 页内（小端 u32）：0 魔数，4 版本，8 宿主纪元，12 待处理中断位，16 客体魔数，20 客体心跳，
-//! 24 客体设备所属的纪元（尚无设备时 0，撤下后 SPENT），28 宿主心跳，32 客体取走中断后的自旋
+//! 24 客体设备所属的纪元（尚无设备时 0，撤下后 SPENT，WindowServer 先于宿主起来时 LATE），28 宿主心跳，32 客体取走中断后的自旋
 //! 时长（us，SPIN_US），64 起 32 个 16 字节槽
 //! （state, op, offset, value）。客体 FREE→CLAIMED→POSTED，宿主 POSTED→BUSY→DONE，客体取回
 //! 答案后 DONE→FREE；客体等 POSTED 超过 2 s 或见魔数撤下会自行收回（POSTED→FREE）。
@@ -9,6 +9,9 @@
 //! 客体设备只活一个纪元：宿主撤下魔数、换纪元或心跳停 5 s，客体 nub 就像拔出设备那样撤掉它，
 //! 驱动都停下后把 24 写成 SPENT。Reims 的客体驱动一次启动只驱动一台设备（它为设备建的状态
 //! 活到内核结束），所以此后客体不再发布设备，直到重启时 nub 把 24 清回 0。
+//!
+//! 客体只在 WindowServer 起来之前等到宿主才发布设备：WindowServer 运行中来了 GPU 就断言退出
+//! （登录窗口与桌面都一样，evidence/2026-12-22/hot-add/），所以晚到的宿主见 24 为 LATE，要等客体重启。
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::*};
 use std::sync::mpsc;
@@ -36,6 +39,8 @@ const HEARTBEAT_AT: usize = 20;
 const SERVED_AT: usize = 24;
 /// 24 处：客体本次启动的设备已撤下，重启前不再发布。
 const SPENT: u32 = u32::MAX;
+/// 24 处：客体的 WindowServer 先于宿主起来了，本次启动不发布设备。
+const LATE: u32 = u32::MAX - 1;
 const HOST_BEAT_AT: usize = 28;
 const SPIN_AT: usize = 32;
 const SLOTS_AT: usize = 64;
@@ -169,7 +174,7 @@ impl Page {
 
     /// 接手页：上一个宿主没撤下魔数就死了时先撤下，它取走未答的槽（BUSY）答全 1，像无人应答
     /// 的读；再等客体把上一纪元的设备撤完（24 离开那个纪元）。客体本次启动的设备已撤下（SPENT）
-    /// 时等它重启：nub 在新一次启动把 24 清回 0。
+    /// 时等它重启：nub 在新一次启动把 24 清回 0。客体说宿主来晚了（LATE）时同样等它重启。
     pub fn take_over(&self, stop: &AtomicBool) -> TakeOver {
         if self.served() {
             self.close();
@@ -193,7 +198,14 @@ impl Page {
                     );
                     spent = true;
                 }
-                SPENT => {}
+                LATE if !spent => {
+                    println!(
+                        "客体的 WindowServer 已先于宿主起来：此时加入 GPU 会让它断言退出、丢掉会话，所以客体本次启动\
+                         不发布设备。重启客体即可接上（宿主会在客体启动时接上，请保持宿主运行）；等客体重启"
+                    );
+                    spent = true;
+                }
+                SPENT | LATE => {}
                 epoch if !told => {
                     println!("等客体撤下纪元 {epoch} 的设备");
                     told = true;
@@ -290,6 +302,8 @@ pub enum Ended {
     GuestRestarted,
     /// 客体撤掉了本纪元的设备（24 从本纪元变为 SPENT，例如它以为宿主已死）：它重启前不再发布。
     GuestWithdrew,
+    /// 客体说宿主来晚了（24 为 LATE）：它重启前不发布设备。
+    GuestLate,
 }
 
 /// 服务信箱页上的纪元 `epoch`，直到 `stop`（撤下魔数并把在途请求答完）、客体重启或客体撤掉
@@ -328,6 +342,10 @@ pub fn serve(page: Page, device: Device, epoch: u32, stop: &AtomicBool) -> Ended
                     0 | SPENT if published => {
                         page.close();
                         break Ended::GuestWithdrew;
+                    }
+                    LATE => {
+                        page.close();
+                        break Ended::GuestLate;
                     }
                     _ => {}
                 }

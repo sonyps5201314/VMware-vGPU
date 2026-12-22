@@ -128,6 +128,12 @@ Aquarium 5000 条）WindowServer 活不下来：Reims 是客体里唯一的 Meta
 合成，撤下后它第一次建 Metal 对象失败，CoreAnimation（pipeline）或 SkyLight（IOSurface 纹理）就主动 abort，
 会话丢失、回到 SVGA 上的登录窗口，和真机拔掉唯一的 GPU 一样。内核和第三方 Metal 程序不受影响：程序拿到
 command buffer 错误后正常退出（`hot-unplug/scenarios.txt` F–H）。要不丢会话只能别在客体运行时停宿主。
+- **WindowServer 运行中来了 GPU 会断言退出**（`evidence/2026-12-22/hot-add/`）。先登录客体再启动宿主，设备一发布
+  WindowServer 就 abort（`gPendingUpdatePresents->display_number == 0`，`WSDisplayPresentUpdateBegin`），会话丢失；
+  停在登录窗口时同样。删显示排列、改报非内建、晚 4 分钟、不自旋、粗计时器、恢复 JK kext 都一样崩，QEMU 上设备
+  从开机就在，上游从没遇到。nub 现在只在 WindowServer 起来（某个 IOFramebuffer 下有了 IOFramebufferUserClient）
+  之前见到宿主才发布设备，否则在信箱页 24 写 LATE（fork 的 `RGFX_MAILBOX_SERVED_LATE`），宿主提示重启客体并等着，
+  重启时就接上。
 - **撤下时进程的映射交给进程自己。** IOKit 终止用户客户端后会立刻 free 它，进程却还在读写窗口里的
   surface 头、纹理的 shadow；原来 stop/free 时放掉窗口，WindowServer 就在 reims-graphics 里段错误。fork 现在在
   设备撤下的 stop 里用 `exportObjectToClient` 把窗口、池块、门铃页的映射变成任务自己的 send right，进程退出才拆
@@ -164,8 +170,9 @@ EXECUTION_SPEED | IGNORE_TIMER_RESOLUTION、state 0（两类都不节流），�
 下一步：
 1. ~~主显示器关联~~：`guest/tools/main_display.swift` 把 Reims 显示器放到原点即成主显示器，宿主
    "Reims vGPU" 窗口里是 WindowServer 经 Reims GPU 合成的整个桌面（菜单栏、玻璃效果，
-   `first-light/host-window-reims-main.png`）。目前只按本次登录设置（`--session`）；宿主中途退出时
-   设备会干净撤下、桌面退回 SVGA，可以考虑永久保存；是否撤掉 SVGA 显示器待定（它是设备撤下后的退路）。
+   `first-light/host-window-reims-main.png`）。不带 `--session` 时排列永久保存，宿主先于客体启动时，重启后
+   不跑工具 Reims 仍是主显示器（`hot-add/notes.txt`）；宿主不在时客体只有 SVGA，桌面在 SVGA 上。
+   是否撤掉 SVGA 显示器待定（它是设备撤下后的退路）。`main_display --show` 只看不改。
    `--mirror` 让 SVGA 镜像 Reims，所有窗口都落到 Reims 上（Reims 随之用 SVGA 的分辨率）。
 2. ~~第三方 Metal 应用与 WindowServer 合成的实机验收~~：Chess（SceneKit 3D，
    `first-light/host-window-chess-scenekit.png`）、Safari WebGL Aquarium（`perf/`）都在 Reims 主显示器上正确渲染。
@@ -188,6 +195,6 @@ BAR2 共享区直接用 vmx 的客体 RAM section 零拷贝（5b，取代 TCP �
 仍待定：
 - **顶点/索引经宿主内存抓取慢**（5c 第 4 条）：在 metal2vulkan fork 里按绑定的 buffer 是否宿主内存选拉取变体，
   还是只整理复现材料报上游。
-- **主显示器永久化、是否撤 SVGA 显示器**（5c 第 1 条）。
+- **是否撤 SVGA 显示器**（5c 第 1 条；主显示器的排列已可永久保存）。
 - **rt 只有一条 VkQueue**：重负载进程会拖慢其他进程（包括 WindowServer）的往返，属上游设计，先记下。
 - **同一次启动内重新发布设备**：不支持（5c），宿主停后要重启客体。

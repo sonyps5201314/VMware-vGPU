@@ -4,10 +4,11 @@
 //! 一页信箱（mailbox.rs），BAR 2 是库的 region（region_memory）。客体侧由 guest/vmware-pci 的
 //! nub kext 以同样的物理地址发布这台 PCI 设备，上游 kext 不改匹配直接绑定。
 //!
-//! 用法：reims-vmware-host [--vmx <path>] [--headless] [--no-ram-map] [--spin-us <n>]
+//! 用法：reims-vmware-host [--vmx <path>] [--headless] [--no-ram-map] [--spin-us <n>] [--timer-throttle]
 //! 与 vmware-vmx.exe 同一用户运行即可（复制其句柄无需管理员），reims_vgpu_c.dll 须在 PATH 中。
 //! `--spin-us`：客体取走中断后自旋多久再睡（缺省 500，0 不自旋；mailbox.rs 的 SPIN_US）；运行中
-//! 把新值写进 artifacts\reims-vmware-host.spin 即改。
+//! 把新值写进 artifacts\reims-vmware-host.spin 即改。`--timer-throttle`（诊断）：让 Windows 照旧忽略 vmx
+//! 的计时器分辨率请求（throttle.rs），客体计时器回到 15.6 ms。
 
 mod guest_ram;
 mod mailbox;
@@ -47,22 +48,24 @@ struct Args {
     window: bool,
     ram_map: bool,
     spin_us: u32,
+    timers: bool,
 }
 
 fn args() -> Result<Args, String> {
-    let mut a = Args { vmx: DEFAULT_VMX.into(), window: true, ram_map: true, spin_us: mailbox::SPIN_US.load(Relaxed) };
+    let mut a = Args { vmx: DEFAULT_VMX.into(), window: true, ram_map: true, spin_us: mailbox::SPIN_US.load(Relaxed), timers: true };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
         match arg.as_str() {
             "--vmx" => a.vmx = it.next().ok_or("--vmx 缺路径")?.into(),
             "--headless" => a.window = false,
             "--no-ram-map" => a.ram_map = false,
+            "--timer-throttle" => a.timers = false,
             "--spin-us" => {
                 a.spin_us = it.next().and_then(|v| v.parse().ok()).ok_or("--spin-us 缺微秒数")?;
             }
             _ => {
                 return Err(format!(
-                    "未知参数 {arg}；用法：[--vmx <path>] [--headless] [--no-ram-map] [--spin-us <n>]"
+                    "未知参数 {arg}；用法：[--vmx <path>] [--headless] [--no-ram-map] [--spin-us <n>] [--timer-throttle]"
                 ));
             }
         }
@@ -202,7 +205,7 @@ fn run(a: Args) -> io::Result<bool> {
         .inspect_err(|e| println!("警告：打不开 vmx 设电源节流（{e}）：客体计时器可能只有 15.6 ms 精度"))
         .ok();
     thread::scope(|s| {
-        s.spawn(|| watch(&process, vmx.as_ref()));
+        s.spawn(|| watch(&process, vmx.as_ref(), a.timers));
         // 每次启动一台设备：BAR 所在的 RAM 由客体固件在该次启动预留之后才是设备的，此前只读
         // 客体内存；客体撤掉设备之后，等它重启才开新纪元（mailbox.rs）。
         while page.wait_for_guest(&STOP) {
@@ -246,6 +249,7 @@ fn run(a: Args) -> io::Result<bool> {
                 }
                 mailbox::Ended::GuestRestarted => println!("客体重启：设备已释放，等新一次启动的心跳"),
                 mailbox::Ended::GuestWithdrew => println!("客体撤掉了纪元 {epoch} 的设备：已释放"),
+                mailbox::Ended::GuestLate => println!("客体不发布纪元 {epoch} 的设备（它的 WindowServer 已起来）：已释放"),
             }
         }
         STOP.store(true, Relaxed);
@@ -257,7 +261,7 @@ fn run(a: Args) -> io::Result<bool> {
 
 /// vmware-vmx 退出或停止文件出现即停止；访问计数有变时每 5 s 报一次；vmx 的电源节流每 5 s 查一次，
 /// 被改回就重设（throttle.rs）。STOP 后返回。
-fn watch(process: &guest_ram::Handle, vmx: Option<&throttle::Vmx>) {
+fn watch(process: &guest_ram::Handle, vmx: Option<&throttle::Vmx>, timers: bool) {
     let mut told = (0, 0, 0);
     let mut last_tell = Instant::now();
     let mut last_check: Option<Instant> = None;
@@ -265,9 +269,10 @@ fn watch(process: &guest_ram::Handle, vmx: Option<&throttle::Vmx>) {
         if let Some(vmx) = vmx
             && last_check.is_none_or(|t| t.elapsed() >= Duration::from_secs(5))
         {
-            match vmx.unthrottle() {
+            match vmx.unthrottle(timers) {
                 Ok(Some((control, state))) => println!(
-                    "vmx 电源节流 control {control:#x} state {state:#x} → 不节流执行速度、不忽略计时器分辨率"
+                    "vmx 电源节流 control {control:#x} state {state:#x} → 不节流执行速度、{}计时器分辨率",
+                    if timers { "不忽略" } else { "忽略（--timer-throttle）" }
                 ),
                 Ok(None) => {}
                 Err(e) => println!("警告：设 vmx 电源节流失败：{e}"),

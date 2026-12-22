@@ -46,6 +46,8 @@ cargo build --release --manifest-path host\reims-vmware-host\Cargo.toml --target
 客体里（用 CLT 的 clang 和 MacOSX.sdk）：上游 kext 照上游编；nub 在 `guest/vmware-pci` 下
 `make check FORK=<fork 的检出>`，再连同上游的 kext 放进 OpenCore 的 `EFI/OC/Kexts`、在 `config.plist` 的 `Kernel > Add` 里启用。
 
-宿主：VM 开机后运行 `reims-vmware-host.exe`（`reims_vgpu_c.dll` 须在 PATH 中，或用桌面启动器）。它等到客体 nub 的心跳才写
-客体内存；停掉宿主时客体会像拔出设备那样撤下 Reims 设备，本次启动不再发布，要再用须重启客体。
+宿主：VM 开机后、macOS 进入登录窗口之前运行 `reims-vmware-host.exe`（`reims_vgpu_c.dll` 须在 PATH 中，或用桌面启动器）。
+它等到客体 nub 的心跳才写客体内存。macOS 的 WindowServer 运行中来了 GPU 会断言退出，所以客体只在 WindowServer
+起来之前见到宿主时才发布设备；宿主来晚了会提示，保持宿主运行、重启客体即可接上。停掉宿主时客体会像拔出设备
+那样撤下 Reims 设备，本次启动不再发布，要再用也须重启客体。
 `--spin-us` 调客体收中断后的自旋时长（缺省 500），见 PORT-PLAN.md 5c。
