@@ -1,0 +1,59 @@
+== 自检（compute 每元素 *2+1，渲染 64x64 清成 (0.25,0.5,0.75,1) 再画满屏三角形写 (1,0,0,1)，回读校验）
+{"errors": [], "info": {"vendor": "amd", "device": "amd", "architecture": "amd", "description": "amd"}, "features": ["bgra8unorm-storage", "clip-distances", "core-features-and-limits", "depth-clip-control", "depth32float-stencil8", "float16-renderable", "float32-blendable", "float32-filterable", "float32-renderable", "indirect-first-instance", "primitive-index", "rg11b10ufloat-renderable", "shader-f16", "subgroups", "texture-compression-bc", "texture-compression-bc-sliced-3d"], "computeMs": 14, "renderWrong": 0, "computeWrong": 0}
+== helloTriangle
+{"title": "webgpu-samples: helloTriangle", "canvas": [600, 600], "errors": []}
+== helloTriangleMSAA
+{"title": "webgpu-samples: helloTriangleMSAA", "canvas": [600, 600], "errors": []}
+== rotatingCube
+{"title": "webgpu-samples: rotatingCube", "canvas": [600, 600], "errors": []}
+== twoCubes
+{"title": "webgpu-samples: twoCubes", "canvas": [600, 600], "errors": []}
+== texturedCube
+{"title": "webgpu-samples: texturedCube", "canvas": [600, 600], "errors": []}
+== instancedCube
+{"title": "webgpu-samples: instancedCube", "canvas": [600, 600], "errors": []}
+== fractalCube
+{"title": "webgpu-samples: fractalCube", "canvas": [600, 600], "errors": []}
+== cubemap
+{"title": "webgpu-samples: cubemap", "canvas": [600, 600], "errors": []}
+== reversedZ
+{"title": "webgpu-samples: reversedZ", "canvas": [600, 600], "errors": ["precision-error"]}
+== renderBundles
+{"title": "webgpu-samples: renderBundles", "canvas": [600, 600], "errors": ["Uncaptured error:", "MTLIndirectCommandBuffer allocation failed, likely tried to encode too many commands"]}
+== occlusionQuery
+{"title": "webgpu-samples: occlusionQuery", "canvas": [600, 600], "errors": []}
+== samplerParameters
+{"title": "webgpu-samples: samplerParameters", "canvas": [200, 200], "errors": []}
+== timestampQuery
+{"title": "webgpu-samples: timestampQuery", "canvas": [600, 600], "errors": ["Timestamp queries are not supported"]}
+== blending
+{"title": "webgpu-samples: blending", "canvas": [600, 600], "errors": []}
+== computeBoids
+{"title": "webgpu-samples: computeBoids", "canvas": [600, 600], "errors": []}
+== gameOfLife
+{"title": "webgpu-samples: gameOfLife", "canvas": [600, 600], "errors": []}
+== bitonicSort
+{"title": "webgpu-samples: bitonicSort", "canvas": [600, 600], "errors": []}
+== shadowMapping
+{"title": "webgpu-samples: shadowMapping", "canvas": [600, 600], "errors": []}
+== deferredRendering
+{"title": "webgpu-samples: deferredRendering", "canvas": [600, 600], "errors": []}
+== particles
+{"title": "webgpu-samples: particles (HDR)", "canvas": [600, 600], "errors": []}
+== imageBlur
+{"title": "webgpu-samples: imageBlur", "canvas": [600, 600], "errors": []}
+== cameras
+{"title": "webgpu-samples: cameras", "canvas": [600, 600], "errors": []}
+== normalMap
+{"title": "webgpu-samples: normalMap", "canvas": [600, 600], "errors": []}
+== cornell
+{"title": "webgpu-samples: cornell", "canvas": [600, 600], "errors": []}
+== skinnedMesh
+{"title": "webgpu-samples: skinnedMesh", "canvas": [600, 600], "errors": []}
+== textRenderingMsdf
+{"title": "webgpu-samples: textRenderingMsdf", "canvas": [600, 600], "errors": ["Uncaptured error:", "MTLIndirectCommandBuffer allocation failed, likely tried to encode too many commands"]}
+== volumeRenderingTexture3D
+{"title": "webgpu-samples: volumeRenderingTexture3D", "canvas": [600, 600], "errors": []}
+== wireframe
+{"title": "webgpu-samples: wireframe", "canvas": [600, 600], "errors": []}
+截图在 /tmp/webgpu-check

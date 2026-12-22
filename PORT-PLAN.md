@@ -205,6 +205,12 @@ EXECUTION_SPEED | IGNORE_TIMER_RESOLUTION、state 0（两类都不节流），�
    reims-vgpu fork 37c8b66b5（宿主：地址为 0 的 HEAP_OVER_PAGES 落在 block 视图的地址上，PAGES_BUFFER_ADDRESS
    可问堆）、9e4b98120（客体：slab 堆以 0 建，缓冲第一次读 gpuAddress 时问宿主、按 slab 缓存）。Shared、带偏移、
    3 MiB 独立缓冲、参数编码器四种读法都对，rt-gpu-address-unpinned-pages 19 → 0，Aquarium 20000 条 48–54 fps。
+7. **Safari 的 WebGPU 基本可用**（`webgpu/notes.txt`，`guest/tools/webgpu_check.sh` 经 safaridriver 跑）：自检的
+   compute（1M 元素）与渲染回读全对；webgpu-samples 28 个里 25 个正常（MSAA、立方体贴图、阴影、延迟渲染、粒子、
+   骨骼动画、3D 纹理、occlusion query 等）。renderBundles、textRenderingMsdf 失败：WebKit 用 ICB 实现 render bundle，
+   命令自带管线（inheritPipelineState=NO）、由 CPU 编码、执行前还要在 GPU 上改写，rt 不做这类 ICB
+   （IndirectCommandsKind::CommandPipelines，上游写明原因：Vulkan 要靠 indirect execution set，AMD 卡不提供图形管线集合），
+   rt 平台也没做 CPU 编码命令。timestampQuery 失败：上游客体 bundle 没做计数器采样。三者都是上游缺口，不在移植层。
 
 ## 6. 待确认/风险
 
@@ -223,4 +229,7 @@ Aquarium 受客体 CPU 限制，可省的约 1.6% 在噪声内，不做）；Sha
   Aquarium 现在不受 GPU 限制，优先级低。
 - **是否撤 SVGA 显示器**（5c 第 1 条；主显示器的排列已可永久保存）。
 - **rt 只有一条 VkQueue**：重负载进程会拖慢其他进程（包括 WindowServer）的往返，属上游设计，先记下。
+- **WebGPU 的 render bundle 与 timestamp query**（5c 第 7 条）：上游 rt 不做命令自带管线、由 CPU 编码的 ICB，
+  上游客体 bundle 不做计数器采样。补前者要在 rt 里新做"CPU 录制管线、GPU 改写参数"的混合 ICB；让设备报参数缓冲
+  Tier1 能让 WebKit 改走命令重放，但会降低所有 Metal 应用的能力，不做。等上游。
 - **同一次启动内重新发布设备**：不支持（5c），宿主停后要重启客体。

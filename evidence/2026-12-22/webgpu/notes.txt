@@ -1,0 +1,62 @@
+Safari 的 WebGPU 在 Reims 设备上：自检与 28 个 webgpu-samples，25 个正常，3 个卡在上游缺口
+==========================================================================================
+
+环境：客体 macOS 26.7.5（VMware Workstation，4 vCPU / 8 GiB），宿主 Windows 11 + RTX 4060 Laptop（NVIDIA 581.57），
+宿主 run48（reims-vgpu fork vmware-port-master 当时基于 master 517d9e8e5，metal2vulkan 1cffdd8 + 我方 310dbb3e）。
+工具：guest/tools/webgpu_check.sh（经 safaridriver 打开 https 页面跑自检，再逐个打开示例的独立页面，收集页面上的
+错误文字并截图）。完整输出见 sweep-run48.txt，截图 rotatingCube.png、deferredRendering.png（正常），
+renderBundles.png、textRenderingMsdf.png（失败）。
+
+一、自检
+--------
+adapter：vendor/architecture/device/description 都是 "amd"（Reims 设备按 Mac2 家族的 AMD 报告）。
+features：bgra8unorm-storage clip-distances core-features-and-limits depth-clip-control depth32float-stencil8
+  float16-renderable float32-blendable float32-filterable float32-renderable indirect-first-instance primitive-index
+  rg11b10ufloat-renderable shader-f16 subgroups texture-compression-bc texture-compression-bc-sliced-3d
+  （没有 timestamp-query，见第三节）
+compute：1M 个 float 做 *2+1 回读，computeWrong 0，提交到回读 14 ms。
+render：64x64 清屏后画满屏三角形，回读 renderWrong 0。没有 uncapturederror，设备没有丢失。
+
+二、示例（https://webgpu.github.io/webgpu-samples/sample/<名字>/index.html，每个等 8 秒）
+-------------------------------------------------------------------------------
+正常（画布在画、页面无错误）：helloTriangle helloTriangleMSAA rotatingCube twoCubes texturedCube instancedCube
+  fractalCube cubemap reversedZ occlusionQuery samplerParameters blending computeBoids gameOfLife bitonicSort
+  shadowMapping deferredRendering particles imageBlur cameras normalMap cornell skinnedMesh volumeRenderingTexture3D
+  wireframe。reversedZ 页面上的 "precision-error" 是它的选项名，不是错误。
+失败：
+  renderBundles、textRenderingMsdf："Uncaptured error: MTLIndirectCommandBuffer allocation failed, likely tried to
+    encode too many commands"（第四节）。
+  timestampQuery："Timestamp queries are not supported"（第三节）。
+
+三、timestamp-query
+------------------
+WebKit 只在设备 supportsCounterSampling:AtStageBoundary 且 counterSets 里有 MTLCommonCounterSetTimestamp 时
+暴露它（WebKit HardwareCapabilities.mm:104-124）。上游客体 bundle 的 newCounterSampleBufferWithDescriptor: 在
+RgfxMetalDevice+Unsupported.mm 里，计数器采样整体没做：上游缺口，不在移植层。
+
+四、render bundle 的 ICB 被拒
+---------------------------
+客体（统一日志）：com.apple.WebKit.GPU ... RGFX: newIndirectCommandBufferWithDescriptor: no buffer of 5001 commands
+  (status 0x5)，即宿主 REFUSED。
+宿主 run48 第一次出现时（每类只写第一行）：
+  603: newIndirectCommandBufferWithDescriptor:maxCommandCount:options:: metal2vulkan-runtime refused it (indirect
+       command buffers of CommandPipelines are not built); refused (rt-refused-gap), the first of its kind
+  604: ... the first of IndirectCommandBuffers-CommandPipelines (rt-refused-gap)
+  605: WARN reims_vgpu::graphics: indirect command buffer 0x2500000082ce not made: the platform answered nil for
+       5001 commands of types 0x2, options 0x0
+
+WebKit 怎么用 ICB（WebKit main，Source/WebGPU/WebGPU）：
+  RenderBundleEncoder.mm:155-156  inheritBuffers = NO、inheritPipelineState = NO：每条命令自带管线状态。
+  RenderBundleEncoder.mm:262      命令由 CPU 经 indirectRenderCommandAtIndex: 编码。
+  RenderPassEncoder.mm:1887、2080 执行前用顶点着色器（icbCommandClampPipeline、icbIndirectEncodePipeline）经参数
+                                  缓冲在 GPU 上改写 ICB 的命令（钳制索引、写入间接绘制参数）。
+  RenderBundleEncoder.mm:217      只有设备的参数缓冲不到 Tier2 时改走命令重放、不用 ICB。
+
+rt 这边（metal2vulkan 4e796a71 error.rs IndirectCommandsKind）：CommandPipelines 写明不做，原因是 Vulkan 要靠
+indirect execution set 才能逐条换管线，"a set of graphics pipelines is offered on none of the AMD cards, and its
+pipelines must share every state"；CPU 编码的命令同样没做（reims-vgpu rt_platform/icb.rs 模块文档的 Unbuilt）。
+所以这是上游 rt 有意留下的缺口，补它要在 rt 里新做"CPU 录制管线、GPU 改写参数"的混合 ICB，不属于移植层。
+降 Tier1 让 WebKit 走重放只是绕开，还会影响所有 Metal 应用的参数缓冲能力，不做。
+
+结论：WebGPU 基本可用（计算、渲染、MSAA、立方体贴图、阴影、延迟渲染、粒子、骨骼动画、3D 纹理等），
+render bundle 与 timestamp query 是上游缺口，记入 PORT-PLAN 第 6 节。
