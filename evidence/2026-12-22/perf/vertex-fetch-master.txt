@@ -1,0 +1,52 @@
+上游最新 master 复测顶点抓取（2026-12-22，客体 macOS 26.7.5 25G450）
+
+宿主库：reims-vgpu master 517d9e8e5 + 我方 fork 8 个提交（rebase 无冲突，分支 vmware-port-master），
+        metal2vulkan 取 master 指定的 1cffdd8（比 nightly-12-17 的 1d75f20 新 235 个提交，其中有
+        "Vertex input: pull integer attributes when a scaled format is absent" 等，但没有针对宿主内存顶点流的改动）。
+客体：master 预编译的 Graft、RgfxGate（内含 reims-graphics.bundle），ReimsGraphics 在客体里从同一源码编。
+宿主 run41（vmware-host-run41-master.log）；metal_check 正常，Reims 主显示器，compute 0 错。
+
+guest/tools/metal_fishes.swift 20000 20（每帧一个 command buffer，20000 次索引绘制）：
+  base: indexed, 5 attributes, depth, texture, bytes each draw: 45.19 ms 一帧，2.26 us 一次绘制
+  bytes once（所有鱼同一位置，像素少是设计如此）:            37.95 ms，1.90 us
+  fragment bytes too:                                        45.65 ms，2.28 us
+  state set again each draw:                                 45.47 ms，2.27 us
+  not indexed:                                               46.19 ms，2.31 us
+  no depth:                                                  44.82 ms，2.24 us
+  no texture:                                                46.03 ms，2.30 us
+  vertex pulling, no descriptor:                             10.63 ms，0.53 us
+  streams private:                                           10.63 ms，0.53 us
+  streams managed:                                           10.58 ms，0.53 us
+  vertex pulling, streams private:                           10.56 ms，0.53 us
+  indices private:                                           46.06 ms，2.30 us
+  streams and indices private:                                0.66 ms，0.03 us
+（除 bytes once 外各项都画到 184945 像素。）
+
+对照 nightly-12-17（vertex-fetch.txt 第 3 节）：base 3.12–3.52 us → master 2.26 us，略好；
+拉取或显存 0.53 us、属性与索引都在显存 0.03 us 两边一样。
+结论：最新 master 仍有这个问题——NVIDIA 的输入装配跨 PCIe 读导入的宿主内存（客体 RAM）慢，
+属性约 1.7 us、索引约 0.5 us 一次绘制。按用户决定自己修。
+
+== 修复一：非统一内存设备上所有顶点属性都由着色器经地址读取（metal2vulkan vmware-port 分支）
+
+改动：翻译器 DeviceDescription 加 pull_vertex_attributes，profile 带上它（指纹只在为真时加一个标记，
+所以不开的 profile 指纹、黄金表都不变）；link/vertex.rs 的 resolve 在它为真时像去索引/私有列表/ICB
+那几种形式一样拉取全部属性（编译与链接同一处）。运行时按 Vulkan 设备类型（与 hasUnifiedMemory 同一个
+查询：独显/虚拟 GPU 为真）设置它。Reims 不用改。宿主 run42（vmware-host-run42-pull.log），宿主库
+SHA256 c48fdf20…；没有被拒的管线，WindowServer 正常合成，metal_check compute 0 错。
+
+metal_fishes 20000 20（同上，改后）：
+  base: indexed, 5 attributes, depth, texture, bytes each draw: 19.19 ms（best 18.59），0.96 us（首项含 GPU 升频）
+  bytes once:                                                   12.31 ms，0.62 us
+  fragment bytes too:                                           10.93 ms，0.55 us
+  state set again each draw:                                    10.65 ms，0.53 us
+  not indexed:                                                   0.68 ms，0.03 us
+  no depth / no texture:                                        10.50 / 10.68 ms，0.52 / 0.53 us
+  vertex pulling / streams private / streams managed:           10.62 / 10.70 / 10.65 ms，0.53 us
+  indices private:                                               0.68 ms，0.03 us
+  streams and indices private:                                   0.66 ms，0.03 us
+属性抓取的 ~1.7 us 没了；剩下的 0.5 us 一次绘制全在固定功能从宿主内存读索引（索引放显存或不带索引都是 0.03 us）。
+
+Safari WebGL Aquarium 20000 条（WebDriver 开窗到 Reims 主显示器 (100,60)，画布 1024²，每 2 s 读页面
+#fps，10 次）：39–41 fps，多数 40（改前 14 fps，强制拉取实验 37 fps）；截图 aquarium-20000-pull-every-40fps.png。
+此时宿主 GPU 占用 46–62%（改前 100%），客体两个 WebKit 进程各 ~45–55% CPU。

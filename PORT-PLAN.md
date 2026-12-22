@@ -14,9 +14,10 @@
 | open-vm-tools | 无变化 | `ec3aeb7` | 12-01 |
 | OC4VM | 无变化 | `d96aa00` | 11-30 |
 
-拉取前确认各仓库无本地改动，均 `--ff-only` 快进。其后按"pin 到最新 nightly"锁定：reims-vgpu
-`nightly-2026-12-17.85d71eb`（我方改动在其上的 `vmware-port` 分支），metal2vulkan 取该 nightly 指定的 `1d75f20`，
-见 `scripts/bootstrap.ps1`；截至 12-22 这仍是上游最新的 nightly。
+拉取前确认各仓库无本地改动，均 `--ff-only` 快进。起初按"pin 到最新 nightly"锁定 `nightly-2026-12-17.85d71eb`；
+12-17 之后上游再没出 nightly，12-22 改锁 reims-vgpu master `517d9e8e5`（我方改动在其上的 `vmware-port-master`
+分支；nightly 上的 `vmware-port` 分支保留），metal2vulkan 取该 master 指定的 `1cffdd8`（我方改动在其上的
+`vmware-port` 分支），见 `scripts/bootstrap.ps1`。master 实测可用（`evidence/2026-12-22/perf/vertex-fetch-master.txt`）。
 
 ## 2. 关键摸底结论（已实测）
 
@@ -55,10 +56,10 @@ Reims、两块显示器与 Metal compute 照常。改前拍了冷快照 `Tahoe-2
 ## 4. 分支与上游跟踪策略（针对上游节奏）
 
 上游 reims-vgpu 近 9 天 +10034 提交（~1000/日），**不能跟 master 边改边被冲**。方案：
-- `reims-vgpu/` 在父仓库 `.gitignore` 中，是**独立 git 仓库**。对它的修改在它自己的仓库里、自己的分支上提交（如 `vmware-port`），基于一个**固定的 nightly tag**（上游提供 `nightly-YYYY-MM-DD.<sha>` 标签），而非 master HEAD。
-- 升级上游按计划周期性 rebase 我方 `vmware-port` 分支到新 nightly tag，刀口集中才能让 rebase 可控。
+- `reims-vgpu/` 在父仓库 `.gitignore` 中，是**独立 git 仓库**。对它的修改在它自己的仓库里、自己的分支上提交，基于一个**固定的上游提交**（优先 nightly tag `nightly-YYYY-MM-DD.<sha>`；上游久不出 nightly 时取实测可用的 master 提交），而非跟着 master HEAD 走。
+- 升级上游时把我方分支 rebase 到新锁定点，刀口集中才能让 rebase 可控。metal2vulkan 同样是独立仓库，我方改动在它的 `vmware-port` 分支上。
 - 父仓库 `VMware-vGPU` 只跟踪：宿主 Rust、客体胶水/脚本、evidence、文档。
-- fork 的 `vmware-port` 分支基于 `nightly-2026-12-17.85d71eb`（见第 1 节）。
+- 当前：reims-vgpu `vmware-port-master` 基于 master `517d9e8e5`，metal2vulkan `vmware-port` 基于 `1cffdd8`（见第 1 节）。
 
 ## 5. 第一步落点（已完成，结果见 5b、5c）
 
@@ -183,18 +184,23 @@ EXECUTION_SPEED | IGNORE_TIMER_RESOLUTION、state 0（两类都不节流），�
    command buffer，barrier/pass/over-copy 每帧不变，画布缩到 256² 也不变；`guest/tools/metal_fishes.swift`
    找到原因：**经顶点描述符（Vulkan fixed-function 顶点输入）从导入的客体 RAM 抓顶点，RTX 4060 上每次绘制
    多 3 us**，同一块内存由着色器自己读或放显存只要 0.54 us（`perf/vertex-fetch.txt`）。与 VMware 传输无关，
-   属上游 metal2vulkan/Reims：试过让所有管线都拉取属性，WindowServer 的合成管线被拒，不能直接用；可行的
-   方向是绘制时按绑定的顶点 buffer 是否宿主内存选拉取变体（估计 Aquarium 20000 条能到 ~60 fps），待定。
+   属上游 metal2vulkan/Reims，最新 master 一样（`perf/vertex-fetch-master.txt`）。**属性一半已修**（metal2vulkan
+   `vmware-port` 分支 310dbb3e）：非统一内存设备（按 Vulkan 设备类型，与 hasUnifiedMemory 同一查询）上所有
+   顶点属性都由着色器经地址读取，设备描述/profile 带上这一事实、指纹随之变，旧磁盘记录自然不命中（之前强制
+   拉取实验里 WindowServer 管线被拒就是旧记录所致）；每次绘制 2.26 → 0.53 us，Aquarium 20000 条 14 → 40 fps
+   （`guest/tools/aquarium_fps.sh` 经 WebDriver 读页面 fps），宿主 GPU 100% → ~60%。**剩下索引**：固定功能从
+   宿主内存读索引每次绘制 0.5 us（索引在显存或不带索引 0.03 us），约占 Aquarium 每帧 10 ms GPU，待做。
    客体收中断已改为取走后自旋（见上文"客体收中断的延迟"），Metal 往返 p50 约 0.05 ms。
 
 ## 6. 待确认/风险
 
-已了结：上游 pin 到最新 nightly（第 1 节）；虚拟机访问改为密钥 ssh、sudo 口令经 stdin 传、不落盘；
-BAR2 共享区直接用 vmx 的客体 RAM section 零拷贝（5b，取代 TCP 中转）；JK 自研代码已退役（第 3 节）。
+已了结：上游 pin（第 1 节，现为 master）；虚拟机访问改为密钥 ssh、sudo 口令经 stdin 传、不落盘；
+BAR2 共享区直接用 vmx 的客体 RAM section 零拷贝（5b，取代 TCP 中转）；JK 自研代码已退役（第 3 节）；
+顶点属性经宿主内存抓取慢（5c 第 4 条，已改为着色器拉取）。
 
 仍待定：
-- **顶点/索引经宿主内存抓取慢**（5c 第 4 条）：在 metal2vulkan fork 里按绑定的 buffer 是否宿主内存选拉取变体，
-  还是只整理复现材料报上游。
+- **索引经宿主内存抓取慢**（5c 第 4 条）：段首把绘制读到的宿主内存索引区间拷进显存（复用运行时 overs 的
+  段首拷贝与写入跟踪），或对列表拓扑的小绘制用去索引形式；两者都要在 metal2vulkan 运行时动刀。
 - **是否撤 SVGA 显示器**（5c 第 1 条；主显示器的排列已可永久保存）。
 - **rt 只有一条 VkQueue**：重负载进程会拖慢其他进程（包括 WindowServer）的往返，属上游设计，先记下。
 - **同一次启动内重新发布设备**：不支持（5c），宿主停后要重启客体。
