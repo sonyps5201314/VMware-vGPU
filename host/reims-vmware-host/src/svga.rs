@@ -5,20 +5,30 @@
 //! 预留的客体 RAM，MIRROR_PHYS 起 MIRROR_LENGTH 字节，两个缓冲轮替），再在信箱页 BLOCK_AT 起的块里
 //! 发布；客体驱动把镜像区当一个 GMR，用 SVGA 的 BLIT_GMRFB_TO_SCREEN 把帧送上 VMware 的屏幕。
 //!
+//! 读回只画扫描输出或呈现的表面，不含硬件光标（库的窗口另画它）。光标经库的 cursor_* 回调到这里：
+//! 图像写进镜像区末尾 CURSOR_AREA 里的两个槽之一（图像 n 在槽 n & 1，预乘 alpha 的 BGRA），位置与
+//! 显隐写进块里；客体驱动以 SVGA 的 DEFINE_ALPHA_CURSOR 与 CURSOR4 寄存器交给 VMware。
+//!
 //! 块（小端 u32，信箱页 0x800 起）：
-//!   0  客体魔数 "RVSG"：客体驱动核实镜像区确为预留、GMR 已建好之后写，停下时清
+//!   0  客体魔数 "RVSG"：客体驱动核实镜像区确为预留、GMR 已建好之后写，每 tick 重写，停下时清
 //!   4  客体心跳：每 tick 加一
 //!   8  客体已送完的帧号（它的栅栏过了）
 //!   16 宿主帧号：帧和下面各字都写完后才加一；帧 g 在缓冲 g & 1
 //!   20 宽，24 高，28 行跨度（字节）：缓冲 i 在镜像区 i * align(跨度 * 高, 4096) 处
 //!   32 / 36 这一帧相对上一帧变了的行 [y0, y1)
+//!   40 光标图像号：图像与下面四个字写完后才加一
+//!   44 宽，48 高，52 / 56 热点
+//!   60 光标位置号：下面三个字写完后才加一
+//!   64 / 68 热点所在的显示器像素，72 是否显示
 //!
 //! 宿主只在客体送完最新一帧后才写下一帧；等过 WAIT_GUEST 也只在客体至少送完上一帧时写（这时
 //! 要写的缓冲不在它手里），客体见跳了帧就整屏送。客体的魔数或心跳不在（GUEST_GONE 内没跳）就
 //! 一个字节都不写：镜像区只在客体驱动核实过它的这次启动里才确知是预留的。
 
+use std::ffi::c_void;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::*};
-use std::thread;
+use std::thread::{self, Thread};
 use std::time::{Duration, Instant};
 
 use crate::mailbox::Page;
@@ -28,6 +38,14 @@ use crate::rvg::{self, Device};
 /// OpenCore 的预留从这里起到 BAR 2 之末。
 pub const MIRROR_PHYS: u64 = 0x1_F800_0000;
 pub const MIRROR_LENGTH: u64 = 0x07E0_0000;
+/// 镜像区末尾的光标槽，两个，各 CURSOR_SLOT 字节；帧的两个缓冲在它之前。
+const CURSOR_SLOT: usize = 64 * 1024;
+const CURSOR_AREA: usize = 2 * CURSOR_SLOT;
+const FRAMES_LENGTH: u64 = MIRROR_LENGTH - CURSOR_AREA as u64;
+/// svga_reg.h 的 SVGA_MAX_CURSOR_CMD_BYTES、SVGA_MAX_CURSOR_CMD_DIMENSION：DEFINE_ALPHA_CURSOR 的
+/// 上限。更大的图像逐次缩一半。
+const CURSOR_MAX_BYTES: usize = 40 * 1024;
+const CURSOR_MAX_SIDE: usize = 1024;
 
 const BLOCK_AT: usize = 0x800;
 const GUEST_MAGIC: u32 = 0x4753_5652; // "RVSG"
@@ -40,6 +58,15 @@ const HEIGHT_AT: usize = BLOCK_AT + 24;
 const STRIDE_AT: usize = BLOCK_AT + 28;
 const TOP_AT: usize = BLOCK_AT + 32;
 const BOTTOM_AT: usize = BLOCK_AT + 36;
+const CURSOR_IMAGE_AT: usize = BLOCK_AT + 40;
+const CURSOR_WIDTH_AT: usize = BLOCK_AT + 44;
+const CURSOR_HEIGHT_AT: usize = BLOCK_AT + 48;
+const CURSOR_HOT_X_AT: usize = BLOCK_AT + 52;
+const CURSOR_HOT_Y_AT: usize = BLOCK_AT + 56;
+const CURSOR_MOVE_AT: usize = BLOCK_AT + 60;
+const CURSOR_X_AT: usize = BLOCK_AT + 64;
+const CURSOR_Y_AT: usize = BLOCK_AT + 68;
+const CURSOR_SHOWN_AT: usize = BLOCK_AT + 72;
 
 /// 读回的节拍上限：60 Hz。
 const FRAME_EVERY: Duration = Duration::from_micros(16_667);
@@ -67,6 +94,118 @@ impl Mirror {
     pub unsafe fn new(base: *mut u8) -> Self {
         Self(base)
     }
+
+    /// # Safety
+    /// `[at, at + len)` 在镜像区内，且此刻没有别的引用。
+    #[allow(clippy::mut_from_ref)]
+    unsafe fn bytes(&self, at: usize, len: usize) -> &mut [u8] {
+        unsafe { std::slice::from_raw_parts_mut(self.0.add(at), len) }
+    }
+}
+
+/// 光标：库的回调只记在这里并叫醒镜像线程（回调在库的显示线程上，可能晚于设备释放，不能碰设备）；
+/// 镜像线程在客体驱动在时把它写进镜像区与块。
+struct Cursor {
+    /// 预乘 alpha 的 BGRA（小端 u32 即 0xAARRGGBB）。
+    image: Vec<u32>,
+    width: u32,
+    height: u32,
+    hot: (u32, u32),
+    shown: bool,
+    image_changed: bool,
+    moved: bool,
+}
+
+static CURSOR: Mutex<Cursor> = Mutex::new(Cursor {
+    image: Vec::new(),
+    width: 0,
+    height: 0,
+    hot: (0, 0),
+    shown: false,
+    image_changed: false,
+    moved: false,
+});
+/// 正在跑的镜像线程，光标一变就叫醒它。
+static WAKE: Mutex<Option<Thread>> = Mutex::new(None);
+
+fn wake() {
+    if let Some(t) = WAKE.lock().unwrap().as_ref() {
+        t.unpark();
+    }
+}
+
+/// 把直通 alpha 的 RGBA 转成预乘的 BGRA。
+fn premultiplied(rgba: &[u8]) -> Vec<u32> {
+    rgba.chunks_exact(4)
+        .map(|p| {
+            let a = p[3] as u32;
+            let m = |c: u8| (c as u32 * a + 127) / 255;
+            m(p[2]) | (m(p[1]) << 8) | (m(p[0]) << 16) | (a << 24)
+        })
+        .collect()
+}
+
+/// 宽高各缩一半（2x2 取平均，预乘值可直接平均）。
+fn halved(image: &[u32], width: usize, height: usize) -> (Vec<u32>, usize, usize) {
+    let (w, h) = (width.div_ceil(2), height.div_ceil(2));
+    let mut out = Vec::with_capacity(w * h);
+    for y in 0..h {
+        for x in 0..w {
+            let mut sum = [0u32; 4];
+            let mut n = 0;
+            for (sx, sy) in [(2 * x, 2 * y), (2 * x + 1, 2 * y), (2 * x, 2 * y + 1), (2 * x + 1, 2 * y + 1)] {
+                if sx < width && sy < height {
+                    let p = image[sy * width + sx];
+                    for (i, s) in sum.iter_mut().enumerate() {
+                        *s += (p >> (8 * i)) & 0xff;
+                    }
+                    n += 1;
+                }
+            }
+            out.push(sum.iter().enumerate().fold(0, |v, (i, s)| v | ((s / n) << (8 * i))));
+        }
+    }
+    (out, w, h)
+}
+
+/// RvgGraphicsCallbacks 的 cursor_glyph。
+pub unsafe extern "C" fn cursor_glyph(_: *mut c_void, glyph: *const rvg::CursorGlyph) {
+    // SAFETY: 库给的图像在回调期间有效。
+    let Some(g) = (unsafe { glyph.as_ref() }) else { return };
+    let (mut w, mut h) = (g.width as usize, g.height as usize);
+    if g.rgba.is_null() || w == 0 || h == 0 || g.rgba_length < w * h * 4 {
+        return;
+    }
+    // SAFETY: 同上，rgba 至少 rgba_length 字节。
+    let mut image = premultiplied(unsafe { std::slice::from_raw_parts(g.rgba, w * h * 4) });
+    let (mut hx, mut hy) = (g.hot_spot.x as u32, g.hot_spot.y as u32);
+    while w * h * 4 > CURSOR_MAX_BYTES || w > CURSOR_MAX_SIDE || h > CURSOR_MAX_SIDE {
+        (image, w, h) = halved(&image, w, h);
+        (hx, hy) = (hx / 2, hy / 2);
+    }
+    let mut c = CURSOR.lock().unwrap();
+    c.image = image;
+    c.width = w as u32;
+    c.height = h as u32;
+    c.hot = (hx.min(w as u32 - 1), hy.min(h as u32 - 1));
+    c.image_changed = true;
+    drop(c);
+    wake();
+}
+
+/// RvgGraphicsCallbacks 的 cursor_show。
+pub unsafe extern "C" fn cursor_show(_: *mut c_void, show: u8) {
+    let mut c = CURSOR.lock().unwrap();
+    c.shown = show != 0;
+    c.moved = true;
+    drop(c);
+    wake();
+}
+
+/// RvgGraphicsCallbacks 的 cursor_move：位置由镜像线程向设备要。
+pub unsafe extern "C" fn cursor_move(_: *mut c_void) {
+    CURSOR.lock().unwrap().moved = true;
+    wake();
 }
 
 fn buffer_bytes(stride: usize, height: usize) -> usize {
@@ -75,18 +214,9 @@ fn buffer_bytes(stride: usize, height: usize) -> usize {
 
 /// 帧 `frame` 与缓冲 `buf` 里一帧（同尺寸、行跨度 `stride`）不同的行 [y0, y1)；相同则 None。
 fn changed_rows(frame: &[u8], buf: &[u8], stride: usize, height: usize) -> Option<(usize, usize)> {
-    let row = |y: usize| (&frame[y * stride..(y + 1) * stride], &buf[y * stride..(y + 1) * stride]);
-    let top = (0..height).find(|&y| {
-        let (a, b) = row(y);
-        a != b
-    })?;
-    let bottom = (top..height)
-        .rev()
-        .find(|&y| {
-            let (a, b) = row(y);
-            a != b
-        })
-        .map_or(top + 1, |y| y + 1);
+    let differs = |y: usize| frame[y * stride..(y + 1) * stride] != buf[y * stride..(y + 1) * stride];
+    let top = (0..height).find(|&y| differs(y))?;
+    let bottom = (top..height).rev().find(|&y| differs(y)).map_or(top + 1, |y| y + 1);
     Some((top, bottom))
 }
 
@@ -95,150 +225,236 @@ struct Stats {
     read_time: Duration,
     published: u64,
     rows: u64,
+    cursor_images: u64,
+    cursor_moves: u64,
     since: Instant,
 }
 
-/// 设备活着时把显示器逐帧送进镜像区，直到 `stop`。
+impl Stats {
+    fn new() -> Self {
+        Self {
+            reads: 0,
+            read_time: Duration::ZERO,
+            published: 0,
+            rows: 0,
+            cursor_images: 0,
+            cursor_moves: 0,
+            since: Instant::now(),
+        }
+    }
+}
+
+/// 帧的发布状态。
+struct Frames {
+    generation: u32,
+    published_at: Instant,
+    /// 当前尺寸 (宽, 高)。
+    size: (usize, usize),
+    /// 各缓冲是否已有本进程按当前尺寸写的帧。
+    written: [bool; 2],
+    /// 上次发布的变动行。
+    last_dirty: (usize, usize),
+    /// 下一帧整屏发布（客体驱动刚出现）。
+    whole: bool,
+    failed: bool,
+    buf: Vec<u8>,
+}
+
+/// 设备活着时把显示器逐帧、光标随变送进镜像区，直到 `stop`。
 pub fn mirror(page: Page, mirror: Mirror, device: Device, stop: &AtomicBool) {
+    *WAKE.lock().unwrap() = Some(thread::current());
     let word = |at| -> &AtomicU32 { page.word(at) };
-    let mut frame: Vec<u8> = Vec::new();
-    let mut generation = word(GEN_AT).load(Relaxed);
+    let mut frames = Frames {
+        generation: word(GEN_AT).load(Relaxed),
+        published_at: Instant::now(),
+        size: (0, 0),
+        written: [false; 2],
+        last_dirty: (0, 0),
+        whole: true,
+        failed: false,
+        buf: Vec::new(),
+    };
+    let mut cursor_image = word(CURSOR_IMAGE_AT).load(Relaxed);
+    let mut cursor_move = word(CURSOR_MOVE_AT).load(Relaxed);
     let mut last_beat = word(BEAT_AT).load(Relaxed);
     // 心跳上次跳的时刻：宿主起来时客体的心跳是旧是新不知道，见它跳了才算在。
     let mut beat_at: Option<Instant> = None;
     let mut present = false;
-    let mut published_at = Instant::now();
-    // 当前尺寸 (宽, 高)，各缓冲是否已有本进程按当前尺寸写的帧，上次发布的变动行。
-    let mut size = (0usize, 0usize);
-    let mut written = [false; 2];
-    let mut last_dirty = (0usize, 0usize);
-    let mut failed = false;
-    let mut stats = Stats { reads: 0, read_time: Duration::ZERO, published: 0, rows: 0, since: Instant::now() };
+    let mut next_frame = Instant::now();
+    let mut stats = Stats::new();
     while !stop.load(Relaxed) {
-        let started = Instant::now();
+        let now = Instant::now();
         let beat = word(BEAT_AT).load(Acquire);
         if beat != last_beat {
             last_beat = beat;
-            beat_at = Some(started);
+            beat_at = Some(now);
         }
         let alive = word(MAGIC_AT).load(Acquire) == GUEST_MAGIC
-            && beat_at.is_some_and(|t| started.duration_since(t) < GUEST_GONE);
+            && beat_at.is_some_and(|t| now.duration_since(t) < GUEST_GONE);
         if !alive {
             if present {
                 println!("SVGA：客体驱动不在了，停止往镜像区写");
                 present = false;
             }
-            thread::sleep(ABSENT_POLL);
+            thread::park_timeout(ABSENT_POLL);
             continue;
         }
-        let fresh = !present;
-        if fresh {
-            println!("SVGA：客体驱动在（帧号 {generation}，已送完 {}）：开始往镜像区写", word(DONE_AT).load(Relaxed));
+        if !present {
+            println!(
+                "SVGA：客体驱动在（帧号 {}，已送完 {}）：开始往镜像区写",
+                frames.generation,
+                word(DONE_AT).load(Relaxed)
+            );
             present = true;
-            written = [false; 2];
+            frames.written = [false; 2];
+            frames.whole = true;
+            let mut c = CURSOR.lock().unwrap();
+            c.image_changed |= !c.image.is_empty();
+            c.moved = true;
+        }
+
+        // 光标先于帧：它不等读回。
+        push_cursor(page, mirror, device, &mut cursor_image, &mut cursor_move, &mut stats);
+
+        if now < next_frame {
+            thread::park_timeout(next_frame - now);
+            continue;
         }
         let done = word(DONE_AT).load(Acquire);
-        if !fresh && done != generation {
-            let waited = started.duration_since(published_at) >= WAIT_GUEST;
-            if !waited || done.wrapping_add(1) != generation {
-                thread::sleep(DONE_POLL);
+        if !frames.whole && done != frames.generation {
+            let waited = now.duration_since(frames.published_at) >= WAIT_GUEST;
+            if !waited || done.wrapping_add(1) != frames.generation {
+                thread::park_timeout(DONE_POLL);
                 continue;
             }
         }
+        next_frame = now + FRAME_EVERY;
+        publish_frame(page, mirror, device, &mut frames, &mut stats);
 
-        let (mut w, mut h) = (0u32, 0u32);
-        let read_started = Instant::now();
-        // SAFETY: 设备在本线程结束前不释放；frame 可写 len 字节。
-        let mut status = unsafe {
-            rvg::rvg_graphics_device_read_display(device.0, frame.as_mut_ptr(), frame.len(), &mut w, &mut h)
-        };
-        let need = w as usize * h as usize * 4;
-        if status == rvg::RVG_ERR_INVALID_ARGUMENT && need > frame.len() {
-            frame.resize(need, 0);
-            // SAFETY: 同上。
-            status = unsafe {
-                rvg::rvg_graphics_device_read_display(device.0, frame.as_mut_ptr(), frame.len(), &mut w, &mut h)
-            };
-        }
-        stats.reads += 1;
-        stats.read_time += read_started.elapsed();
-        if status != rvg::RVG_OK {
-            if !failed {
-                println!("SVGA：读回显示器失败：{}", rvg::status_message(status));
-                failed = true;
-            }
-            pace(started);
-            continue;
-        }
-        failed = false;
-        let (width, height) = (w as usize, h as usize);
-        let stride = width * 4;
-        let bytes = buffer_bytes(stride, height);
-        if width == 0 || height == 0 || 2 * bytes as u64 > MIRROR_LENGTH {
-            if size != (width, height) {
-                println!("SVGA：{width}x{height} 的帧放不进 {MIRROR_LENGTH:#x} 字节的镜像区的两个缓冲");
-                size = (width, height);
-            }
-            pace(started);
-            continue;
-        }
-        if size != (width, height) {
-            println!("SVGA：显示器 {width}x{height}");
-            size = (width, height);
-            written = [false; 2];
-        }
-        let frame = &frame[..stride * height];
-        let latest = (generation & 1) as usize;
-        let target = latest ^ 1;
-        // SAFETY: 两个缓冲都在镜像区内（上面查过）；客体只读不写。
-        let buf = |i: usize| unsafe { std::slice::from_raw_parts_mut(mirror.0.add(i * bytes), stride * height) };
-        let dirty = if written[latest] {
-            match changed_rows(frame, buf(latest), stride, height) {
-                Some(d) => d,
-                None => {
-                    pace(started);
-                    continue;
-                }
-            }
-        } else {
-            (0, height)
-        };
-        // 目标缓冲里是上上帧：与本帧不同的行只在上次与这次的变动行里。
-        let copy = if written[target] { (dirty.0.min(last_dirty.0), dirty.1.max(last_dirty.1)) } else { (0, height) };
-        let dst = buf(target);
-        dst[copy.0 * stride..copy.1 * stride].copy_from_slice(&frame[copy.0 * stride..copy.1 * stride]);
-        written[target] = true;
-        last_dirty = dirty;
-        let blit = if fresh { (0, height) } else { dirty };
-        word(WIDTH_AT).store(w, Relaxed);
-        word(HEIGHT_AT).store(h, Relaxed);
-        word(STRIDE_AT).store(stride as u32, Relaxed);
-        word(TOP_AT).store(blit.0 as u32, Relaxed);
-        word(BOTTOM_AT).store(blit.1 as u32, Relaxed);
-        generation = generation.wrapping_add(1);
-        // 帧号的 Release 让客体先看见缓冲与各字。
-        word(GEN_AT).store(generation, Release);
-        published_at = Instant::now();
-        stats.published += 1;
-        stats.rows += (blit.1 - blit.0) as u64;
-        if stats.since.elapsed() >= TELL_EVERY {
+        if stats.since.elapsed() >= TELL_EVERY && (stats.published > 0 || stats.cursor_moves > 0) {
             println!(
-                "SVGA：{:.0} s 内读回 {} 次（平均 {:.2} ms），发布 {} 帧（平均 {} 行）",
+                "SVGA：{:.0} s 内读回 {} 次（平均 {:.2} ms），发布 {} 帧（平均 {} 行），光标图像 {} 次、位置 {} 次",
                 stats.since.elapsed().as_secs_f64(),
                 stats.reads,
                 stats.read_time.as_secs_f64() * 1000.0 / stats.reads.max(1) as f64,
                 stats.published,
                 stats.rows / stats.published.max(1),
+                stats.cursor_images,
+                stats.cursor_moves,
             );
-            stats = Stats { reads: 0, read_time: Duration::ZERO, published: 0, rows: 0, since: Instant::now() };
+            stats = Stats::new();
         }
-        pace(started);
     }
+    *WAKE.lock().unwrap() = None;
 }
 
-/// 睡到本轮起点之后一个 FRAME_EVERY。
-fn pace(started: Instant) {
-    if let Some(left) = FRAME_EVERY.checked_sub(started.elapsed()) {
-        thread::sleep(left);
+/// 读回一帧；与客体手里最新一帧不同就写进另一个缓冲并发布。
+fn publish_frame(page: Page, mirror: Mirror, device: Device, f: &mut Frames, stats: &mut Stats) {
+    let word = |at| -> &AtomicU32 { page.word(at) };
+    let (mut w, mut h) = (0u32, 0u32);
+    let read_started = Instant::now();
+    // SAFETY: 设备在镜像线程结束前不释放；buf 可写 len 字节。
+    let mut status =
+        unsafe { rvg::rvg_graphics_device_read_display(device.0, f.buf.as_mut_ptr(), f.buf.len(), &mut w, &mut h) };
+    let need = w as usize * h as usize * 4;
+    if status == rvg::RVG_ERR_INVALID_ARGUMENT && need > f.buf.len() {
+        f.buf.resize(need, 0);
+        // SAFETY: 同上。
+        status = unsafe {
+            rvg::rvg_graphics_device_read_display(device.0, f.buf.as_mut_ptr(), f.buf.len(), &mut w, &mut h)
+        };
+    }
+    stats.reads += 1;
+    stats.read_time += read_started.elapsed();
+    if status != rvg::RVG_OK {
+        if !f.failed {
+            println!("SVGA：读回显示器失败：{}", rvg::status_message(status));
+            f.failed = true;
+        }
+        return;
+    }
+    f.failed = false;
+    let (width, height) = (w as usize, h as usize);
+    let stride = width * 4;
+    let bytes = buffer_bytes(stride, height);
+    if width == 0 || height == 0 || 2 * bytes as u64 > FRAMES_LENGTH {
+        if f.size != (width, height) {
+            println!("SVGA：{width}x{height} 的帧放不进镜像区的两个缓冲（{FRAMES_LENGTH:#x} 字节）");
+            f.size = (width, height);
+        }
+        return;
+    }
+    if f.size != (width, height) {
+        println!("SVGA：显示器 {width}x{height}");
+        f.size = (width, height);
+        f.written = [false; 2];
+    }
+    let frame = &f.buf[..stride * height];
+    let latest = (f.generation & 1) as usize;
+    let target = latest ^ 1;
+    // SAFETY: 两个缓冲都在镜像区的帧部分内（上面查过），彼此不重叠；客体只读不写。
+    let buf = |i: usize| unsafe { mirror.bytes(i * bytes, stride * height) };
+    let dirty = if f.written[latest] {
+        match changed_rows(frame, buf(latest), stride, height) {
+            Some(d) => d,
+            None if f.whole => (0, height),
+            None => return,
+        }
+    } else {
+        (0, height)
+    };
+    // 目标缓冲里是上上帧：与本帧不同的行只在上次与这次的变动行里。
+    let copy = if f.written[target] { (dirty.0.min(f.last_dirty.0), dirty.1.max(f.last_dirty.1)) } else { (0, height) };
+    buf(target)[copy.0 * stride..copy.1 * stride].copy_from_slice(&frame[copy.0 * stride..copy.1 * stride]);
+    f.written[target] = true;
+    f.last_dirty = dirty;
+    let blit = if f.whole { (0, height) } else { dirty };
+    word(WIDTH_AT).store(w, Relaxed);
+    word(HEIGHT_AT).store(h, Relaxed);
+    word(STRIDE_AT).store(stride as u32, Relaxed);
+    word(TOP_AT).store(blit.0 as u32, Relaxed);
+    word(BOTTOM_AT).store(blit.1 as u32, Relaxed);
+    f.generation = f.generation.wrapping_add(1);
+    // 帧号的 Release 让客体先看见缓冲与各字。
+    word(GEN_AT).store(f.generation, Release);
+    f.published_at = Instant::now();
+    f.whole = false;
+    stats.published += 1;
+    stats.rows += (blit.1 - blit.0) as u64;
+}
+
+/// 光标的图像或位置变了就写进镜像区与块。
+fn push_cursor(page: Page, mirror: Mirror, device: Device, image_no: &mut u32, move_no: &mut u32, stats: &mut Stats) {
+    let word = |at| -> &AtomicU32 { page.word(at) };
+    let mut c = CURSOR.lock().unwrap();
+    if c.image_changed {
+        c.image_changed = false;
+        let next = image_no.wrapping_add(1);
+        let slot = FRAMES_LENGTH as usize + (next & 1) as usize * CURSOR_SLOT;
+        // SAFETY: 槽在镜像区末尾的光标部分内；图像不超过 CURSOR_MAX_BYTES < CURSOR_SLOT。
+        let dst = unsafe { mirror.bytes(slot, c.image.len() * 4) };
+        for (d, p) in dst.chunks_exact_mut(4).zip(&c.image) {
+            d.copy_from_slice(&p.to_le_bytes());
+        }
+        word(CURSOR_WIDTH_AT).store(c.width, Relaxed);
+        word(CURSOR_HEIGHT_AT).store(c.height, Relaxed);
+        word(CURSOR_HOT_X_AT).store(c.hot.0, Relaxed);
+        word(CURSOR_HOT_Y_AT).store(c.hot.1, Relaxed);
+        word(CURSOR_IMAGE_AT).store(next, Release);
+        *image_no = next;
+        stats.cursor_images += 1;
+    }
+    if c.moved {
+        c.moved = false;
+        let shown = c.shown;
+        drop(c);
+        // SAFETY: 设备在镜像线程结束前不释放。
+        let at = unsafe { rvg::rvg_graphics_device_cursor_position(device.0) };
+        word(CURSOR_X_AT).store(at.x.into(), Relaxed);
+        word(CURSOR_Y_AT).store(at.y.into(), Relaxed);
+        word(CURSOR_SHOWN_AT).store(shown.into(), Relaxed);
+        *move_no = move_no.wrapping_add(1);
+        word(CURSOR_MOVE_AT).store(*move_no, Release);
+        stats.cursor_moves += 1;
     }
 }

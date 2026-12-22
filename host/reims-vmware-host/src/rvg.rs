@@ -14,6 +14,9 @@ pub const RGFX_REG_STATUS: u32 = 16;
 pub type DestroyFn = unsafe extern "C" fn(ctx: *mut c_void);
 pub type RaiseFn = unsafe extern "C" fn(ctx: *mut c_void, vector: u32);
 pub type WindowCloseFn = unsafe extern "C" fn(ctx: *mut c_void);
+pub type CursorGlyphFn = unsafe extern "C" fn(ctx: *mut c_void, glyph: *const CursorGlyph);
+pub type CursorShowFn = unsafe extern "C" fn(ctx: *mut c_void, show: u8);
+pub type CursorMoveFn = unsafe extern "C" fn(ctx: *mut c_void);
 /// 本程序不提供的回调：只占位，保持结构体布局。
 pub type Unused = Option<unsafe extern "C" fn()>;
 
@@ -23,9 +26,9 @@ pub struct GraphicsCallbacks {
     pub ctx: *mut c_void,
     pub destroy: Option<DestroyFn>,
     pub raise_interrupt: Option<RaiseFn>,
-    pub cursor_glyph: Unused,
-    pub cursor_show: Unused,
-    pub cursor_move: Unused,
+    pub cursor_glyph: Option<CursorGlyphFn>,
+    pub cursor_show: Option<CursorShowFn>,
+    pub cursor_move: Option<CursorMoveFn>,
     pub route_doorbell: Unused,
     pub route_doorbell_page: Unused,
     pub cursor_glyph_at: Unused,
@@ -34,6 +37,25 @@ pub struct GraphicsCallbacks {
     pub pool_add: Unused,
     pub pool_remove: Unused,
     pub scanout_written: Unused,
+}
+
+/// RvgDisplayCoord：像素位置或尺寸。
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct DisplayCoord {
+    pub x: u16,
+    pub y: u16,
+}
+
+/// RvgCursorGlyph：光标图像，只在回调期间有效；`rgba` 是 `width * 4` 字节一行的直通 alpha RGBA。
+#[repr(C)]
+pub struct CursorGlyph {
+    pub struct_size: u32,
+    pub width: u32,
+    pub height: u32,
+    pub hot_spot: DisplayCoord,
+    pub rgba: *const u8,
+    pub rgba_length: usize,
 }
 
 #[repr(C)]
@@ -102,6 +124,7 @@ pub struct GraphicsDeviceConfig {
 
 const _: () = assert!(size_of::<GraphicsDeviceConfig>() == 112);
 const _: () = assert!(size_of::<GraphicsCallbacks>() == 120);
+const _: () = assert!(size_of::<CursorGlyph>() == 32);
 
 #[repr(C)]
 pub struct GraphicsDevice {
@@ -126,6 +149,7 @@ unsafe extern "C" {
         width: *mut u32,
         height: *mut u32,
     ) -> u32;
+    pub fn rvg_graphics_device_cursor_position(device: *const GraphicsDevice) -> DisplayCoord;
     pub fn rvg_quiesce_for_exit(timeout_ms: u64) -> bool;
     pub fn rvg_write_counts();
 }

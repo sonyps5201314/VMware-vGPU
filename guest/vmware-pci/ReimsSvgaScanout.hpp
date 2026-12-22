@@ -23,6 +23,13 @@
  * display's mode. The driver writes its magic into the block only after it checks that the boot's
  * memory map reserves the mirror, and the host writes nothing there without it.
  *
+ * The frames hold no cursor: the host's library draws the hardware cursor apart, and gives the
+ * host its image, its place and whether it shows. The host writes the image into one of two
+ * slots at the mirror's end and the rest into the block; at each tick this driver hands a new
+ * image to the device as an alpha cursor (SVGA_CMD_DEFINE_ALPHA_CURSOR) and a move through the
+ * CURSOR4 registers, as Linux's cursor plane does (vmwgfx_cursor_plane.c), so VMware's window
+ * shows the guest's pointer.
+ *
  * It runs only under the boot argument reimssvga=1; without it probe() declines and VMwareGfx
  * drives the device as before. It touches the SVGA device only at the host's first frame, so
  * until then the console shows the firmware's framebuffer.
@@ -57,6 +64,7 @@ private:
 	bool defineScreen(uint32_t w, uint32_t h);
 	bool blit(uint32_t offset, uint32_t stride, uint32_t top, uint32_t bottom);
 	uint32_t step();
+	bool cursorStep();
 	static void tick(OSObject *owner, IOTimerEventSource *timer);
 	void teardown();
 
@@ -101,6 +109,17 @@ private:
 	bool inFlight;
 	uint32_t blits;
 	uint32_t idleTicks;
+
+	// The mirror's two cursor slots, the cursor image and position last taken, and the
+	// DEFINE_ALPHA_CURSOR command a change is copied into.
+	static constexpr uint32_t kCursorCommandWords = 6 + 40 * 1024 / 4;
+	IOMemoryDescriptor *cursorMemory;
+	IOMemoryMap *cursorMap;
+	const volatile uint8_t *cursorSlots;
+	uint32_t *cursorCommand;
+	uint32_t cursorImage;
+	uint32_t cursorMove;
+	uint32_t cursorImages;
 
 	IOWorkLoop *workLoop;
 	IOTimerEventSource *timer;

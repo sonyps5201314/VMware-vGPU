@@ -39,10 +39,26 @@ VMware 窗口直接显示加速桌面：SVGA 二期，宿主读回 + 客体内�
   （平均 4.0–4.6 ms，GPU 忙时；空闲 0.74 ms）、发布约 550 帧（≈55 fps，平均每帧 1290 行变动）。
 - 宿主 CPU（Aquarium 运行中，10 s 平均）：reims-vmware-host 0.12 核（含库的所有线程）。
 
+== 光标（run54）
+
+read_display 只画扫描输出/呈现的表面，不含硬件光标（库的窗口另画）。宿主接上库的 cursor_glyph、
+cursor_show、cursor_move 回调：回调只把图像（转成预乘 BGRA，超过 SVGA 的 40 KiB 上限就逐次缩一半）、
+显隐和"动了"记下并叫醒镜像线程——回调在库的显示线程上，可能晚于设备释放，不能碰设备句柄；镜像线程在
+客体驱动在时把图像写进镜像区末尾两个 64 KiB 槽之一，再向设备要热点位置（rvg_graphics_device_cursor_position），
+写进块的 40–72 字节。帧的节拍与光标分开：光标一变就写，不跟着多读回帧。客体驱动每 tick 见图像号变了就发
+SVGA_CMD_DEFINE_ALPHA_CURSOR（图像内联在 FIFO 里），见位置号变了就写 CURSOR4_X/Y/SCREEN_ID(全体)/ON/SUBMIT，
+与 Linux vmwgfx_cursor_plane.c 相同。
+
+- 串口：ReimsSvga: first cursor image 8x8, hot spot (4, 4)（登录前 WindowServer 先设的），宿主统计
+  登录时"光标图像 4 次、位置 10 次"。
+- 把 Windows 指针移到 VMware 控制台上截图并画上当前系统光标（scripts/cursor-shot.ps1）：是 macOS
+  的黑箭头白边、热点 (5, 5)（cursor.png）——VMware 把客体定义的 alpha 光标当成了宿主指针。
+- 客体里 CGWarpMouseCursorPosition 挪 3 次（launchctl asuser 进 GUI 会话），宿主统计"位置 3 次"。
+- VMware 窗口不在前台时，把 Windows 指针移进控制台不会移动客体光标（宿主没收到位置更新）；窗口在前台、
+  输入归客体时的情形未测。
+
 == 还缺
 
-- 光标：read_display 只画扫描输出/呈现的表面，不含硬件光标（窗口另画），VMware 窗口里看不到客体指针。
-  打算宿主接 cursor_glyph/cursor_show/cursor_move 回调写进块里，客体驱动发 SVGA 的 alpha 光标。
 - 显示器模式取宿主窗口的大小（2560x1440）；应随 VMware 窗口变，之后宿主窗口可以不开（--headless）。
 - 仍要启动参数 reimssvga=1；读回走 CPU（GPU→CPU 再写进客体内存），以后可在库里让 GPU 直接拷进
   导入的客体内存。

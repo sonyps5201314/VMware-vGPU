@@ -31,6 +31,9 @@ enum : uint32_t {
 	kRegMaxPrimaryMem = 50,
 	kRegCap2 = 59,
 	kRegCursor4On = 70,
+	kRegCursor4X = 71,
+	kRegCursor4Y = 72,
+	kRegCursor4ScreenId = 73,
 	kRegCursor4Submit = 74,
 };
 constexpr uint32_t kEnable = 1;
@@ -53,6 +56,7 @@ constexpr uint32_t kFifoCapReserve = 1u << 6;
 constexpr uint32_t kSyncGeneric = 1;
 constexpr uint32_t kSyncFifoFull = 2;
 enum : uint32_t {
+	kCmdDefineAlphaCursor = 22,
 	kCmdFence = 30,
 	kCmdDefineScreen = 34,
 	kCmdDestroyScreen = 35,
@@ -70,6 +74,12 @@ constexpr uint32_t kRemapPpn64 = 2;
 // XRGB8888: 32 bits a pixel at a colour depth of 24; hosts refuse a depth of 32 (vmwgfx_scrn.c).
 // The host's frames are BGRA8 in memory, the same bytes.
 constexpr uint32_t kFormatXrgb8888 = 32 | (24 << 8);
+// SVGA_MAX_CURSOR_CMD_BYTES and SVGA_MAX_CURSOR_CMD_DIMENSION: DEFINE_ALPHA_CURSOR's limits.
+constexpr uint32_t kMaxCursorBytes = 40 * 1024;
+constexpr uint32_t kMaxCursorSide = 1024;
+constexpr uint32_t kCursorShow = 1;
+// CURSOR4's position in the screens' common space, not one screen's (vmwgfx_cursor_plane.c).
+constexpr uint32_t kAllScreens = 0xffffffff;
 // The pages one REMAP_GMR2 takes at most, as Linux sends them (vmwgfx_gmr.c).
 constexpr uint32_t kRemapPages = 3968;
 constexpr uint32_t kPage = 4096;
@@ -87,7 +97,20 @@ enum : uint32_t {
 	kBlockStride = 7,
 	kBlockTop = 8,
 	kBlockBottom = 9,
+	kBlockCursorImage = 10,
+	kBlockCursorWidth = 11,
+	kBlockCursorHeight = 12,
+	kBlockCursorHotX = 13,
+	kBlockCursorHotY = 14,
+	kBlockCursorMove = 15,
+	kBlockCursorX = 16,
+	kBlockCursorY = 17,
+	kBlockCursorShown = 18,
 };
+// The cursor's two slots at the mirror's end: image n in slot n & 1, premultiplied BGRA. The
+// frames' two buffers lie before them.
+constexpr uint32_t kCursorSlot = 64 * 1024;
+constexpr uint32_t kCursorArea = 2 * kCursorSlot;
 
 constexpr uint32_t kGmrId = 0;
 constexpr uint32_t kScreenId = 0;
@@ -137,7 +160,7 @@ bool ReimsSvgaScanout::start(IOService *provider) {
 	}
 	// The host writes the mirror once the block says so: say so only where the firmware set the
 	// mirror aside, which the kernel's own RAM would be otherwise.
-	if ((mirror | mirrorLength) & (kPage - 1) || mirrorLength == 0 ||
+	if ((mirror | mirrorLength) & (kPage - 1) || mirrorLength <= kCursorArea ||
 	    !firmwareReserved(mirror, mirror + mirrorLength) ||
 	    !firmwareReserved(mailbox, mailbox + kPage)) {
 		IOLog("ReimsSvga: the boot's memory map does not reserve the mirror 0x%llx-0x%llx and BAR "
@@ -166,6 +189,15 @@ bool ReimsSvgaScanout::start(IOService *provider) {
 		return false;
 	}
 	block = reinterpret_cast<volatile uint32_t *>(mailboxMap->getVirtualAddress() + kBlockOffset);
+	cursorMemory = IODeviceMemory::withRange(mirror + mirrorLength - kCursorArea, kCursorArea);
+	cursorMap = cursorMemory ? cursorMemory->map(kIOMapCopybackCache) : nullptr;
+	cursorCommand = IONew(uint32_t, kCursorCommandWords);
+	if (!cursorMap || !cursorCommand) {
+		IOLog("ReimsSvga: the mirror's cursor slots not mapped: not starting\n");
+		teardown();
+		return false;
+	}
+	cursorSlots = reinterpret_cast<const volatile uint8_t *>(cursorMap->getVirtualAddress());
 	workLoop = IOWorkLoop::workLoop();
 	timer = IOTimerEventSource::timerEventSource(this, &ReimsSvgaScanout::tick);
 	if (!workLoop || !timer || workLoop->addEventSource(timer) != kIOReturnSuccess) {
@@ -269,7 +301,7 @@ bool ReimsSvgaScanout::enable() {
 	writeReg(kRegConfigDone, 1);
 	reserve = (fifo[kFifoCapabilities] & kFifoCapReserve) != 0;
 	writeReg(kRegEnable, kEnable);
-	// No hardware cursor: WindowServer draws the pointer into the frame.
+	// The cursor hidden until the host gives its place (cursorStep).
 	if (caps2 & kCap2ExtraRegs) {
 		writeReg(kRegCursor4On, 0);
 		writeReg(kRegCursor4Submit, 1);
@@ -414,6 +446,9 @@ uint32_t ReimsSvgaScanout::step() {
 	// sees it back at the next tick.
 	block[kBlockMagicWord] = kBlockMagic;
 	__atomic_store_n(&block[kBlockBeat], ++beat, __ATOMIC_RELEASE);
+	if (configured && cursorStep()) {
+		idleTicks = 0;
+	}
 	if (inFlight) {
 		// The device reads the frame's buffer until the blit's fence passes.
 		if (static_cast<int32_t>(fifo[kFifoFence] - fence) < 0) {
@@ -435,7 +470,7 @@ uint32_t ReimsSvgaScanout::step() {
 	uint64_t bytes = (static_cast<uint64_t>(stride) * h + kPage - 1) & ~static_cast<uint64_t>(kPage - 1);
 	uint64_t screenBytes = static_cast<uint64_t>(w) * 4 * h;
 	if (w == 0 || h == 0 || w > kMaxSide || h > kMaxSide || stride < w * 4 || (stride & 3) ||
-	    2 * bytes > mirrorLength || screenBytes > vramBytes ||
+	    2 * bytes > mirrorLength - kCursorArea || screenBytes > vramBytes ||
 	    (primaryBytes && screenBytes > primaryBytes)) {
 		IOLog("ReimsSvga: frame %u of %ux%u, stride %u, does not fit: skipped\n", frame, w, h,
 		      stride);
@@ -477,6 +512,56 @@ uint32_t ReimsSvgaScanout::step() {
 	return kTickMs;
 }
 
+// The host's cursor, where it changed: its image as an alpha cursor, its hot spot's place and
+// whether it shows through CURSOR4 (vmwgfx_cursor_plane.c). Whether it changed.
+bool ReimsSvgaScanout::cursorStep() {
+	bool changed = false;
+	uint32_t image = __atomic_load_n(&block[kBlockCursorImage], __ATOMIC_ACQUIRE);
+	if (image != cursorImage) {
+		cursorImage = image;
+		changed = true;
+		uint32_t w = block[kBlockCursorWidth];
+		uint32_t h = block[kBlockCursorHeight];
+		uint32_t hx = block[kBlockCursorHotX];
+		uint32_t hy = block[kBlockCursorHotY];
+		if (w == 0 || h == 0 || w > kMaxCursorSide || h > kMaxCursorSide ||
+		    w * h * 4 > kMaxCursorBytes || hx >= w || hy >= h) {
+			IOLog("ReimsSvga: cursor image %u of %ux%u, hot spot (%u, %u), not taken\n", image, w,
+			      h, hx, hy);
+		} else {
+			cursorCommand[0] = kCmdDefineAlphaCursor;
+			cursorCommand[1] = 0;
+			cursorCommand[2] = hx;
+			cursorCommand[3] = hy;
+			cursorCommand[4] = w;
+			cursorCommand[5] = h;
+			const volatile uint32_t *pixels = reinterpret_cast<const volatile uint32_t *>(
+			    cursorSlots + (image & 1) * kCursorSlot);
+			for (uint32_t i = 0; i < w * h; i++) {
+				cursorCommand[6 + i] = pixels[i];
+			}
+			if (!submit(cursorCommand, 6 + w * h)) {
+				IOLog("ReimsSvga: cursor image %u not submitted\n", image);
+			} else if (cursorImages++ == 0) {
+				IOLog("ReimsSvga: first cursor image %ux%u, hot spot (%u, %u)\n", w, h, hx, hy);
+			}
+		}
+	}
+	uint32_t move = __atomic_load_n(&block[kBlockCursorMove], __ATOMIC_ACQUIRE);
+	if (move != cursorMove) {
+		cursorMove = move;
+		changed = true;
+		if (caps2 & kCap2ExtraRegs) {
+			writeReg(kRegCursor4X, block[kBlockCursorX]);
+			writeReg(kRegCursor4Y, block[kBlockCursorY]);
+			writeReg(kRegCursor4ScreenId, kAllScreens);
+			writeReg(kRegCursor4On, block[kBlockCursorShown] ? kCursorShow : 0);
+			writeReg(kRegCursor4Submit, 1);
+		}
+	}
+	return changed;
+}
+
 void ReimsSvgaScanout::tick(OSObject *owner, IOTimerEventSource *sender) {
 	ReimsSvgaScanout *self = OSDynamicCast(ReimsSvgaScanout, owner);
 	if (!self || !self->block) {
@@ -507,6 +592,13 @@ void ReimsSvgaScanout::teardown() {
 	}
 	OSSafeReleaseNULL(mailboxMap);
 	OSSafeReleaseNULL(mailboxMemory);
+	cursorSlots = nullptr;
+	OSSafeReleaseNULL(cursorMap);
+	OSSafeReleaseNULL(cursorMemory);
+	if (cursorCommand) {
+		IODelete(cursorCommand, uint32_t, kCursorCommandWords);
+		cursorCommand = nullptr;
+	}
 	if (configured && fifo) {
 		if (screenDefined) {
 			uint32_t destroy[] = {kCmdDestroyScreen, kScreenId};
@@ -517,6 +609,10 @@ void ReimsSvgaScanout::teardown() {
 			uint32_t undefine[] = {kCmdDefineGmr2, kGmrId, 0};
 			submit(undefine, 3);
 			gmrDefined = false;
+		}
+		if (caps2 & kCap2ExtraRegs) {
+			writeReg(kRegCursor4On, 0);
+			writeReg(kRegCursor4Submit, 1);
 		}
 		waitIdle();
 		writeReg(kRegConfigDone, savedConfigDone);

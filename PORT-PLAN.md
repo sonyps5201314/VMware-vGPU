@@ -252,7 +252,8 @@ EXECUTION_SPEED | IGNORE_TIMER_RESOLUTION、state 0（两类都不节流），�
    以 60 Hz 为上限用上游 C API 的 `rvg_graphics_device_read_display` 读回 Reims 显示器，只把变了的行写进两个轮替
    缓冲之一，在信箱页 0x800 的块里发布帧号、尺寸与变动行；客体每 4 ms 看一次，blit 变动行，fence 过了回报。
    Aquarium 500 条在 VMware 窗口里 60 fps（页面计），宿主约 55 帧/s 送到，读回平均约 4.2 ms，宿主进程约 0.12 核。
-   缺光标（读回不含硬件光标）、模式随 VMware 窗口变，见第 6 节。
+   光标：读回不含硬件光标，宿主接库的 cursor_* 回调把图像写进镜像区末尾、位置写进块，客体驱动发 SVGA 的
+   alpha 光标与 CURSOR4，VMware 把它当宿主指针显示（macOS 箭头）。缺模式随 VMware 窗口变，见第 6 节。
 
 ## 6. 待确认/风险
 
@@ -269,9 +270,8 @@ Aquarium 受客体 CPU 限制，可省的约 1.6% 在噪声内，不做）；Sha
 - **索引经宿主内存抓取慢**（5c 第 4 条）：段首把绘制读到的宿主内存索引区间拷进显存（复用运行时 overs 的
   段首拷贝与写入跟踪），或对列表拓扑的小绘制用去索引形式；两者都要在 metal2vulkan 运行时动刀。实验表明
   Aquarium 现在不受 GPU 限制，优先级低。
-- **VMware 窗口显示的收尾**（5c 第 11 条已通）：光标——读回只画扫描输出与呈现的表面，硬件光标由窗口另画，打算
-  宿主接 cursor_glyph/cursor_show/cursor_move 写进信箱块、客体驱动发 SVGA 的 alpha 光标；显示器模式现在取宿主窗口
-  的大小，应随 VMware 窗口变，之后宿主窗口可不开；`reimssvga=1` 转为默认；读回走 CPU，以后可让库在 GPU 上直接
+- **VMware 窗口显示的收尾**（5c 第 11 条已通，光标也已通）：显示器模式现在取宿主窗口的大小，应随 VMware 窗口变，
+  之后宿主窗口可不开；`reimssvga=1` 转为默认；读回走 CPU，以后可让库在 GPU 上直接
   拷进导入的客体内存。接管 SVGA 后 macOS 只剩 Reims 一个显示器，宿主不在时没有退路显示器（VMware 窗口停在最后一帧），
   不带 `reimssvga=1` 启动即回到 VMwareGfx。SVGA 协议的参考在根目录 `mesa/` 和 `linux/`（vmwgfx），由 bootstrap.ps1
   稀疏检出。SVGA 的 IRQ（fence、命令缓冲）只有 vmx 能举，帮不上宿主叫醒客体。

@@ -151,9 +151,10 @@ fn run(a: Args) -> io::Result<bool> {
         ctx: ptr::from_ref(page.pending()).cast_mut().cast(),
         destroy: None,
         raise_interrupt: Some(raise_interrupt),
-        cursor_glyph: None,
-        cursor_show: None,
-        cursor_move: None,
+        // 光标交给 svga.rs：VMware 窗口里由客体的 SVGA 驱动显示。
+        cursor_glyph: Some(svga::cursor_glyph),
+        cursor_show: Some(svga::cursor_show),
+        cursor_move: Some(svga::cursor_move),
         route_doorbell: None,
         route_doorbell_page: None,
         cursor_glyph_at: None,
