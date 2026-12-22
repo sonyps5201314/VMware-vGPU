@@ -41,3 +41,7 @@ Reims Display 2048 x 1372、Main Display: Yes。
 == 影响
 之前 PORT-PLAN 和各证据里的性能数字（Aquarium 帧率、客体 CPU 占用等）都是 4 个 vCPU 时量的，
 与 8 个 vCPU 后的数字不能直接比。
+复测 Aquarium 20000 条（aquarium_fps.sh，画布 1024x1024，先 killall Safari）：
+  8 vCPU：48 49 50 49 47 52 49 46 44 51
+  4 vCPU（同日 run62，upstream-sync/master-9b8d18e.txt）：51 49 51 46 44 51 48 47 51 51
+帧率不变：它受单线程限制（WebContent 主线程与 GPU 进程的 ANGLE，PORT-PLAN 5c 第 5 条），多给核没有用。

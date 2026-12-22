@@ -1,0 +1,63 @@
+开机到 Reims 显示器出第一帧：101 s → 8.5 s（2026-12-23，宿主 run63 常驻，客体 8 vCPU）
+
+PORT-PLAN 原记"开机时 WindowServer 在 Reims 显示器上画出第一帧比 VMwareGfx 时晚约半分钟到一分钟"，
+待查是不是首批管线在宿主上编译。不是：宿主本次开机建管线合计约 0.3 s（rt-pipeline-creation-ns 311 ms /
+625 条，缓存命中 1178 次）。时间都花在 WindowServer 开帧缓冲之前的两段等待上。
+
+== 时间线（客体时钟，秒数从 kern.boottime 起算）
+                          修前（13:18:30）  只修 A（13:32:10）  A+B（13:35:31.9）  VMwareGfx 对照（10:50，无宿主）
+AHCI 控制器初始化完        40.9              40.8                1.7               ~38.6
+WindowServer 进 session    41.0              40.9                7.9               ~38.6
+GPUWranglerWaitForPublish  101.3 超时        无                  无                无
+Created FB 1 of 1          101.4             41.3                8.5               ~48.9（VMwareGfx 建 FB 10 s）
+宿主：nub 心跳 → 画面亮起  102 s             42 s                10 s              —
+宿主（vmrun start/重启命令起算）：A+B 时开机后 26 s 画面亮起；修前重启后约 115 s。
+（VMwareGfx 对照那次的开机时刻按 VMwareGfx 发布于 6.59 s 推得，约 10:50:20.3。）
+
+== A：WindowServer 白等 60 s 让 AppleGPUWrangler"发布"SVGA
+- WindowServer 日志：13:19:11 进 session 后主线程停在 GPUWranglerWaitForPublish，13:20:11.583
+  "GPUWranglerWaitForPublish: timed out; status=0xe00002d6"，随后才登记 GPU、"Creating FB 1 of 1"、加载
+  reims-graphics bundle。日志里从 10:04（ReimsSvgaScanout 开始接管 SVGA）起每次开机都超时；之前 VMwareGfx
+  驱动 SVGA 的开机都没有。
+- ioreg AppleGPUWrangler 的 debug-gpus 有两块：0xface（Reims，acc/fbs/gpuc 齐全，flags 0xbe000010）和
+  0xf9ce（pci 0x10000023f = display@F，即 VMware SVGA II 15ad:0405，acc 0、fbs ()、gpuc 0，flags 0x20000010）。
+  displaypolicyd 把 flags 解码为：Reims "IG,published,driversStarted,hasGPUC,quiet,pubSched,pubArmed"，
+  SVGA 只有 "IG,quiet"。ReimsSvgaScanout 不是 IOFramebuffer，SVGA 在 wrangler 眼里是一块永远不发布的 GPU。
+- 逆向 AppleGPUWrangler 3.15.24（artifacts/kc/agw.bin，从客体 BootKernelExtensions.kc 提取）：IOPCIDevice
+  的匹配通知（sub_13D38E46）读 class-code 属性，`*(u16 *)(bytes + 2) << 16 == 0x30000` 即登记为 GPU（显示类
+  0x03，不论子类）；"发布"是 AGDC 协议命令 0xC0000001 的子命令 6、类型 1（sub_13D35FC0 置 flags 0x80000000、
+  记 tgp）。
+- 修（guest/vmware-pci/ReimsSvgaScanout.cpp 的 hideFromWrangler）：ReimsSvgaScanout::start 全部成功、真正
+  接管 SVGA 时，把 SVGA 这个 IOPCIDevice 的 class-code 属性改为 0x088000（其他系统外设），原值留着，teardown
+  时放回；配置空间不动。串口："class-code 0x030000 shown as 0x088000 from 1775 ms"；wrangler 登记 GPU 的
+  时间 tgd 5760097 us（约 5.76 s），有约 4 s 余量。之后 debug-gpus 只剩 Reims 一块，ioreg 里 display@F 的
+  class-code 为 <00800800>，system_profiler 的 Graphics/Displays 只列 GeForce RTX 4060 Laptop GPU
+  （原先还列 "VMware SVGA II"，Type: GPU，没有显示器）。没有宿主或 reimssvga=0 时 ReimsSvgaScanout 不接管，
+  class-code 不变，VMwareGfx 照旧。
+- 客体 kext 部署：备份在客体 ~/kext-backups/20261222-133141-before-wrangler-class-code/（旧二进制 sha1
+  a2b23b84…）；make check 通过（未定义符号都在内核或 IOPCIFamily 里）。部署的 ReimsVmwarePci sha1
+  de8a4e9747ecdef704a70aad926c7b0ce14f3237，与提交的源码重编结果相同。
+
+== B：WindowServer 等 IOKit 安静，而 SATA 控制器探 30 个端口要 40 s
+- 每次开机 "Server is starting up" 到进 session 都隔 35–40 s（09:59、10:00、10:03 … 13:18 的各次开机，
+  VMwareGfx 时也一样），与我们无关。ioreg 的 busy 时间：S4F0@3（VMware SATA AHCI 15ad:07e0）40902 ms，
+  一路传到根 IOPlatformExpertDevice 41672 ms；它下面的 AppleAHCI 只有 222 ms。
+- 内核日志：AppleAHCIPort 逐个初始化 30 个端口（PRT0–PRT29），空端口各等两次 WaitForLinkPresent
+  （约 0.75 s 一次，"COMRESET did not proceed"），约 1.5 s 一个；13:19:11.244 "Successfully initialized
+  AHCI controller"，59 ms 后 WindowServer 进 session。
+- 修：vmx 加 `sata0.numPorts = "3"`（vmware-vmx.exe 里有 sata%u.numPorts 这个键）。用到的只有
+  sata0:0（系统盘）和 sata0:2（光驱，Tahoe-Probe.iso），编号不变。备份 macos.vmx.before-sata-ports-20261223，
+  与备份只差这一行；关机后改、vmrun start 开机。
+- 之后：AppleAHCI 下只有 PRT0–PRT2，AHCI 控制器在开机 1.7 s 初始化完，根的 busy 合计 8411 ms；
+  WindowServer 启动 4.6 s 后进 session。diskutil 里系统盘 disk0 与光驱 disk2（52.5 MB）都在。
+
+== 验证（A+B 那次开机）
+metal_check：MTLDevice "AMD - GeForce RTX 4060 Laptop GPU"，Reims 显示器 2048x1372 为主显示器，
+1M 元素 compute 0 错（GPU 5.268 ms）；metal_gpu_address 的 shared-offset、shared-large、encoder-shared 都 0 错。
+system_profiler：8-Core Intel Core i9、8 核；GeForce RTX 4060 Laptop GPU、Metal 3、Main Display: Yes。
+宿主 --stay 在虚拟机关机后等待、开机后自动起子进程接上（纪元 1），画面亮起后照常发布。
+
+== 还剩的开机时间
+固件 + OpenCore + 内核到 nub 第一次心跳约 16 s（vmrun start 起算）；WindowServer 启动到进 session
+4.6 s（仍在等 IOKit 安静：根的 busy 合计 8.4 s，其中 display@F 1.8 s 含 ReimsSvgaScanout 等宿主的
+950 ms）；进 session 到宿主见到画面约 2–3 s。

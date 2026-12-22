@@ -281,8 +281,17 @@ EXECUTION_SPEED | IGNORE_TIMER_RESOLUTION、state 0（两类都不节流），�
    开机画面：Reims 显示器出现非黑画面之前宿主一帧不发（`svga.rs` 的 `Frames::lit`），VMware 窗口留在固件的
    帧缓冲上（boot-args 的 `-v serial=1` 让内核控制台改走串口，文字停在 0.16 s 左右），WindowServer 画出苹果标志
    和进度条时才切到镜像；原先第一帧（黑）一来就切，窗口黑到进度条前的最后十几秒。
+   开机快了 90 多秒（`evidence/2026-12-23/boot/`）：从开机到 WindowServer 建好帧缓冲，原来 101 s，现在 8.5 s；
+   vmrun start 后 26 s 画面亮起。原来有两段等待，都与管线编译无关：
+   - AppleGPUWrangler 把 class-code 属性为显示类的 PCI 设备都当 GPU，WindowServer 要等每块 GPU 都"发布"，
+     最多等 60 s。被 ReimsSvgaScanout 接管的 SVGA 没有帧缓冲、加速器、device control，永远不会发布，
+     所以每次都等满 60 s。ReimsSvgaScanout 接管时把 SVGA 的 class-code 属性改为 0x088000，停下时放回；
+     配置空间不动。
+   - VMware 的 SATA 控制器有 30 个端口，AppleAHCIPort 每个空端口要等约 1.5 s。WindowServer 要等 IOKit 安静，
+     这就是 40 s（VMwareGfx 时一样）。vmx 加 `sata0.numPorts = "3"`，只留系统盘和光驱用到的端口。
    GPU 的名字：系统信息只列类名恰为 IOPCIDevice 的 PCI 设备，nub 发布为 `ReimsVmwarePciNub`（答 IOPCIDevice 的
-   元类）；SVGA 设 `model` "VMware SVGA II"；fork a042dc34b 让 x86-64 的 `model` 不带厂商词，关于本机的图形卡为
+   元类）；SVGA 设 `model` "VMware SVGA II"（接管后它的 class-code 不再是显示类，图形卡/显示器一栏只剩 Reims）；
+   fork a042dc34b 让 x86-64 的 `model` 不带厂商词，关于本机的图形卡为
    "GeForce RTX 4060 Laptop GPU 7.8 GB"，Metal 设备名照旧是 "AMD - GeForce RTX 4060 Laptop GPU"（合成器、GL 渲染器、
    应用按它认厂商）。宿主 `--stay` 常驻：等虚拟机开机，每次开机起一个子进程服务，关机后等下一次；桌面启动器
    缺省 `--headless --stay`。
@@ -311,9 +320,8 @@ Aquarium 受客体 CPU 限制，可省的约 1.6% 在噪声内，不做）；Sha
 - **VMware 窗口显示的收尾**（5c 第 11 条已通，光标、模式跟随、默认接管也已通）：取帧已改用
   `rvg_graphics_device_display_frame_at`（画面没变时 GPU 不干活、不经 CPU 拷贝读回），帧仍由 CPU 把变动行写进
   客体内存，要省这一步得让库的 GPU 直接拷进导入的客体内存。宿主在客体运行中退出时仍没有退路显示器（SVGA 已被接管，
-  VMware 窗口停在最后一帧），宿主不在时重启客体即回到 VMwareGfx。开机时 WindowServer 在 Reims 显示器上画出
-  第一帧比 VMwareGfx 时晚约半分钟到一分钟（那段时间它已在动光标，读回仍全黑），窗口停在 -v 的文字上，
-  待查是不是首批管线在宿主上编译。SVGA 协议的参考在根目录 `mesa/` 和 `linux/`（vmwgfx），由 bootstrap.ps1
+  VMware 窗口停在最后一帧），宿主不在时重启客体即回到 VMwareGfx。开机时第一帧晚的问题已了结（5c 第 11 条）。
+  SVGA 协议的参考在根目录 `mesa/` 和 `linux/`（vmwgfx），由 bootstrap.ps1
   稀疏检出。SVGA 的 IRQ（fence、命令缓冲）只有 vmx 能举，帮不上宿主叫醒客体。
 - **rt 只有一条 VkQueue**：重负载进程会拖慢其他进程（包括 WindowServer）的往返，属上游设计，先记下。
 - **WebGPU 的 render bundle 与 timestamp query**（5c 第 7 条）：上游 rt 不做命令自带管线、由 CPU 编码的 ICB，

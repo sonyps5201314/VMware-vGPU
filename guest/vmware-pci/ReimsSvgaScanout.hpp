@@ -35,6 +35,11 @@
  * under the boot argument reimssvga=0, so that VMwareGfx drives the device as before and the
  * console shows its framebuffer. It touches the SVGA device only at the host's first frame, so
  * until then the console shows the firmware's framebuffer.
+ *
+ * While it holds the device, the device's class-code property names another class than a display
+ * controller (hideFromWrangler). AppleGPUWrangler counts every PCI device of the display class as
+ * a GPU, and WindowServer waits at startup, up to 60 s, for each one to be published; the SVGA
+ * device, with no framebuffer, accelerator or device control under this driver, never was.
  */
 
 #ifndef REIMS_SVGA_SCANOUT_HPP
@@ -68,10 +73,13 @@ private:
 	uint32_t step();
 	bool cursorStep();
 	static void tick(OSObject *owner, IOTimerEventSource *timer);
+	void hideFromWrangler();
 	void teardown();
 
 	IOPCIDevice *pci;
 	bool opened;
+	// The device's class-code property before hideFromWrangler, put back at stop.
+	OSObject *savedClassCode;
 	// SVGA's index and value ports (BAR 0, an I/O BAR): the value port is the next one.
 	uint16_t port;
 	IOMemoryMap *fifoMap;

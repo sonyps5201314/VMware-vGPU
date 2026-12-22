@@ -8,6 +8,8 @@
 #include <IOKit/IODeviceMemory.h>
 #include <IOKit/IOLib.h>
 #include <architecture/i386/pio.h>
+#include <kern/clock.h>
+#include <libkern/OSByteOrder.h>
 #include <pexpert/pexpert.h>
 
 namespace {
@@ -125,6 +127,10 @@ constexpr uint32_t kMaxSide = 8192;
 // makes the device in between).
 constexpr uint32_t kHostWaitMs = 4000;
 constexpr uint32_t kHostPollMs = 50;
+// AppleGPUWrangler takes a PCI device for a GPU where its class-code property's top two bytes are
+// 0x0003, a display controller; the device shows as an other system peripheral while held.
+constexpr uint32_t kDisplayClass = 0x0003;
+constexpr uint32_t kHiddenClassCode = 0x088000;
 
 // Set once a probe waited kHostWaitMs for no host. IOKit probes again when the auxiliary kext
 // collection with VMwareGfx loads (the first probe comes before it); that probe does not wait
@@ -255,6 +261,7 @@ bool ReimsSvgaScanout::start(IOService *provider) {
 	blittedFrame = frame;
 	block[kBlockBeat] = beat;
 	__atomic_store_n(&block[kBlockMagicWord], kBlockMagic, __ATOMIC_RELEASE);
+	hideFromWrangler();
 	timer->setTimeoutMS(kTickMs);
 	registerService();
 	IOLog("ReimsSvga: mirror 0x%llx-0x%llx (%u pages), waiting for the host's frames after %u\n",
@@ -265,6 +272,40 @@ bool ReimsSvgaScanout::start(IOService *provider) {
 void ReimsSvgaScanout::stop(IOService *provider) {
 	teardown();
 	IOService::stop(provider);
+}
+
+// AppleGPUWrangler registers a GPU for each PCI device whose class-code property says a display
+// controller, and WindowServer waits at startup until every GPU is published, or 60 s
+// (GPUWranglerWaitForPublish timed out), before it opens a framebuffer. Under this driver the SVGA
+// device has no framebuffer, accelerator or device control, and the wrangler never published it:
+// the Reims display's first frame came a minute late. The wrangler looks at PCI devices about 5 s
+// into the boot, after this driver starts (about 2 s), and reads the property alone; the device's
+// config space keeps its class.
+void ReimsSvgaScanout::hideFromWrangler() {
+	OSData *code = OSDynamicCast(OSData, pci->getProperty("class-code"));
+	uint32_t value = 0;
+	if (!code || code->getLength() != sizeof value) {
+		return;
+	}
+	memcpy(&value, code->getBytesNoCopy(), sizeof value);
+	value = OSSwapLittleToHostInt32(value);
+	if (value >> 16 != kDisplayClass) {
+		return;
+	}
+	const uint32_t hidden = OSSwapHostToLittleInt32(kHiddenClassCode);
+	OSData *replacement = OSData::withBytes(&hidden, sizeof hidden);
+	if (!replacement) {
+		return;
+	}
+	code->retain();
+	savedClassCode = code;
+	pci->setProperty("class-code", replacement);
+	replacement->release();
+	uint64_t ns = 0;
+	absolutetime_to_nanoseconds(mach_absolute_time(), &ns);
+	IOLog("ReimsSvga: class-code 0x%06x shown as 0x%06x from %llu ms, for AppleGPUWrangler to "
+	      "count no GPU here\n",
+	      value, kHiddenClassCode, ns / 1000000);
 }
 
 uint32_t ReimsSvgaScanout::readReg(uint32_t index) {
@@ -668,6 +709,10 @@ void ReimsSvgaScanout::teardown() {
 		fifoMap->release();
 		fifoMap = nullptr;
 		fifo = nullptr;
+	}
+	if (savedClassCode) {
+		pci->setProperty("class-code", savedClassCode);
+		OSSafeReleaseNULL(savedClassCode);
 	}
 	if (opened) {
 		pci->close(this);
