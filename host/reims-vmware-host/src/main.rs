@@ -4,8 +4,10 @@
 //! 一页信箱（mailbox.rs），BAR 2 是库的 region（region_memory）。客体侧由 guest/vmware-pci 的
 //! nub kext 以同样的物理地址发布这台 PCI 设备，上游 kext 不改匹配直接绑定。
 //!
-//! 用法：reims-vmware-host [--vmx <path>] [--headless] [--no-ram-map]
+//! 用法：reims-vmware-host [--vmx <path>] [--headless] [--no-ram-map] [--spin-us <n>]
 //! 与 vmware-vmx.exe 同一用户运行即可（复制其句柄无需管理员），reims_vgpu_c.dll 须在 PATH 中。
+//! `--spin-us`：客体取走中断后自旋多久再睡（缺省 500，0 不自旋；mailbox.rs 的 SPIN_US）；运行中
+//! 把新值写进 artifacts\reims-vmware-host.spin 即改。
 
 mod guest_ram;
 mod mailbox;
@@ -37,22 +39,32 @@ const BAR2_LENGTH: u64 = GIB;
 static STOP: AtomicBool = AtomicBool::new(false);
 /// 出现即停止（相对工作目录，桌面启动器把它设为项目根）：供脚本干净地停下宿主。
 const STOP_FILE: &str = r"artifacts\reims-vmware-host.stop";
+/// 出现即把其中的数作为新的 SPIN_US，读后删掉。
+const SPIN_FILE: &str = r"artifacts\reims-vmware-host.spin";
 
 struct Args {
     vmx: PathBuf,
     window: bool,
     ram_map: bool,
+    spin_us: u32,
 }
 
 fn args() -> Result<Args, String> {
-    let mut a = Args { vmx: DEFAULT_VMX.into(), window: true, ram_map: true };
+    let mut a = Args { vmx: DEFAULT_VMX.into(), window: true, ram_map: true, spin_us: mailbox::SPIN_US.load(Relaxed) };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
         match arg.as_str() {
             "--vmx" => a.vmx = it.next().ok_or("--vmx 缺路径")?.into(),
             "--headless" => a.window = false,
             "--no-ram-map" => a.ram_map = false,
-            _ => return Err(format!("未知参数 {arg}；用法：[--vmx <path>] [--headless] [--no-ram-map]")),
+            "--spin-us" => {
+                a.spin_us = it.next().and_then(|v| v.parse().ok()).ok_or("--spin-us 缺微秒数")?;
+            }
+            _ => {
+                return Err(format!(
+                    "未知参数 {arg}；用法：[--vmx <path>] [--headless] [--no-ram-map] [--spin-us <n>]"
+                ));
+            }
         }
     }
     Ok(a)
@@ -61,7 +73,9 @@ fn args() -> Result<Args, String> {
 unsafe extern "C" fn raise_interrupt(ctx: *mut c_void, vector: u32) {
     // SAFETY: ctx 是信箱页的待处理中断字，进程结束前一直映射。
     let pending = unsafe { &*(ctx as *const AtomicU32) };
-    pending.fetch_or(1 << (vector & 31), SeqCst);
+    if pending.fetch_or(1 << (vector & 31), SeqCst) == 0 {
+        mailbox::raised();
+    }
     IRQS.fetch_add(1, Relaxed);
 }
 
@@ -182,6 +196,8 @@ fn run(a: Args) -> io::Result<bool> {
 
     // SAFETY: 处理函数只置一个原子标志。
     unsafe { SetConsoleCtrlHandler(Some(console_ctrl), 1) };
+    mailbox::SPIN_US.store(a.spin_us, Relaxed);
+    println!("客体取走中断后自旋 {} us 再睡（--spin-us；运行中写 {SPIN_FILE} 可改）", a.spin_us);
     let vmx = throttle::Vmx::open(pid)
         .inspect_err(|e| println!("警告：打不开 vmx 设电源节流（{e}）：客体计时器可能只有 15.6 ms 精度"))
         .ok();
@@ -269,9 +285,22 @@ fn watch(process: &guest_ram::Handle, vmx: Option<&throttle::Vmx>) {
             STOP.store(true, Relaxed);
             break;
         }
+        if let Ok(text) = std::fs::read_to_string(SPIN_FILE) {
+            let _ = std::fs::remove_file(SPIN_FILE);
+            match text.trim().parse::<u32>() {
+                Ok(us) => {
+                    mailbox::SPIN_US.store(us, Relaxed);
+                    println!("客体取走中断后改为自旋 {us} us");
+                }
+                Err(_) => println!("{SPIN_FILE} 里不是微秒数：{:?}", text.trim()),
+            }
+        }
         let now = (READS.load(Relaxed), WRITES.load(Relaxed), IRQS.load(Relaxed));
         if now != told && last_tell.elapsed() >= Duration::from_secs(5) {
             println!("访问：读 {} 写 {}，中断 {}", now.0, now.1, now.2);
+            if let Some(line) = mailbox::take_times() {
+                println!("{line}");
+            }
             told = now;
             last_tell = Instant::now();
         }

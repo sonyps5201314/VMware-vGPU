@@ -1,0 +1,471 @@
+diff --git a/guest/vmware-pci/Info.plist b/guest/vmware-pci/Info.plist
+index f57eb75..acaff87 100644
+--- a/guest/vmware-pci/Info.plist
++++ b/guest/vmware-pci/Info.plist
+@@ -41,6 +41,26 @@
+ 			<key>ReimsBar2Length</key>
+ 			<integer>1073741824</integer>
+ 		</dict>
++		<!-- The host's wake: COM2 (ACPI COMB, the VM's serial1 on the host's named pipe); COMA,
++		     _UID 1, is serial0, the console's log, and stays unmatched. -->
++		<key>ReimsVmwareWake</key>
++		<dict>
++			<key>CFBundleIdentifier</key>
++			<string>local.vmware-vgpu.ReimsVmwarePci</string>
++			<key>IOClass</key>
++			<string>ReimsVmwareWake</string>
++			<key>IOProviderClass</key>
++			<string>IOACPIPlatformDevice</string>
++			<key>IONameMatch</key>
++			<string>PNP0501</string>
++			<key>IOPropertyMatch</key>
++			<dict>
++				<key>_UID</key>
++				<string>2</string>
++			</dict>
++			<key>IOProbeScore</key>
++			<integer>10000</integer>
++		</dict>
+ 	</dict>
+ 	<key>OSBundleLibraries</key>
+ 	<dict>
+diff --git a/guest/vmware-pci/ReimsVmwarePci.cpp b/guest/vmware-pci/ReimsVmwarePci.cpp
+index b4481c5..5a9a2ba 100644
+--- a/guest/vmware-pci/ReimsVmwarePci.cpp
++++ b/guest/vmware-pci/ReimsVmwarePci.cpp
+@@ -6,6 +6,7 @@
+ 
+ #include <IOKit/IOLib.h>
+ #include <IOKit/pwr_mgt/RootDomain.h>
++#include <architecture/i386/pio.h>
+ #include <kern/clock.h>
+ #include <kern/sched_prim.h>
+ #include <libkern/OSByteOrder.h>
+@@ -17,6 +18,11 @@
+ 
+ namespace {
+ 
++// The event the bridge's thread waits on between its polls, which COM2's interrupt posts
++// (ReimsVmwareWake).
++int gServeWake;
++volatile uint64_t gWakes;
++
+ constexpr uint16_t kVendor = 0x1234;
+ constexpr uint16_t kDevice = 0x5247;
+ constexpr uint8_t kRevision = 1;
+@@ -791,7 +797,8 @@ bool ReimsVmwareBridge::publish(uint32_t epoch)
+ // what ended it, or nullptr once the bridge stops.
+ const char *ReimsVmwareBridge::serve(uint32_t *beat, uint32_t epoch)
+ {
+-	// Polled every 50 us for 50 ms after an interrupt, then every 1 ms. The guest's heartbeat
++	// Polled every 50 us for 50 ms after an interrupt, then every 1 ms, and woken at once by
++	// COM2's interrupt where the host writes it a byte (ReimsVmwareWake). The guest's heartbeat
+ 	// goes on every 250 ms, for a host started later.
+ 	uint64_t busy = 0, beatEvery = 0, hostGone = 0;
+ 	nanoseconds_to_absolutetime(50 * NSEC_PER_MSEC, &busy);
+@@ -799,6 +806,8 @@ const char *ReimsVmwareBridge::serve(uint32_t *beat, uint32_t epoch)
+ 	nanoseconds_to_absolutetime(RGFX_MAILBOX_HOST_GONE_NS, &hostGone);
+ 	uint64_t last = 0, lastBeat = mach_absolute_time(), hostStepped = lastBeat;
+ 	uint32_t hostBeat = words[RGFX_MAILBOX_HOST_BEAT_OFFSET / 4];
++	const uint64_t wokeBefore = ReimsVmwareWake::wakes();
++	const char *why = nullptr;
+ 	while (!stopping) {
+ 		const uint32_t pending = __atomic_exchange_n(&words[RGFX_MAILBOX_PENDING_OFFSET / 4], 0u,
+ 		                                             __ATOMIC_ACQ_REL);
+@@ -812,22 +821,35 @@ const char *ReimsVmwareBridge::serve(uint32_t *beat, uint32_t epoch)
+ 			lastBeat = now;
+ 		}
+ 		if (__atomic_load_n(&words[RGFX_MAILBOX_MAGIC_OFFSET / 4], __ATOMIC_ACQUIRE) !=
+-		    RGFX_MAILBOX_MAGIC)
+-			return "the host stopped serving BAR 0";
+-		if (words[RGFX_MAILBOX_EPOCH_OFFSET / 4] != epoch)
+-			return "the host started over";
++		    RGFX_MAILBOX_MAGIC) {
++			why = "the host stopped serving BAR 0";
++			break;
++		}
++		if (words[RGFX_MAILBOX_EPOCH_OFFSET / 4] != epoch) {
++			why = "the host started over";
++			break;
++		}
+ 		const uint32_t seen = words[RGFX_MAILBOX_HOST_BEAT_OFFSET / 4];
+ 		if (seen != hostBeat) {
+ 			hostBeat = seen;
+ 			hostStepped = now;
+ 		} else if (now - hostStepped >= hostGone) {
+-			return "the host's heartbeat stopped";
++			why = "the host's heartbeat stopped";
++			break;
+ 		}
+-		assert_wait_timeout(reinterpret_cast<event_t>(&thread), THREAD_UNINT,
++		assert_wait_timeout(reinterpret_cast<event_t>(&gServeWake), THREAD_UNINT,
+ 		                    now - last < busy ? 50 : 1000, NSEC_PER_USEC);
++		// The host sets the word before it writes COM2's byte: one set since the take above,
++		// whose wake may have come before the wait, is taken now.
++		if (__atomic_load_n(&words[RGFX_MAILBOX_PENDING_OFFSET / 4], __ATOMIC_ACQUIRE))
++			thread_wakeup(reinterpret_cast<event_t>(&gServeWake));
+ 		thread_block(THREAD_CONTINUE_NULL);
+ 	}
+-	return nullptr;
++	const uint64_t woke = ReimsVmwareWake::wakes() - wokeBefore;
++	if (woke)
++		IOLog("ReimsVmware: COM2 woke the thread %llu times while the host of epoch %u served\n",
++		      woke, epoch);
++	return why;
+ }
+ 
+ // The device leaves as a device pulled out does: IOKit stops its drivers, whose stop ends every
+@@ -862,3 +884,127 @@ void ReimsVmwareBridge::withdraw(uint32_t *beat)
+ 	                 __ATOMIC_RELEASE);
+ 	IOLog("ReimsVmware: the device is gone\n");
+ }
++
++// MARK: - The host's wake on COM2
++
++OSDefineMetaClassAndStructors(ReimsVmwareWake, IOService)
++
++namespace {
++
++// The 16550's registers from its base port.
++constexpr uint16_t kUartData = 0;      // RBR to read, THR to write; DLL with DLAB
++constexpr uint16_t kUartEnable = 1;    // IER; DLM with DLAB
++constexpr uint16_t kUartIdent = 2;     // IIR to read, FCR to write
++constexpr uint16_t kUartLine = 3;      // LCR
++constexpr uint16_t kUartModem = 4;     // MCR
++constexpr uint16_t kUartLineStatus = 5;
++constexpr uint16_t kUartModemStatus = 6;
++constexpr uint16_t kUartScratch = 7;
++constexpr uint8_t kIerReceived = 0x01; // received data available
++constexpr uint8_t kLcrDlab = 0x80;
++constexpr uint8_t kLcr8N1 = 0x03;
++constexpr uint8_t kFcrFifo = 0x07;     // on, both FIFOs cleared, an interrupt at each byte
++constexpr uint8_t kMcrOut2 = 0x0b;     // DTR, RTS and OUT2, the PC's gate of the UART's IRQ
++constexpr uint8_t kLsrData = 0x01;
++
++} // namespace
++
++uint64_t ReimsVmwareWake::wakes()
++{
++	return __atomic_load_n(&gWakes, __ATOMIC_RELAXED);
++}
++
++bool ReimsVmwareWake::drain()
++{
++	bool had = false;
++	// A bounded walk: a UART that never clears its interrupt is let be after it.
++	for (int i = 0; i < 64; i++) {
++		const uint8_t ident = inb(base + kUartIdent);
++		if (ident & 1)
++			break;
++		had = true;
++		switch (ident & 0x0e) {
++		case 0x04: // received data
++		case 0x0c: // the FIFO's timeout
++			for (int n = 0; n < 64 && (inb(base + kUartLineStatus) & kLsrData); n++)
++				(void)inb(base + kUartData);
++			break;
++		case 0x06: // line status
++			(void)inb(base + kUartLineStatus);
++			break;
++		case 0x00: // modem status
++			(void)inb(base + kUartModemStatus);
++			break;
++		default: // the transmitter empty, which the read of IIR ends
++			break;
++		}
++	}
++	return had;
++}
++
++// At primary interrupt level: the UART's interrupt ends with its bytes read, and the bridge's
++// thread is woken to take the page's pending word. Nothing goes to the work loop.
++bool ReimsVmwareWake::filter(OSObject *owner, IOFilterInterruptEventSource *)
++{
++	ReimsVmwareWake *wake = static_cast<ReimsVmwareWake *>(owner);
++	if (wake->drain()) {
++		__atomic_fetch_add(&gWakes, 1, __ATOMIC_RELAXED);
++		thread_wakeup(reinterpret_cast<event_t>(&gServeWake));
++	}
++	return false;
++}
++
++void ReimsVmwareWake::action(OSObject *, IOInterruptEventSource *, int) {}
++
++bool ReimsVmwareWake::start(IOService *provider)
++{
++	if (!IOService::start(provider))
++		return false;
++	IODeviceMemory *ports = provider->getDeviceMemoryWithIndex(0);
++	if (!ports || ports->getPhysicalAddress() > 0xfff8 || ports->getLength() < 8) {
++		IOLog("ReimsVmware: COM2 has no UART's ports: no wake from the host\n");
++		return false;
++	}
++	base = static_cast<uint16_t>(ports->getPhysicalAddress());
++	outb(base + kUartScratch, 0x5a);
++	if (inb(base + kUartScratch) != 0x5a) {
++		IOLog("ReimsVmware: no UART at 0x%x: no wake from the host\n", base);
++		return false;
++	}
++	outb(base + kUartEnable, 0);
++	outb(base + kUartLine, kLcrDlab);
++	outb(base + kUartData, 1); // 115200 baud, which a pipe's UART does not wait out
++	outb(base + kUartEnable, 0);
++	outb(base + kUartLine, kLcr8N1);
++	outb(base + kUartIdent, kFcrFifo);
++	outb(base + kUartModem, kMcrOut2);
++	drain();
++	loop = IOWorkLoop::workLoop();
++	source = loop ? IOFilterInterruptEventSource::filterInterruptEventSource(this, action, filter,
++	                                                                         provider, 0)
++	              : nullptr;
++	if (!source || loop->addEventSource(source) != kIOReturnSuccess) {
++		IOLog("ReimsVmware: COM2 at 0x%x: its interrupt not taken: no wake from the host\n", base);
++		OSSafeReleaseNULL(source);
++		OSSafeReleaseNULL(loop);
++		return false;
++	}
++	source->enable();
++	outb(base + kUartEnable, kIerReceived);
++	IOLog("ReimsVmware: COM2 at 0x%x wakes the bridge's thread at each byte the host writes it\n",
++	      base);
++	registerService();
++	return true;
++}
++
++void ReimsVmwareWake::stop(IOService *provider)
++{
++	outb(base + kUartEnable, 0);
++	if (source) {
++		source->disable();
++		loop->removeEventSource(source);
++		OSSafeReleaseNULL(source);
++	}
++	OSSafeReleaseNULL(loop);
++	IOService::stop(provider);
++}
+diff --git a/guest/vmware-pci/ReimsVmwarePci.hpp b/guest/vmware-pci/ReimsVmwarePci.hpp
+index 0f5118b..c61ab97 100644
+--- a/guest/vmware-pci/ReimsVmwarePci.hpp
++++ b/guest/vmware-pci/ReimsVmwarePci.hpp
+@@ -13,17 +13,20 @@
+  * RgfxAccelerator and RgfxDeviceControl match and drive it as they drive QEMU's device. The
+  * vector's interrupts are bits the host sets in BAR 0's page; the bridge's thread takes them and
+  * calls the handler the driver registered, with interrupts disabled, as a primary interrupt
+- * would. When the host stops, restarts or dies, the bridge takes the device away as a device
+- * pulled out; the kext drives one device a boot, so the next is the next boot's
+- * (RgfxRegisterMailbox.hpp).
++ * would. The thread polls the page on the guest's timer, and ReimsVmwareWake wakes it at once
++ * where the host also writes a byte to COM2 for each interrupt. When the host stops, restarts or
++ * dies, the bridge takes the device away as a device pulled out; the kext drives one device a
++ * boot, so the next is the next boot's (RgfxRegisterMailbox.hpp).
+  */
+ 
+ #ifndef REIMS_VMWARE_PCI_HPP
+ #define REIMS_VMWARE_PCI_HPP
+ 
+ #include <IOKit/IODeviceMemory.h>
++#include <IOKit/IOFilterInterruptEventSource.h>
+ #include <IOKit/IOLocks.h>
+ #include <IOKit/IOService.h>
++#include <IOKit/IOWorkLoop.h>
+ #include <IOKit/pci/IOPCIDevice.h>
+ #include <kern/thread.h>
+ 
+@@ -163,4 +166,31 @@ private:
+ 	volatile bool ended;
+ };
+ 
++// The host's wake (host/reims-vmware-host, wake.rs): COM2, whose UART VMware feeds from a named
++// pipe the host writes a byte to each time it raises an interrupt with none pending. Its
++// interrupt wakes the bridge's thread at once, where the thread's timed poll would wait for the
++// guest's next timer tick, about 0.5 ms on a Windows host (VMware's timers follow the host's).
++// The bytes say nothing: the page's pending word stays the one record of what was raised, and
++// the timed poll stays, for a host that writes no byte. On ACPI's COMB alone (_UID 2, the VM's
++// serial1, the Info.plist's match): COMA is serial0, the console's log.
++class ReimsVmwareWake : public IOService {
++	OSDeclareDefaultStructors(ReimsVmwareWake)
++
++public:
++	bool start(IOService *provider) override;
++	void stop(IOService *provider) override;
++	// How many interrupts woke the bridge's thread.
++	static uint64_t wakes();
++
++private:
++	static bool filter(OSObject *owner, IOFilterInterruptEventSource *source);
++	static void action(OSObject *owner, IOInterruptEventSource *source, int count);
++	// Reads every byte and status the UART holds, which ends its interrupt: true where it had one.
++	bool drain();
++
++	uint16_t base;
++	IOWorkLoop *loop;
++	IOFilterInterruptEventSource *source;
++};
++
+ #endif /* REIMS_VMWARE_PCI_HPP */
+diff --git a/host/reims-vmware-host/Cargo.toml b/host/reims-vmware-host/Cargo.toml
+index aaa4cd1..5d217a9 100644
+--- a/host/reims-vmware-host/Cargo.toml
++++ b/host/reims-vmware-host/Cargo.toml
+@@ -9,9 +9,12 @@ description = "VMware 宿主：以运行中虚拟机的客体 RAM 承载 reims-g
+ windows-sys = { version = "=0.61.2", features = [
+     "Win32_Foundation",
+     "Win32_Security",
++    "Win32_Storage_FileSystem",
+     "Win32_System_Console",
+     "Win32_System_Diagnostics_ToolHelp",
++    "Win32_System_IO",
+     "Win32_System_Memory",
++    "Win32_System_Pipes",
+     "Win32_System_Threading",
+ ] }
+ 
+diff --git a/host/reims-vmware-host/src/main.rs b/host/reims-vmware-host/src/main.rs
+index 35b70c4..58d3132 100644
+--- a/host/reims-vmware-host/src/main.rs
++++ b/host/reims-vmware-host/src/main.rs
+@@ -11,6 +11,7 @@ mod guest_ram;
+ mod mailbox;
+ mod rvg;
+ mod throttle;
++mod wake;
+ 
+ use std::ffi::c_void;
+ use std::path::PathBuf;
+@@ -61,7 +62,11 @@ fn args() -> Result<Args, String> {
+ unsafe extern "C" fn raise_interrupt(ctx: *mut c_void, vector: u32) {
+     // SAFETY: ctx 是信箱页的待处理中断字，进程结束前一直映射。
+     let pending = unsafe { &*(ctx as *const AtomicU32) };
+-    pending.fetch_or(1 << (vector & 31), SeqCst);
++    // 从无到有才唤醒客体：之前已有的位，客体的线程还没取走，取的时候一并拿到（wake.rs）。
++    if pending.fetch_or(1 << (vector & 31), SeqCst) == 0 {
++        mailbox::raised();
++        wake::kick();
++    }
+     IRQS.fetch_add(1, Relaxed);
+ }
+ 
+@@ -185,6 +190,14 @@ fn run(a: Args) -> io::Result<bool> {
+     let vmx = throttle::Vmx::open(pid)
+         .inspect_err(|e| println!("警告：打不开 vmx 设电源节流（{e}）：客体计时器可能只有 15.6 ms 精度"))
+         .ok();
++    match wake::pipe_name(&a.vmx) {
++        Ok(Some(name)) => match wake::connect(&name) {
++            Ok(()) => println!("客体唤醒：已连上 {name}（serial1），置待处理中断时写一个字节"),
++            Err(e) => println!("警告：连不上 {name}（{e}）：客体只按轮询收中断"),
++        },
++        Ok(None) => println!("vmx 没有接管道的 serial1：客体只按轮询收中断"),
++        Err(e) => println!("警告：读不了 {}（{e}）：客体只按轮询收中断", a.vmx.display()),
++    }
+     thread::scope(|s| {
+         s.spawn(|| watch(&process, vmx.as_ref()));
+         // 每次启动一台设备：BAR 所在的 RAM 由客体固件在该次启动预留之后才是设备的，此前只读
+@@ -271,7 +284,17 @@ fn watch(process: &guest_ram::Handle, vmx: Option<&throttle::Vmx>) {
+         }
+         let now = (READS.load(Relaxed), WRITES.load(Relaxed), IRQS.load(Relaxed));
+         if now != told && last_tell.elapsed() >= Duration::from_secs(5) {
+-            println!("访问：读 {} 写 {}，中断 {}", now.0, now.1, now.2);
++            println!(
++                "访问：读 {} 写 {}，中断 {}，唤醒 {}（写不进 {}）",
++                now.0,
++                now.1,
++                now.2,
++                wake::KICKS.load(Relaxed),
++                wake::MISSED.load(Relaxed)
++            );
++            if let Some(line) = mailbox::take_times() {
++                println!("{line}");
++            }
+             told = now;
+             last_tell = Instant::now();
+         }
+diff --git a/host/reims-vmware-host/src/wake.rs b/host/reims-vmware-host/src/wake.rs
+new file mode 100644
+index 0000000..520b19a
+--- /dev/null
++++ b/host/reims-vmware-host/src/wake.rs
+@@ -0,0 +1,84 @@
++//! 唤醒客体：vmx 的 serial1 接命名管道（vmx 作服务端）时，宿主每次把信箱页的待处理中断字从 0
++//! 置成非 0，就往管道写一个字节。客体 COM2 的 UART 收到字节即打中断，nub 在中断里叫醒它的轮询
++//! 线程（guest/vmware-pci 的 ReimsVmwareWake），不必等线程下一次定时醒来：客体计时器一跳约
++//! 0.5 ms（vmx 的计时器跟着 Windows 0.5 ms 的最高分辨率走）。
++//!
++//! 字节本身不带信息，待处理中断字仍是唯一记录；管道非阻塞，写不进就不写，客体照旧按轮询收到。
++//! 只在启动时连一次：raise_interrupt 在库的线程上读句柄，连上之后句柄到进程结束都不换。
++
++use std::ffi::c_void;
++use std::path::Path;
++use std::sync::atomic::{AtomicPtr, AtomicU64, Ordering::*};
++use std::{fs, io, ptr};
++
++use windows_sys::Win32::Foundation::{CloseHandle, GENERIC_WRITE, INVALID_HANDLE_VALUE};
++use windows_sys::Win32::Storage::FileSystem::{CreateFileW, FILE_WRITE_ATTRIBUTES, OPEN_EXISTING, WriteFile};
++use windows_sys::Win32::System::Pipes::{PIPE_NOWAIT, PIPE_READMODE_BYTE, SetNamedPipeHandleState};
++
++/// 接管道的串口：客体里是 COM2（ACPI COMB，_UID 2），serial0 是控制台日志。
++const SERIAL: &str = "serial1";
++
++static PIPE: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
++/// 写进管道的字节数，和写不进（管道满或断开）的次数。
++pub static KICKS: AtomicU64 = AtomicU64::new(0);
++pub static MISSED: AtomicU64 = AtomicU64::new(0);
++
++/// vmx 的 serial1 接管道时的管道名。
++pub fn pipe_name(vmx: &Path) -> io::Result<Option<String>> {
++    let text = fs::read_to_string(vmx)?;
++    let value = |key: String| {
++        text.lines()
++            .filter_map(|l| l.split_once('='))
++            .find(|(k, _)| k.trim().eq_ignore_ascii_case(&key))
++            .map(|(_, v)| v.trim().trim_matches('"').to_owned())
++    };
++    let present = value(format!("{SERIAL}.present")).is_some_and(|v| v.eq_ignore_ascii_case("TRUE"));
++    let pipe = value(format!("{SERIAL}.fileType")).is_some_and(|v| v.eq_ignore_ascii_case("pipe"));
++    Ok(if present && pipe { value(format!("{SERIAL}.fileName")) } else { None })
++}
++
++/// 作为客户端连上 vmx 开的管道，写设成非阻塞。只在设备创建之前调用一次。
++pub fn connect(name: &str) -> io::Result<()> {
++    let wide: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
++    // SAFETY: wide 以 0 结尾；其余参数按文档取空或常量。
++    let h = unsafe {
++        CreateFileW(
++            wide.as_ptr(),
++            GENERIC_WRITE | FILE_WRITE_ATTRIBUTES,
++            0,
++            ptr::null(),
++            OPEN_EXISTING,
++            0,
++            ptr::null_mut(),
++        )
++    };
++    if h == INVALID_HANDLE_VALUE {
++        return Err(io::Error::last_os_error());
++    }
++    let mode = PIPE_READMODE_BYTE | PIPE_NOWAIT;
++    // SAFETY: h 是刚打开的管道句柄，mode 活过调用。
++    if unsafe { SetNamedPipeHandleState(h, &mode, ptr::null(), ptr::null()) } == 0 {
++        let e = io::Error::last_os_error();
++        // SAFETY: h 为本进程所有，只关这一次。
++        unsafe { CloseHandle(h) };
++        return Err(e);
++    }
++    PIPE.store(h, Release);
++    Ok(())
++}
++
++/// 往管道写一个字节；没连上就什么也不做，写不进只计数。
++pub fn kick() {
++    let h = PIPE.load(Acquire);
++    if h.is_null() {
++        return;
++    }
++    let mut written = 0u32;
++    // SAFETY: h 连上后到进程结束都有效；写是非阻塞的，缓冲与计数都在栈上。
++    let ok = unsafe { WriteFile(h, [1u8].as_ptr(), 1, &mut written, ptr::null_mut()) } != 0;
++    if ok && written == 1 {
++        KICKS.fetch_add(1, Relaxed);
++    } else {
++        MISSED.fetch_add(1, Relaxed);
++    }
++}

@@ -1,7 +1,8 @@
 //! BAR 0 的信箱页：reims-vgpu guest/kext/src/RgfxRegisterMailbox.hpp 协议的宿主一侧。
 //!
 //! 页内（小端 u32）：0 魔数，4 版本，8 宿主纪元，12 待处理中断位，16 客体魔数，20 客体心跳，
-//! 24 客体设备所属的纪元（尚无设备时 0，撤下后 SPENT），28 宿主心跳，64 起 32 个 16 字节槽
+//! 24 客体设备所属的纪元（尚无设备时 0，撤下后 SPENT），28 宿主心跳，32 客体取走中断后的自旋
+//! 时长（us，SPIN_US），64 起 32 个 16 字节槽
 //! （state, op, offset, value）。客体 FREE→CLAIMED→POSTED，宿主 POSTED→BUSY→DONE，客体取回
 //! 答案后 DONE→FREE；客体等 POSTED 超过 2 s 或见魔数撤下会自行收回（POSTED→FREE）。
 //!
@@ -36,6 +37,7 @@ const SERVED_AT: usize = 24;
 /// 24 处：客体本次启动的设备已撤下，重启前不再发布。
 const SPENT: u32 = u32::MAX;
 const HOST_BEAT_AT: usize = 28;
+const SPIN_AT: usize = 32;
 const SLOTS_AT: usize = 64;
 const SLOT_SIZE: usize = 16;
 const SLOTS: usize = 32;
@@ -60,6 +62,57 @@ const TRACE_FIRST: u64 = 64;
 pub static READS: AtomicU64 = AtomicU64::new(0);
 pub static WRITES: AtomicU64 = AtomicU64::new(0);
 pub static IRQS: AtomicU64 = AtomicU64::new(0);
+
+/// 客体 nub 取走中断后在待处理中断字上自旋多久（us）再睡，0 即不自旋：页的 32 处。客体睡下后
+/// 要等它的计时器一跳（约 0.5 ms）才醒，自旋期间宿主再置的中断微秒级就被取走。缺省 500：
+/// Metal 空往返 p50 0.49 ms → 51 us，60 fps 的 Aquarium 5000 条时自旋约占客体 0.2 个 CPU
+/// （evidence/2026-12-22/wake/）。open 时写进页，之后的改动由 serve 循环写进页。
+pub static SPIN_US: AtomicU32 = AtomicU32::new(500);
+
+/// 诊断：待处理中断字从 0 置起，到客体 nub 把它取走（清零）用的时间，按这些上界（us）分桶，
+/// 末桶是其余。serve 循环每圈看一次，不为它多自旋：循环在让出（有活动后 2 ms 内）时分辨率
+/// 足够，在定时等待时最多晚 0.5 ms。
+const TAKE_BOUNDS_US: [u64; 10] = [25, 50, 100, 200, 300, 400, 500, 750, 1000, 2000];
+static TAKES: [AtomicU64; TAKE_BOUNDS_US.len() + 1] = [const { AtomicU64::new(0) }; TAKE_BOUNDS_US.len() + 1];
+/// 置起的时刻（进程时钟的纳秒 + 1）；0 是没有待取走的。
+static RAISED_AT: AtomicU64 = AtomicU64::new(0);
+
+fn clock_ns() -> u64 {
+    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_nanos() as u64 + 1
+}
+
+/// raise_interrupt 刚把待处理中断字从 0 置起。
+pub fn raised() {
+    RAISED_AT.store(clock_ns(), Release);
+}
+
+/// 客体取走了置起的字就记一笔。
+fn note_take(pending: &AtomicU32) {
+    let at = RAISED_AT.load(Acquire);
+    if at == 0 || pending.load(Acquire) != 0 {
+        return;
+    }
+    if RAISED_AT.compare_exchange(at, 0, AcqRel, Relaxed).is_ok() {
+        let us = (clock_ns() - at) / 1000;
+        let i = TAKE_BOUNDS_US.iter().position(|&b| us < b).unwrap_or(TAKE_BOUNDS_US.len());
+        TAKES[i].fetch_add(1, Relaxed);
+    }
+}
+
+/// 上次以来的取走用时分布（取后清零）；没有就 None。
+pub fn take_times() -> Option<String> {
+    let counts: Vec<u64> = TAKES.iter().map(|c| c.swap(0, Relaxed)).collect();
+    if counts.iter().all(|&n| n == 0) {
+        return None;
+    }
+    let mut parts = Vec::new();
+    for (i, &n) in counts.iter().enumerate() {
+        let label = TAKE_BOUNDS_US.get(i).map_or_else(|| format!("≥{}", TAKE_BOUNDS_US[i - 1]), |b| format!("<{b}"));
+        parts.push(format!("{label} {n}"));
+    }
+    Some(format!("中断置起到客体取走（us）：{}", parts.join("，")))
+}
 
 /// 客体 RAM 中的信箱页。
 #[derive(Clone, Copy)]
@@ -167,6 +220,7 @@ impl Page {
         };
         self.word(VERSION_AT).store(VERSION, Relaxed);
         self.word(EPOCH_AT).store(epoch, Relaxed);
+        self.word(SPIN_AT).store(SPIN_US.load(Relaxed), Relaxed);
         self.word(MAGIC_AT).store(MAGIC, Release);
         epoch
     }
@@ -256,6 +310,7 @@ pub fn serve(page: Page, device: Device, epoch: u32, stop: &AtomicBool) -> Ended
         let mut beat_at = last;
         let mut published = false;
         let mut drain_until: Option<Instant> = None;
+        let mut spun = page.word(SPIN_AT).load(Relaxed);
         let ended = loop {
             let now = Instant::now();
             match drain_until {
@@ -281,6 +336,12 @@ pub fn serve(page: Page, device: Device, epoch: u32, stop: &AtomicBool) -> Ended
                 page.step_host_beat();
                 beat_at = now;
             }
+            let spin = SPIN_US.load(Relaxed);
+            if spin != spun {
+                page.word(SPIN_AT).store(spin, Release);
+                spun = spin;
+            }
+            note_take(page.pending());
 
             let mut any = false;
             for i in 0..SLOTS {

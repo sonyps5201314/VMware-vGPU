@@ -791,17 +791,25 @@ bool ReimsVmwareBridge::publish(uint32_t epoch)
 // what ended it, or nullptr once the bridge stops.
 const char *ReimsVmwareBridge::serve(uint32_t *beat, uint32_t epoch)
 {
-	// Polled every 50 us for 50 ms after an interrupt, then every 1 ms. The guest's heartbeat
-	// goes on every 250 ms, for a host started later.
-	uint64_t busy = 0, beatEvery = 0, hostGone = 0;
+	// Spun on for as long as the host's word at RGFX_MAILBOX_SPIN_OFFSET says after an interrupt,
+	// then polled every 50 us until 50 ms after it, then every 1 ms. A sleep ends on the guest's
+	// timer, whose tick is about 0.5 ms here (VMware's on a Windows host), so a 50 us wait takes
+	// about 0.45 ms, and a completion waited on would wait that out; one that follows the last
+	// within the spin is taken at once (evidence/2026-12-22/wake/). The guest's heartbeat goes on
+	// every 250 ms, for a host started later.
+	uint64_t busy = 0, beatEvery = 0, hostGone = 0, spin = 0;
 	nanoseconds_to_absolutetime(50 * NSEC_PER_MSEC, &busy);
 	nanoseconds_to_absolutetime(250 * NSEC_PER_MSEC, &beatEvery);
 	nanoseconds_to_absolutetime(RGFX_MAILBOX_HOST_GONE_NS, &hostGone);
 	uint64_t last = 0, lastBeat = mach_absolute_time(), hostStepped = lastBeat;
 	uint32_t hostBeat = words[RGFX_MAILBOX_HOST_BEAT_OFFSET / 4];
+	uint32_t spinUs = 0;
 	while (!stopping) {
-		const uint32_t pending = __atomic_exchange_n(&words[RGFX_MAILBOX_PENDING_OFFSET / 4], 0u,
-		                                             __ATOMIC_ACQ_REL);
+		// Read before it is taken: a spin of exchanges would take the host's line from it at each.
+		uint32_t pending = __atomic_load_n(&words[RGFX_MAILBOX_PENDING_OFFSET / 4], __ATOMIC_ACQUIRE);
+		if (pending)
+			pending = __atomic_exchange_n(&words[RGFX_MAILBOX_PENDING_OFFSET / 4], 0u,
+			                              __ATOMIC_ACQ_REL);
 		const uint64_t now = mach_absolute_time();
 		if (pending) {
 			nub->dispatch(pending);
@@ -822,6 +830,17 @@ const char *ReimsVmwareBridge::serve(uint32_t *beat, uint32_t epoch)
 			hostStepped = now;
 		} else if (now - hostStepped >= hostGone) {
 			return "the host's heartbeat stopped";
+		}
+		const uint32_t spinNow = words[RGFX_MAILBOX_SPIN_OFFSET / 4];
+		if (spinNow != spinUs) {
+			spinUs = spinNow;
+			nanoseconds_to_absolutetime(static_cast<uint64_t>(spinUs) * NSEC_PER_USEC, &spin);
+			IOLog("ReimsVmware: the host of epoch %u has the thread spin %u us after an interrupt\n",
+			      epoch, spinUs);
+		}
+		if (now - last < spin) {
+			__builtin_ia32_pause();
+			continue;
 		}
 		assert_wait_timeout(reinterpret_cast<event_t>(&thread), THREAD_UNINT,
 		                    now - last < busy ? 50 : 1000, NSEC_PER_USEC);

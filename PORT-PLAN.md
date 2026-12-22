@@ -69,7 +69,7 @@ VMware 不能加自定义 PCI 设备，所以设备的四个 BAR 都改由客体
 |---|---|
 | BAR2 region（1 GiB，宿主内存） | OpenCore `UEFI/ReservedMemory` 留出的客体物理窗口；宿主经 section 视图把同一块内存交给库（新增 config 字段，`Region::over`） |
 | BAR0 寄存器（MMIO，读写有副作用） | 窗口首页的寄存器信箱：客机写请求、自旋等宿主应答；宿主线程轮询，转给 `rvg_graphics_device_mmio_read/write` |
-| MSI-X 中断 | 宿主在信箱页置挂起位；客机 nub 轮询后调用已注册的中断处理函数 |
+| MSI-X 中断 | 宿主在信箱页置挂起位；客机 nub 的线程取走后调用已注册的中断处理函数，之后自旋宿主给定的时长（页 32 处，缺省 500 us）再回到定时轮询 |
 | BAR4 门铃页 | 首版不提供（`doorbell_pages=0`，进程经 kext 的 DOORBELL 寄存器敲门） |
 | BAR5 scanouts 尾部 | 首版不提供（`connected_displays=0`） |
 
@@ -91,7 +91,7 @@ VMware 不能加自定义 PCI 设备，所以设备的四个 BAR 都改由客体
   （VirtualAlloc、pagefile section、文件 section 三种视图均可导入，GPU 读写与 CPU 互见，对齐 4096，
   `evidence/2026-12-22/vk-import/`）；**vmx 的 section 上已直接复核**：region 就落在 section 视图里，
   客体 Metal compute 结果正确（见 5c）。
-- 轮询的延迟与 CPU 占用：先跑通，再换更好的通知机制。
+- 轮询的延迟与 CPU 占用：**已解决**，见 5c"客体收中断的延迟"（中断取走后自旋，COM2 唤醒试过无效）。
 - 合成 IOPCIDevice 在 IOGraphics/IOAccelerator 族里有无依赖真实 IOPCIBridge 的路径：**有一处，已绕开**（见 5c）。
 
 ## 5c. 实测进展（2026-12-22，`evidence/2026-12-22/first-light/`）
@@ -145,6 +145,15 @@ control 0x1）；宿主进程自己 `timeBeginPeriod` 无济于事。reims-vmwar
 EXECUTION_SPEED | IGNORE_TIMER_RESOLUTION、state 0（两类都不节流），每 5 s 复查（`throttle.rs`），之后
 `usleep(1000)` 1.6 ms，Metal 空命令往返 p50 0.49 ms / p99 1 ms，Aquarium 500 条 60 fps、5000 条 57 fps。
 
+**客体收中断的延迟**（`evidence/2026-12-22/wake/`）。往返 0.49 ms 里宿主一侧（客体 commit 到 take、到 rt、GPU 结束到
+举中断）合计约 50 us，其余约 0.4 ms 都在 nub 收中断：它的 50 us 定时等待要等客体计时器一跳（约 0.45 ms），客体内线程
+互相唤醒只要 10–20 us。试过让宿主经 vmx 的 serial1（命名管道）给客体 COM2 打中断叫醒 nub，vmx 的串口这一路本身也按
+约 0.5 ms 节拍投递，没有改善，已撤。现在 nub 每次取走中断后，在宿主写在信箱页 32 处的时长内自旋看待处理字
+（fork e6280f095；`reims-vmware-host --spin-us`，缺省 500，运行中可改）：空命令往返 p50 0.49 ms → 51–57 us，blit 4 KiB p50 0.50 ms →
+0.14 ms（p99 1.5 → 0.27 ms）；代价在 60 fps 的 Aquarium 5000 条时约 0.2 个客体 CPU（1000 us 约 0.38 个），空闲时为 0。Aquarium 20000 条
+14 → 19 fps。另：曾见 Reims 作主显示器时 blit 往返恒为约 17 ms，是登录时自动恢复的 Safari Aquarium 每帧占 GPU 约
+13.7 ms、rt 只有一条 VkQueue 所致，不是传输问题。
+
 下一步：
 1. ~~主显示器关联~~：`guest/tools/main_display.swift` 把 Reims 显示器放到原点即成主显示器，宿主
    "Reims vGPU" 窗口里是 WindowServer 经 Reims GPU 合成的整个桌面（菜单栏、玻璃效果，
@@ -162,7 +171,7 @@ EXECUTION_SPEED | IGNORE_TIMER_RESOLUTION、state 0（两类都不节流），�
    多 3 us**，同一块内存由着色器自己读或放显存只要 0.54 us（`perf/vertex-fetch.txt`）。与 VMware 传输无关，
    属上游 metal2vulkan/Reims：试过让所有管线都拉取属性，WindowServer 的合成管线被拒，不能直接用；可行的
    方向是绘制时按绑定的顶点 buffer 是否宿主内存选拉取变体（估计 Aquarium 20000 条能到 ~60 fps），待定。
-   客体收中断仍是轮询（受客体约 0.5 ms 的计时器一跳限制），要更低延迟得另找通知机制。
+   客体收中断已改为取走后自旋（见上文"客体收中断的延迟"），Metal 往返 p50 约 0.05 ms。
 
 ## 6. 待确认/风险
 

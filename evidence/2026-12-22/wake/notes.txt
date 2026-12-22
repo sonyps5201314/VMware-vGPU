@@ -1,0 +1,58 @@
+客体收中断的延迟（2026-12-22，Tahoe 26 客体 4 vCPU，VMware Workstation CPL0 monitor，宿主 RTX 4060 Laptop / Windows 11）
+
+工具：guest/tools/metal_latency.swift（commit→waitUntilCompleted）、guest/tools/thread_wake.c（客体内线程互相唤醒）、
+宿主 REIMS_VGPU_LOG=warn,reims_vgpu::trip=debug 的 trip 行、宿主 mailbox.rs 的 take_times（host-take-times.txt）。
+
+== 先排除：Reims 作主显示器时 blit 往返恒为约 17 ms ==
+metal_latency 600 轮（Reims 主显示器 + SVGA 镜像）：empty p50 355 us；blit 4 KiB p50 16256 us、p90 17461、min 308。
+trip 行：rt 的 scheduled_to_gpu_start p50 约 15.9 ms，几乎全在 behind（排在别的工作后面）；gpu_run 每秒约 60 个落在 8–16 ms 桶。
+card 记录：每帧一个在 GPU 上跑约 13.7 ms 的 command buffer，blit 本身只跑 18–76 us，却在 commit 之后等了 18–23 ms 才开始。
+原因：登录时 Safari 自动恢复了之前测试的 WebGL Aquarium 页面（WebKit 两个进程 36% + 27% CPU），每帧占 GPU 约 13.7 ms；rt 全设备
+只有一条 VkQueue，别的进程的工作只能排在它后面。退出 Safari 后：empty p50 494 us，blit p50 549 us、p99 1.5 ms。
+（多进程的工作在一条队列上串行，是上游 rt 的设计：一个重负载程序会把别的程序和 WindowServer 的合成拖后最多它的一帧。）
+注意：Safari 被 kill 后下次登录多半仍会恢复页面，测延迟前先 killall Safari。
+
+== 0.49 ms 花在哪 ==
+Safari 退出后的 trip 行（空 command buffer 背靠背，约 1000 个/秒）：
+  客体 commit → 宿主 take（c_take）    p50 11 us
+  take → rt commit（up）               p50 14 us
+  GPU 结束 → rt handler                p50 15 us
+  handler → 举中断（down）             p50 5 us
+  举中断 → 客体做出下一个（g_began）   p50 403 us，p90 576 us
+宿主一侧合计约 50 us；其余约 0.4 ms 都在客体收中断这一跳。每个 command buffer 两条完成记录，一条举中断，一条不举（环未上膛）：
+客体等完成全靠中断，自己不轮询环。
+
+客体内线程互相唤醒很快（thread_wake 2000 轮）：被唤醒的 vCPU 空闲 1 ms 后 p50 21.6 us、p90 68 us；空闲 20 us 时 p50 11.5 us；
+对照（自旋等待）p50 0.1 us。所以慢的不是内核里的线程唤醒，而是 nub 的轮询：它的定时等待（要求 50 us）要等客体计时器一跳，
+约 0.45 ms（vmx 的计时器跟 Windows 0.5 ms 的最高分辨率走）。宿主直接量的“置起 → 取走”主体在 300–500 us（host-take-times.txt）。
+
+== 试过：COM2 唤醒（不采用）==
+vmx 的 serial1 接命名管道（vmx 作服务端），宿主每次把待处理字从 0 置起就往管道写一个字节；客体 nub 在 COM2（ACPI COMB，0x2F8，
+IRQ 3）的中断过滤函数里叫醒轮询线程（com2-wake.patch）。字节都写进了（数万次、0 次失败），客体也确实被中断叫醒，但 vmx 的
+串口管道这一路本身也按约 0.5 ms 的节拍投递：“置起 → 取走”只是更散（<200 us 由 3–5% 变 10–15%，750 us 以上也变多），
+Metal 空往返 p50 506 us（断开 serial1 时 498 us），没有改善。代码已撤，vmx 的 serial1 配置已删（改前备份
+artifacts/macos.vmx.bak-20261222）。
+
+== 采用：nub 取走中断后自旋 ==
+nub 的线程每次取走中断后，在宿主给的时间内用 pause 自旋看待处理字，不睡；过了才回到定时等待。时长由宿主写在信箱页 32 处
+（fork 的 RgfxRegisterMailbox.hpp：RGFX_MAILBOX_SPIN_OFFSET），reims-vmware-host --spin-us 设（缺省 500，0 即旧行为），
+运行中把新值写进 artifacts\reims-vmware-host.spin 即改，客体不用重启。
+
+metal_latency 3000 轮（无其他负载），按自旋时长（us）：
+  0      empty p50 494 / p99 1022；blit 4 KiB p50 496 / p90 876 / p99 1477
+  250    empty p50  51 / p99  492；blit p50 137 / p90 657 / p99 1631
+  500    empty p50  51 / p99  112；blit p50 138 / p90 440 / p99 1991
+  1000   empty p50  51 / p99  188；blit p50 137 / p90 277 / p99  673
+  2000   empty p50  52 / p99  174；blit p50 139 / p90 188 / p99  649
+自旋 1000 us 时宿主量的“置起 → 取走”98% 在 25 us 内。
+
+代价：Safari WebGL Aquarium 5000 条在 Reims 主显示器上（60 fps 封顶，五档都是 62–65 fps，aquarium-5000-fps-by-spin.png
+自上而下 0/250/500/1000/2000），客体 top 里 kernel_task 的 CPU（单核百分比）：
+  0: <4%   250: 12.7%   500: 21.7%   1000: 37.7%   2000: 63.8%
+空闲桌面 kernel_task 1–2%（没有中断就不自旋）。宿主 Windows 的 CPU 计数里看不到 vCPU 的时间（整机始终约 2%），代价只能看客体这边。
+Aquarium 20000 条（自旋 1000）：19 fps，之前 14 fps（aquarium-20000-spin1000-19fps.png）。
+
+缺省 500 us：负载下约 0.2 个客体 CPU，背靠背的往返几乎全吃到。冷启动后（Safari 已退出）：
+  empty p50 57 / p90 73 / p99 145 us；blit 4 KiB p50 143 / p90 305 / p99 1540 us；空闲 kernel_task 1.1%。
+自旋改为先读、非 0 才交换之后（每圈一次带锁交换会把宿主 fetch_or 的那条缓存行抢来抢去）：
+  empty p50 53 / p90 69 / p99 124 us；blit 4 KiB p50 142 / p90 186 / p99 266 us。
