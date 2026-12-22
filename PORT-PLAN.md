@@ -189,8 +189,15 @@ EXECUTION_SPEED | IGNORE_TIMER_RESOLUTION、state 0（两类都不节流），�
    顶点属性都由着色器经地址读取，设备描述/profile 带上这一事实、指纹随之变，旧磁盘记录自然不命中（之前强制
    拉取实验里 WindowServer 管线被拒就是旧记录所致）；每次绘制 2.26 → 0.53 us，Aquarium 20000 条 14 → 40 fps
    （`guest/tools/aquarium_fps.sh` 经 WebDriver 读页面 fps），宿主 GPU 100% → ~60%。**剩下索引**：固定功能从
-   宿主内存读索引每次绘制 0.5 us（索引在显存或不带索引 0.03 us），约占 Aquarium 每帧 10 ms GPU，待做。
+   宿主内存读索引每次绘制 0.5 us（索引在显存或不带索引 0.03 us），约占 Aquarium 每帧 10 ms GPU；实验（运行时
+   首用时把索引拷进显存）显示 GPU 降到 ~20% 而帧率不变，所以先不做。
    客体收中断已改为取走后自旋（见上文"客体收中断的延迟"），Metal 往返 p50 约 0.05 ms。
+5. **40 fps 的第二个原因已修**（`perf/scheduled-ask-through.txt`）：WebKit 每帧提交画鱼的 CB（A）后再提交一个空 CB（B）
+   并 `waitUntilScheduled` 它；宿主取走 B 时 A 还欠着 CB_SCHEDULED，上游只回答“前面都不欠”的 ask，于是客体要等宿主
+   走完 A 的 2 万次绘制（9.4 ms）才能编码下一帧。reims-vgpu fork（27107adb9）改为：排在一串都可回答的 CB 之后的 CB 也可回答，
+   它的 ask 按队列顺序先回答前面的（Metal 本就按序、提交后零点几毫秒内置 Scheduled）。Aquarium 20000 条 40 →
+   47–51 fps。之后的瓶颈在客体 CPU：WebContent 主线程约 80%（JS 约 10.5 ms/帧，同步等 GPU 进程的 prepareForDisplay
+   约 5 ms/帧），GPU 进程的 ANGLE 约 70%；每帧关键路径上还有约 1.3 ms 是信箱轮询延迟（门铃、SurfacePages、中断）。
 
 ## 6. 待确认/风险
 
@@ -200,7 +207,11 @@ BAR2 共享区直接用 vmx 的客体 RAM section 零拷贝（5b，取代 TCP �
 
 仍待定：
 - **索引经宿主内存抓取慢**（5c 第 4 条）：段首把绘制读到的宿主内存索引区间拷进显存（复用运行时 overs 的
-  段首拷贝与写入跟踪），或对列表拓扑的小绘制用去索引形式；两者都要在 metal2vulkan 运行时动刀。
+  段首拷贝与写入跟踪），或对列表拓扑的小绘制用去索引形式；两者都要在 metal2vulkan 运行时动刀。实验表明
+  Aquarium 现在不受 GPU 限制，优先级低。
+- **信箱轮询延迟**（5c 第 5 条）：宿主服务循环有活动后忙等 2 ms，之后每 0.5 ms（Windows 定时器下限）查一次，
+  帧间隔大于 2 ms 的负载每个同步往返多付约 0.3 ms。再快只能延长忙等（用一个宿主核换延迟，或按 KVM
+  halt-polling 那样自适应），收益约 5%，待评估。
 - **是否撤 SVGA 显示器**（5c 第 1 条；主显示器的排列已可永久保存）。
 - **rt 只有一条 VkQueue**：重负载进程会拖慢其他进程（包括 WindowServer）的往返，属上游设计，先记下。
 - **同一次启动内重新发布设备**：不支持（5c），宿主停后要重启客体。

@@ -1,0 +1,36 @@
+WebGL Aquarium 20000 条卡在 40 fps 的第二个原因：客体每帧等 CB_SCHEDULED 等满宿主走完上一个大 CB（2026-12-22）
+
+环境：Tahoe 26.7.5 客体（4 vCPU），宿主 RTX 4060 Laptop / Windows 11；reims-vgpu vmware-port-master（上游 master 517d9e8e5）
++ metal2vulkan 310dbb3e（顶点属性改由着色器读取之后）。测量：guest/tools/aquarium_fps.sh 20000（WebDriver 读页面 #fps），
+宿主 REIMS_VGPU_TRACE 的 trace（artifacts/trace-run44.txt、trace-run45.txt，不入库），客体 `sample` GPU/WebContent 进程 5 s。
+
+== 修复前（run44，40 fps）==
+客体 GPU 进程的 WebGL 线程（RemoteGraphicsContextGL work queue）4346 个样本里 1928 个（44%）停在
+prepareForDisplay → EGL_WaitUntilWorkScheduledANGLE → -[RgfxCmdBuffer waitUntilScheduled] → rgfxWaitFor。
+trace 里 Aquarium 的队列（0x170000000019）每帧两个 CB：
+  A：40601 个 op（2 万次 draw），客体编码 12.2 ms；宿主取走 → 走 op（cenc → cbwalked）9.4 ms（中位数）→ commit
+  B：2 个 op（只有 GUEST_TIMES 和一个空 op），WebKit 提交它后对它 waitUntilScheduled
+B 被取走时 A 还欠着 CB_SCHEDULED（A 没人问，要到它 commit 后的 scheduling 才发），B 的 Begun::askable 因此为假（要求
+`first`：队列上先开始的 CB 都不欠），B 的 SCHEDULED_ASK 什么也不做，CB_SCHEDULED 只能等 A 走完、提交之后才来。
+一帧 ≈ 等宿主走 A 9.7 ms + 编码 12.4 ms + 提交等待 0.6 ms + 取走 ≈ 24–25 ms = 40 fps：宿主走 op 和客体编码下一帧完全串行。
+
+== 修复（reims-vgpu vmware-port-master 27107adb9，cmdbuf.rs）==
+一个 CB 若排在“队列上欠 CB_SCHEDULED 的、每个都可被 ask 回答的 CB”之后，它也算可 ask（Line::asks_reach/reached
+记录到上次 begin 为止的链是否完整）；对它的 ask 按队列顺序先回答前面那些（各自先发 commit order 的 ticket），再回答
+它自己（Line::asked_through）。Metal 本就按队列顺序在提交后零点几毫秒内把 CB 置为 Scheduled，前面的 CB 走多久都一样。
+新增 trace 事件 `cbask queue seqno n`：n 为这次 ask 回答的 CB 数（含自己），0 为不可回答。
+
+== 修复后（run45，47–51 fps）==
+aquarium_fps.sh 20000 8：50 50 50 49 49 48 51 47（之前 39–41）。
+trace：cbask 全为 n=2（A、B 一起回答）；帧周期中位数 20.1 ms（p10 16.5，p90 27.8）。
+WebGL 线程里 waitUntilScheduled 只剩 99/3529 个样本（2.8%，约 0.55 ms/帧）。
+metal_check 正常（Reims 主显示器，compute 0 of 1048576 wrong）。
+
+现在一帧（约 20 ms）的构成，瓶颈转到客体 CPU：
+  WebContent 主线程约 80% 忙：rAF/JS 约 10.5 ms/帧，同步 prepareForDisplay 等 GPU 进程回复约 5.2 ms/帧（26%）。
+  GPU 进程 WebGL 线程约 70% 忙、30% 等 WebContent 的消息：drawElements（ANGLE 自身）约 35%，prepareForDisplay 17%
+  （ANGLE endEncoding 回放、commit 里拷 1.6 MB op 流约 0.5 ms、门铃约 0.4 ms、EGL_BindTexImage 建 IOSurface 纹理
+  里 SurfacePages 往返约 0.4 ms、waitUntilScheduled 约 0.55 ms）。
+  宿主：走 A 9.6 ms（与客体编码重叠），GPU 上 A 约 11 ms。
+每帧关键路径上还有约 1.3 ms 是客体↔宿主的轮询延迟（门铃：宿主服务循环空闲 2 ms 后退为每 0.5 ms 查一次，大 CB 的
+transport 中位数 333 us、小 CB 12 us；中断：客体 nub 的计时器约 0.5 ms 一跳）。

@@ -1,0 +1,11 @@
+索引经宿主内存抓取的上限实验（2026-12-22，run43，代码未提交）
+
+做法（只为量上限，非正式实现）：metal2vulkan-runtime 在 draw_indexed 首次用到某个宿主内存索引区间时，把它拷进一块
+Private（显存）内存（core.take_memory + work.upload 的 cmd_copy_buffer），按 (缓冲, 偏移, 长度) 缓存，之后绑定显存副本。
+不跟踪客体对索引缓冲的改写，所以不正确，只用来看把索引挪进显存后瓶颈在哪。
+
+metal_fishes 20000 20：带索引的绘制和不带索引的一样快（0.53 → 0.03 us/次，与 indices private 一档相同）。
+Aquarium 20000 条：33–41 fps（修前 39–41），宿主 GPU 从 ~60% 降到 ~20%（约 1 GHz）。
+结论：索引修好后 GPU 不再是瓶颈，Aquarium 的帧率卡在别处（见 scheduled-ask-through.txt：客体等 CB_SCHEDULED
+等满宿主走 op，修后瓶颈到客体 CPU）。正式做法要在 metal2vulkan 运行时的 over.rs/submit.rs/command.rs/render_encoder.rs
+上动刀（段首拷贝 + 写入跟踪，或列表拓扑的去索引形式），收益暂时体现不到帧率上，先不做。
