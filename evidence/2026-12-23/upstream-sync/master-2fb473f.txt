@@ -1,0 +1,110 @@
+上游同步到 reims-vgpu master 2fb473fcf（metal2vulkan e2951d67）：两个 fork 分支第二次 merge，实测与之前一致
+=========================================================================================
+
+环境：客体 macOS 26.7.5（VMware Workstation，8 vCPU / 8 GiB），宿主 Windows 11 + RTX 4060 Laptop（NVIDIA 581.57）
+  + Intel RaptorLake-S 核显。
+起因：按"定期跟上游 master"的约定，上午第一次合到 9b8d18efd（master-9b8d18e.txt），趁差异还小再合一次。
+
+一、上游变化
+------------
+reims-vgpu：最新 tag 仍是 `2026-12-22.6f5b0c8`。master 2fb473fcf ":white_check_mark: Build the Managed place test on
+  Windows" 比 9b8d18efd 多 48 个提交，102 个文件（+4639/-686），与我方改过的文件有 13 个交集。主要内容：
+  - cf237c4d7 走查命令之前先把大批上传字节拷到 GPU；4f3d2ce4e 索引绘制成批交给编码器；
+  - af8795472 由宿主决定哪些 Managed 纹理用两份副本：新命令 RGFX_CMD_MANAGED_PLACE（578）、FEATURES_EXT 第 10 位，
+    只在统一内存的 GPU 上提供（RTX 4060 不是，这里不生效）；
+  - de987962e 大尺寸高刷显示器按屏幕刷新率起步；29737999a 有视频打开时也能挂起；
+  - macOS 11 编译库的几处修复；QEMU 声音一组修复（与 VMware 无关）；重编的客体 set（guest/prebuilt*）；
+  - metal2vulkan 锁定点 525908b6 → e2951d67（f720213ba 先到 01f1c20be，3ca142e71 再到 e2951d67）。
+  C API 头文件没变；wire 头文件多了 RgfxManagedTexturePlace（24 字节）。宿主 rvg.rs 不用改，宿主程序不用重编。
+metal2vulkan：525908b6 → e2951d67 共 44 个提交、65 个文件（+5804/-492），SEMANTICS_VERSION 2494 → 2501，
+  RUNTIME_VERSION 2660 → 2669，runtime 守卫的哈希没动（两处都是 3ce769d4，它的输入这段没改）。主要是运行时的
+  绘制开销：只比较变了的 push 字节和顶点缓冲、索引缓冲换了才重绑、编码器记住上次的 VkPipeline、管线已排好序的
+  原地读不再记屏障；颜色 resolve 结束时丢弃临时深度/模板；堆里的纹理从自己的内存行起（21c3f52c9，配 line_bytes
+  用例）；Metal 1.1/1.2 以指针写的 constexpr 采样器、旧语言版本的 kernel 宽度键等翻译修复。
+  我方 6 个提交修的三处，上游到 e2951d67 仍都没有：DeviceDescription 没有 pull_vertex_attributes；不光栅化的状态
+  在附件不同的 pass 里仍被拒；HeapSamplerOnSlotTexture 仍是拒绝。
+reims-util：无新提交（远端 HEAD 仍是 056f53c）。
+
+二、合并（不 rebase；合并前的 head 打了标签）
+--------------------------------------------
+metal2vulkan：vmware-port 20cdaa62b（标签 vmware-port-before-merge-e2951d67）合入 e2951d67 → db207e9be
+  "Merge e2951d67, the metal2vulkan reims-vgpu's master builds on"。
+  - 文本冲突一处：SEMANTICS_VERSION 我方 2495、上游 2501，取 2502（合并后的翻译结果两边都没有过）；
+  - RUNTIME_VERSION 取上游的 2669（我方没动过它）；没有发现语义冲突（编译、clippy、测试见第三节）；
+  - runtime 守卫哈希：合并树算得 dd85871d，与我方记录的一致，不用改。
+  合并后的树与 e2951d67 只差我方的 30 个文件。
+reims-vgpu：vmware-port-master d3b1a7bbb（标签 vmware-port-master-before-merge-2fb473f）合入 2fb473fcf → 32cbc06bc
+  ":twisted_rightwards_arrows: Merge upstream master 2fb473fcf"。
+  - 文本冲突一处：crates/reims-vgpu/src/graphics/tests/displays.rs，两边都在 listed_rates 后面加了测试。上游把
+    listed_rates 拆出 listed_modes（GET_DISPLAYS 应答里的各模式）；我方的 first_mode 用同样的方式取第一个模式，
+    于是删掉它，a_headless_display_offers_the_mode_the_host_sets 改取 listed_modes 的第一个（与上游新测试写法相同），
+    两个测试都留；
+  - 语义冲突检查：C API 函数个数没变（c_harness_calls_every_function 过）；cargo xtask header --check ok；
+  - Cargo.lock 取合并结果（与上游一致；metal2vulkan 在锁文件里没有 rev，不随锁定点变），没有本地改写。
+  合并后的树与 2fb473fcf 只差我方的 36 个文件。
+scripts/bootstrap.ps1 的锁定版本随之改为 reims-vgpu 2fb473fcf、metal2vulkan e2951d67。
+
+三、宿主测试
+------------
+metal2vulkan（合并树）：
+  cargo fmt --check、scripts/api-signatures/signatures.py --check 干净；clippy -p metal2vulkan-air -p metal2vulkan
+    -p metal2vulkan-runtime -p metal2vulkan-devtools -p metal2vulkan-conformance --all-targets --all-features
+    -D warnings，普通与 --cfg m2v_gpu 都干净（metal2vulkan-validation 只在 macOS 编）。
+  cargo test -p metal2vulkan --lib（SPIRV-Tools v2026.5-33、固定 nightly 的 llvm-as/llvm-dis）：2800 passed、
+    18 ignored（engine_quad_ops 与 module_version_1 各一例要 llvm-as，先没设 METAL2VULKAN_LLVM_AS 时失败，设了就过）。
+  运行时全部 --cfg m2v_gpu 用例第一次整套跑（scripts/m2v-device-tests.sh 不带过滤，8 路，一例一进程，验证层关）：
+    1607 例，ok 482、ok-dup 1110（Intel ICD 重复列出核显，两张卡都跑完）、SKIPPED 0、FAILED 15。逐个查：
+    - real_size_overs 的一例单独跑就过（8 路并发时超时）；
+    - 其余 14 例单独跑仍败，在上游原版 e2951d67 上（临时 worktree）以同样的 panic 失败，其中 12 例合并前的
+      20cdaa62b 也失败（失败信息逐字相同）——是本机驱动上上游自己就过不了的用例，不是合并带来的：
+      核显：host_in_place 三例（主机内存上的纹理没走原地）、rows_attend 四例（命令缓冲 10 s 没完成；
+            rows_equal_by_simd_group 合并前那次过了，时好时坏）、storage_element 一例（错误原因 ViewStorage、
+            期望 ImageMemory）、texture_contents 两例（多重采样深度/模板的内容恢复不对）、line_bytes 的堆用例
+            （e2951d67 新加；36 字节的纹理缓冲按 16 字节对齐排，GPU 写回整行，约 2200 字节被覆盖）；
+      RTX 4060：mesh_state 的网格（mesh 绘制少画像素）、two_plane_targets 两例（表面目标的视图可读性与预期不符）。
+    与 12-22 在 4e796a71 上跑的整套（evidence/2026-12-22/m2v-tests/rt-device-suite.txt，1497 例，上游同样失败
+    12 个：mesh 1 个、核显 11 个）比：核显的 heap_atomics、texture_rows 这次不再失败；新失败的 5 个里，
+    texture_contents 两例、two_plane_targets 的 ..._made_without_shader_reads 是 4e796a71 之后上游新加的用例，
+    line_bytes 是 e2951d67 新加的；two_plane_targets 的 ..._through_a_surface_s_own_format_view 在 4e796a71 上
+    两张卡都过，到 525908b6 起在 RTX 4060 上失败（上游在这之间改过它三次：5a96e182a、799414a30、f5e741e12），
+    上次合并只跑了 71 例的子集，没发现。
+reims-vgpu（本地 metal2vulkan 即上面的合并树）：
+  scripts/build-reims.ps1：release 宿主库编完、无警告。
+  scripts/per-process-tests.sh 一例一进程：reims-vgpu（testkit）1718 全过，reims-vgpu-graphics 348 全过，
+    reims-vgpu-c 57 全过；冲突解决改过之后 displays 的 22 例再跑全过；counts_rewrite、c_harness_calls_every_function 过；
+    cargo fmt --check 干净。
+  C harness：clang -std=c11 -Wall -Wextra -Werror -pedantic 对 MSVC 导入库编译，打印 "harness: quiesce answered
+    true"、"harness: ok"，退出码 0。
+  注意：调试构建里 sdl3-sys 的 cmake 默认用 "Visual Studio 18 2026" 生成器，这次它的一个 try_compile 的 MSBuild
+    挂了 27 分钟只用 0.16 s CPU；要像 build-reims.ps1 那样设 CMAKE_GENERATOR=Ninja，并把 VS 自带的 Ninja 目录
+    （Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja）放进 PATH。
+
+四、客体
+--------
+~/reims-build 按 fork 跟踪的文件（guest、crates/reims-vgpu-graphics/include、tests/shaders，885 个）重新铺一份，
+  旧树留在 ~/reims-build-old-20261223-064341。
+make -k -C guest test：只有编 .metal 的 15 项失败（xcrun: unable to find utility "metal"，客体没有 Metal 工具链），
+  其余全过。
+make -C guest set：0 警告。Graft 1289fc13…（与已部署相同），ReimsGraphics 6f50cb87…、RgfxGate 9018709b…（新）。
+  部署前把旧的移到 ~/kext-backups/20261222-144842-before-upstream-2fb473f（客体时区）。
+我方 PCI kext（ReimsVmwarePci）只从 fork 取 RgfxRegisterMailbox.hpp，合并没动它，寄存器布局也没变，不用重编。
+
+五、实测
+--------
+run64（合并提交前用合并树编的 DLL，版本 "reims-vgpu d3b1a7bbb…-dirty on metal2vulkan e2951d67…"）：
+  关机换 kext、宿主换 DLL 后开机：WindowServer 在 kern.boottime 后 3.5 s 启动、7.9 s "Created FB 1 of 1"
+    （上次 8.5 s）；AHCI 1.6 s 初始化完；AppleGPUWrangler 的 debug-gpus 只有 Reims 一块。
+  系统信息：GeForce RTX 4060 Laptop GPU，Metal 3，主显示器 2048 x 1372；8-Core Intel Core i9、8 核。
+  metal_check：Reims 设备是默认设备、主显示器的设备；compute status 4，0 of 1048576 wrong，GPU 5.272 ms。
+  metal_gpu_address：private、heap-private、managed、encoder-private、nocopy、shared、shared-offset、shared-large、
+    encoder-shared 都是 status 4 wrong 0 of 4096。
+  Aquarium 20000 条（aquarium_fps.sh，画布 1024x1024，先 killall Safari，开机 2 分钟）：
+    53 45 53 50 43 50 50 50 50 60（均值 50.4）；合并前同为 8 vCPU：48 49 50 49 47 52 49 46 44 51（均值 48.5）。
+  WebGPU 自检（webgpu_check.sh selftest）：errors 空，computeWrong 0、renderWrong 0，draw / drawIndexed /
+    drawIndirect / drawIndexedIndirect 都 0 个像素错。
+  宿主日志：除"同类第一次"的精度说明（precision note）和已知的两条警告（没有 Shared 池、一个区域地址没钉住）外，
+    没有被拒管线、没有错误。
+run65（两个合并提交后重编的 DLL，只重编了 reims-vgpu-c；版本 "reims-vgpu 32cbc06bc… on metal2vulkan e2951d67…"，
+  不再带 -dirty）：再关机开机，Created FB 8.1 s；compute 0 错（GPU 5.274 ms），gpuAddress 各形式 0 错。
+另：--stay 在虚拟机刚开机时第一次起子进程偶尔报"vmx 中大小为 0x200000000 的 Section 有 0 个，应为 1"
+  （vmx 还没映射好客体内存），随即重起一次就接上；run59 起就有，不是这次合并带来的。
