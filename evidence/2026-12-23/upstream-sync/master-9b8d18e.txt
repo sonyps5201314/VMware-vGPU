@@ -1,0 +1,94 @@
+上游同步到 reims-vgpu master 9b8d18efd（metal2vulkan 525908b6）：两个 fork 分支 merge，实测与之前一致
+=====================================================================================
+
+环境：客体 macOS 26.7.5（VMware Workstation，4 vCPU / 8 GiB），宿主 Windows 11 + RTX 4060 Laptop（NVIDIA 581.57）。
+起因：用户说上游发了新 tag，要求同步、以后定期跟 master，免得上游修过的问题我们再修一遍。
+
+一、上游变化
+------------
+reims-vgpu：最新 tag `2026-12-22.6f5b0c8`（= nightly-2026-12-22.6f5b0c8）就是我方之前的基点，不用动；master
+  9b8d18efd ":white_check_mark: Count the C API with its two frame functions" 比它多 162 个提交，214 个文件
+  （+22368/-2841），与我方 15 个提交改过的文件有 24 个交集。主要内容：
+  - 快照与挂起：RvgGraphicsDeviceConfig 新字段 loads_snapshot，rvg_graphics_device_snapshot_save/_load 改为
+    write/read 回调，snapshot_check/quiesce 多了 why 缓冲，客体侧 RGFX_EVT_RESUMED（RgfxResumed.hpp）；
+  - rvg_graphics_device_display_frame_at / rvg_display_frame_release：显示器的帧在 GPU 上画好拷进库的内存，宿主
+    原地读，画面没变时 count 不动、GPU 不干活（QEMU 控制台用；我方 SVGA 镜像的 read_display 可换成它）；
+  - 托管纹理双副本（RGFX_FEATURE_EXT_MANAGED_TWO_COPIES）；sdl3 3.4.18 → 3.4.22；
+  - metal2vulkan 锁定点 4e796a71 → 525908b6（e183ce4a1）。
+metal2vulkan：4e796a71 → 525908b6 共 11689 个提交、227 个文件（+62509/-4059），SEMANTICS_VERSION 2484 → 2494，
+  RUNTIME_VERSION 2638 → 2660，runtime 守卫的哈希没动（3ce769d4，它的输入这段没改）。
+  我方 6 个提交修的三处上游到 525908b6 都没修：DeviceDescription 没有 pull_vertex_attributes；不光栅化的状态在
+  附件不同的 pass 里仍被拒（没有 for_formats_of 之类）；HeapSamplerOnSlotTexture 仍是拒绝。
+reims-util：无新提交。
+
+二、合并（不 rebase，保留提交号；合并前的 head 打了标签）
+----------------------------------------------------------
+reims-vgpu：vmware-port-master a042dc34b（标签 vmware-port-master-before-merge-9b8d18e）合入 9b8d18efd →
+  d3b1a7bbb ":twisted_rightwards_arrows: Merge upstream master 9b8d18efd"。10 个文件文本冲突：
+  - RvgGraphicsDeviceConfig / GraphicsConfig 的新字段：上游 loads_snapshot 在前、我方 region_memory 在后（头文件、
+    C API 结构体、GraphicsConfig、C harness 的 4 处配置、Rust 测试的配置共 9 个文件）。loads_snapshot 占的是
+    connected_displays 后原来的 4 字节填充，结构体仍 112 字节、region_memory 仍在 104：旧宿主程序必须重编，
+    否则库会把未定义的填充字节当 loads_snapshot 读；
+  - reims-vgpu 的 re-export：DisplayFrame 与 RegionMemory 并列；docs/api.md 两边的条目都留；
+  - ReimsGraphics.cpp：两边的 include（RgfxRegisterMailbox.hpp、RgfxResumed.hpp）都留。
+  语义冲突一处：c_harness_calls_every_function 的函数个数两边都从 44 改成 45（我方加 set_headless_mode；上游加
+  两个帧函数、删 rvg_graphics_snapshot_free），文本合得干净，实际是 46，合并里改正。
+  cargo xtask header --check（cbindgen 0.29.4）：两份头文件都 ok。
+  Cargo.lock 取合并结果（与上游 master 一致），没有本地改写。合并后的树与上游 master 只差我方的 36 个文件。
+metal2vulkan：vmware-port fadcebf48（标签 vmware-port-before-merge-525908b）合入 525908b6 → 20cdaa62b
+  "Merge 525908b6, the metal2vulkan reims-vgpu's master builds on"。
+  - 文本冲突一处：SEMANTICS_VERSION 我方 2485、上游 2494，取 2495（合并后的翻译结果两边都没有过）；
+  - 语义冲突：上游 9a44008f0 给 lower::sampler::Source 加的 heap_element 没覆盖我方的 SlotSampler（编不过），
+    SlotSampler 读的是纹理槽的图像，答 None，与 Combined 相同；上游把 Device::render_pipeline_state 改成自由函数、
+    for_pass 改用 core + Asked + Chroma::own(extended)，我方 a20365e1 的 for_formats_of 照同样改，编码器不再传 device；
+  - runtime 守卫哈希：scripts/m2v-runtime-sources-hash.py 在 525908b6 得 3ce769d4（复现上游）、在合并树得 dd85871d，
+    与我方提交里的一致，不用改。
+
+三、宿主测试
+------------
+metal2vulkan：
+  cargo check / clippy -p metal2vulkan -p metal2vulkan-runtime --all-targets --all-features，普通与 --cfg m2v_gpu
+    都干净；cargo fmt --check、scripts/api-signatures/signatures.py --check 干净。
+  cargo test -p metal2vulkan --lib --all-features -- pipeline::link::tests::render:: device:: tests::engine_handles::
+    tests::engine_argument_buffer_causes::（SPIRV-Tools v2026.5-33、固定 nightly 的 llvm-as/llvm-dis）：165 passed。
+  scripts/m2v-device-tests.sh render_encoder::offset_tests tests::vertex_strides tests::draw:: tests::argument_sampling::
+    tests::one_path（一例一进程，验证层关）：71 例，ok 12、ok-dup 59（Intel ICD 重复列出核显，两张卡都跑完）、
+    SKIPPED 0、FAILED 0；我方加的三个设备用例都在其中。
+reims-vgpu（本地 metal2vulkan 即上面的合并树）：
+  scripts/build-reims.ps1：release 宿主库 1 分 58 秒编完，无警告。
+  cargo test 一个进程里并发时 reims-vgpu-c 3 个、reims-vgpu-graphics 成片失败，逐个单独跑都过——读写进程全局状态的
+    用例互相干扰，合并前就这样（nightly-12-22.txt 第三节）。新写的 scripts/per-process-tests.sh 一例一进程跑（8 路）：
+    reims-vgpu（--features testkit）1705 全过（2 分 14 秒），reims-vgpu-graphics 348 全过，reims-vgpu-c 57 全过；
+    reims-vgpu-c 的 counts_rewrite 过；c_harness 的 c_harness_calls_every_function 过（46）。
+  reims-vgpu-graphics 的 tests/header.rs：两个编译用例写死调 cc，本机没有；把 LLVM clang 的符号链接
+    artifacts/tmp/ccshim/cc.exe 放进 PATH 后 3 个全过。
+  C harness：D:\Program Files\LLVM\bin\clang.exe -std=c11 -Wall -Wextra -Werror -pedantic 对 MSVC 导入库编译，
+    运行打印 "harness: quiesce answered true"、"harness: ok"，退出码 0。
+
+四、客体
+--------
+~/reims-build 按 fork 跟踪的文件（guest、crates/reims-vgpu-graphics/include、tests/shaders，884 个）重新铺一份，
+  旧树留在 ~/reims-build-old-20261223-034308。
+make -C guest test：102 项通过；编 .metal 的 15 项（air_arguments*、ci_kernel、oracle_*、patch、stitch* 等）因客体
+  没有 Metal 工具链失败（xcrun: unable to find utility "metal"；要完整 Xcode，得登录 Apple ID）。
+make -C guest set：0 警告。Graft 1289fc13…（与已部署相同），ReimsGraphics 84636ec2…、RgfxGate 9962b264…（新）。
+  部署前备份在 ~/kext-backups/20261222-114923-before-upstream-9b8d18e（客体时区）。
+我方 PCI kext（ReimsVmwarePci）只从 fork 取 RgfxRegisterMailbox.hpp，合并没动它，不用重编。
+
+五、实测（宿主 run62：上面的 DLL 与重编的 reims-vmware-host，加了 loads_snapshot 字段）
+--------------------------------------------------------------------------------
+宿主日志首行的版本是 "reims-vgpu a042dc34b…-dirty on metal2vulkan 525908b6…"：DLL 在提交合并前用合并树编出，
+  与 d3b1a7bbb、20cdaa62b 的内容相同（提交前只又改了 c_harness.rs，测试文件，不进 DLL）。
+重启客体，kext 与设备握手（RGFX 魔数、wire 版本 3），WindowServer 画出画面后宿主开始发布到 VMware 窗口。
+系统信息：GeForce RTX 4060 Laptop GPU，VRAM 7.8 GB，Metal 3，主显示器 2048 x 1372；VMware SVGA II 并列。
+MTLCopyAllDevices：AMD - GeForce RTX 4060 Laptop GPU（lowPower false、unified false、maxBuffer 2048 MiB）。
+metal_check：Reims 设备是默认设备、主显示器的设备；compute status 4，0 of 1048576 wrong，GPU 2.642 ms。
+metal_gpu_address：private、heap-private、managed、encoder-private、nocopy、shared、shared-offset、shared-large、
+  encoder-shared 都是 status 4 wrong 0 of 4096。
+Aquarium 20000 条（guest/tools/aquarium_fps.sh；先 killall Safari，否则 Safari 恢复的页面让 WebDriver 建会话超时）：
+  开机约 5 分钟：… 53 53 48 53 52 52 51 53（输出只留了后 8 个）
+  开机约 6 分钟：51 49 51 46 44 51 48 47 51 51（均值 48.9）
+  合并前 run49 开机 5 分钟均值 49.5、run48 51.5：在以往的波动范围内。
+WebGPU 自检（webgpu_check.sh selftest）：computeWrong 0、renderWrong 0，draw / drawIndexed / drawIndirect /
+  drawIndexedIndirect 都 0 个像素错。
+宿主日志：除精度说明（precision note）外没有被拒管线、没有 fatal、没有设备丢失。

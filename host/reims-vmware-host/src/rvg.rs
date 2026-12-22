@@ -119,10 +119,15 @@ pub struct GraphicsDeviceConfig {
     pub headless_mode_height: u16,
     pub headless_modes: *const c_void,
     pub connected_displays: u32,
+    /// 宿主在客体运行前是否先载入快照：本程序不用，恒 0。它占的是 `connected_displays` 后原来的
+    /// 填充，结构体大小不变，所以不带此字段编出来的宿主会把未定义的填充字节交给库。
+    pub loads_snapshot: u32,
     pub region_memory: *mut c_void,
 }
 
 const _: () = assert!(size_of::<GraphicsDeviceConfig>() == 112);
+const _: () = assert!(std::mem::offset_of!(GraphicsDeviceConfig, loads_snapshot) == 100);
+const _: () = assert!(std::mem::offset_of!(GraphicsDeviceConfig, region_memory) == 104);
 const _: () = assert!(size_of::<GraphicsCallbacks>() == 120);
 const _: () = assert!(size_of::<CursorGlyph>() == 32);
 

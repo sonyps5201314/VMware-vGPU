@@ -230,6 +230,7 @@ fn run(a: Args) -> io::Result<bool> {
         headless_mode_height: 0,
         headless_modes: ptr::null(),
         connected_displays: 0,
+        loads_snapshot: 0,
         // SAFETY: BAR2 偏移页对齐，其后 BAR2_LENGTH 字节在视图内。
         region_memory: unsafe { view.add(bar2_at as usize) }.cast(),
     };

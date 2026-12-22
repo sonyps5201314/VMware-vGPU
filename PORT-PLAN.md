@@ -21,6 +21,12 @@
 同日上游出了 `nightly-2026-12-22.6f5b0c8`（即当时的 master，metal2vulkan 随之锁 `4e796a71`），两个分支 rebase
 上去无冲突，实测与之前一致（`evidence/2026-12-22/upstream-sync/nightly-12-22.txt`）。下文与之前证据里的 fork
 提交号是 rebase 前的，旧 head 留在标签 `vmware-port-master-on-517d9e8`、`vmware-port-on-1cffdd8` 上，新旧对照见该文件。
+12-23 起改为定期把上游 master **merge** 进我方分支（用户要求跟最新 master，免得上游修过的问题我们再修一遍；
+merge 不改我方提交号，证据里引用的提交号仍然有效）：reims-vgpu 合入 master `9b8d18efd`（比 nightly-2026-12-22 多
+162 个提交：快照与挂起、显示帧原地读 `rvg_graphics_device_display_frame_at`、托管纹理双副本，metal2vulkan 随之锁
+`525908b6`）得 `d3b1a7bbb`；metal2vulkan 合入 `525908b6` 得 `20cdaa62b`。合并前的 head 留在标签
+`vmware-port-master-before-merge-9b8d18e`、`vmware-port-before-merge-525908b`。上游最新 tag `2026-12-22.6f5b0c8`
+就是之前那个 nightly。冲突、语义冲突与验证见 `evidence/2026-12-23/upstream-sync/master-9b8d18e.txt`。
 
 ## 2. 关键摸底结论（已实测）
 
@@ -59,14 +65,25 @@ Reims、两块显示器与 Metal compute 照常。改前拍了冷快照 `Tahoe-2
 ## 4. 分支与上游跟踪策略（针对上游节奏）
 
 上游 reims-vgpu 近 9 天 +10034 提交（~1000/日），**不能跟 master 边改边被冲**。方案：
-- `reims-vgpu/` 在父仓库 `.gitignore` 中，是**独立 git 仓库**。对它的修改在它自己的仓库里、自己的分支上提交，基于一个**固定的上游提交**（优先 nightly tag `nightly-YYYY-MM-DD.<sha>`；上游久不出 nightly 时取实测可用的 master 提交），而非跟着 master HEAD 走。
-- 升级上游时把我方分支 rebase 到新锁定点，刀口集中才能让 rebase 可控。metal2vulkan 同样是独立仓库，我方改动在它的 `vmware-port` 分支上。
+- `reims-vgpu/` 在父仓库 `.gitignore` 中，是**独立 git 仓库**。对它的修改在它自己的仓库里、自己的分支上提交，基于一个**固定的上游提交**：定期取上游 master 合入（12-22 以前优先 nightly tag `nightly-YYYY-MM-DD.<sha>`），合入后实测可用才算数，而非随时跟着 master HEAD 走。
+- 升级上游时把新锁定点 merge 进我方分支（12-22 及以前用 rebase；12-23 起 merge，见第 1 节），刀口集中才能让合并可控。
+  metal2vulkan 同样是独立仓库，我方改动在它的 `vmware-port` 分支上，合到 reims-vgpu master 的 Cargo.toml 锁定的提交
+  （不是 metal2vulkan 自己的 master）。修 bug 前先看上游 master 修没修。
+- 合并要查“语义冲突”：两边文本改动相同或互不相交时 git 合得干净，结果却可能是错的。12-23 那次有三处：
+  c_harness 的函数个数两边都从 44 改成 45（实际 46），上游给 `sampler::Source` 加的 match 没覆盖我方的
+  `SlotSampler`，上游把 `Device::render_pipeline_state` 改成了自由函数而我方的 `for_formats_of` 还在调旧的。
 - 父仓库 `VMware-vGPU` 只跟踪：宿主 Rust、客体胶水/脚本、evidence、文档。
-- 当前：reims-vgpu `vmware-port-master` 基于 `nightly-2026-12-22.6f5b0c8`，metal2vulkan `vmware-port` 基于 `4e796a71`（见第 1 节），
-  其上我方 6 个提交：e3635098（非统一内存设备拉取全部顶点属性）、44d2a6e2（补上前者漏改的运行时测试与文档）、
+- 当前：reims-vgpu `vmware-port-master` 为合入上游 master `9b8d18efd` 的 `d3b1a7bbb`，metal2vulkan `vmware-port` 为合入
+  `525908b6` 的 `20cdaa62b`（SEMANTICS_VERSION 2495，高于两边），见第 1 节。metal2vulkan 上我方 6 个提交：
+  e3635098（非统一内存设备拉取全部顶点属性）、44d2a6e2（补上前者漏改的运行时测试与文档）、
   a20365e1（关光栅化的管线在附件不同的 pass 里绘制，见 5c 第 7 条）、0287a4076（API 签名表补记 e3635098 新增的
   两个公开项）、a8114f512（validation 的 runtime 守卫哈希补上 e3635098 动过的 device/ 文件）、fadcebf48（槽位纹理
-  经参数缓冲区的采样器采样，见 5c 第 10 条；SEMANTICS_VERSION 2485）。
+  经参数缓冲区的采样器采样，见 5c 第 10 条）；到 525908b6 上游三处都还没修。
+- reims-vgpu 的测试：`cargo test` 一个进程里并发，读写进程全局状态的用例会互相干扰而失败（上游用 nextest 一例
+  一进程）。用 `scripts/per-process-tests.sh <测试二进制> <日志目录>` 一例一进程跑：12-23 合并后 reims-vgpu（testkit）
+  1705、reims-vgpu-graphics 348、reims-vgpu-c 57 全过。wire 头文件的编译测试写死调 `cc`，用指向 LLVM clang 的
+  符号链接（`artifacts/tmp/ccshim/cc.exe`）放进 PATH 再跑。客体里没有 Metal 工具链（要完整 Xcode，得登录 Apple ID），
+  `make -C guest test` 里要编 .metal 的 15 项跑不了，其余全过。
 - metal2vulkan 改动提交前跑运行时设备测试：`scripts/m2v-device-tests.sh <过滤串…>`（一例一进程，结果记 ok/ok-dup/
   SKIPPED/FAILED）。本机原先没有 llvm-as（`D:\Program Files\LLVM` 是官方安装版，不带 llvm-as/llvm-dis；msys2
   只装了 gdb），依赖 `.ll` 夹具的用例静默跳过还显示 ok，e3635098 就这样漏了两个被它改变行为的用例；现取固定
@@ -269,7 +286,7 @@ EXECUTION_SPEED | IGNORE_TIMER_RESOLUTION、state 0（两类都不节流），�
 
 ## 6. 待确认/风险
 
-已了结：上游 pin（第 1 节，现为 nightly-2026-12-22.6f5b0c8）；虚拟机访问改为密钥 ssh、sudo 口令经 stdin 传、不落盘；
+已了结：上游跟踪（第 1、4 节，现为合入 master 9b8d18efd，定期 merge）；虚拟机访问改为密钥 ssh、sudo 口令经 stdin 传、不落盘；
 BAR2 共享区直接用 vmx 的客体 RAM section 零拷贝（5b，取代 TCP 中转）；JK 自研代码已退役（第 3 节）；
 顶点属性经宿主内存抓取慢（5c 第 4 条，已改为着色器拉取）；信箱轮询延迟（5c 第 5 条：客体一直自旋帧率不升，
 Aquarium 受客体 CPU 限制，可省的约 1.6% 在噪声内，不做）；Shared 缓冲的 gpuAddress（5c 第 6 条）。
@@ -283,7 +300,9 @@ Aquarium 受客体 CPU 限制，可省的约 1.6% 在噪声内，不做）；Sha
   段首拷贝与写入跟踪），或对列表拓扑的小绘制用去索引形式；两者都要在 metal2vulkan 运行时动刀。实验表明
   Aquarium 现在不受 GPU 限制，优先级低。
 - **VMware 窗口显示的收尾**（5c 第 11 条已通，光标、模式跟随、默认接管也已通）：读回走 CPU，
-  以后可让库在 GPU 上直接拷进导入的客体内存。宿主在客体运行中退出时仍没有退路显示器（SVGA 已被接管，
+  以后可让库在 GPU 上直接拷进导入的客体内存。上游 master 新加的 `rvg_graphics_device_display_frame_at` 已是一半：
+  GPU 画好后拷进库的内存，宿主原地读、不经 CPU 拷贝，画面没变时 `count` 不动、GPU 也不干活；下一步宿主改用它
+  代替 `read_display`。宿主在客体运行中退出时仍没有退路显示器（SVGA 已被接管，
   VMware 窗口停在最后一帧），宿主不在时重启客体即回到 VMwareGfx。开机时 WindowServer 在 Reims 显示器上画出
   第一帧比 VMwareGfx 时晚约半分钟到一分钟（那段时间它已在动光标，读回仍全黑），窗口停在 -v 的文字上，
   待查是不是首批管线在宿主上编译。SVGA 协议的参考在根目录 `mesa/` 和 `linux/`（vmwgfx），由 bootstrap.ps1
