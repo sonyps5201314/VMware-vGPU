@@ -1,8 +1,0 @@
-{
-  "version": "1.0.0",
-  "uuid": "30935E6C-1B61-324B-ACD0-93D9FE4E4BD1",
-  "sha256": {
-    "Contents/Info.plist": "c2992725c7d42b93eb1d1ddc143bd17ea9054f2d42391d5b200513bed4cf9629",
-    "Contents/MacOS/JKVgpuBridge": "89cd790eeaf489a0945a87a6595e63e1aad9e363b1438a7ae23c8722a6f80916"
-  }
-}

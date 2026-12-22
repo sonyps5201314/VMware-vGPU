@@ -6,7 +6,7 @@
 
 ## 1. 已拉取到最新的依赖（基于最新版开发）
 
-| 仓库 | 跳转 | 现 HEAD | 日期 |
+| 仓库 | 跳转 | 拉取时的 HEAD | 日期 |
 |---|---|---|---|
 | reims-vgpu | +10034 提交 | `dac3cec19` | 12-21 |
 | metal2vulkan | +838 提交 | `97e6de6` | 12-21 |
@@ -14,12 +14,15 @@
 | open-vm-tools | 无变化 | `ec3aeb7` | 12-01 |
 | OC4VM | 无变化 | `d96aa00` | 11-30 |
 
-拉取前确认各仓库无本地改动，均 `--ff-only` 快进。
+拉取前确认各仓库无本地改动，均 `--ff-only` 快进。其后按"pin 到最新 nightly"锁定：reims-vgpu
+`nightly-2026-12-17.85d71eb`（我方改动在其上的 `vmware-port` 分支），metal2vulkan 取该 nightly 指定的 `1d75f20`，
+见 `scripts/bootstrap.ps1`；截至 12-22 这仍是上游最新的 nightly。
 
 ## 2. 关键摸底结论（已实测）
 
-- **宿主 Rust 端扛住了大版本跳跃。** `cargo check --workspace --all-targets` 在新上游下 **0 警告 0 错误**（`artifacts/upstream-bump-check.txt`）。宿主消费的是 `reims-vgpu-graphics`、`metal2vulkan-runtime` 等 crate 的 path 依赖，API 仍兼容。
-- **客体/宿主 wire 协议自动同步。** 客体 C++（`guest-metal/*`、`guest-macos/kernel/*`）与宿主都**直接 include 上游** `reims-vgpu/crates/reims-vgpu-graphics/include/reims_graphics_wire.h`（Makefile include 路径指向上游，无 vendored 旧副本）。当前 `RGFX_VERSION 3`、`RGFX_MAGIC 1481000786`。
+- **宿主 Rust 端扛住了大版本跳跃。** 当时（Codex 时期的根 workspace，现已退役）`cargo check --workspace --all-targets` 在新上游下 **0 警告 0 错误**（`artifacts/upstream-bump-check.txt`）。现在的宿主程序 `host/reims-vmware-host` 只走上游库的 C API。
+- **wire 协议只有上游一份。** 客体驱动与宿主库都直接用上游的（Codex 时期的客体代码也是 include 上游
+  `reims_graphics_wire.h`，已随那批代码退役）。当前 `RGFX_VERSION 3`、`RGFX_MAGIC 1481000786`。
 - **PCI 耦合刀口极窄且干净。** 上游 `reims-vgpu/guest/kext/src/ReimsGraphics.{cpp,hpp}`（.cpp 3952 行）里，整条驱动对 PCI 的依赖收敛在 `ReimsGraphics::start()` 约 1981–2327 行，funnel 只有几处：
   - BAR0 寄存器：全部走 `readRegister()`/`writeRegister()` 两个方法 → `rgfxRegisterRead32/Write32(registers + offset)`（.cpp:246-255）。`registers` 来自 `mapDeviceMemoryWithRegister(BaseAddress0)`。
   - BAR2 大共享区：单个 `IODeviceMemory *region` + `regionSize` + `mapRoom(offset,length)`，来自 `getDeviceMemoryWithRegister(BaseAddress2)`。
@@ -43,7 +46,11 @@
 - 门铃 → 传输的 notify
 - 中断源 → 传输的完成信号
 
-**要收缩/退役：** JK 自研的 `guest-metal/Device.mm`、`guest-wire/metal.rs`、JKVgpu* kext 等约 1.75 万行自研实现，随上游栈接通后分批退役；暂时保留作功能对照，不立即删。
+**已退役（2026-12-22）：** 上游栈在 VMware 上验收通过（5c）后，JK 自研的 Metal 设备、wire、JKVgpu* kext、
+旧宿主 crate 与配套脚本（约 4 万行）已从本分支删除，main 分支仍保留。客体里 `/Library/Extensions` 的 5 个 JK*.kext
+移到 `~/retired-jk-kexts/`，Auxiliary KC 用 `kmutil create -n aux --allow-missing-kdk` 只装 VMware Tools 的
+VMwareGfx、vmhgfs 重建（不装 KDK 时 kmutil install 拒绝重建；原 KC 备份在同一目录），重启后 JK* 不再加载，
+Reims、两块显示器与 Metal compute 照常。改前拍了冷快照 `Tahoe-26.7.3-Reims-Spin-JK-Moved-Cold-20261222`。
 
 ## 4. 分支与上游跟踪策略（针对上游节奏）
 
@@ -51,9 +58,9 @@
 - `reims-vgpu/` 在父仓库 `.gitignore` 中，是**独立 git 仓库**。对它的修改在它自己的仓库里、自己的分支上提交（如 `vmware-port`），基于一个**固定的 nightly tag**（上游提供 `nightly-YYYY-MM-DD.<sha>` 标签），而非 master HEAD。
 - 升级上游按计划周期性 rebase 我方 `vmware-port` 分支到新 nightly tag，刀口集中才能让 rebase 可控。
 - 父仓库 `VMware-vGPU` 只跟踪：宿主 Rust、客体胶水/脚本、evidence、文档。
-- 当前工作树仍停在上游 master HEAD（`dac3cec19`，编译通过）；**选定并切到 pin tag 的动作留到本计划审阅后再做**，以免影响已验证状态。
+- fork 的 `vmware-port` 分支基于 `nightly-2026-12-17.85d71eb`（见第 1 节）。
 
-## 5. 第一步落点（下一轮起）
+## 5. 第一步落点（已完成，结果见 5b、5c）
 
 1. 现场核对：测试机 VMware-vGPU-Tahoe26 的 SIP 状态、已装驱动、SSH/CUA/脚本可用性（会话 1 曾关过 SIP，需实测确认）。
 2. 在 reims-vgpu 克隆内建 `vmware-port` 分支并 pin 到选定 nightly tag。
@@ -175,10 +182,12 @@ EXECUTION_SPEED | IGNORE_TIMER_RESOLUTION、state 0（两类都不节流），�
 
 ## 6. 待确认/风险
 
-- **上游 pin 目标（需拍板）：** 两个候选——
-  - `nightly-2026-12-17.85d71eb`：最新的 nightly tag，可复现（推荐；切过去后需在其上重跑 cargo check 复验）。
-  - `dac3cec19`（12-21 master HEAD）：最新、且已实测 `cargo check` 全绿，但非 tag、不便长期复现。
-  - 倾向：pin 到 nightly tag 求可复现；若要最新特性则留在 dac3cec19。
-- **虚拟机访问：** 发布/验收脚本走 SSH + 交互式输入测试机密码，自主循环无法代输；实机验证/迭代环节需要你在场或提供可用的免交互凭据。
-- BAR2 共享区语义：首版用 TCP 中转把数据搬过去即可验证功能；性能优化（真正共享页/vmx 内存访问）是后续。
-- 退役 JK 自研代码的节奏，保证每步都有实机验收证据再删。
+已了结：上游 pin 到最新 nightly（第 1 节）；虚拟机访问改为密钥 ssh、sudo 口令经 stdin 传、不落盘；
+BAR2 共享区直接用 vmx 的客体 RAM section 零拷贝（5b，取代 TCP 中转）；JK 自研代码已退役（第 3 节）。
+
+仍待定：
+- **顶点/索引经宿主内存抓取慢**（5c 第 4 条）：在 metal2vulkan fork 里按绑定的 buffer 是否宿主内存选拉取变体，
+  还是只整理复现材料报上游。
+- **主显示器永久化、是否撤 SVGA 显示器**（5c 第 1 条）。
+- **rt 只有一条 VkQueue**：重负载进程会拖慢其他进程（包括 WindowServer）的往返，属上游设计，先记下。
+- **同一次启动内重新发布设备**：不支持（5c），宿主停后要重启客体。
