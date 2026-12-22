@@ -57,8 +57,36 @@ SVGA_CMD_DEFINE_ALPHA_CURSOR（图像内联在 FIFO 里），见位置号变了�
 - VMware 窗口不在前台时，把 Windows 指针移进控制台不会移动客体光标（宿主没收到位置更新）；窗口在前台、
   输入归客体时的情形未测。
 
+== 模式跟随 VMware 控制台（run55、run56）
+
+库里无窗口显示器的模式原本在设备的一生里不变（配置的 headless_mode）。fork 2f94b85ed 加了
+rvg_graphics_device_set_headless_mode：给无窗口显示器换上新模式的屏幕，叫醒它的刷新、给客体发
+DISPLAY_CHANGED，与库自己的窗口缩放时一样；有窗口（开着或关着）的显示器拒绝。fork 7e0e96aff 顺带补上
+早先加 region_memory 时漏改的 C harness（它的四处配置初始化缺这个字段，在自己的 -Werror 下编不过）；
+在 Windows 上用 LLVM clang 链 MSVC 的导入库编出 harness 跑通（harness: ok），DLL 导出与头文件的 45 个
+函数一一对应。
+
+宿主 --headless 时（console.rs；桌面启动器现在就这样跑）：客体画面是 vmware-vmx 跨进程放进 vmware.exe
+窗口的 MKSEmbedded 子窗口，按 vmx 的 pid 找可见的那个，往上两层是控制台视图（带 WS_HSCROLL/WS_VSCROLL，
+外框是客体屏幕放得下时能用满的面积）。外框按每显示器 DPI 感知取物理像素：创建设备时作首个模式，之后
+每 250 ms 量一次，连续两次一样才设（拖边框时不逐步跟），限在 1024x640 到 5120x2880（镜像区放得下两帧）。
+
+- run55：VMware 最大化，视图 2059x1372，显示器从 2048x1372 起步（库把宽取到 16 的倍数），VMware 窗口里
+  桌面铺满视图、没有滚动条（follow-2048x1372.png，run56 的同一情形）。
+- 把 VMware 窗口还原、缩小：视图 1277x1436，宿主"显示器改为 1264x1436"，客体 SVGA 屏幕与 vmware.log 的
+  Screen 1 随之重定义为 1264x1436，客体"关于本机"报内建显示器 1264 × 1436（follow-1264x1436.png）。
+  这时外框被 VMware 撑到 1626 高、比屏幕高，视图底部在屏幕外，VMware 不画那部分，截图里程序坞那条是
+  黑的——不是镜像的问题。再最大化：视图 2059x1372，显示器改回 2048x1372。
+- run56 无窗口跑 Safari WebGL Aquarium（aquarium-headless.png）：页面自报 60 fps；宿主每 10 s 读回 577 次
+  （平均 3.52 ms）、发布 569 帧（约 57 帧/s，平均每帧 629 行），不比 run53 有宿主窗口时差。
+
+开机先闪旧帧：客体驱动启动时把信箱块里已有的那帧当第一帧送上屏，而宿主见到客体的魔数之前不写，所以那帧
+必是上次启动的（run55：先定义上次的 2560x1440、送上旧桌面，下一帧才换成 2048x1372）。改为把它记作
+已送过，等宿主见到驱动后整屏发布的下一帧。run56 串口："waiting for the host's frames after 142871"、
+"the host's first frame is 142872"，屏幕只定义一次 2048x1372（vmware.log 同）。
+
 == 还缺
 
-- 显示器模式取宿主窗口的大小（2560x1440）；应随 VMware 窗口变，之后宿主窗口可以不开（--headless）。
 - 仍要启动参数 reimssvga=1；读回走 CPU（GPU→CPU 再写进客体内存），以后可在库里让 GPU 直接拷进
   导入的客体内存。
+- VMware 窗口在前台、输入归客体时光标的表现未测。

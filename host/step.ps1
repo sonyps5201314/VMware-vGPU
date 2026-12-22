@@ -4,7 +4,8 @@
 # $Step 为 .py 时用 python 运行；否则为可执行文件（相对项目根），宿主库 DLL 已在 PATH 中。
 
 $Step = 'target\vmware-host\release\reims-vmware-host.exe'
-$StepArgs = @()
+# --headless：不开宿主窗口，画面只在 VMware 窗口里，显示器的模式跟着 VMware 控制台视图的大小。
+$StepArgs = @('--headless')
 
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
     [Security.Principal.WindowsBuiltInRole]::Administrator)

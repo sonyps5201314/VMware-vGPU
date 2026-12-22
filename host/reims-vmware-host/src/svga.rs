@@ -136,7 +136,7 @@ fn wake() {
 
 /// 把直通 alpha 的 RGBA 转成预乘的 BGRA。
 fn premultiplied(rgba: &[u8]) -> Vec<u32> {
-    rgba.chunks_exact(4)
+    (rgba.as_chunks::<4>().0.iter())
         .map(|p| {
             let a = p[3] as u32;
             let m = |c: u8| (c as u32 * a + 127) / 255;
@@ -433,8 +433,8 @@ fn push_cursor(page: Page, mirror: Mirror, device: Device, image_no: &mut u32, m
         let slot = FRAMES_LENGTH as usize + (next & 1) as usize * CURSOR_SLOT;
         // SAFETY: 槽在镜像区末尾的光标部分内；图像不超过 CURSOR_MAX_BYTES < CURSOR_SLOT。
         let dst = unsafe { mirror.bytes(slot, c.image.len() * 4) };
-        for (d, p) in dst.chunks_exact_mut(4).zip(&c.image) {
-            d.copy_from_slice(&p.to_le_bytes());
+        for (d, p) in dst.as_chunks_mut::<4>().0.iter_mut().zip(&c.image) {
+            *d = p.to_le_bytes();
         }
         word(CURSOR_WIDTH_AT).store(c.width, Relaxed);
         word(CURSOR_HEIGHT_AT).store(c.height, Relaxed);

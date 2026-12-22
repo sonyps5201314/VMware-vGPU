@@ -150,6 +150,12 @@ unsafe extern "C" {
         height: *mut u32,
     ) -> u32;
     pub fn rvg_graphics_device_cursor_position(device: *const GraphicsDevice) -> DisplayCoord;
+    pub fn rvg_graphics_device_set_headless_mode(
+        device: *mut GraphicsDevice,
+        display: u32,
+        width: u16,
+        height: u16,
+    ) -> u32;
     pub fn rvg_quiesce_for_exit(timeout_ms: u64) -> bool;
     pub fn rvg_write_counts();
 }
@@ -175,5 +181,19 @@ impl Device {
     pub fn mmio_write(self, offset: u32, value: u32) {
         // SAFETY: 同上。
         unsafe { rvg_graphics_device_mmio_write_taking(self.0, offset.into(), value) }
+    }
+
+    /// 显示器 0（无窗口时）改为首先提供 `width` x `height`，客体在下次刷新时收到 DISPLAY_CHANGED。
+    pub fn set_headless_mode(self, width: u16, height: u16) -> u32 {
+        // SAFETY: 同上。
+        unsafe { rvg_graphics_device_set_headless_mode(self.0, 0, width, height) }
+    }
+
+    /// 显示器 0 此刻的模式大小：读回不给目标缓冲，库只答大小。
+    pub fn display_size(self) -> (u32, u32) {
+        let (mut w, mut h) = (0, 0);
+        // SAFETY: 同上；目标为空，库不写像素。
+        unsafe { rvg_graphics_device_read_display(self.0, std::ptr::null_mut(), 0, &mut w, &mut h) };
+        (w, h)
     }
 }

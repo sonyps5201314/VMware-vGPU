@@ -205,15 +205,18 @@ bool ReimsSvgaScanout::start(IOService *provider) {
 		teardown();
 		return false;
 	}
-	// Whatever frame the host published last is the first to show; the host may write the other
-	// buffer meanwhile.
+	// A frame the host published before the magic below is a former boot's (the host writes
+	// nothing until it sees the magic): it is taken as shown, and the first to show is the next,
+	// which the host publishes whole once it sees the driver. The host may write either buffer
+	// meanwhile.
 	uint32_t frame = __atomic_load_n(&block[kBlockFrame], __ATOMIC_ACQUIRE);
 	__atomic_store_n(&block[kBlockDone], frame, __ATOMIC_RELEASE);
+	blittedFrame = frame;
 	block[kBlockBeat] = beat;
 	__atomic_store_n(&block[kBlockMagicWord], kBlockMagic, __ATOMIC_RELEASE);
 	timer->setTimeoutMS(kTickMs);
 	registerService();
-	IOLog("ReimsSvga: mirror 0x%llx-0x%llx (%u pages), waiting for the host's frames from %u\n",
+	IOLog("ReimsSvga: mirror 0x%llx-0x%llx (%u pages), waiting for the host's frames after %u\n",
 	      mirror, mirror + mirrorLength, pages, frame);
 	return true;
 }
@@ -458,7 +461,7 @@ uint32_t ReimsSvgaScanout::step() {
 		__atomic_store_n(&block[kBlockDone], blittedFrame, __ATOMIC_RELEASE);
 	}
 	uint32_t frame = __atomic_load_n(&block[kBlockFrame], __ATOMIC_ACQUIRE);
-	if (frame == 0 || (anyBlitted && frame == blittedFrame)) {
+	if (frame == blittedFrame) {
 		return ++idleTicks >= kIdleAfter ? kIdleTickMs : kTickMs;
 	}
 	idleTicks = 0;

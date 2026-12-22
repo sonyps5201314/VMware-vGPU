@@ -5,12 +5,15 @@
 //! nub kext 以同样的物理地址发布这台 PCI 设备，上游 kext 不改匹配直接绑定。BAR 0 之下另有一段
 //! 预留的镜像区：svga.rs 把显示器逐帧写进去，客体的 ReimsSvgaScanout 把它送上 VMware 自己的窗口。
 //!
-//! 用法：reims-vmware-host [--vmx <path>] [--headless] [--no-ram-map] [--spin-us <n>] [--timer-throttle]
+//! 用法：reims-vmware-host [--vmx <path>] [--headless [--mode WxH]] [--no-ram-map] [--spin-us <n>] [--timer-throttle]
 //! 与 vmware-vmx.exe 同一用户运行即可（复制其句柄无需管理员），reims_vgpu_c.dll 须在 PATH 中。
+//! `--headless`：不开宿主窗口，画面只在 VMware 窗口里；显示器的模式跟着 VMware 控制台视图的大小
+//! （console.rs），`--mode` 则固定为 WxH。
 //! `--spin-us`：客体取走中断后自旋多久再睡（缺省 500，0 不自旋；mailbox.rs 的 SPIN_US）；运行中
 //! 把新值写进 artifacts\reims-vmware-host.spin 即改。`--timer-throttle`（诊断）：让 Windows 照旧忽略 vmx
 //! 的计时器分辨率请求（throttle.rs），客体计时器回到 15.6 ms。
 
+mod console;
 mod guest_ram;
 mod mailbox;
 mod rvg;
@@ -51,10 +54,19 @@ struct Args {
     ram_map: bool,
     spin_us: u32,
     timers: bool,
+    /// 无窗口时固定的模式；None 即跟着 VMware 控制台视图。
+    mode: Option<(u16, u16)>,
 }
 
 fn args() -> Result<Args, String> {
-    let mut a = Args { vmx: DEFAULT_VMX.into(), window: true, ram_map: true, spin_us: mailbox::SPIN_US.load(Relaxed), timers: true };
+    let mut a = Args {
+        vmx: DEFAULT_VMX.into(),
+        window: true,
+        ram_map: true,
+        spin_us: mailbox::SPIN_US.load(Relaxed),
+        timers: true,
+        mode: None,
+    };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
         match arg.as_str() {
@@ -65,12 +77,22 @@ fn args() -> Result<Args, String> {
             "--spin-us" => {
                 a.spin_us = it.next().and_then(|v| v.parse().ok()).ok_or("--spin-us 缺微秒数")?;
             }
+            "--mode" => {
+                let mode = it.next().and_then(|v| {
+                    let (w, h) = v.split_once(['x', 'X'])?;
+                    Some((w.parse().ok()?, h.parse().ok()?))
+                });
+                a.mode = Some(mode.ok_or("--mode 要 WxH，如 2560x1440")?);
+            }
             _ => {
                 return Err(format!(
-                    "未知参数 {arg}；用法：[--vmx <path>] [--headless] [--no-ram-map] [--spin-us <n>] [--timer-throttle]"
+                    "未知参数 {arg}；用法：[--vmx <path>] [--headless [--mode WxH]] [--no-ram-map] [--spin-us <n>] [--timer-throttle]"
                 ));
             }
         }
+    }
+    if a.mode.is_some() && a.window {
+        return Err("--mode 只用于 --headless：有窗口时显示器的模式是窗口的大小".into());
     }
     Ok(a)
 }
@@ -182,7 +204,7 @@ fn run(a: Args) -> io::Result<bool> {
         ratio_width: 0,
         ratio_height: 0,
     };
-    let config = rvg::GraphicsDeviceConfig {
+    let mut config = rvg::GraphicsDeviceConfig {
         struct_size: size_of::<rvg::GraphicsDeviceConfig>() as u32,
         callbacks: &callbacks,
         window: if a.window { &window } else { ptr::null() },
@@ -210,6 +232,13 @@ fn run(a: Args) -> io::Result<bool> {
     let vmx = throttle::Vmx::open(pid)
         .inspect_err(|e| println!("警告：打不开 vmx 设电源节流（{e}）：客体计时器可能只有 15.6 ms 精度"))
         .ok();
+    // 无窗口且没给 --mode 时，显示器跟着 VMware 控制台视图的大小（console.rs）。
+    let follow = !a.window && a.mode.is_none();
+    match (a.window, a.mode) {
+        (true, _) => {}
+        (false, Some((w, h))) => println!("无窗口：显示器固定 {w}x{h}（--mode）"),
+        (false, None) => println!("无窗口：显示器跟着 VMware 控制台视图的大小"),
+    }
     thread::scope(|s| {
         s.spawn(|| watch(&process, vmx.as_ref(), a.timers));
         // 每次启动一台设备：BAR 所在的 RAM 由客体固件在该次启动预留之后才是设备的，此前只读
@@ -223,6 +252,17 @@ fn run(a: Args) -> io::Result<bool> {
                     continue;
                 }
                 mailbox::TakeOver::Stopped => break,
+            }
+            // 显示器从控制台视图此刻的大小起步（找不到时库给 1920x1080），--mode 则固定为它。
+            let first = if follow { console::size(pid) } else { None };
+            let (w, h) = a.mode.or(first.map(console::fit)).unwrap_or((0, 0));
+            config.headless_mode_width = w;
+            config.headless_mode_height = h;
+            if follow {
+                match first {
+                    Some((w, h)) => println!("VMware 控制台 {w}x{h}：显示器从它起步"),
+                    None => println!("没找到 VMware 控制台视图（不可见或最小化）：显示器从缺省模式起步"),
+                }
             }
             let started = Instant::now();
             let mut handle = ptr::null_mut();
@@ -242,14 +282,18 @@ fn run(a: Args) -> io::Result<bool> {
             }
             let epoch = page.open();
             println!("信箱页已开放（纪元 {epoch}）：等客体 nub 发布设备；Ctrl+C 或关窗口停止");
-            // 镜像线程只在设备活着时读回显示器，服务结束即叫停它，等它退出再释放设备。
-            let mirror_stop = AtomicBool::new(false);
+            // 镜像线程（读回显示器）与跟随线程（改它的模式）只在设备活着时用它：服务结束即叫停，
+            // 等它们退出再释放设备。
+            let device_stop = AtomicBool::new(false);
             let device = rvg::Device(handle);
             let ended = thread::scope(|s| {
-                let halt = &mirror_stop;
+                let halt = &device_stop;
                 s.spawn(move || svga::mirror(page, mirror, device, halt));
+                if follow {
+                    s.spawn(move || console::follow(device, pid, first, halt));
+                }
                 let ended = mailbox::serve(page, device, epoch, &STOP);
-                mirror_stop.store(true, Relaxed);
+                device_stop.store(true, Relaxed);
                 ended
             });
             // SAFETY: 服务线程已结束，设备不再被使用。
