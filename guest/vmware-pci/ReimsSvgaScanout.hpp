@@ -11,16 +11,27 @@
  * unit for screen objects does (drivers/gpu/drm/vmwgfx/vmwgfx_scrn.c). It uses the legacy FIFO
  * alone and never writes the command-buffer registers.
  *
- * Stage 1, a probe: the GMR is a buffer of the driver's own holding a moving test pattern, to
- * show that the console takes the screen's size and follows the blits. It runs only under the
- * boot argument reimssvga=1 (reimssvgaw= and reimssvgah= set the screen's size, 1920x1080
- * otherwise); without it probe() declines and VMwareGfx drives the device as before.
+ * Once WindowServer presents on the host's GPU, the Reims display's frames live in the host's
+ * memory alone. The host program reads each one back and writes it into the mirror: guest RAM
+ * OpenCore's UEFI > ReservedMemory keeps below BAR 0's page (ReimsSvgaMirror and
+ * ReimsSvgaMirrorLength in Info.plist), two buffers in turn. It publishes each frame in a block
+ * of BAR 0's page (host/reims-vmware-host/src/svga.rs says the block's words): the frame's
+ * number, its size and the rows it changed. The whole mirror is one GMR; at each tick this
+ * driver blits the newest frame's changed rows (the whole screen where it skipped a frame) and
+ * tells the host which frame it finished once the blit's fence passes, after which the host may
+ * write the other buffer. The screen takes the frame's size, so VMware's window follows the Reims
+ * display's mode. The driver writes its magic into the block only after it checks that the boot's
+ * memory map reserves the mirror, and the host writes nothing there without it.
+ *
+ * It runs only under the boot argument reimssvga=1; without it probe() declines and VMwareGfx
+ * drives the device as before. It touches the SVGA device only at the host's first frame, so
+ * until then the console shows the firmware's framebuffer.
  */
 
 #ifndef REIMS_SVGA_SCANOUT_HPP
 #define REIMS_SVGA_SCANOUT_HPP
 
-#include <IOKit/IOBufferMemoryDescriptor.h>
+#include <IOKit/IOMemoryDescriptor.h>
 #include <IOKit/IOService.h>
 #include <IOKit/IOTimerEventSource.h>
 #include <IOKit/IOWorkLoop.h>
@@ -35,15 +46,17 @@ public:
 	void stop(IOService *provider) override;
 
 private:
+	bool number(const char *key, uint64_t *value);
 	uint32_t readReg(uint32_t index);
 	void writeReg(uint32_t index, uint32_t value);
-	bool bringUp();
+	bool checkDevice();
+	bool enable();
 	bool submit(const uint32_t *words, uint32_t count);
 	bool waitIdle();
 	bool defineGmr();
-	bool defineScreen();
-	bool blit();
-	void draw();
+	bool defineScreen(uint32_t w, uint32_t h);
+	bool blit(uint32_t offset, uint32_t stride, uint32_t top, uint32_t bottom);
+	uint32_t step();
 	static void tick(OSObject *owner, IOTimerEventSource *timer);
 	void teardown();
 
@@ -57,6 +70,8 @@ private:
 	bool reserve;
 	uint32_t caps;
 	uint32_t caps2;
+	uint32_t vramBytes;
+	uint32_t primaryBytes;
 	uint32_t gmrMaxIds;
 	uint32_t gmrMaxPages;
 	// What the device held before, restored at stop.
@@ -65,18 +80,27 @@ private:
 	uint32_t savedTraces;
 	bool configured;
 
-	IOBufferMemoryDescriptor *image;
-	bool imagePrepared;
-	uint32_t *pixels;
-	uint32_t width;
-	uint32_t height;
-	uint32_t pitch;
+	// BAR 0's page of the reims-graphics device, and its SVGA block.
+	IOMemoryDescriptor *mailboxMemory;
+	IOMemoryMap *mailboxMap;
+	volatile uint32_t *block;
+	// The mirror, guest physical, and its pages: the GMR.
+	uint64_t mirror;
+	uint64_t mirrorLength;
 	uint32_t pages;
 	bool gmrDefined;
 	bool screenDefined;
+	uint32_t screenWidth;
+	uint32_t screenHeight;
+
+	uint32_t beat;
 	uint32_t fence;
-	uint32_t frame;
-	uint32_t barX;
+	// The frame last blitted, and whether its fence is still to pass.
+	uint32_t blittedFrame;
+	bool anyBlitted;
+	bool inFlight;
+	uint32_t blits;
+	uint32_t idleTicks;
 
 	IOWorkLoop *workLoop;
 	IOTimerEventSource *timer;

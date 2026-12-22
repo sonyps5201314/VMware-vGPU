@@ -4,6 +4,7 @@
 use std::ffi::{CStr, c_char, c_void};
 
 pub const RVG_OK: u32 = 0;
+pub const RVG_ERR_INVALID_ARGUMENT: u32 = 1;
 pub const RVG_GUEST_ARCH_X86_64: u32 = 0;
 /// BAR 0 中 MSI-X 表起点：库只接受此偏移以下的寄存器访问。
 pub const RVG_GRAPHICS_MSIX_OFFSET: u32 = 2048;
@@ -118,6 +119,13 @@ unsafe extern "C" {
     pub fn rvg_graphics_device_region(device: *const GraphicsDevice, size: *mut u64) -> *mut c_void;
     pub fn rvg_graphics_device_mmio_read(device: *mut GraphicsDevice, offset: u64) -> u32;
     pub fn rvg_graphics_device_mmio_write_taking(device: *mut GraphicsDevice, offset: u64, value: u32);
+    pub fn rvg_graphics_device_read_display(
+        device: *mut GraphicsDevice,
+        dst: *mut u8,
+        dst_length: usize,
+        width: *mut u32,
+        height: *mut u32,
+    ) -> u32;
     pub fn rvg_quiesce_for_exit(timeout_ms: u64) -> bool;
     pub fn rvg_write_counts();
 }

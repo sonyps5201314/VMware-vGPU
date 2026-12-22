@@ -42,7 +42,10 @@
 			<integer>1073741824</integer>
 		</dict>
 		<!-- VMware's SVGA II device, in VMwareGfx's category above its probe score (30001): taken
-		     only under the boot argument reimssvga=1, which probe() reads (ReimsSvgaScanout.hpp). -->
+		     only under the boot argument reimssvga=1, which probe() reads (ReimsSvgaScanout.hpp).
+		     The mirror the host writes the Reims display's frames into is the 126 MiB below BAR
+		     0's page, which OpenCore's UEFI > ReservedMemory keeps with the BARs
+		     (host/reims-vmware-host/src/svga.rs: the same). -->
 		<key>ReimsSvgaScanout</key>
 		<dict>
 			<key>CFBundleIdentifier</key>
@@ -57,6 +60,12 @@
 			<integer>30002</integer>
 			<key>IOProviderClass</key>
 			<string>IOPCIDevice</string>
+			<key>ReimsMailbox</key>
+			<integer>8587837440</integer>
+			<key>ReimsSvgaMirror</key>
+			<integer>8455716864</integer>
+			<key>ReimsSvgaMirrorLength</key>
+			<integer>132120576</integer>
 		</dict>
 	</dict>
 	<key>OSBundleLibraries</key>

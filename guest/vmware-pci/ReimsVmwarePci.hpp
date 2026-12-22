@@ -163,4 +163,9 @@ private:
 	volatile bool ended;
 };
 
+// Whether the boot's EFI memory map, which the booter hands the kernel (boot_args), holds
+// [start, end) whole as EfiReservedMemoryType: what OpenCore's UEFI/ReservedMemory makes of the
+// range where its allocation at that address succeeded, and nothing does where it failed.
+bool firmwareReserved(uint64_t start, uint64_t end);
+
 #endif /* REIMS_VMWARE_PCI_HPP */

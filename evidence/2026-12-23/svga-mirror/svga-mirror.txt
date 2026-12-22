@@ -1,0 +1,48 @@
+VMware 窗口直接显示加速桌面：SVGA 二期，宿主读回 + 客体内存镜像区 + GMRFB blit（2026-12-23，宿主 run53）
+
+== 做法
+
+一期（../svga-console/）已证明：客体 kext 的 ReimsSvgaScanout 接管 SVGA II，Screen Object 2 屏幕的画面
+可以从客体内存里的 GMR blit 上去。二期把画面换成 Reims 显示器：
+
+- 加速呈现后帧只在宿主显存（3 块轮转的 BGR10A2 IOSurface），客体内存里没有，所以由宿主读回。宿主
+  （host/reims-vmware-host/src/svga.rs）在设备活着时以 60 Hz 为上限调 rvg_graphics_device_read_display
+  （上游 C API 现成的读回：照窗口的画法画进显示器模式大小的 BGRA8 纹理再读到 CPU）。
+- 镜像区：OpenCore UEFI/ReservedMemory 另加一条，BAR 0 那页之下 126 MiB（0x1_F800_0000 起
+  0x07E0_0000 字节），两个缓冲轮替（帧 g 在缓冲 g & 1）。单独一条而不并进 BAR 那条：它失败不连累设备。
+- 信箱页 0x800 起的块（svga.rs 开头写全了各字）：客体魔数 "RVSG" 与心跳、客体已送完的帧号；宿主的帧号、
+  宽、高、行跨度、相对上一帧变了的行 [y0, y1)。宿主只写与最新一帧不同的行（目标缓冲里是上上帧，
+  所以拷两次变动行的并集），帧号最后以 Release 写。
+- 宿主等客体送完最新一帧再写下一帧；等过 100 ms 只要客体至少送完上一帧也写（目标缓冲不在它手里），
+  客体见跳帧就整屏送。客体魔数不在或心跳 1 s 没跳，宿主一个字节都不写镜像区。
+- 客体：镜像区整段作 GMR 0（连续，PPN 递增；32256 页 < 65536）；启动时先查启动内存图确认镜像区与
+  BAR 0 页都是 EfiReservedMemoryType（复用 nub 的 firmwareReserved）才写魔数。每 4 ms 一个 tick
+  （1 s 没有新帧降到 16 ms）：重写魔数、心跳加一；上一个 blit 的 fence 过了就回报已送完；有新帧就按
+  帧的尺寸（变了就 DESTROY/DEFINE_SCREEN）DEFINE_GMRFB(偏移 (g&1)*缓冲大小, 跨度) + BLIT 变动行 + FENCE。
+  宿主第一帧到之前不碰 SVGA，控制台保持固件的帧缓冲。
+
+== 踩到的坑
+
+- 第一次启动（run52）宿主始终没看见客体驱动：宿主开信箱页时（mailbox.rs 的 open）把 64 字节起到页尾
+  全清零，清掉了客体驱动先写下的魔数。改为只清 32 个槽；客体驱动也改成每个 tick 重写魔数（同 nub 心跳）。
+
+== 结果（run53）
+
+- 串口：ReimsSvga: mirror 0x1f8000000-0x1ffe00000 (32256 pages), waiting for the host's frames from 0；
+  "the host's first frame is 1"；之后 "1000 blits, frame 1000" … "7000 blits, frame 7000"
+  （blit 数等于帧号：没跳过帧）。
+- vmware.log：SVGA-ScreenMgr: Screen type changed to ScreenObject；SWBScreen: Screen 1 Defined:
+  xywh(0, 0, 2560, 1440)。
+- VMware 窗口（desktop.png）：登录后的整个桌面——墙纸、小组件、Finder 窗口、菜单栏，颜色正确；
+  与宿主 "Reims vGPU" 窗口所示相同。
+- Safari WebGL Aquarium 500 条（aquarium-500.png）：页面自报 60 fps；宿主每 10 s 读回约 585 次
+  （平均 4.0–4.6 ms，GPU 忙时；空闲 0.74 ms）、发布约 550 帧（≈55 fps，平均每帧 1290 行变动）。
+- 宿主 CPU（Aquarium 运行中，10 s 平均）：reims-vmware-host 0.12 核（含库的所有线程）。
+
+== 还缺
+
+- 光标：read_display 只画扫描输出/呈现的表面，不含硬件光标（窗口另画），VMware 窗口里看不到客体指针。
+  打算宿主接 cursor_glyph/cursor_show/cursor_move 回调写进块里，客体驱动发 SVGA 的 alpha 光标。
+- 显示器模式取宿主窗口的大小（2560x1440）；应随 VMware 窗口变，之后宿主窗口可以不开（--headless）。
+- 仍要启动参数 reimssvga=1；读回走 CPU（GPU→CPU 再写进客体内存），以后可在库里让 GPU 直接拷进
+  导入的客体内存。

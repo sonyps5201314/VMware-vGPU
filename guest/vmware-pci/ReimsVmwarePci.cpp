@@ -92,10 +92,9 @@ bool parseId(const char *&p, uint32_t *value, uint32_t *mask)
 	return true;
 }
 
-// Whether the boot's EFI memory map, which the booter hands the kernel (boot_args), holds
-// [start, end) whole as EfiReservedMemoryType: what OpenCore's UEFI/ReservedMemory makes of the
-// range where its allocation at that address succeeded, and nothing does where it failed. The
-// descriptors are read where they lie in physical memory.
+} // namespace
+
+// The descriptors are read where they lie in physical memory.
 bool firmwareReserved(uint64_t start, uint64_t end)
 {
 	const boot_args *args = static_cast<const boot_args *>(PE_state.bootArgs);
@@ -123,6 +122,8 @@ bool firmwareReserved(uint64_t start, uint64_t end)
 	}
 	return at >= end;
 }
+
+namespace {
 
 // One step of the guest's heartbeat, under the guest's magic (RgfxRegisterMailbox.hpp).
 void heartbeat(volatile uint32_t *words, uint32_t *beat)

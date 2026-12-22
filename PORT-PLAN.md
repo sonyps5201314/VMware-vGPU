@@ -246,6 +246,13 @@ EXECUTION_SPEED | IGNORE_TIMER_RESOLUTION、state 0（两类都不节流），�
    后台渲染都正确。EEVEE 的延迟光照原先被 metal2vulkan 拒绝（槽位纹理经参数缓冲区的采样器采样，
    HeapSamplerOnSlotTexture，上游 master 同样拒绝），立方体全黑；fork fadcebf48 补上后 run51 无拒绝、光照正确，
    出图 3.92 s（原 7.74 s）。Cycles 的 Metal 设备筛选跳过了 Reims（Blender 自己的规则，未到驱动），只能用 CPU。
+11. **VMware 窗口直接显示加速桌面**（`evidence/2026-12-23/svga-console/`、`svga-mirror/`，启动参数 `reimssvga=1`）：
+   客体 kext 的 ReimsSvgaScanout 以高于 VMwareGfx 的探测分接管 SVGA II，照 Linux vmwgfx 的 Screen Object 2 流程
+   定义屏幕。OpenCore 在 BAR 0 之下另预留 126 MiB 镜像区，客体把它整段作一个 GMR。宿主（`svga.rs`）在设备活着时
+   以 60 Hz 为上限用上游 C API 的 `rvg_graphics_device_read_display` 读回 Reims 显示器，只把变了的行写进两个轮替
+   缓冲之一，在信箱页 0x800 的块里发布帧号、尺寸与变动行；客体每 4 ms 看一次，blit 变动行，fence 过了回报。
+   Aquarium 500 条在 VMware 窗口里 60 fps（页面计），宿主约 55 帧/s 送到，读回平均约 4.2 ms，宿主进程约 0.12 核。
+   缺光标（读回不含硬件光标）、模式随 VMware 窗口变，见第 6 节。
 
 ## 6. 待确认/风险
 
@@ -262,12 +269,12 @@ Aquarium 受客体 CPU 限制，可省的约 1.6% 在噪声内，不做）；Sha
 - **索引经宿主内存抓取慢**（5c 第 4 条）：段首把绘制读到的宿主内存索引区间拷进显存（复用运行时 overs 的
   段首拷贝与写入跟踪），或对列表拓扑的小绘制用去索引形式；两者都要在 metal2vulkan 运行时动刀。实验表明
   Aquarium 现在不受 GPU 限制，优先级低。
-- **是否撤 SVGA 显示器**（5c 第 1 条；主显示器的排列已可永久保存）。SVGA 协议的参考在根目录 `mesa/`（svga 驱动与
-  设备头文件）和 `linux/`（vmwgfx），由 bootstrap.ps1 稀疏检出。Screen Object 2 的 `DEFINE_GMRFB` +
-  `BLIT_GMRFB_TO_SCREEN` 让 VMware 控制台显示客体内存里的帧缓冲，而宿主本就零拷贝映射客体内存，所以有一条候选路：
-  宿主把 Reims 合成的桌面写进这块缓冲、客体发 blit，VMware 窗口里就是加速桌面，输入与光标照旧走 VMware，
-  省掉 WindowServer 镜像（流程见 `vmwgfx_scrn.c`）。难点：客体里 SVGA 归 VMware Tools 的闭源驱动管。SVGA 的
-  IRQ（fence、命令缓冲）只有 vmx 能举，帮不上宿主叫醒客体。
+- **VMware 窗口显示的收尾**（5c 第 11 条已通）：光标——读回只画扫描输出与呈现的表面，硬件光标由窗口另画，打算
+  宿主接 cursor_glyph/cursor_show/cursor_move 写进信箱块、客体驱动发 SVGA 的 alpha 光标；显示器模式现在取宿主窗口
+  的大小，应随 VMware 窗口变，之后宿主窗口可不开；`reimssvga=1` 转为默认；读回走 CPU，以后可让库在 GPU 上直接
+  拷进导入的客体内存。接管 SVGA 后 macOS 只剩 Reims 一个显示器，宿主不在时没有退路显示器（VMware 窗口停在最后一帧），
+  不带 `reimssvga=1` 启动即回到 VMwareGfx。SVGA 协议的参考在根目录 `mesa/` 和 `linux/`（vmwgfx），由 bootstrap.ps1
+  稀疏检出。SVGA 的 IRQ（fence、命令缓冲）只有 vmx 能举，帮不上宿主叫醒客体。
 - **rt 只有一条 VkQueue**：重负载进程会拖慢其他进程（包括 WindowServer）的往返，属上游设计，先记下。
 - **WebGPU 的 render bundle 与 timestamp query**（5c 第 7 条）：上游 rt 不做命令自带管线、由 CPU 编码的 ICB，
   上游客体 bundle 不做计数器采样。补前者要在 rt 里新做"CPU 录制管线、GPU 改写参数"的混合 ICB；让设备报参数缓冲

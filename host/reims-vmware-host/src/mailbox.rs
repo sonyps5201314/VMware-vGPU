@@ -3,7 +3,7 @@
 //! 页内（小端 u32）：0 魔数，4 版本，8 宿主纪元，12 待处理中断位，16 客体魔数，20 客体心跳，
 //! 24 客体设备所属的纪元（尚无设备时 0，撤下后 SPENT，WindowServer 先于宿主起来时 LATE），28 宿主心跳，32 客体取走中断后的自旋
 //! 时长（us，SPIN_US），64 起 32 个 16 字节槽
-//! （state, op, offset, value）。客体 FREE→CLAIMED→POSTED，宿主 POSTED→BUSY→DONE，客体取回
+//! （state, op, offset, value），0x800 起是 VMware 控制台镜像的块（svga.rs）。客体 FREE→CLAIMED→POSTED，宿主 POSTED→BUSY→DONE，客体取回
 //! 答案后 DONE→FREE；客体等 POSTED 超过 2 s 或见魔数撤下会自行收回（POSTED→FREE）。
 //!
 //! 客体设备只活一个纪元：宿主撤下魔数、换纪元或心跳停 5 s，客体 nub 就像拔出设备那样撤掉它，
@@ -133,7 +133,7 @@ impl Page {
         Self(base)
     }
 
-    fn word(&self, at: usize) -> &AtomicU32 {
+    pub(crate) fn word(&self, at: usize) -> &AtomicU32 {
         // SAFETY: at 在页内且 4 字节对齐；页的生存期见 new。
         unsafe { &*(self.0.add(at) as *const AtomicU32) }
     }
@@ -222,7 +222,8 @@ impl Page {
     /// 开始服务（take_over 之后，客体此时没有设备）：清掉槽与待处理中断，返回新纪元（不为 0，
     /// 与上一个不同）。客体自己的字（16..32）不动。魔数最后写入。
     pub fn open(&self) -> u32 {
-        for at in (SLOTS_AT..PAGE as usize).step_by(4) {
+        // 只清槽：0x800 起的 SVGA 块归 svga.rs 与客体驱动，客体驱动可能先于宿主写下它的魔数。
+        for at in (SLOTS_AT..SLOTS_AT + SLOTS * SLOT_SIZE).step_by(4) {
             self.word(at).store(0, Relaxed);
         }
         self.word(PENDING_AT).store(0, Relaxed);

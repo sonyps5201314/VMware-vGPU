@@ -2,7 +2,8 @@
 //!
 //! 设备的 BAR 在 OpenCore UEFI/ReservedMemory 预留的客体 RAM 中（PORT-PLAN.md 5b）：BAR 0 是
 //! 一页信箱（mailbox.rs），BAR 2 是库的 region（region_memory）。客体侧由 guest/vmware-pci 的
-//! nub kext 以同样的物理地址发布这台 PCI 设备，上游 kext 不改匹配直接绑定。
+//! nub kext 以同样的物理地址发布这台 PCI 设备，上游 kext 不改匹配直接绑定。BAR 0 之下另有一段
+//! 预留的镜像区：svga.rs 把显示器逐帧写进去，客体的 ReimsSvgaScanout 把它送上 VMware 自己的窗口。
 //!
 //! 用法：reims-vmware-host [--vmx <path>] [--headless] [--no-ram-map] [--spin-us <n>] [--timer-throttle]
 //! 与 vmware-vmx.exe 同一用户运行即可（复制其句柄无需管理员），reims_vgpu_c.dll 须在 PATH 中。
@@ -13,6 +14,7 @@
 mod guest_ram;
 mod mailbox;
 mod rvg;
+mod svga;
 mod throttle;
 
 use std::ffi::c_void;
@@ -119,6 +121,7 @@ fn run(a: Args) -> io::Result<bool> {
     };
     let bar0_at = place(BAR0_PHYS, PAGE)?;
     let bar2_at = place(BAR2_PHYS, BAR2_LENGTH)?;
+    let mirror_at = place(svga::MIRROR_PHYS, svga::MIRROR_LENGTH)?;
     println!("vmx {pid}，客体 RAM {} GiB；BAR0 {BAR0_PHYS:#x}（section {bar0_at:#x}），BAR2 {BAR2_PHYS:#x}（section {bar2_at:#x}）", memsize / GIB);
 
     // 库按页导入客体 RAM 时不碰 BAR 所在的预留区。
@@ -141,6 +144,8 @@ fn run(a: Args) -> io::Result<bool> {
 
     // SAFETY: BAR0 偏移页对齐，在视图内。
     let page = unsafe { Page::new(view.add(bar0_at as usize)) };
+    // SAFETY: 镜像区页对齐，其后 MIRROR_LENGTH 字节在视图内。
+    let mirror = unsafe { svga::Mirror::new(view.add(mirror_at as usize)) };
     let callbacks = rvg::GraphicsCallbacks {
         struct_size: size_of::<rvg::GraphicsCallbacks>() as u32,
         ctx: ptr::from_ref(page.pending()).cast_mut().cast(),
@@ -236,7 +241,16 @@ fn run(a: Args) -> io::Result<bool> {
             }
             let epoch = page.open();
             println!("信箱页已开放（纪元 {epoch}）：等客体 nub 发布设备；Ctrl+C 或关窗口停止");
-            let ended = mailbox::serve(page, rvg::Device(handle), epoch, &STOP);
+            // 镜像线程只在设备活着时读回显示器，服务结束即叫停它，等它退出再释放设备。
+            let mirror_stop = AtomicBool::new(false);
+            let device = rvg::Device(handle);
+            let ended = thread::scope(|s| {
+                let halt = &mirror_stop;
+                s.spawn(move || svga::mirror(page, mirror, device, halt));
+                let ended = mailbox::serve(page, device, epoch, &STOP);
+                mirror_stop.store(true, Relaxed);
+                ended
+            });
             // SAFETY: 服务线程已结束，设备不再被使用。
             unsafe {
                 rvg::rvg_write_counts();

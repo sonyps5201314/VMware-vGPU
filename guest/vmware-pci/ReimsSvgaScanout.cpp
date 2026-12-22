@@ -3,7 +3,9 @@
  */
 
 #include "ReimsSvgaScanout.hpp"
+#include "ReimsVmwarePci.hpp"
 
+#include <IOKit/IODeviceMemory.h>
 #include <IOKit/IOLib.h>
 #include <architecture/i386/pio.h>
 #include <pexpert/pexpert.h>
@@ -66,26 +68,39 @@ constexpr uint32_t kScreenIsPrimary = 2;
 constexpr uint32_t kScreenObjectBytes = 44;
 constexpr uint32_t kRemapPpn64 = 2;
 // XRGB8888: 32 bits a pixel at a colour depth of 24; hosts refuse a depth of 32 (vmwgfx_scrn.c).
+// The host's frames are BGRA8 in memory, the same bytes.
 constexpr uint32_t kFormatXrgb8888 = 32 | (24 << 8);
 // The pages one REMAP_GMR2 takes at most, as Linux sends them (vmwgfx_gmr.c).
 constexpr uint32_t kRemapPages = 3968;
 constexpr uint32_t kPage = 4096;
 
+// The SVGA block of BAR 0's page (host/reims-vmware-host/src/svga.rs), in 32-bit words.
+constexpr uint32_t kBlockOffset = 0x800;
+constexpr uint32_t kBlockMagic = 0x47535652; // "RVSG"
+enum : uint32_t {
+	kBlockMagicWord = 0,
+	kBlockBeat = 1,
+	kBlockDone = 2,
+	kBlockFrame = 4,
+	kBlockWidth = 5,
+	kBlockHeight = 6,
+	kBlockStride = 7,
+	kBlockTop = 8,
+	kBlockBottom = 9,
+};
+
 constexpr uint32_t kGmrId = 0;
 constexpr uint32_t kScreenId = 0;
-constexpr uint32_t kTickMs = 100;
-constexpr uint32_t kBarWidth = 32;
-constexpr uint32_t kBarStep = 24;
+// The tick while frames come, and once none came for kIdleAfter ticks.
+constexpr uint32_t kTickMs = 4;
+constexpr uint32_t kIdleTickMs = 16;
+constexpr uint32_t kIdleAfter = 250;
 constexpr uint32_t kWaitUs = 1000000;
 constexpr uint32_t kMaxSide = 8192;
 
 uint32_t bootArg(const char *name, uint32_t fallback) {
 	uint32_t value = 0;
 	return PE_parse_boot_argn(name, &value, sizeof value) ? value : fallback;
-}
-
-uint32_t gradient(uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
-	return 0xff000000u | ((x * 255 / w) << 16) | ((y * 255 / h) << 8) | 0x40;
 }
 
 } // namespace
@@ -99,17 +114,38 @@ IOService *ReimsSvgaScanout::probe(IOService *provider, SInt32 *score) {
 	return IOService::probe(provider, score);
 }
 
+bool ReimsSvgaScanout::number(const char *key, uint64_t *value) {
+	OSNumber *n = OSDynamicCast(OSNumber, getProperty(key));
+	if (!n) {
+		return false;
+	}
+	*value = n->unsigned64BitValue();
+	return true;
+}
+
 bool ReimsSvgaScanout::start(IOService *provider) {
 	if (!IOService::start(provider)) {
 		return false;
 	}
 	pci = OSDynamicCast(IOPCIDevice, provider);
-	width = bootArg("reimssvgaw", 1920) & ~15u;
-	height = bootArg("reimssvgah", 1080) & ~1u;
-	if (!pci || width == 0 || height == 0 || width > kMaxSide || height > kMaxSide) {
-		IOLog("ReimsSvga: no PCI device or a screen of %ux%u: not starting\n", width, height);
+	uint64_t mailbox = 0;
+	if (!pci || !number("ReimsMailbox", &mailbox) || !number("ReimsSvgaMirror", &mirror) ||
+	    !number("ReimsSvgaMirrorLength", &mirrorLength)) {
+		IOLog("ReimsSvga: no PCI device, ReimsMailbox, ReimsSvgaMirror or ReimsSvgaMirrorLength: "
+		      "not starting\n");
 		return false;
 	}
+	// The host writes the mirror once the block says so: say so only where the firmware set the
+	// mirror aside, which the kernel's own RAM would be otherwise.
+	if ((mirror | mirrorLength) & (kPage - 1) || mirrorLength == 0 ||
+	    !firmwareReserved(mirror, mirror + mirrorLength) ||
+	    !firmwareReserved(mailbox, mailbox + kPage)) {
+		IOLog("ReimsSvga: the boot's memory map does not reserve the mirror 0x%llx-0x%llx and BAR "
+		      "0's page 0x%llx: not starting\n",
+		      mirror, mirror + mirrorLength, mailbox);
+		return false;
+	}
+	pages = static_cast<uint32_t>(mirrorLength / kPage);
 	if (!pci->open(this)) {
 		IOLog("ReimsSvga: the SVGA device is open elsewhere: not starting\n");
 		return false;
@@ -118,15 +154,18 @@ bool ReimsSvgaScanout::start(IOService *provider) {
 	pci->setIOEnable(true);
 	pci->setMemoryEnable(true);
 	pci->setBusMasterEnable(true);
-	if (!bringUp() || !defineGmr() || !defineScreen()) {
+	if (!checkDevice()) {
 		teardown();
 		return false;
 	}
-	draw();
-	if (!blit()) {
+	mailboxMemory = IODeviceMemory::withRange(mailbox, kPage);
+	mailboxMap = mailboxMemory ? mailboxMemory->map(kIOMapCopybackCache) : nullptr;
+	if (!mailboxMap) {
+		IOLog("ReimsSvga: BAR 0's page at 0x%llx not mapped: not starting\n", mailbox);
 		teardown();
 		return false;
 	}
+	block = reinterpret_cast<volatile uint32_t *>(mailboxMap->getVirtualAddress() + kBlockOffset);
 	workLoop = IOWorkLoop::workLoop();
 	timer = IOTimerEventSource::timerEventSource(this, &ReimsSvgaScanout::tick);
 	if (!workLoop || !timer || workLoop->addEventSource(timer) != kIOReturnSuccess) {
@@ -134,10 +173,16 @@ bool ReimsSvgaScanout::start(IOService *provider) {
 		teardown();
 		return false;
 	}
+	// Whatever frame the host published last is the first to show; the host may write the other
+	// buffer meanwhile.
+	uint32_t frame = __atomic_load_n(&block[kBlockFrame], __ATOMIC_ACQUIRE);
+	__atomic_store_n(&block[kBlockDone], frame, __ATOMIC_RELEASE);
+	block[kBlockBeat] = beat;
+	__atomic_store_n(&block[kBlockMagicWord], kBlockMagic, __ATOMIC_RELEASE);
 	timer->setTimeoutMS(kTickMs);
 	registerService();
-	IOLog("ReimsSvga: screen %u is %ux%u, blitted from GMR %u (%u pages) every %u ms\n", kScreenId,
-	      width, height, kGmrId, pages, kTickMs);
+	IOLog("ReimsSvga: mirror 0x%llx-0x%llx (%u pages), waiting for the host's frames from %u\n",
+	      mirror, mirror + mirrorLength, pages, frame);
 	return true;
 }
 
@@ -156,9 +201,8 @@ void ReimsSvgaScanout::writeReg(uint32_t index, uint32_t value) {
 	outl(port + 1, value);
 }
 
-// The device as vmwgfx_drv.c and vmwgfx_cmd.c bring it up: the version, the capabilities, then
-// the FIFO, enabled but hidden until a screen is defined.
-bool ReimsSvgaScanout::bringUp() {
+// The device's version and capabilities, as vmwgfx_drv.c reads them, and its FIFO's memory.
+bool ReimsSvgaScanout::checkDevice() {
 	IODeviceMemory *io = pci->getDeviceMemoryWithRegister(kIOPCIConfigBaseAddress0);
 	if (!io) {
 		IOLog("ReimsSvga: no I/O BAR 0\n");
@@ -179,12 +223,11 @@ bool ReimsSvgaScanout::bringUp() {
 	fifoBytes = readReg(kRegMemSize);
 	gmrMaxIds = readReg(kRegGmrMaxIds);
 	gmrMaxPages = readReg(kRegGmrsMaxPages);
-	uint32_t vram = readReg(kRegVramSize);
-	uint32_t primary = readReg(kRegMaxPrimaryMem);
-	uint64_t screenBytes = static_cast<uint64_t>(width) * 4 * height;
-	if (screenBytes > vram || (primary && screenBytes > primary)) {
-		IOLog("ReimsSvga: a %ux%u screen does not fit VRAM %u or primary memory %u\n", width,
-		      height, vram, primary);
+	vramBytes = readReg(kRegVramSize);
+	primaryBytes = readReg(kRegMaxPrimaryMem);
+	if (gmrMaxIds <= kGmrId || (gmrMaxPages && pages > gmrMaxPages)) {
+		IOLog("ReimsSvga: the mirror's %u pages exceed the GMRs (%u ids, %u pages)\n", pages,
+		      gmrMaxIds, gmrMaxPages);
 		return false;
 	}
 	fifoMap = pci->mapDeviceMemoryWithRegister(kIOPCIConfigBaseAddress2);
@@ -193,7 +236,15 @@ bool ReimsSvgaScanout::bringUp() {
 		return false;
 	}
 	fifo = reinterpret_cast<volatile uint32_t *>(fifoMap->getVirtualAddress());
+	IOLog("ReimsSvga: port 0x%x, caps 0x%08x caps2 0x%08x, FIFO %u bytes, VRAM %u, primary %u, "
+	      "GMR ids %u pages %u\n",
+	      port, caps, caps2, fifoBytes, vramBytes, primaryBytes, gmrMaxIds, gmrMaxPages);
+	return true;
+}
 
+// The FIFO, as vmwgfx_cmd.c brings it up: enabled but hidden until it is configured, then the
+// mirror's GMR.
+bool ReimsSvgaScanout::enable() {
 	savedEnable = readReg(kRegEnable);
 	savedConfigDone = readReg(kRegConfigDone);
 	savedTraces = readReg(kRegTraces);
@@ -216,18 +267,14 @@ bool ReimsSvgaScanout::bringUp() {
 	fifo[kFifoBusy] = 0;
 	__sync_synchronize();
 	writeReg(kRegConfigDone, 1);
-	uint32_t fifoCaps = fifo[kFifoCapabilities];
-	reserve = (fifoCaps & kFifoCapReserve) != 0;
+	reserve = (fifo[kFifoCapabilities] & kFifoCapReserve) != 0;
 	writeReg(kRegEnable, kEnable);
 	// No hardware cursor: WindowServer draws the pointer into the frame.
 	if (caps2 & kCap2ExtraRegs) {
 		writeReg(kRegCursor4On, 0);
 		writeReg(kRegCursor4Submit, 1);
 	}
-	IOLog("ReimsSvga: port 0x%x, caps 0x%08x caps2 0x%08x, FIFO %u bytes (caps 0x%08x), VRAM %u, "
-	      "GMR ids %u pages %u\n",
-	      port, caps, caps2, fifoBytes, fifoCaps, vram, gmrMaxIds, gmrMaxPages);
-	return true;
+	return defineGmr();
 }
 
 // Writes `count` words into the FIFO as one command run and tells the device (vmwgfx_cmd.c's
@@ -288,24 +335,8 @@ bool ReimsSvgaScanout::waitIdle() {
 	return false;
 }
 
-// The screen's pixels: a wired buffer of the driver's own, its pages a GMR the device reads.
+// The mirror as one GMR: its pages are contiguous, so their numbers count up from its first.
 bool ReimsSvgaScanout::defineGmr() {
-	pitch = width * 4;
-	pages = static_cast<uint32_t>((static_cast<uint64_t>(pitch) * height + kPage - 1) / kPage);
-	if (gmrMaxIds <= kGmrId || (gmrMaxPages && pages > gmrMaxPages)) {
-		IOLog("ReimsSvga: %u pages exceed the GMRs (%u ids, %u pages)\n", pages, gmrMaxIds,
-		      gmrMaxPages);
-		return false;
-	}
-	image = IOBufferMemoryDescriptor::withOptions(kIODirectionInOut,
-	                                              static_cast<vm_size_t>(pages) * kPage, kPage);
-	if (!image || image->prepare() != kIOReturnSuccess) {
-		IOLog("ReimsSvga: no %u pages for the screen\n", pages);
-		return false;
-	}
-	imagePrepared = true;
-	pixels = static_cast<uint32_t *>(image->getBytesNoCopy());
-
 	uint32_t define[] = {kCmdDefineGmr2, kGmrId, pages};
 	if (!submit(define, 3)) {
 		return false;
@@ -317,6 +348,7 @@ bool ReimsSvgaScanout::defineGmr() {
 		return false;
 	}
 	bool ok = true;
+	uint64_t firstPpn = mirror / kPage;
 	for (uint32_t first = 0; ok && first < pages; first += kRemapPages) {
 		uint32_t n = pages - first < kRemapPages ? pages - first : kRemapPages;
 		remap[0] = kCmdRemapGmr2;
@@ -324,97 +356,135 @@ bool ReimsSvgaScanout::defineGmr() {
 		remap[2] = kRemapPpn64;
 		remap[3] = first;
 		remap[4] = n;
-		for (uint32_t i = 0; ok && i < n; i++) {
-			IOByteCount length = 0;
-			addr64_t physical = image->getPhysicalSegment(
-			    static_cast<IOByteCount>(first + i) * kPage, &length, kIOMemoryMapperNone);
-			if (!physical) {
-				IOLog("ReimsSvga: page %u of the screen has no address\n", first + i);
-				ok = false;
-				break;
-			}
-			uint64_t ppn = physical / kPage;
+		for (uint32_t i = 0; i < n; i++) {
+			uint64_t ppn = firstPpn + first + i;
 			remap[5 + 2 * i] = static_cast<uint32_t>(ppn);
 			remap[6 + 2 * i] = static_cast<uint32_t>(ppn >> 32);
 		}
-		ok = ok && submit(remap, 5 + 2 * n);
+		ok = submit(remap, 5 + 2 * n);
 	}
 	IODelete(remap, uint32_t, capacity);
 	return ok && waitIdle();
 }
 
-// The console's screen, primary at the origin, its backing store at the start of VRAM.
-bool ReimsSvgaScanout::defineScreen() {
+// The console's screen, primary at the origin, its backing store in VRAM, at the frames' size.
+bool ReimsSvgaScanout::defineScreen(uint32_t w, uint32_t h) {
+	if (screenDefined) {
+		uint32_t destroy[] = {kCmdDestroyScreen, kScreenId};
+		if (!submit(destroy, 2)) {
+			return false;
+		}
+		screenDefined = false;
+	}
 	uint32_t words[] = {kCmdDefineScreen,
 	                    kScreenObjectBytes,
 	                    kScreenId,
 	                    kScreenHasRoot | kScreenIsPrimary,
-	                    width,
-	                    height,
+	                    w,
+	                    h,
 	                    0,
 	                    0,
 	                    kGmrFramebuffer,
 	                    0,
-	                    pitch,
+	                    w * 4,
 	                    0};
 	if (!submit(words, sizeof words / sizeof words[0])) {
 		return false;
 	}
 	screenDefined = true;
+	screenWidth = w;
+	screenHeight = h;
+	IOLog("ReimsSvga: screen %u is %ux%u\n", kScreenId, w, h);
 	return waitIdle();
 }
 
-// The whole buffer onto the screen, then a fence the next draw waits out.
-bool ReimsSvgaScanout::blit() {
+// Rows [top, bottom) of the frame at `offset` in the mirror onto the screen, then a fence.
+bool ReimsSvgaScanout::blit(uint32_t offset, uint32_t stride, uint32_t top, uint32_t bottom) {
 	fence = fence + 1 ? fence + 1 : 1;
-	uint32_t words[] = {kCmdDefineGmrfb, kGmrId, 0, pitch, kFormatXrgb8888,
-	                    kCmdBlitGmrfbToScreen, 0, 0, 0, 0, width, height, kScreenId,
-	                    kCmdFence, fence};
+	uint32_t words[] = {kCmdDefineGmrfb, kGmrId,       offset, stride, kFormatXrgb8888,
+	                    kCmdBlitGmrfbToScreen, 0,      top,    0,      top,
+	                    screenWidth,           bottom, kScreenId,
+	                    kCmdFence,             fence};
 	return submit(words, sizeof words / sizeof words[0]);
 }
 
-// The test pattern: a gradient under a white bar that moves right a step a frame.
-void ReimsSvgaScanout::draw() {
-	uint32_t stride = pitch / 4;
-	if (frame == 0) {
-		for (uint32_t y = 0; y < height; y++) {
-			for (uint32_t x = 0; x < width; x++) {
-				pixels[y * stride + x] = gradient(x, y, width, height);
-			}
+// One tick's work; the next tick's delay, or 0 to stop.
+uint32_t ReimsSvgaScanout::step() {
+	// The magic again at each beat, as the nub's heartbeat: a host that clears the page meanwhile
+	// sees it back at the next tick.
+	block[kBlockMagicWord] = kBlockMagic;
+	__atomic_store_n(&block[kBlockBeat], ++beat, __ATOMIC_RELEASE);
+	if (inFlight) {
+		// The device reads the frame's buffer until the blit's fence passes.
+		if (static_cast<int32_t>(fifo[kFifoFence] - fence) < 0) {
+			return kTickMs;
 		}
-	} else {
-		for (uint32_t y = 0; y < height; y++) {
-			for (uint32_t x = barX; x < barX + kBarWidth && x < width; x++) {
-				pixels[y * stride + x] = gradient(x, y, width, height);
-			}
-		}
-		barX = (barX + kBarStep) % width;
+		inFlight = false;
+		__atomic_store_n(&block[kBlockDone], blittedFrame, __ATOMIC_RELEASE);
 	}
-	for (uint32_t y = 0; y < height; y++) {
-		for (uint32_t x = barX; x < barX + kBarWidth && x < width; x++) {
-			pixels[y * stride + x] = 0xffffffffu;
-		}
+	uint32_t frame = __atomic_load_n(&block[kBlockFrame], __ATOMIC_ACQUIRE);
+	if (frame == 0 || (anyBlitted && frame == blittedFrame)) {
+		return ++idleTicks >= kIdleAfter ? kIdleTickMs : kTickMs;
 	}
+	idleTicks = 0;
+	uint32_t w = block[kBlockWidth];
+	uint32_t h = block[kBlockHeight];
+	uint32_t stride = block[kBlockStride];
+	uint32_t top = block[kBlockTop];
+	uint32_t bottom = block[kBlockBottom];
+	uint64_t bytes = (static_cast<uint64_t>(stride) * h + kPage - 1) & ~static_cast<uint64_t>(kPage - 1);
+	uint64_t screenBytes = static_cast<uint64_t>(w) * 4 * h;
+	if (w == 0 || h == 0 || w > kMaxSide || h > kMaxSide || stride < w * 4 || (stride & 3) ||
+	    2 * bytes > mirrorLength || screenBytes > vramBytes ||
+	    (primaryBytes && screenBytes > primaryBytes)) {
+		IOLog("ReimsSvga: frame %u of %ux%u, stride %u, does not fit: skipped\n", frame, w, h,
+		      stride);
+		blittedFrame = frame;
+		anyBlitted = true;
+		__atomic_store_n(&block[kBlockDone], frame, __ATOMIC_RELEASE);
+		return kTickMs;
+	}
+	if (!configured) {
+		if (!enable()) {
+			IOLog("ReimsSvga: the SVGA device did not come up: stopping\n");
+			return 0;
+		}
+		IOLog("ReimsSvga: the host's first frame is %u: the console shows the Reims display\n",
+		      frame);
+	}
+	bool whole = !anyBlitted || frame != blittedFrame + 1 || top >= bottom || bottom > h;
+	if (!screenDefined || w != screenWidth || h != screenHeight) {
+		if (!defineScreen(w, h)) {
+			IOLog("ReimsSvga: screen %ux%u not defined: stopping\n", w, h);
+			return 0;
+		}
+		whole = true;
+	}
+	if (whole) {
+		top = 0;
+		bottom = h;
+	}
+	if (!blit(static_cast<uint32_t>((frame & 1) * bytes), stride, top, bottom)) {
+		IOLog("ReimsSvga: frame %u not submitted: stopping\n", frame);
+		return 0;
+	}
+	blittedFrame = frame;
+	anyBlitted = true;
+	inFlight = true;
+	if (++blits % 1000 == 0) {
+		IOLog("ReimsSvga: %u blits, frame %u\n", blits, frame);
+	}
+	return kTickMs;
 }
 
 void ReimsSvgaScanout::tick(OSObject *owner, IOTimerEventSource *sender) {
 	ReimsSvgaScanout *self = OSDynamicCast(ReimsSvgaScanout, owner);
-	if (!self || !self->fifo) {
+	if (!self || !self->block) {
 		return;
 	}
-	// The device reads the buffer until the last blit's fence passes.
-	if (static_cast<int32_t>(self->fifo[kFifoFence] - self->fence) >= 0) {
-		self->frame++;
-		self->draw();
-		if (!self->blit()) {
-			IOLog("ReimsSvga: blit %u not submitted: stopping\n", self->frame);
-			return;
-		}
-		if (self->frame % 100 == 0) {
-			IOLog("ReimsSvga: %u blits, fence %u\n", self->frame, self->fence);
-		}
+	if (uint32_t ms = self->step()) {
+		sender->setTimeoutMS(ms);
 	}
-	sender->setTimeoutMS(kTickMs);
 }
 
 void ReimsSvgaScanout::teardown() {
@@ -430,6 +500,13 @@ void ReimsSvgaScanout::teardown() {
 		workLoop->release();
 		workLoop = nullptr;
 	}
+	// The host stops writing the mirror once the magic goes.
+	if (block) {
+		__atomic_store_n(&block[kBlockMagicWord], 0u, __ATOMIC_RELEASE);
+		block = nullptr;
+	}
+	OSSafeReleaseNULL(mailboxMap);
+	OSSafeReleaseNULL(mailboxMemory);
 	if (configured && fifo) {
 		if (screenDefined) {
 			uint32_t destroy[] = {kCmdDestroyScreen, kScreenId};
@@ -451,15 +528,6 @@ void ReimsSvgaScanout::teardown() {
 		fifoMap->release();
 		fifoMap = nullptr;
 		fifo = nullptr;
-	}
-	if (image) {
-		if (imagePrepared) {
-			image->complete();
-			imagePrepared = false;
-		}
-		image->release();
-		image = nullptr;
-		pixels = nullptr;
 	}
 	if (opened) {
 		pci->close(this);
