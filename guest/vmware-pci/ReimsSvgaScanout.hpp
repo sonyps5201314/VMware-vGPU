@@ -30,8 +30,10 @@
  * CURSOR4 registers, as Linux's cursor plane does (vmwgfx_cursor_plane.c), so VMware's window
  * shows the guest's pointer.
  *
- * It runs only under the boot argument reimssvga=1; without it probe() declines and VMwareGfx
- * drives the device as before. It touches the SVGA device only at the host's first frame, so
+ * It takes the device only for a host that serves the boot's Reims device: probe() waits up to
+ * 4 s, once a boot, for ReimsVmwareBridge to see one (hostServed), and declines without one, or
+ * under the boot argument reimssvga=0, so that VMwareGfx drives the device as before and the
+ * console shows its framebuffer. It touches the SVGA device only at the host's first frame, so
  * until then the console shows the firmware's framebuffer.
  */
 

@@ -120,6 +120,16 @@ constexpr uint32_t kIdleTickMs = 16;
 constexpr uint32_t kIdleAfter = 250;
 constexpr uint32_t kWaitUs = 1000000;
 constexpr uint32_t kMaxSide = 8192;
+// How long probe() waits for a host to serve the boot's device, and how often it looks: a host
+// that runs as the guest boots serves about a second after the bridge's first heartbeat (it
+// makes the device in between).
+constexpr uint32_t kHostWaitMs = 4000;
+constexpr uint32_t kHostPollMs = 50;
+
+// Set once a probe waited kHostWaitMs for no host. IOKit probes again when the auxiliary kext
+// collection with VMwareGfx loads (the first probe comes before it); that probe does not wait
+// again, and takes the device only for a host that has served by then.
+uint32_t hostGivenUp = 0;
 
 uint32_t bootArg(const char *name, uint32_t fallback) {
 	uint32_t value = 0;
@@ -131,9 +141,31 @@ uint32_t bootArg(const char *name, uint32_t fallback) {
 OSDefineMetaClassAndStructors(ReimsSvgaScanout, IOService)
 
 IOService *ReimsSvgaScanout::probe(IOService *provider, SInt32 *score) {
-	if (bootArg("reimssvga", 0) == 0) {
+	if (bootArg("reimssvga", 1) == 0) {
+		IOLog("ReimsSvga: reimssvga=0: the SVGA device is left to VMwareGfx\n");
 		return nullptr;
 	}
+	// Without a host no Reims display comes, and the console needs VMwareGfx's framebuffer: the
+	// device is taken only for a host that serves this boot's device.
+	uint32_t waited = 0;
+	while (!hostServed()) {
+		if (__atomic_load_n(&hostGivenUp, __ATOMIC_RELAXED)) {
+			IOLog("ReimsSvga: still no host serves the Reims device: the SVGA device is left to "
+			      "VMwareGfx\n");
+			return nullptr;
+		}
+		if (waited >= kHostWaitMs) {
+			__atomic_store_n(&hostGivenUp, 1u, __ATOMIC_RELAXED);
+			IOLog("ReimsSvga: no host served the Reims device within %u ms: the SVGA device is left "
+			      "to VMwareGfx\n",
+			      kHostWaitMs);
+			return nullptr;
+		}
+		IOSleep(kHostPollMs);
+		waited += kHostPollMs;
+	}
+	IOLog("ReimsSvga: a host serves the Reims device (waited %u ms): taking the SVGA device\n",
+	      waited);
 	return IOService::probe(provider, score);
 }
 

@@ -85,8 +85,32 @@ DISPLAY_CHANGED，与库自己的窗口缩放时一样；有窗口（开着或�
 已送过，等宿主见到驱动后整屏发布的下一帧。run56 串口："waiting for the host's frames after 142871"、
 "the host's first frame is 142872"，屏幕只定义一次 2048x1372（vmware.log 同）。
 
+== 不要启动参数：有宿主才接管 SVGA，没有就留给 VMwareGfx（run57、run58）
+
+原先要启动参数 reimssvga=1 才接管 SVGA。直接改成总是接管不行：接管后 macOS 只剩 Reims 显示器，宿主不在
+时 VMware 窗口没有画面。现在 ReimsSvgaScanout::probe 只在本次启动有宿主服务 Reims 设备时接管：
+ReimsVmwareBridge 先清掉上次启动留在信箱页里的魔数，之后又见到宿主写的魔数就置 hostServed（与它发布设备
+是同一个条件）。probe 每 50 ms 看一次，最多等 4 s，等不到就不接管，VMwareGfx 照旧驱动 SVGA。历次宿主
+建设备用 0.47–1.45 s（run50–run57 的"设备已创建"），客体实测等了 0.95–1.45 s。reimssvga=0 仍可强制交给
+VMwareGfx。OpenCore config.plist 的 boot-args 去掉了 reimssvga=1（备份在客体 ~/kext-backups/svga3-*）。
+
+- 测试 A（run57 在跑，没有 reimssvga 参数）：串口 "a host serves the Reims device (waited 1450 ms): taking
+  the SVGA device"，首帧后屏幕 2048x1372；VMware 窗口里是加速桌面（default-on-host.png）。这次客体登录
+  很慢（负载 23，开机约 1 分 40 秒 Dock 才起来），这之前 VMware 窗口是黑的，宿主也只发布了 1 帧，
+  登录后每 10 s 约 325 帧——黑屏是还没进桌面，与接管无关。
+- 测试 B（停掉宿主再重启客体）：串口 "no host served the Reims device within 4000 ms: the SVGA device is
+  left to VMwareGfx"；ioreg 里 SVGA 归 VMwareGfx；PCI 驱动照旧在 WindowServer 起来后报 "WindowServer
+  started before the host served BAR 0"，本次不发布设备。VMware 窗口里是不加速的桌面
+  （default-on-no-host.png：VMwareGfx 没有 Metal，墙纸与窗口内容不画），程序坞、菜单栏都在。
+  串口里放手那行出现了两次：VMwareGfx 在辅助 kext 集合里，集合载入后 IOKit 又探测一次，又等了 4 s。
+  于是第一次等满后记下，之后的探测不再等，只看宿主那时到没到。新 kext 再测：一次 "within 4000 ms"，
+  VMwareGfx 载入后一次 "still no host serves the Reims device"，没有第二次等待。
+- 测试 A'（run58，新 kext）："waited 950 ms: taking the SVGA device"，首帧 227057，屏幕 2048x1372；
+  ioreg 里是 ReimsSvgaScanout 与 ReimsGraphics；登录后 VMware 窗口里是加速桌面，墙纸、窗口内容都在。
+
 == 还缺
 
-- 仍要启动参数 reimssvga=1；读回走 CPU（GPU→CPU 再写进客体内存），以后可在库里让 GPU 直接拷进
-  导入的客体内存。
+- 读回走 CPU（GPU→CPU 再写进客体内存），以后可在库里让 GPU 直接拷进导入的客体内存。
+- 宿主在客体运行中退出时没有退路：SVGA 已归 ReimsSvgaScanout，VMware 窗口停在最后一帧；重启客体
+  （宿主不在）即回到 VMwareGfx。
 - VMware 窗口在前台、输入归客体时光标的表现未测。

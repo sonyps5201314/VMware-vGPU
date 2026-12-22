@@ -92,7 +92,15 @@ bool parseId(const char *&p, uint32_t *value, uint32_t *mask)
 	return true;
 }
 
+// Set once a host serves this boot's device (ReimsVmwareBridge::waitForHost).
+uint32_t hostServedThisBoot = 0;
+
 } // namespace
+
+bool hostServed()
+{
+	return __atomic_load_n(&hostServedThisBoot, __ATOMIC_ACQUIRE) != 0;
+}
 
 // The descriptors are read where they lie in physical memory.
 bool firmwareReserved(uint64_t start, uint64_t end)
@@ -794,8 +802,10 @@ uint32_t ReimsVmwareBridge::waitForHost(uint32_t *beat)
 		if (!late &&
 		    __atomic_load_n(&words[RGFX_MAILBOX_MAGIC_OFFSET / 4], __ATOMIC_ACQUIRE) ==
 		        RGFX_MAILBOX_MAGIC &&
-		    words[RGFX_MAILBOX_VERSION_OFFSET / 4] == RGFX_MAILBOX_VERSION && epoch)
+		    words[RGFX_MAILBOX_VERSION_OFFSET / 4] == RGFX_MAILBOX_VERSION && epoch) {
+			__atomic_store_n(&hostServedThisBoot, 1u, __ATOMIC_RELEASE);
 			return epoch;
+		}
 		// The heartbeat tells the host the firmware set the BARs' RAM aside in this boot: it
 		// writes nothing there before it sees the count step (RgfxRegisterMailbox.hpp).
 		heartbeat(words, beat);

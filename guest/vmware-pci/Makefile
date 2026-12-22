@@ -1,7 +1,8 @@
 # ReimsVmwarePci.kext: the reims-graphics device's PCI function as a VMware guest finds it
-# (ReimsVmwarePci.hpp), and, under the boot argument reimssvga=1, the SVGA device that shows a
-# screen on VMware's console (ReimsSvgaScanout.hpp). Builds on the guest with the Command Line Tools' clang and the macOS
-# SDK's Kernel.framework; OpenCore injects it (Kernel > Add) before Graft's set.
+# (ReimsVmwarePci.hpp), and, while a host serves that device, the SVGA device that shows its
+# screen on VMware's console (ReimsSvgaScanout.hpp). Builds on the guest with the Command Line
+# Tools' clang and the macOS SDK's Kernel.framework; OpenCore injects it (Kernel > Add) before
+# Graft's set.
 #
 #   make        build/ReimsVmwarePci.kext
 #   make check  the libraries kmutil resolves its symbols from, and that the kernel defines

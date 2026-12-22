@@ -168,4 +168,9 @@ private:
 // range where its allocation at that address succeeded, and nothing does where it failed.
 bool firmwareReserved(uint64_t start, uint64_t end);
 
+// Whether a host serves this boot's device: ReimsVmwareBridge saw a host's magic in BAR 0's page
+// after it cleared the one a former boot left there. ReimsSvgaScanout takes the SVGA device only
+// then.
+bool hostServed();
+
 #endif /* REIMS_VMWARE_PCI_HPP */
