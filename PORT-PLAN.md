@@ -227,6 +227,10 @@ EXECUTION_SPEED | IGNORE_TIMER_RESOLUTION、state 0（两类都不节流），�
    宿主不再有 AttachmentFormats 拒绝。
 8. **Metal 框架可用**（`frameworks/metal-frameworks.txt`，`guest/tools/metal_frameworks.swift`）：MPS 矩阵乘与
    高斯模糊、MPSGraph（matmul+relu）、Core Image 的 Metal CIContext（对软件渲染器最差 1/255）结果都对。
+9. **OpenGL 可用**（`opengl/gl-check.txt`，`guest/tools/gl_check.c`）：Reims 加速器声明 IOGLBundleName =
+   AppleMetalOpenGLRenderer，GL 经 Apple 的 OpenGL-on-Metal 跑在 Reims 上（GL_RENDERER 即 Reims 设备名，
+   "4.1 Metal - 90.5"）。core 4.1 与 legacy 2.1 的清屏、绘制、scissor、blit、flat 着色两种约定、点大小、
+   glDrawPixels 回读都对，每次绘制约 4.5 us。缺口是线宽，见第 6 节。
 
 ## 6. 待确认/风险
 
@@ -249,3 +253,8 @@ Aquarium 受客体 CPU 限制，可省的约 1.6% 在噪声内，不做）；Sha
   上游客体 bundle 不做计数器采样。补前者要在 rt 里新做"CPU 录制管线、GPU 改写参数"的混合 ICB；让设备报参数缓冲
   Tier1 能让 WebKit 改走命令重放，但会降低所有 Metal 应用的能力，不做。等上游。
 - **同一次启动内重新发布设备**：不支持（5c），宿主停后要重启客体。
+- **OpenGL 的粗线**（5c 第 9 条）：GL 报告线宽 1..16，实际只画 1 像素。GL 渲染器经 setLineWidth:（SPI）设线宽，
+  Reims 宿主平台不转发，上游 rt 也只画 1 像素宽的线（Vulkan 宽线是 wideLines 特性，上游底线不要求，也不另建形式）。
+  要补得在 metal2vulkan fork 里按 wideLines 查询加第二种形式（管线加动态线宽、encoder 设宽度），再让平台转发；
+  Metal 本身画平行四边形，Vulkan 的 strictLines 设备画矩形，斜线会有差别，可用 VK_EXT_line_rasterization 的
+  Bresenham 模式贴近。影响 legacy 作图/CAD 类应用，待定。

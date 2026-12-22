@@ -1,0 +1,51 @@
+OpenGL 在 Reims 上（guest/tools/gl_check.c，2026-12-22，run50，客体 macOS 26.7.5）
+
+Reims 的加速器在 IORegistry 里声明了 IOGLBundleName = AppleMetalOpenGLRenderer，所以 OpenGL 经 Apple 的
+OpenGL-on-Metal 渲染器跑在 Reims 的 Metal 设备上。CGL 列出两个渲染器：
+- 0x1027f00：加速；
+- 0x1020400：软件渲染器。
+加速的 4.1 core 与 legacy 2.1 上下文都落在 0x1027f00 上，GL_RENDERER 是 "AMD - GeForce RTX 4060 Laptop GPU"，
+GL_VERSION 是 "4.1 Metal - 90.5" / "2.1 Metal - 90.5"。
+
+离屏 FBO 回读结果：
+- 清屏、满屏三角形、scissor、glBlitFramebuffer（线性缩放）都对。
+- flat 着色的激发顶点：缺省是最后一个顶点；glProvokingVertex(GL_FIRST_VERTEX_CONVENTION) 后是第一个；
+  legacy 的 glShadeModel(GL_FLAT) 也对。客体打印 "UNSUPPORTED (log once): setProvokingVertexMode: unsupported!"：
+  宿主 rt 平台把这个 SPI 记为 Unbuilt，GL 渲染器有自己的退路，结果不受影响。
+- 固定管线 glBegin/glEnd、glPointSize(8)、glWindowPos2i + glDrawPixels 都对。
+- core 上下文每次绘制前换一个 uniform、画一个小三角形：20000 次 90–106 ms，每次 4.5–5.3 us（三次运行）。
+  作为对照，Metal 的每次绘制固定开销是 0.28 us（perf/bottleneck.txt），多出的部分没拆。
+
+缺口：线宽。glLineWidth(5) 只画出 1 像素宽，GL 却报告 GL_ALIASED_LINE_WIDTH_RANGE 1..16。
+- GL 渲染器经 setLineWidth:（SPI）设线宽；
+- Reims 宿主平台（rt_platform/render.rs）对不为 1 的线宽记 Unbuilt、不转发；
+- 上游 rt 只画 1 像素宽的线：Vulkan 的宽线是设备特性 wideLines，上游的底线不要求它，也不在它上面另建形式；
+  宽度不为 1 时画线会被拒（DrawKind::LineWidth）。
+所以 legacy 应用的粗线（作图、CAD 常用）在这里变细。
+
+输出全文：
+UNSUPPORTED (log once): setProvokingVertexMode: unsupported!
+renderer 0: id 0x1027f00 accelerated 1 online 1 vram 7957 MB GL major 4
+renderer 1: id 0x1020400 accelerated 0 online 1 vram 0 MB GL major 4
+context profile 0x4100: renderer id 0x1027f00
+  GL_VENDOR AMD
+  GL_RENDERER AMD - GeForce RTX 4060 Laptop GPU
+  GL_VERSION 4.1 Metal - 90.5
+core: clear 0 wrong, scissored green 0 wrong, red 0 wrong, glGetError 0x0
+core: 20000 draws 90.07 ms, 4.50 us a draw
+context profile 0x4100: renderer id 0x1027f00
+  GL_VENDOR AMD
+  GL_RENDERER AMD - GeForce RTX 4060 Laptop GPU
+  GL_VERSION 4.1 Metal - 90.5
+core flat: GL_PROVOKING_VERTEX 0x8e4e; last-vertex convention 65536 blue 0 red of 65536 (want all blue); first-vertex convention 65536 red 0 blue (want all red)
+core blit: 0 of 16384 wrong, glGetError 0x0
+context profile 0x0: renderer id 0x1027f00
+  GL_VENDOR AMD
+  GL_RENDERER AMD - GeForce RTX 4060 Laptop GPU
+  GL_VERSION 2.1 Metal - 90.5
+legacy: fixed-function blue 0 wrong, glGetError 0x0
+legacy flat: 65536 blue 0 red of 65536 (want all blue)
+legacy point size 8: 64 pixels (want 64)
+legacy line width 5: 1 rows (aliased range 1..16; want 5) gap
+legacy glDrawPixels: 256 magenta pixels (want 256), in place 1, glGetError 0x0
+ok (known gaps: line width)
