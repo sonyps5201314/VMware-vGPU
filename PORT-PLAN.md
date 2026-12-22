@@ -70,6 +70,8 @@ Reims、两块显示器与 Metal compute 照常。改前拍了冷快照 `Tahoe-2
   只装了 gdb），依赖 `.ll` 夹具的用例静默跳过还显示 ok，e3635098 就这样漏了两个被它改变行为的用例；现取固定
   nightly 的 rustup llvm-tools（C: 上 387 MB）。失败要和上游锁定点的 worktree 对照归因
   （`evidence/2026-12-22/m2v-tests/rt-device-suite.txt`：本机上游同样失败的有 12 个，mesh 1 个、核显 11 个）。
+  上游 worktree 用时再建：`git -C metal2vulkan worktree add --detach artifacts/tmp/m2v-upstream <锁定点>`，
+  再 `M2V=artifacts/tmp/m2v-upstream OUT=<日志目录> scripts/m2v-device-tests.sh …`。
 
 ## 5. 第一步落点（已完成，结果见 5b、5c）
 
@@ -232,6 +234,9 @@ EXECUTION_SPEED | IGNORE_TIMER_RESOLUTION、state 0（两类都不节流），�
    AppleMetalOpenGLRenderer，GL 经 Apple 的 OpenGL-on-Metal 跑在 Reims 上（GL_RENDERER 即 Reims 设备名，
    "4.1 Metal - 90.5"）。core 4.1 与 legacy 2.1 的清屏、绘制、scissor、blit、flat 着色两种约定、点大小、
    glDrawPixels 回读都对，每次绘制约 4.5 us。缺口是线宽，见第 6 节。
+10. **Blender 4.5.18 LTS（x64）**（`blender/blender.txt`）：Blender 选中 Reims 作 Metal 设备，Workbench 后台渲染正确。
+   EEVEE Next 的延迟光照管线被 metal2vulkan 拒绝（ArgumentBufferTextures / HeapSamplerOnSlotTexture），立方体全黑，
+   见第 6 节。Cycles 的 Metal 设备筛选跳过了 Reims（Blender 自己的规则，未到驱动），只能用 CPU。
 
 ## 6. 待确认/风险
 
@@ -248,7 +253,15 @@ Aquarium 受客体 CPU 限制，可省的约 1.6% 在噪声内，不做）；Sha
 - **索引经宿主内存抓取慢**（5c 第 4 条）：段首把绘制读到的宿主内存索引区间拷进显存（复用运行时 overs 的
   段首拷贝与写入跟踪），或对列表拓扑的小绘制用去索引形式；两者都要在 metal2vulkan 运行时动刀。实验表明
   Aquarium 现在不受 GPU 限制，优先级低。
-- **是否撤 SVGA 显示器**（5c 第 1 条；主显示器的排列已可永久保存）。
+- **是否撤 SVGA 显示器**（5c 第 1 条；主显示器的排列已可永久保存）。SVGA 协议的参考在根目录 `mesa/`（svga 驱动与
+  设备头文件）和 `linux/`（vmwgfx），由 bootstrap.ps1 稀疏检出。Screen Object 2 的 `DEFINE_GMRFB` +
+  `BLIT_GMRFB_TO_SCREEN` 让 VMware 控制台显示客体内存里的帧缓冲，而宿主本就零拷贝映射客体内存，所以有一条候选路：
+  宿主把 Reims 合成的桌面写进这块缓冲、客体发 blit，VMware 窗口里就是加速桌面，输入与光标照旧走 VMware，
+  省掉 WindowServer 镜像（流程见 `vmwgfx_scrn.c`）。难点：客体里 SVGA 归 VMware Tools 的闭源驱动管。SVGA 的
+  IRQ（fence、命令缓冲）只有 vmx 能举，帮不上宿主叫醒客体。
+- **EEVEE 的延迟光照被拒**（5c 第 10 条）：采样器来自参数缓冲区（heap）、纹理在槽位上，metal2vulkan 的
+  `lower/sampler/select.rs` 报 NotImplemented（HeapSamplerOnSlotTexture）；上游 master 2c8cc5bc7 同样拒绝。
+  按约定在 fork 里补，下一轮做。
 - **rt 只有一条 VkQueue**：重负载进程会拖慢其他进程（包括 WindowServer）的往返，属上游设计，先记下。
 - **WebGPU 的 render bundle 与 timestamp query**（5c 第 7 条）：上游 rt 不做命令自带管线、由 CPU 编码的 ICB，
   上游客体 bundle 不做计数器采样。补前者要在 rt 里新做"CPU 录制管线、GPU 改写参数"的混合 ICB；让设备报参数缓冲

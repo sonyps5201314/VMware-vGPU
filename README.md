@@ -33,7 +33,8 @@ VMware 不能给客体加自定义 PCI 设备，所以设备的 BAR 放在客体
 | `evidence/` | 每次实测的原始记录 |
 
 上游仓库（reims-vgpu、metal2vulkan、reims-util、OC4VM、open-vm-tools）由 `scripts/bootstrap.ps1` 克隆到根目录下，
-不进本仓库。Codex 时期自研的 Metal 设备、wire 与 JK* kext 已在本分支退役，需要时看 main 分支。
+不进本仓库；它同时稀疏检出两份只读参考：Mesa 的 svga 驱动（含 VMware SVGA 设备头文件）和 Linux 的 vmwgfx，
+供查 SVGA 设备协议。Codex 时期自研的 Metal 设备、wire 与 JK* kext 已在本分支退役，需要时看 main 分支。
 
 ## 构建与运行
 

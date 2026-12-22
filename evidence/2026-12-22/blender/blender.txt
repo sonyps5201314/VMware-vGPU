@@ -1,0 +1,46 @@
+Blender 4.5.18 LTS（macOS x64）在 Reims 上的后台渲染（2026-12-22，宿主 run50）
+
+4.5 LTS 是最后一个支持 Intel Mac 的 Blender。它的界面和 EEVEE 都走 Metal，Cycles 也能用 Metal 计算，
+又能 -b 后台渲染，适合当第一个真实的第三方重度 Metal 应用。
+
+== 环境
+
+- 客体 macOS 26.7.5。blender-4.5.18-macos-x64.dmg（339781312 字节）取自 download.blender.org，
+  SHA256 3a63826aa6611f00cfbd1dd6d5861af3c59559a45a7c233c53777b10924dee35，与 blender-4.5.18.sha256 一致。
+  挂载 dmg 后直接运行，不拷进应用程序，免得 F: 上的 vmdk 再长。
+- 宿主 run50（reims_vgpu_c.dll 9870981B…，metal2vulkan vmware-port a20365e1）。
+- 场景：出厂默认（立方体、点光、相机），1920x1080，`Blender -b --factory-startup -E <引擎> -o … -F PNG -f 1`。
+- 图（缩到 640 宽）：workbench.png、eevee.png。
+
+== Workbench：正确
+
+`--debug-gpu` 显示 Blender 的 Metal 后端认可并选中 Reims：
+  Device with name AMD - GeForce RTX 4060 Laptop GPU supports metal minimum requirements
+  Selected Metal Device: AMD - GeForce RTX 4060 Laptop GPU
+（Reims 把设备报成 "AMD - <宿主 GPU 名>"，按名字判厂商的程序会当它是 AMD。）
+Time: 00:03.46（含保存 0.24 s）。立方体的工作室光照、边缘抗锯齿都对。
+
+== EEVEE Next：出图，但表面全黑
+
+Time: 00:07.74。背景（世界颜色）正常，立方体全黑：延迟光照的两条管线建不出来，客体日志 128 条，
+eevee_deferred_light_single、eevee_deferred_light_double 各 64：
+  Failed to create PSO for shader: eevee_deferred_light_single error Error Domain=RgfxMetalErrorDomain Code=5
+  "pipeline: the device refused the pipeline"
+宿主（run50 日志第 2022 行起）：
+  newRenderPipelineStateWithDescriptor:error:: metal2vulkan-runtime refused it (the translator refused the
+  feature ArgumentBufferTextures, needing NotImplemented, cause HeapSamplerOnSlotTexture);
+  refused (rt-refused-translation), the first of its kind; vertex bed0b304bfbfdeee.metallib #0
+  vertex_function_entry, fragment 0818679bd1497c50.metallib #0 fragment_function_entry
+
+即着色器里的采样器来自参数缓冲区（heap），而纹理绑在槽位上。翻译器在
+crates/metal2vulkan/src/lower/sampler/select.rs 对这种组合报 NotImplemented。推测是 Blender 的 Metal 后端在
+采样器超过 16 个时改用参数缓冲区传采样器，延迟光照正好用到很多纹理；修的时候核对着色器再定。
+上游 master 2c8cc5bc7（2026-12-22）的 select.rs 第 299、2080 行同样拒绝，按约定在 fork 里补。
+
+== Cycles：Blender 自己的筛选跳过了 Reims，只能用 CPU
+
+脚本把 compute_device_type 设成 METAL 后，get_devices() 只列出 CPU。`--debug-cycles --verbose 4`：
+  util.mm:87]  Usable Metal devices:
+  util.mm:110]   (skipping "AMD - GeForce RTX 4060 Laptop GPU (GPU)")
+  util.mm:114]    No usable Metal devices found
+这是 Cycles 按厂商挑设备的规则，没有走到驱动。退回 CPU 渲染（16 采样、25% 分辨率）1.11 s。

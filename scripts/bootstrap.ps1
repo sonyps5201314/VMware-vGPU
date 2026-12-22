@@ -29,4 +29,24 @@ try {
             try { codegraph init } finally { Pop-Location }
         }
     }
+    # 只读参考：VMware SVGA 设备协议的开源实现（显示单元、GMR/GMRFB、命令缓冲、IRQ 与 fence）。
+    # 浅克隆、不预取文件内容、稀疏检出，只取相关目录，几十 MB。
+    $references = [ordered]@{
+        'mesa'  = @('https://gitlab.freedesktop.org/mesa/mesa.git', 'ec5742c87057b8e282168f4618d89f56b43516b8',
+                    'src/gallium/drivers/svga', 'src/gallium/winsys/svga')
+        'linux' = @('https://github.com/torvalds/linux.git', 'c912c0c963de8cfd561de2f7711a06eb3a623f6c',
+                    'drivers/gpu/drm/vmwgfx')
+    }
+    foreach ($entry in $references.GetEnumerator()) {
+        $name = $entry.Key
+        $url, $rev, $paths = $entry.Value
+        $paths = @($paths)   # 只有一个目录时多重赋值给的是字符串，展开会拆成字符
+        if (-not (Test-Path -LiteralPath $name)) {
+            git clone --revision=$rev --depth 1 --filter=blob:none --sparse $url $name
+            if ($LASTEXITCODE) { throw "$name 克隆失败" }
+            git -C $name sparse-checkout set @paths
+            if ($LASTEXITCODE) { throw "$name 稀疏检出失败" }
+        }
+        Write-Output "$name $(git -C $name rev-parse HEAD)（参考，稀疏）"
+    }
 } finally { Pop-Location }

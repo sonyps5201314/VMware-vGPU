@@ -8,6 +8,8 @@
 /reims-util/
 /metal2vulkan/
 /open-vm-tools/
+/mesa/
+/linux/
 **/__pycache__/
 /.vs/
 *.user
