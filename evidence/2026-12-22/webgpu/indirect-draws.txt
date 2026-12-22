@@ -53,3 +53,7 @@ selftest（先 killall 开机自动恢复的 Safari，否则 safaridriver 建不
 
 宿主日志 vmware-host-run50.log：AttachmentFormats 出现 0 次；被拒的只剩 newIndirectCommandBuffer
 （CommandPipelines）。
+
+性能回归检查（同一 run50，开机 21 分钟、load 0.07，先 killall Safari）：aquarium_fps.sh 20000 10 最后 4 次采样
+49 48 52 52 fps，与之前的 47–54 一致。改动只在关光栅化、附件又与 pass 不同的管线上多一次 memo 查找，
+对普通管线只多读一个字段。
