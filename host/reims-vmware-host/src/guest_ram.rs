@@ -105,6 +105,19 @@ pub fn section_offset(memsize: u64, physical: u64, length: u64) -> Option<u64> {
 
 /// 运行该 .vmx 的 vmware-vmx.exe：返回 PID 和可等待其退出、可复制其句柄的进程句柄。
 pub fn vmx_process(vmx: &Path) -> io::Result<(u32, Handle)> {
+    let mut hits = vmx_processes(vmx)?;
+    match hits.len() {
+        1 => Ok(hits.pop().unwrap()),
+        n => Err(io::Error::other(format!("运行 {} 的 vmware-vmx.exe 有 {n} 个，应为 1（需管理员权限）", vmx.display()))),
+    }
+}
+
+/// 运行该 .vmx 的 vmware-vmx.exe 有几个（常驻时据此等虚拟机开机）。
+pub fn vmx_count(vmx: &Path) -> io::Result<usize> {
+    Ok(vmx_processes(vmx)?.len())
+}
+
+fn vmx_processes(vmx: &Path) -> io::Result<Vec<(u32, Handle)>> {
     let want = vmx.to_string_lossy().to_lowercase();
     let mut hits = Vec::new();
     for pid in pids_named("vmware-vmx.exe")? {
@@ -119,10 +132,7 @@ pub fn vmx_process(vmx: &Path) -> io::Result<(u32, Handle)> {
             hits.push((pid, h));
         }
     }
-    match hits.len() {
-        1 => Ok(hits.pop().unwrap()),
-        n => Err(io::Error::other(format!("运行 {} 的 vmware-vmx.exe 有 {n} 个，应为 1（需管理员权限）", vmx.display()))),
-    }
+    Ok(hits)
 }
 
 fn pids_named(name: &str) -> io::Result<Vec<u32>> {

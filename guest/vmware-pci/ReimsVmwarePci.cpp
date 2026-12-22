@@ -188,7 +188,7 @@ ReimsVmwarePciDevice *ReimsVmwarePciDevice::withBars(uint64_t bar0, uint64_t bar
 	static const char compatible[] = "pci1af4,1100\0pci1234,5247\0pciclass,038000";
 	ok = ok && setData(table, "compatible", OSData::withBytes(compatible, sizeof(compatible)));
 	ok = ok && table->setObject(kRgfxMailboxProperty, kOSBooleanTrue);
-	ReimsVmwarePciDevice *device = ok ? new ReimsVmwarePciDevice : nullptr;
+	ReimsVmwarePciDevice *device = ok ? new ReimsVmwarePciNub : nullptr;
 	if (device && !device->init(table))
 		OSSafeReleaseNULL(device);
 	table->release();
@@ -257,6 +257,17 @@ void ReimsVmwarePciDevice::free()
 	if (dispatchLock)
 		IOSimpleLockFree(dispatchLock);
 	IOPCIDevice::free();
+}
+
+const OSMetaClass *ReimsVmwarePciNub::getMetaClass() const
+{
+	return freeing ? ReimsVmwarePciDevice::metaClass : IOPCIDevice::metaClass;
+}
+
+void ReimsVmwarePciNub::free()
+{
+	freeing = true;
+	ReimsVmwarePciDevice::free();
 }
 
 bool ReimsVmwarePciDevice::attach(IOService *provider)

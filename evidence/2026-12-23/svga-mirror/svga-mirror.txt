@@ -108,9 +108,65 @@ VMwareGfx。OpenCore config.plist 的 boot-args 去掉了 reimssvga=1（备份�
 - 测试 A'（run58，新 kext）："waited 950 ms: taking the SVGA device"，首帧 227057，屏幕 2048x1372；
   ioreg 里是 ReimsSvgaScanout 与 ReimsGraphics；登录后 VMware 窗口里是加速桌面，墙纸、窗口内容都在。
 
+== 开机画面：显示器上有画面之前不发帧（run60、run61）
+
+用户反映：默认接管后开机时 VMware 窗口是黑的，不再有苹果标志和进度条。原因：宿主建好设备（客体 kext
+起来后约 1 s）就发布第一帧，那时 Reims 显示器全黑；客体驱动在宿主的第一帧到来时把 SVGA 从固件帧缓冲
+切到镜像，此后窗口一直黑，直到 WindowServer 在 Reims 显示器上画出东西。run57、run58 开机时宿主
+89–90 s 里只发布了 1 帧（那个黑帧），之后约 10 s 是进度条（63–68 帧，每帧约 35 行），然后是桌面。
+
+改为（svga.rs 的 Frames::lit）：显示器上出现非黑的画面之前一帧不发，每 100 ms 读回看一次；窗口留在
+固件的帧缓冲上。
+- run60 两次开机、run61 一次：宿主 "91 s 内…发布 0 帧"，然后 "显示器上有了画面：开始发布"，接下来
+  10 s 发布 66–80 帧、平均 22–24 行（进度条在走），再是桌面。run60 第二次开机的串口："waiting for the
+  host's frames after 27013" 在第 1272 行，"the host's first frame is 27014" 在第 3391 行，其间两千多行
+  启动日志的时间里窗口显示固件帧缓冲。
+- boot-text.png：重启后 1.5 min，固件帧缓冲上的 -v 文字，停在 0.16 s 的 "kdp_core zlib memory 0x7000"。
+  boot-progress.png：重启后 2.2 min，WindowServer 画在 Reims 显示器上的苹果标志与进度条，经镜像显示。
+- 对照（停掉宿主，VMwareGfx 驱动 SVGA）：文字同样停在 "kdp_core zlib memory"；VMwareGfx 起来改模式时
+  短暂花屏（旧内容按新行宽显示）；重启后 78 s 已是苹果标志与进度条（boot-vmwaregfx.png），约 2 min 进桌面。
+- 文字停住与驱动无关：串口里那行之后紧接 "Registered coredump handler"，我们的 kext 要到第 1255 行
+  才起来；boot-args 从最早的 OpenCore 备份（svga-20261222-080420）起就有 -v 和 serial=1，内核的控制台
+  输出改走串口（串口日志靠它）。
+- 还差：VMwareGfx 时 78 s 就有进度条；Reims 要等 WindowServer 在它上面画出第一帧，晚约半分钟到一分钟。
+  那段时间宿主读回全黑，而光标图像与位置已在更新（run60 "91 s 内…光标图像 3 次、位置 26 次"），即
+  WindowServer 已起来。
+
+== 关于本机的图形卡：从"未知"到 "GeForce RTX 4060 Laptop GPU"（run60、run61）
+
+用户反映："关于本机"的图形卡显示"未知"。用 IDA 看 macOS 26.7.5 的 SPDisplaysReporter：
+-[SPDisplaysData buildThePCIAGPNodesDict] 与 -[SPDisplaysDevice initWithRootRegistryEntry:] 遍历
+IOServiceMatching("IOPCIDevice")，只收 IOObjectGetClass 正好是 "IOPCIDevice"、有子项、device_type 为
+display/display-subsystem/sgx 或 class-code 基类 0x03 的设备。Reims 的 nub 类名是 ReimsVmwarePciDevice，
+被跳过；剩下 VMware 的 SVGA，它没有 model（VMwareGfx 也不设），于是"未知"。
+- nub 改为发布 ReimsVmwarePciNub：getMetaClass 答 IOPCIDevice 的元类（OSDynamicCast 到 IOPCIDevice、
+  IOProviderClass 匹配照旧，没有代码把它转成 ReimsVmwarePciDevice），释放时答回自己的，实例计数平衡。
+- ReimsSvgaScanout 接管 SVGA 时，设备没有 model 就设 "VMware SVGA II"。
+- 结果：图形卡为 "AMD - GeForce RTX 4060 Laptop GPU 7.8 GB"（about-before-name.png）。上游在 x86-64 客体上
+  让 model 与 Metal 设备名同为 "AMD - " 加宿主名（去掉 Intel、NVIDIA），用户要求不带公司名：fork 提交
+  a042dc34b 让 model 用宿主名去掉 Intel、NVIDIA、AMD，不加前缀，Metal 名不变（WindowServer 的合成器、
+  GL 渲染器和应用按它认厂商）。kext 的 device_name_test 41 项（x86-64）、15 项（arm64e）通过。
+- run61：system_profiler 列出 "GeForce RTX 4060 Laptop GPU"（VRAM 7.8 GB，Metal Support: Metal 3，
+  Reims 显示器为主显示器）与 "VMware SVGA II"；ioreg 里 GFX0@10 的类是 IOPCIDevice，model 为
+  "GeForce RTX 4060 Laptop GPU"；MTLDevice.name 仍是 "AMD - GeForce RTX 4060 Laptop GPU"；关于本机的
+  图形卡为 "GeForce RTX 4060 Laptop GPU 7.8 GB"（about-this-mac.png，客体内 screencapture，序列号已涂掉）。
+  处理器一栏的"未知"是 SMBIOS 的处理器类型，与 GPU 无关。
+
+== 常驻：--stay（run59–run61）
+
+宿主加 --stay：父进程等 --vmx 的 vmware-vmx 出现，每次开机起一个不带 --stay 的子进程服务它；子进程在
+虚拟机关机时以退出码 10 结束，父进程等下一次开机；停止文件或 Ctrl+C 则一起停。库要求 memory map 的
+内存映射到进程退出，所以每次开机一个进程。桌面启动器（host/step.ps1）改为 --headless --stay。
+- run59：虚拟机开着时启动，子进程立即服务；客体重启 → 纪元 20（等 1.0 s）；客体关机 → "常驻：虚拟机已关机，
+  等它下次开机"（只剩父进程，7 MB）；vmrun start → 子进程建设备（纪元 1），显示器从 VMware 控制台的
+  2059x1372 起步；停止文件 → "常驻：子进程按要求停止，常驻随之停止"。
+- run61：VMware 窗口最小化时开机，"没找到 VMware 控制台视图（不可见或最小化）：显示器从缺省模式起步"，
+  1920x1080；窗口恢复后 "VMware 控制台 2059x1372：显示器改为 2048x1372"。
+
 == 还缺
 
 - 读回走 CPU（GPU→CPU 再写进客体内存），以后可在库里让 GPU 直接拷进导入的客体内存。
 - 宿主在客体运行中退出时没有退路：SVGA 已归 ReimsSvgaScanout，VMware 窗口停在最后一帧；重启客体
   （宿主不在）即回到 VMwareGfx。
+- 开机时 Reims 显示器的第一帧比 VMwareGfx 晚约半分钟到一分钟（见"开机画面"）。
 - VMware 窗口在前台、输入归客体时光标的表现未测。

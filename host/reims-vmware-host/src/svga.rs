@@ -23,7 +23,8 @@
 //!
 //! 宿主只在客体送完最新一帧后才写下一帧；等过 WAIT_GUEST 也只在客体至少送完上一帧时写（这时
 //! 要写的缓冲不在它手里），客体见跳了帧就整屏送。客体的魔数或心跳不在（GUEST_GONE 内没跳）就
-//! 一个字节都不写：镜像区只在客体驱动核实过它的这次启动里才确知是预留的。
+//! 一个字节都不写：镜像区只在客体驱动核实过它的这次启动里才确知是预留的。显示器上出现非黑的
+//! 画面之前也一帧不发（Frames::lit），开机时 VMware 窗口留在固件的帧缓冲上，显示启动进度。
 
 use std::ffi::c_void;
 use std::sync::Mutex;
@@ -78,6 +79,8 @@ const GUEST_GONE: Duration = Duration::from_secs(1);
 const ABSENT_POLL: Duration = Duration::from_millis(100);
 /// 等客体送帧时查它的间隔。
 const DONE_POLL: Duration = Duration::from_millis(1);
+/// 显示器还全黑时读回的间隔（见 Frames::lit）。
+const UNLIT_EVERY: Duration = Duration::from_millis(100);
 /// 统计行的间隔。
 const TELL_EVERY: Duration = Duration::from_secs(10);
 
@@ -257,6 +260,10 @@ struct Frames {
     /// 下一帧整屏发布（客体驱动刚出现）。
     whole: bool,
     failed: bool,
+    /// 显示器上出现过非黑的画面。此前一帧也不发：客体驱动在宿主的第一帧到来时才把 SVGA 从固件的
+    /// 帧缓冲切到镜像，而开机时 WindowServer 起来之前 Reims 显示器全黑，内核的启动进度（苹果标志与
+    /// 进度条，或 -v 的文字）画在固件的帧缓冲上，早切了 VMware 窗口就一直黑到登录。
+    lit: bool,
     buf: Vec<u8>,
 }
 
@@ -272,6 +279,7 @@ pub fn mirror(page: Page, mirror: Mirror, device: Device, stop: &AtomicBool) {
         last_dirty: (0, 0),
         whole: true,
         failed: false,
+        lit: false,
         buf: Vec::new(),
     };
     let mut cursor_image = word(CURSOR_IMAGE_AT).load(Relaxed);
@@ -328,7 +336,7 @@ pub fn mirror(page: Page, mirror: Mirror, device: Device, stop: &AtomicBool) {
                 continue;
             }
         }
-        next_frame = now + FRAME_EVERY;
+        next_frame = now + if frames.lit { FRAME_EVERY } else { UNLIT_EVERY };
         publish_frame(page, mirror, device, &mut frames, &mut stats);
 
         if stats.since.elapsed() >= TELL_EVERY && (stats.published > 0 || stats.cursor_moves > 0) {
@@ -390,6 +398,14 @@ fn publish_frame(page: Page, mirror: Mirror, device: Device, f: &mut Frames, sta
         f.written = [false; 2];
     }
     let frame = &f.buf[..stride * height];
+    if !f.lit {
+        // BGRA：蓝绿红全 0 即黑，alpha 不论。
+        if frame.as_chunks::<4>().0.iter().all(|p| p[..3] == [0, 0, 0]) {
+            return;
+        }
+        println!("SVGA：显示器上有了画面：开始发布（此前客体的 VMware 窗口显示固件的帧缓冲）");
+        f.lit = true;
+    }
     let latest = (f.generation & 1) as usize;
     let target = latest ^ 1;
     // SAFETY: 两个缓冲都在镜像区的帧部分内（上面查过），彼此不重叠；客体只读不写。

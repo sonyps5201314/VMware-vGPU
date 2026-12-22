@@ -5,8 +5,10 @@
 //! nub kext 以同样的物理地址发布这台 PCI 设备，上游 kext 不改匹配直接绑定。BAR 0 之下另有一段
 //! 预留的镜像区：svga.rs 把显示器逐帧写进去，客体的 ReimsSvgaScanout 把它送上 VMware 自己的窗口。
 //!
-//! 用法：reims-vmware-host [--vmx <path>] [--headless [--mode WxH]] [--no-ram-map] [--spin-us <n>] [--timer-throttle]
+//! 用法：reims-vmware-host [--stay] [--vmx <path>] [--headless [--mode WxH]] [--no-ram-map] [--spin-us <n>] [--timer-throttle]
 //! 与 vmware-vmx.exe 同一用户运行即可（复制其句柄无需管理员），reims_vgpu_c.dll 须在 PATH 中。
+//! 不带 `--stay` 时虚拟机须已开机，它关机即退出。`--stay`：常驻，等虚拟机开机，每次开机起一个
+//! 不带 `--stay` 的子进程服务它，关机后再等下一次（supervise）。
 //! `--headless`：不开宿主窗口，画面只在 VMware 窗口里；显示器的模式跟着 VMware 控制台视图的大小
 //! （console.rs），`--mode` 则固定为 WxH。
 //! `--spin-us`：客体取走中断后自旋多久再睡（缺省 500，0 不自旋；mailbox.rs 的 SPIN_US）；运行中
@@ -43,12 +45,17 @@ const BAR2_PHYS: u64 = 0x2_0000_0000;
 const BAR2_LENGTH: u64 = GIB;
 
 static STOP: AtomicBool = AtomicBool::new(false);
+/// vmware-vmx 已退出（虚拟机关机）：进程以 EXIT_VM_GONE 结束，常驻的父进程据此等下一次开机。
+static VM_GONE: AtomicBool = AtomicBool::new(false);
+const EXIT_VM_GONE: u8 = 10;
 /// 出现即停止（相对工作目录，桌面启动器把它设为项目根）：供脚本干净地停下宿主。
 const STOP_FILE: &str = r"artifacts\reims-vmware-host.stop";
 /// 出现即把其中的数作为新的 SPIN_US，读后删掉。
 const SPIN_FILE: &str = r"artifacts\reims-vmware-host.spin";
 
 struct Args {
+    /// 常驻：等虚拟机开机，每次开机起子进程服务它（supervise）。
+    stay: bool,
     vmx: PathBuf,
     window: bool,
     ram_map: bool,
@@ -60,6 +67,7 @@ struct Args {
 
 fn args() -> Result<Args, String> {
     let mut a = Args {
+        stay: false,
         vmx: DEFAULT_VMX.into(),
         window: true,
         ram_map: true,
@@ -70,6 +78,7 @@ fn args() -> Result<Args, String> {
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
         match arg.as_str() {
+            "--stay" => a.stay = true,
             "--vmx" => a.vmx = it.next().ok_or("--vmx 缺路径")?.into(),
             "--headless" => a.window = false,
             "--no-ram-map" => a.ram_map = false,
@@ -86,7 +95,7 @@ fn args() -> Result<Args, String> {
             }
             _ => {
                 return Err(format!(
-                    "未知参数 {arg}；用法：[--vmx <path>] [--headless [--mode WxH]] [--no-ram-map] [--spin-us <n>] [--timer-throttle]"
+                    "未知参数 {arg}；用法：[--stay] [--vmx <path>] [--headless [--mode WxH]] [--no-ram-map] [--spin-us <n>] [--timer-throttle]"
                 ));
             }
         }
@@ -341,6 +350,7 @@ fn watch(process: &guest_ram::Handle, vmx: Option<&throttle::Vmx>, timers: bool)
         // SAFETY: 进程句柄带 SYNCHRONIZE。
         if unsafe { WaitForSingleObject(process.0, 250) } == WAIT_OBJECT_0 {
             println!("vmware-vmx 已退出：停止");
+            VM_GONE.store(true, Relaxed);
             STOP.store(true, Relaxed);
             break;
         }
@@ -370,6 +380,84 @@ fn watch(process: &guest_ram::Handle, vmx: Option<&throttle::Vmx>, timers: bool)
         }
     }
 }
+
+/// 睡 `d`，其间见到 STOP 或停止文件即返回 false。
+fn nap(d: Duration) -> bool {
+    let until = Instant::now() + d;
+    while Instant::now() < until {
+        if STOP.load(Relaxed) || std::fs::remove_file(STOP_FILE).is_ok() {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(250));
+    }
+    true
+}
+
+/// `--stay`：等虚拟机开机（运行 `--vmx` 的 vmware-vmx 出现），起一个不带 `--stay` 的子进程服务
+/// 这次开机，等它结束。子进程成功结束是用户叫停（停止文件、Ctrl+C），常驻随之结束；虚拟机关机
+/// （EXIT_VM_GONE）或子进程出错，vmx 还在就 5 s 后再起（开机之初 vmx 还没建好客体 RAM 时会出错），
+/// 不在就等下一次开机。库与客体 RAM 的映射都在子进程里，随它退出放掉：库要求 memory map 的内存
+/// 一直映射到进程退出（GPU 对其中各页的导入可比设备活得久），同一进程里不能为下一次开机重新映射。
+fn supervise(a: &Args) -> ExitCode {
+    // SAFETY: 处理函数只置一个原子标志；Ctrl+C 同时送到子进程，由它自己停下。
+    unsafe { SetConsoleCtrlHandler(Some(console_ctrl), 1) };
+    let exe = match std::env::current_exe() {
+        Ok(exe) => exe,
+        Err(e) => {
+            eprintln!("失败：找不到本程序的路径：{e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let child_args: Vec<String> = std::env::args().skip(1).filter(|s| s != "--stay").collect();
+    println!("常驻：等 {} 开机；Ctrl+C 或建 {STOP_FILE} 停止", a.vmx.display());
+    loop {
+        let mut told = 0;
+        loop {
+            let n = guest_ram::vmx_count(&a.vmx).unwrap_or_else(|e| {
+                println!("常驻：查 vmware-vmx.exe 失败：{e}");
+                0
+            });
+            if n == 1 {
+                break;
+            }
+            if n > 1 && n != told {
+                println!("常驻：运行 {} 的 vmware-vmx.exe 有 {n} 个，应为 1", a.vmx.display());
+            }
+            told = n;
+            if !nap(Duration::from_secs(1)) {
+                println!("常驻：停止");
+                return ExitCode::SUCCESS;
+            }
+        }
+        println!("常驻：虚拟机已开机，起子进程服务它");
+        let status = match std::process::Command::new(&exe).args(&child_args).status() {
+            Ok(status) => status,
+            Err(e) => {
+                eprintln!("失败：起子进程：{e}");
+                return ExitCode::FAILURE;
+            }
+        };
+        match status.code() {
+            Some(0) => {
+                println!("常驻：子进程按要求停止，常驻随之停止");
+                return ExitCode::SUCCESS;
+            }
+            Some(code) if code == i32::from(EXIT_VM_GONE) => println!("常驻：虚拟机已关机，等它下次开机"),
+            code => {
+                println!("常驻：子进程结束（退出码 {code:?}）");
+                if matches!(guest_ram::vmx_count(&a.vmx), Ok(1)) && !nap(Duration::from_secs(5)) {
+                    println!("常驻：停止");
+                    return ExitCode::SUCCESS;
+                }
+            }
+        }
+        if STOP.load(Relaxed) {
+            println!("常驻：停止");
+            return ExitCode::SUCCESS;
+        }
+    }
+}
+
 fn main() -> ExitCode {
     let a = match args() {
         Ok(a) => a,
@@ -378,7 +466,11 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    if a.stay {
+        return supervise(&a);
+    }
     match run(a) {
+        Ok(true) if VM_GONE.load(Relaxed) => ExitCode::from(EXIT_VM_GONE),
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => {
             // 库未能静默：照头文件所说不走 exit。

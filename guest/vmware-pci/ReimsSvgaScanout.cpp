@@ -213,6 +213,15 @@ bool ReimsSvgaScanout::start(IOService *provider) {
 		teardown();
 		return false;
 	}
+	// System Information, and About This Mac's "Graphics", name a GPU by its PCI device's `model`:
+	// VMware's SVGA device has none, and VMwareGfx sets none either, so both said "Unknown".
+	if (!pci->getProperty("model")) {
+		static const char kModel[] = "VMware SVGA II";
+		if (OSData *model = OSData::withBytes(kModel, sizeof kModel)) {
+			pci->setProperty("model", model);
+			model->release();
+		}
+	}
 	mailboxMemory = IODeviceMemory::withRange(mailbox, kPage);
 	mailboxMap = mailboxMemory ? mailboxMemory->map(kIOMapCopybackCache) : nullptr;
 	if (!mailboxMap) {

@@ -134,6 +134,23 @@ private:
 	bool enabled;
 };
 
+// The nub as published (ReimsVmwarePciDevice::withBars). System Information lists a GPU only
+// where its PCI device's class is IOPCIDevice itself: SPDisplaysReporter (macOS 26.7.5) takes the
+// IOPCIDevice services whose IOObjectGetClass answer is "IOPCIDevice", so it passed a
+// ReimsVmwarePciDevice over, and About This Mac named the SVGA device alone. The nub answers
+// IOPCIDevice's metaclass, which OSDynamicCast to IOPCIDevice and IOProviderClass matching take
+// as before (nothing casts it to ReimsVmwarePciDevice: the bridge holds it as one), and its own
+// again as it is freed, so that OSObject::free counts it off the metaclass that counted it on. A
+// plain C++ class: OSDeclareDefaultStructors would give it a getMetaClass of its own.
+class ReimsVmwarePciNub final : public ReimsVmwarePciDevice {
+public:
+	const OSMetaClass *getMetaClass() const override;
+	void free() override;
+
+private:
+	bool freeing = false;
+};
+
 class ReimsVmwareBridge : public IOService {
 	OSDeclareDefaultStructors(ReimsVmwareBridge)
 

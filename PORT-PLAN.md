@@ -258,6 +258,14 @@ EXECUTION_SPEED | IGNORE_TIMER_RESOLUTION、state 0（两类都不节流），�
    `rvg_graphics_device_set_headless_mode`），如同 Tools 的自动适应客户机；Aquarium 照旧 60 fps。
    不要启动参数：kext 只在本次启动有宿主服务 Reims 设备时接管 SVGA（最多等 4 s，实测 0.95–1.45 s），
    没有宿主就留给 VMwareGfx，VMware 窗口照常有不加速的桌面；`reimssvga=0` 可强制留给 VMwareGfx。
+   开机画面：Reims 显示器出现非黑画面之前宿主一帧不发（`svga.rs` 的 `Frames::lit`），VMware 窗口留在固件的
+   帧缓冲上（boot-args 的 `-v serial=1` 让内核控制台改走串口，文字停在 0.16 s 左右），WindowServer 画出苹果标志
+   和进度条时才切到镜像；原先第一帧（黑）一来就切，窗口黑到进度条前的最后十几秒。
+   GPU 的名字：系统信息只列类名恰为 IOPCIDevice 的 PCI 设备，nub 发布为 `ReimsVmwarePciNub`（答 IOPCIDevice 的
+   元类）；SVGA 设 `model` "VMware SVGA II"；fork a042dc34b 让 x86-64 的 `model` 不带厂商词，关于本机的图形卡为
+   "GeForce RTX 4060 Laptop GPU 7.8 GB"，Metal 设备名照旧是 "AMD - GeForce RTX 4060 Laptop GPU"（合成器、GL 渲染器、
+   应用按它认厂商）。宿主 `--stay` 常驻：等虚拟机开机，每次开机起一个子进程服务，关机后等下一次；桌面启动器
+   缺省 `--headless --stay`。
 
 ## 6. 待确认/风险
 
@@ -276,7 +284,9 @@ Aquarium 受客体 CPU 限制，可省的约 1.6% 在噪声内，不做）；Sha
   Aquarium 现在不受 GPU 限制，优先级低。
 - **VMware 窗口显示的收尾**（5c 第 11 条已通，光标、模式跟随、默认接管也已通）：读回走 CPU，
   以后可让库在 GPU 上直接拷进导入的客体内存。宿主在客体运行中退出时仍没有退路显示器（SVGA 已被接管，
-  VMware 窗口停在最后一帧），宿主不在时重启客体即回到 VMwareGfx。SVGA 协议的参考在根目录 `mesa/` 和 `linux/`（vmwgfx），由 bootstrap.ps1
+  VMware 窗口停在最后一帧），宿主不在时重启客体即回到 VMwareGfx。开机时 WindowServer 在 Reims 显示器上画出
+  第一帧比 VMwareGfx 时晚约半分钟到一分钟（那段时间它已在动光标，读回仍全黑），窗口停在 -v 的文字上，
+  待查是不是首批管线在宿主上编译。SVGA 协议的参考在根目录 `mesa/` 和 `linux/`（vmwgfx），由 bootstrap.ps1
   稀疏检出。SVGA 的 IRQ（fence、命令缓冲）只有 vmx 能举，帮不上宿主叫醒客体。
 - **rt 只有一条 VkQueue**：重负载进程会拖慢其他进程（包括 WindowServer）的往返，属上游设计，先记下。
 - **WebGPU 的 render bundle 与 timestamp query**（5c 第 7 条）：上游 rt 不做命令自带管线、由 CPU 编码的 ICB，
