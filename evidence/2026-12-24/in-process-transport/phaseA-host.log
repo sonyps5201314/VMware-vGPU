@@ -1,0 +1,10 @@
+进程内：reims_vmx_start（vmx=F:\Virtual Machines\VMware-vGPU-Tahoe26\macos.vmx，spin=500 us）
+进程内：已挂 3 个退出入口（exit/_exit/ExitProcess）
+等 vmx 36256 建好客体 RAM（vmx 中大小为 0x200000000 的 Section 有 0 个，应为 1）
+vmx 36256，客体 RAM 8 GiB；BAR0 0x1ffe00000（section 0x1bfe00000），BAR2 0x200000000（section 0x1c0000000）
+  RAM 0x000000000 +0x0c0000000 ← section 0x000000000
+  RAM 0x100000000 +0x0ffe00000 ← section 0x0c0000000
+客体取走中断后自旋 500 us 再睡（--spin-us；运行中写 artifacts\reims-vmware-host.spin 可改）
+无窗口：显示器跟着 VMware 控制台视图的大小
+客体 nub 心跳已见：BAR 的 RAM 已预留
+VMware 控制台 2059x1372：显示器从它起步

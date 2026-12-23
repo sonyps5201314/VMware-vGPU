@@ -72,3 +72,37 @@ vmware-vmx.exe 26.5.0 build 25993741 的静态逆向：进程内后端要用的 
            44 8B 04 08 48 8B 05 ?? ?? ?? ?? 41 FF C8 4A 8B 0C C0 42 89 54 C9 20 C3（唯一）
   置电平   0x1406120D0: 44 8B C2 45 33 C9 33 D2 E9 [rel32 → 0x140611960]（全映像两处，另一处是变体）
   SVGA     0x14050A341: 48 8B 0D [rel32 → qword_14140B5C0] 48 81 C1 30 08 00 00 48 03 CB E8（唯一）
+
+========================================================================
+Phase A 结果（2026-12-24 06:16 重测，第 4 次启动）—— 宿主侧快路径就位
+========================================================================
+两处修复后进程内后端在 vmx 内稳定运行、设备创建成功、backdoor 快路径登记成功：
+
+1) 时钟频率 PANIC 中和（defuse_clock_guard，patch sub_1400A3080 入口→xor eax,eax;ret）
+   日志："已中和 vmx 的第三方时钟频率 PANIC（timeBeginPeriod 包装 @ 0x...3080）"
+   效果：NVIDIA 驱动初始化调 timeBeginPeriod 不再触发 vmx 自崩，设备创建通过。
+
+2) resolve() 的 SizeOfImage 校验放宽为"下限"（我们自己注入导入表把 SizeOfImage 撑大了，
+   原来精确相等的校验必然失败 → 整体停用）。改为 soi < SIZE_OF_IMAGE 才拒，并对每处校验
+   （PE 签名/时间戳/SizeOfImage/5 处字节签名/E9 目标）加分项诊断日志。
+   日志："已登记 backdoor 命令 0x2a（基址 0x7ff69ef70000）；SVGA 中断线待客体启用 MSI 后借用"
+
+就位清单（host 侧）：
+  - 设备已创建（2.187 s），region 0x40000000；vmx 存活（vmrun list 仍 1 台）
+  - backdoor 命令 0x2A 已写入 vmx 命令表（flags=0：仅 CPL0、不拿全局锁）
+  - pulse 已 arm；客体启用 SVGA MSI（route0 类型变 2）后 raise_interrupt 会借线真发 MSI
+  - 镜像仍走原信箱槽轮询（客体未改），等效远程后端、免套接字
+
+退出路径疑点（待 Phase A 收尾）：
+  - 第 3 次软关机 vmware.log 干净收尾（cleanShutdown=TRUE, VMX exit (0)），但同刻生成
+    vmware-vmx.dmp（35MB）。推断：主逻辑记完 exit(0) 后，进程最终拆解阶段带活设备/NVIDIA 驱动崩，
+    此时 vmware.log 日志系统已关，只剩顶层异常过滤器写出 dmp。
+  - 已给 on_exit 加日志（哪个入口触发 exit/_exit/ExitProcess、静默完成还是 12s 超时），下次关机定位。
+  - 疑因：我们只在 vmx 主映像 IAT 挂了这三个导入；若 CRT（ucrtbase）内部经自己的 IAT 调 ExitProcess，
+    则 on_exit 不触发 → STOP 没置 → 服务线程不撤设备 → 拆进程崩。待日志确认后决定是否改挂 ucrtbase
+    或内联挂 kernel32!ExitProcess，或更早挂 vmx 的 PowerOff 路径。
+
+Phase B/C（下一步，客体侧）：
+  - 现状：doorbell（G→H）与中断（H→G）都经共享信箱页轮询，故有 polling 延迟（histogram 可见）。
+  - Phase B：客体 kext 的 doorbell 改走 backdoor 裸命令 0x2A（in eax,dx），同步进宿主 handler，免轮询。
+  - Phase C：ReimsSvgaScanout 启用 SVGA MSI → route0 类型 2 → 宿主 pulse 真发中断；nub ISR 处理。

@@ -20,6 +20,12 @@ use std::time::{Duration, Instant};
 
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Memory::{PAGE_EXECUTE_READWRITE, PAGE_PROTECTION_FLAGS, VirtualProtect};
+use windows_sys::Win32::System::Threading::GetCurrentProcess;
+
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn FlushInstructionCache(process: *mut c_void, base: *const c_void, size: usize) -> i32;
+}
 
 use crate::mailbox::Page;
 use crate::rvg::{Device, RGFX_REG_STATUS, RVG_GRAPHICS_MSIX_OFFSET};
@@ -50,6 +56,8 @@ const HELLO_REPLY: u32 = 0x5256_4D01;
 
 // 已知构建（26.5.0 build 25993741）的校验值。首选基址 0x140000000，运行时按实际基址重定位。
 const TIME_DATE_STAMP: u32 = 0x6B16_FF94;
+/// 原始 SizeOfImage。注入导入表时我们自己会把它撑大（blob 落在正好 == 本值的 RVA 处，见
+/// vmx-launcher 的 InjectImportDll），故 resolve 只把它当下限核对，精确构建身份靠时间戳 + 字节签名。
 const SIZE_OF_IMAGE: u32 = 0x01DC_0000;
 
 // 相对基址的偏移（RVA）。
@@ -61,6 +69,9 @@ const RVA_SET_LEVEL_TARGET: usize = 0x611960; // set_level 的 E9 跳转目标
 const RVA_TABLE: usize = 0x1417DF8; // 命令表（0x6C 项 × 0x28 字节）
 const RVA_SVGA_DEV_PTR: usize = 0x140B5C0; // 存 SVGA 设备结构指针的位置
 const RVA_SVGA_SIG: usize = 0x50A341; // 核对字节的点（引用上面的指针）
+/// vmx 给客体进程装的 timeBeginPeriod 包装（bora\vmx\main\hostWin32.c）：记录"第三方时钟频率"，
+/// 同类再设一次就 PANIC。进程内后端建设备前把它中和（见 [`defuse_clock_guard`]）。
+const RVA_CLOCK_GUARD: usize = 0xA3080;
 
 const TABLE_ENTRY: usize = 0x28;
 const ENT_HANDLER: usize = 0x00;
@@ -96,6 +107,12 @@ const SIG_REG_WRITE: Sig = &[
 const SIG_SET_LEVEL: Sig = &[0x44, 0x8B, 0xC2, 0x45, 0x33, 0xC9, 0x33, 0xD2, 0xE9, -1, -1, -1, -1];
 const SIG_SVGA: Sig = &[
     0x48, 0x8B, 0x0D, -1, -1, -1, -1, 0x48, 0x81, 0xC1, 0x30, 0x08, 0x00, 0x00, 0x48, 0x03, 0xCB, 0xE8,
+];
+/// sub_1400A3080 入口（唯一命中）：sub rsp,28h; xor edx,edx; mov eax,3E8h; div ecx; xor r8d,r8d;
+/// mov ecx,2; mov edx,eax; call …（1000/period 换算频率、按 cmd=2 记录）。
+const SIG_CLOCK_GUARD: Sig = &[
+    0x48, 0x83, 0xEC, 0x28, 0x33, 0xD2, 0xB8, 0xE8, 0x03, 0x00, 0x00, 0xF7, 0xF1, 0x45, 0x33, 0xC0, 0xB9, 0x02, 0x00,
+    0x00, 0x00, 0x8B, 0xD0, 0xE8,
 ];
 
 /// 定位到的 vmx 内部（地址存为 usize，自带 Send+Sync）。
@@ -161,30 +178,47 @@ fn resolve() -> Option<Vmx> {
     unsafe {
         let base = GetModuleHandleW(std::ptr::null()) as usize;
         if base == 0 {
+            say!("进程内：取不到主映像基址");
             return None;
         }
         // PE 头：e_lfanew @ 0x3C；签名 'PE\0\0'；TimeDateStamp @ nt+8；SizeOfImage @ nt+0x50。
+        // SizeOfImage 只当下限（我们注入导入表会把它撑大），精确身份靠时间戳 + 字节签名。
         let e_lfanew = *((base + 0x3C) as *const u32) as usize;
         let nt = base + e_lfanew;
-        if *(nt as *const u32) != 0x0000_4550
-            || *((nt + 8) as *const u32) != TIME_DATE_STAMP
-            || *((nt + 0x50) as *const u32) != SIZE_OF_IMAGE
-        {
+        let pe = *(nt as *const u32);
+        let tds = *((nt + 8) as *const u32);
+        let soi = *((nt + 0x50) as *const u32);
+        if pe != 0x0000_4550 {
+            say!("进程内：PE 签名不符（{pe:#x}）");
             return None;
         }
-        // 四处函数 + SVGA 引用点逐字节核对；set_level 再验 E9 跳转目标以区分它的变体。
-        if !sig_ok(base + RVA_DISPATCH, SIG_DISPATCH)
-            || !sig_ok(base + RVA_REG_READ, SIG_REG_READ)
-            || !sig_ok(base + RVA_REG_WRITE, SIG_REG_WRITE)
-            || !sig_ok(base + RVA_SET_LEVEL, SIG_SET_LEVEL)
-            || !sig_ok(base + RVA_SVGA_SIG, SIG_SVGA)
-        {
+        if tds != TIME_DATE_STAMP {
+            say!("进程内：vmx 构建时间戳不符（{tds:#x}，期望 {TIME_DATE_STAMP:#x}）");
             return None;
         }
+        if soi < SIZE_OF_IMAGE {
+            say!("进程内：vmx 映像偏小（SizeOfImage {soi:#x} < {SIZE_OF_IMAGE:#x}）");
+            return None;
+        }
+        // 四处函数 + SVGA 引用点逐字节核对；任一不符即停用并报出是哪一处。
+        for (name, rva, pat) in [
+            ("dispatch", RVA_DISPATCH, SIG_DISPATCH),
+            ("reg_read", RVA_REG_READ, SIG_REG_READ),
+            ("reg_write", RVA_REG_WRITE, SIG_REG_WRITE),
+            ("set_level", RVA_SET_LEVEL, SIG_SET_LEVEL),
+            ("svga", RVA_SVGA_SIG, SIG_SVGA),
+        ] {
+            if !sig_ok(base + rva, pat) {
+                say!("进程内：vmx 代码签名不符于 {name}（RVA {rva:#x}）");
+                return None;
+            }
+        }
+        // set_level 再验 E9 跳转目标以区分它的变体。
         let set_level = base + RVA_SET_LEVEL;
         let rel = *((set_level + 9) as *const i32);
         let target = (set_level as isize + 13 + rel as isize) as usize;
         if target != base + RVA_SET_LEVEL_TARGET {
+            say!("进程内：set_level 跳转目标不符（RVA {:#x}）", target.wrapping_sub(base));
             return None;
         }
         Some(Vmx {
@@ -407,11 +441,54 @@ pub fn mark_quiesced() {
     QUIESCED.store(true, Release);
 }
 
-fn on_exit() {
+/// 中和 vmx 的"第三方时钟频率"PANIC。vmx 把客体进程的 timeBeginPeriod 换成一个包装
+/// （sub_1400A3080，bora\vmx\main\hostWin32.c）：它记录第三方设的定时器频率，同类再设一次就
+/// PANIC（"Third party host clock rate has already been set."，见 evidence/2026-12-24/
+/// in-process-transport/phaseA-crash.txt）。NVIDIA 驱动初始化设备时会调 timeBeginPeriod，vmx 于是
+/// 自崩。进程内后端在建设备前把这个包装入口改成 `xor eax,eax; ret`：timeBeginPeriod 对所有调用者
+/// 静默返回成功、不记录不 PANIC（vmx 起步时设的分辨率仍在，不受影响）。核对不过就不动（可能仍 PANIC，
+/// 但不会误伤别的构建）。只在进程内调（inproc）。
+pub fn defuse_clock_guard() {
+    // SAFETY: 遍历/改写本进程主映像（vmware-vmx.exe）的一处代码，改前核对字节、改时放开保护。
+    unsafe {
+        let base = GetModuleHandleW(std::ptr::null()) as usize;
+        if base == 0 {
+            return;
+        }
+        let at = base + RVA_CLOCK_GUARD;
+        if !sig_ok(at, SIG_CLOCK_GUARD) {
+            say!("进程内：timeBeginPeriod 包装核对不过，未中和 vmx 的第三方时钟频率保护（建设备可能 PANIC）");
+            return;
+        }
+        let patch = [0x33u8, 0xC0, 0xC3]; // xor eax,eax; ret
+        if std::slice::from_raw_parts(at as *const u8, 3) == patch {
+            return; // 已中和
+        }
+        let mut old: PAGE_PROTECTION_FLAGS = 0;
+        if VirtualProtect(at as *mut c_void, 3, PAGE_EXECUTE_READWRITE, &mut old) == 0 {
+            say!("进程内：改 timeBeginPeriod 包装保护失败：{}", std::io::Error::last_os_error());
+            return;
+        }
+        std::ptr::copy_nonoverlapping(patch.as_ptr(), at as *mut u8, 3);
+        let mut discard: PAGE_PROTECTION_FLAGS = 0;
+        VirtualProtect(at as *mut c_void, 3, old, &mut discard);
+        FlushInstructionCache(GetCurrentProcess(), at as *const c_void, 3);
+        say!("进程内：已中和 vmx 的第三方时钟频率 PANIC（timeBeginPeriod 包装 @ {at:#x} → 直接返回成功）");
+    }
+}
+
+fn on_exit(via: &str) {
     crate::serve::STOP.store(true, Relaxed);
-    let deadline = Instant::now() + Duration::from_secs(12);
+    say!("进程内：vmx 经 {via} 退出，已令服务停、等库撤设备静默（至多 12 s）…");
+    let t0 = Instant::now();
+    let deadline = t0 + Duration::from_secs(12);
     while !QUIESCED.load(Acquire) && Instant::now() < deadline {
         thread::sleep(Duration::from_millis(5));
+    }
+    if QUIESCED.load(Acquire) {
+        say!("进程内：库已静默（{:.3} s），放行 vmx 退出", t0.elapsed().as_secs_f64());
+    } else {
+        say!("进程内：等静默超时（12 s 未完成），仍放行退出——拆进程时可能在 NVIDIA 驱动里崩");
     }
 }
 
@@ -420,21 +497,21 @@ static ORIG_UEXIT: AtomicUsize = AtomicUsize::new(0);
 static ORIG_EXITPROCESS: AtomicUsize = AtomicUsize::new(0);
 
 unsafe extern "C" fn hook_exit(code: i32) -> ! {
-    on_exit();
+    on_exit("exit");
     // SAFETY: 原函数地址由 hook_exits 保存。
     let f: unsafe extern "C" fn(i32) -> ! = unsafe { std::mem::transmute(ORIG_EXIT.load(Acquire)) };
     unsafe { f(code) }
 }
 
 unsafe extern "C" fn hook_uexit(code: i32) -> ! {
-    on_exit();
+    on_exit("_exit");
     // SAFETY: 同上。
     let f: unsafe extern "C" fn(i32) -> ! = unsafe { std::mem::transmute(ORIG_UEXIT.load(Acquire)) };
     unsafe { f(code) }
 }
 
 unsafe extern "system" fn hook_exitprocess(code: u32) -> ! {
-    on_exit();
+    on_exit("ExitProcess");
     // SAFETY: 同上。
     let f: unsafe extern "system" fn(u32) -> ! = unsafe { std::mem::transmute(ORIG_EXITPROCESS.load(Acquire)) };
     unsafe { f(code) }

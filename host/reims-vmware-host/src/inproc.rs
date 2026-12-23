@@ -59,6 +59,8 @@ pub unsafe extern "C" fn reims_vmx_start(vmx_path: *const u16, log_path: *const 
     say!("进程内：reims_vmx_start（vmx={}，spin={spin_us} us）", vmx_path.display());
     // 退出钩子先挂：vmx 退出前要停服务、等库撤设备静默，否则带活设备拆进程会在 NVIDIA 驱动里崩。
     vmx::hook_exits();
+    // 建设备前中和 vmx 的"第三方时钟频率"PANIC：NVIDIA 驱动初始化会调 timeBeginPeriod，否则 vmx 自崩。
+    vmx::defuse_clock_guard();
     let spawned = std::thread::Builder::new().name("reims-vmx".into()).spawn(move || {
         match serve::run(serve::Args::inprocess(vmx_path, spin_us)) {
             Ok(quiet) => say!("进程内：服务结束（静默{}）", if quiet { "完" } else { "超时" }),

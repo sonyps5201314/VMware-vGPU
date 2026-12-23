@@ -274,15 +274,28 @@ pub fn run(a: Args) -> io::Result<bool> {
     unsafe { SetConsoleCtrlHandler(Some(console_ctrl), 1) };
     mailbox::SPIN_US.store(a.spin_us, Relaxed);
     say!("客体取走中断后自旋 {} us 再睡（--spin-us；运行中写 {SPIN_FILE} 可改）", a.spin_us);
-    let vmx_proc = throttle::Process::open(pid)
-        .inspect_err(|e| say!("警告：打不开 vmx 设电源节流（{e}）：客体计时器可能只有 15.6 ms 精度"))
-        .ok();
-    // 宿主自己也没有窗口：先解了忽略计时器分辨率的节流，1 ms 的分辨率才算数（throttle.rs）。
-    if let Err(e) = throttle::Process::open(std::process::id()).and_then(|p| p.unthrottle(true)) {
-        say!("警告：设本进程电源节流失败（{e}）：镜像线程的等待可能只有 15.6 ms 精度");
+    // 进程内：vmx 自己管定时器分辨率与电源节流（MKS 启动时已关电源节流；它把别的"第三方时钟频率"
+    // 视为致命，再设一次 timeBeginPeriod 就 PANIC，见 evidence/2026-12-24/in-process-transport/
+    // phaseA-crash.txt）。所以进程内一概不碰，让 NVIDIA 驱动初始化时那次成为唯一的第三方设置。
+    // 独立进程才解 vmx 与自己的节流、设 1 ms 分辨率（throttle.rs）。
+    let remote = a.backend == Backend::Remote;
+    let vmx_proc = if remote {
+        throttle::Process::open(pid)
+            .inspect_err(|e| say!("警告：打不开 vmx 设电源节流（{e}）：客体计时器可能只有 15.6 ms 精度"))
+            .ok()
+    } else {
+        None
+    };
+    if remote {
+        // 宿主自己也没有窗口：先解了忽略计时器分辨率的节流，1 ms 的分辨率才算数（throttle.rs）。
+        if let Err(e) = throttle::Process::open(std::process::id()).and_then(|p| p.unthrottle(true)) {
+            say!("警告：设本进程电源节流失败（{e}）：镜像线程的等待可能只有 15.6 ms 精度");
+        }
+        // SAFETY: 普通 winmm 调用；进程结束时随之撤销。
+        unsafe { timeBeginPeriod(1) };
+    } else {
+        say!("进程内：定时器分辨率与电源节流交给 vmx（不调 timeBeginPeriod，免触发其第三方时钟频率 PANIC）");
     }
-    // SAFETY: 普通 winmm 调用；进程结束时随之撤销。
-    unsafe { timeBeginPeriod(1) };
     // 无窗口且没给 --mode 时，显示器跟着 VMware 控制台视图的大小（console.rs）。
     let follow_console = !a.window && a.mode.is_none();
     match (a.window, a.mode) {
