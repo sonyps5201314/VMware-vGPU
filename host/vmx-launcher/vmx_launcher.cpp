@@ -2,17 +2,20 @@
 //
 // Windows 启动 vmware-vmx.exe 时改为启动本程序，命令行是 `本程序 <原命令行>`。本程序以调试方式建出
 // 原 vmx（带调试标志创建的进程 Windows 不会再对它触发映像劫持，避免递归，不必临时删注册表），用调试
-// 事件循环驱动它初始化，一旦到初始断点（加载器已把静态依赖都加载完、即将进入 vmx 代码，即“启动成功”）
+// 事件循环驱动它初始化，一旦到初始断点（加载器已把静态依赖都加载完、即将进入 vmx 代码，即"启动成功"）
 // 就解除调试附加，让 vmx 照常运行——此后它不处于被调试态，用户之后用 VS 等附加调试它也不受影响。
 // 启动 vmx 的一方（vmware.exe、vmrun）手里的进程是本程序，所以本程序陪 vmx 活到底：vmx 放进一个
-// “关闭即杀”的 Job，本程序被结束时 vmx 随之结束。
+// "关闭即杀"的 Job，本程序被结束时 vmx 随之结束。
 //
 // 两种加载方式之一（主）：本方式不污染 VMware 目录（我们的文件装在独立目录），代价是写注册表的映像劫持
 // 项、且有些机器会拦截改 Debugger；兜底是 host/vmx-shim 的侧载壳。记录日志到本程序旁的 vmx-launcher.log。
 //
-// 过渡期（进程内后端做好前）：vmx 跑的是 macOS 客体时，起一个只服务这个 vmx 的 Reims 宿主（host_spawn.h）。
-// 宿主跟着 vmx 的进程号，vmx 退出（虚拟机关机，或本程序被结束、Job 带走 vmx）后自己把库静默完再退——随虚拟
-// 机自动起停、不常驻；本程序在 vmx 退出时立即返回，不让 vmware.exe 等宿主。别的虚拟机只原样启动 vmx。
+// vmx 跑的是 macOS 客体时起 Reims 后端：
+//  - 进程内（backend=inproc，默认）：在最早的调试事件（CREATE_PROCESS_DEBUG_EVENT，此时 ntdll 尚未初始化、
+//    导入表尚未绑定）仿 Detours creatwth.cpp 改写 vmx 的导入表，按序号 1 加进本程序旁的 vmx-loader.dll
+//    （全路径作导入名）。vmx 初始化时加载器随之把它加载进 vmx，它再把 Reims 库加载进 vmx 进程内服务。
+//  - 独立进程（backend=remote）：解除调试后起一个只服务这个 vmx 的 reims-vmware-host.exe（host_spawn.h）。
+// 两种都随 vmx 退出（虚拟机关机）而收尾；别的虚拟机只原样启动 vmx。
 #include <windows.h>
 #include <winternl.h>
 
@@ -116,11 +119,142 @@ void ClearBeingDebugged(HANDLE process) {
 	}
 }
 
+// 在 [base, base+2GB) 里找一块 MEM_FREE、按分配粒度对齐、能放下 size 的内存，在目标进程里提交。
+// 新导入表的 RVA（相对 base 的 32 位偏移）要够得着，所以必须分配在映像附近。
+void *AllocNearBase(HANDLE proc, void *base, SIZE_T size) {
+	SYSTEM_INFO si;
+	GetSystemInfo(&si);
+	DWORD gran = si.dwAllocationGranularity;
+	uintptr_t start = reinterpret_cast<uintptr_t>(base);
+	MEMORY_BASIC_INFORMATION mbi;
+	for (uintptr_t p = start; p < start + 0x7F000000;) {
+		if (!VirtualQueryEx(proc, reinterpret_cast<void *>(p), &mbi, sizeof mbi)) {
+			break;
+		}
+		if (mbi.State == MEM_FREE) {
+			uintptr_t a = (reinterpret_cast<uintptr_t>(mbi.BaseAddress) + gran - 1) & ~static_cast<uintptr_t>(gran - 1);
+			uintptr_t end = reinterpret_cast<uintptr_t>(mbi.BaseAddress) + mbi.RegionSize;
+			if (a + size <= end) {
+				void *r = VirtualAllocEx(proc, reinterpret_cast<void *>(a), size, MEM_COMMIT | MEM_RESERVE,
+				                         PAGE_READWRITE);
+				if (r) {
+					return r;
+				}
+			}
+		}
+		p = reinterpret_cast<uintptr_t>(mbi.BaseAddress) + mbi.RegionSize;
+	}
+	return nullptr;
+}
+
+// 把 dllPath（ANSI 全路径）加进被调试 vmx（刚到 CREATE_PROCESS_DEBUG_EVENT、ntdll 尚未初始化、导入未
+// 绑定）的导入表，按序号 1 导入。仿 Detours creatwth.cpp 的做法（未复用其代码）：在映像附近分配一块
+// [我们的描述符, 旧描述符…, 终止项][OFT 两项][IAT 两项][名字]，把导入目录改指向它、清绑定导入目录、
+// 撑大 SizeOfImage 使这段 RVA 落在映像内。成功 true。
+bool InjectImportDll(HANDLE proc, void *imageBase, const char *dllPath) {
+	BYTE *base = static_cast<BYTE *>(imageBase);
+	IMAGE_DOS_HEADER dos;
+	if (!ReadProcessMemory(proc, base, &dos, sizeof dos, nullptr) || dos.e_magic != IMAGE_DOS_SIGNATURE) {
+		Log(L"注入：DOS 头读不出");
+		return false;
+	}
+	BYTE *ntAddr = base + dos.e_lfanew;
+	IMAGE_NT_HEADERS64 nt;
+	if (!ReadProcessMemory(proc, ntAddr, &nt, sizeof nt, nullptr) || nt.Signature != IMAGE_NT_SIGNATURE ||
+	    nt.OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC) {
+		Log(L"注入：NT 头读不出或不是 PE32+");
+		return false;
+	}
+	IMAGE_DATA_DIRECTORY &imp = nt.OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+	if (!imp.VirtualAddress) {
+		Log(L"注入：没有导入表");
+		return false;
+	}
+	// 读现有导入描述符（到全零终止），给我们的留出 [0]。
+	constexpr DWORD kMax = 512;
+	static IMAGE_IMPORT_DESCRIPTOR descs[kMax + 2];
+	DWORD cnt = 0;
+	for (; cnt < kMax; ++cnt) {
+		IMAGE_IMPORT_DESCRIPTOR d;
+		if (!ReadProcessMemory(proc, base + imp.VirtualAddress + cnt * sizeof d, &d, sizeof d, nullptr)) {
+			Log(L"注入：读导入描述符失败：%lu", GetLastError());
+			return false;
+		}
+		if (d.OriginalFirstThunk == 0 && d.Name == 0 && d.FirstThunk == 0) {
+			break;
+		}
+		descs[cnt + 1] = d;
+	}
+
+	DWORD nDesc = cnt + 2; // 我们 1 + 旧 cnt + 终止 1
+	DWORD descBytes = nDesc * sizeof(IMAGE_IMPORT_DESCRIPTOR);
+	DWORD oftOff = descBytes;
+	DWORD iatOff = oftOff + 2 * sizeof(ULONGLONG);
+	DWORD nameOff = iatOff + 2 * sizeof(ULONGLONG);
+	DWORD nameLen = static_cast<DWORD>(strlen(dllPath)) + 1;
+	DWORD blobBytes = nameOff + nameLen;
+
+	void *remote = AllocNearBase(proc, base, blobBytes);
+	if (!remote) {
+		Log(L"注入：在映像附近分配 %lu 字节失败", blobBytes);
+		return false;
+	}
+	DWORD rva = static_cast<DWORD>(static_cast<BYTE *>(remote) - base);
+
+	descs[0] = IMAGE_IMPORT_DESCRIPTOR{};
+	descs[0].OriginalFirstThunk = rva + oftOff;
+	descs[0].Name = rva + nameOff;
+	descs[0].FirstThunk = rva + iatOff;
+	descs[cnt + 1] = IMAGE_IMPORT_DESCRIPTOR{}; // 终止
+
+	BYTE *blob = static_cast<BYTE *>(HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, blobBytes));
+	if (!blob) {
+		return false;
+	}
+	memcpy(blob, descs, descBytes);
+	ULONGLONG thunk = IMAGE_ORDINAL_FLAG64 | 1;
+	memcpy(blob + oftOff, &thunk, sizeof thunk);
+	memcpy(blob + iatOff, &thunk, sizeof thunk);
+	memcpy(blob + nameOff, dllPath, nameLen);
+	BOOL wrote = WriteProcessMemory(proc, remote, blob, blobBytes, nullptr);
+	HeapFree(GetProcessHeap(), 0, blob);
+	if (!wrote) {
+		Log(L"注入：写 blob 失败：%lu", GetLastError());
+		return false;
+	}
+
+	imp.VirtualAddress = rva;
+	imp.Size = descBytes;
+	nt.OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_BOUND_IMPORT].VirtualAddress = 0;
+	nt.OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_BOUND_IMPORT].Size = 0;
+	DWORD align = nt.OptionalHeader.SectionAlignment ? nt.OptionalHeader.SectionAlignment : 0x1000;
+	DWORD need = (rva + blobBytes + align - 1) & ~(align - 1);
+	if (need > nt.OptionalHeader.SizeOfImage) {
+		nt.OptionalHeader.SizeOfImage = need;
+	}
+
+	SIZE_T hdr = static_cast<SIZE_T>(dos.e_lfanew) + sizeof(nt);
+	DWORD oldProt = 0;
+	if (!VirtualProtectEx(proc, base, hdr, PAGE_READWRITE, &oldProt)) {
+		Log(L"注入：改头保护失败：%lu", GetLastError());
+		return false;
+	}
+	BOOL ok = WriteProcessMemory(proc, ntAddr, &nt, sizeof nt, nullptr);
+	DWORD discard = 0;
+	VirtualProtectEx(proc, base, hdr, oldProt, &discard);
+	if (!ok) {
+		Log(L"注入：写 NT 头失败：%lu", GetLastError());
+		return false;
+	}
+	Log(L"注入：导入表已加 %hs（序号 1），blob RVA %#lx +%lu 字节", dllPath, rva, blobBytes);
+	return true;
+}
+
 // 驱动被调试的 vmx 完成初始化，直到它的初始断点（加载器已把静态依赖都加载完、即将进入 vmx 代码，即
-// “启动成功”）。到了返回 true；vmx 在此之前退出返回 false。期间把 CREATE_PROCESS/LOAD_DLL 带的文件
-// 句柄关掉，非断点异常原样交回 vmx 处理。兜底：超过 timeout_ms 仍没到断点也返回 true（解除调试让它自
-// 行启动，避免卡住 vmx）。
-bool WaitForStartup(DWORD timeout_ms) {
+// "启动成功"）。到了返回 true；vmx 在此之前退出返回 false。在最早的 CREATE_PROCESS_DEBUG_EVENT（ntdll
+// 尚未初始化）若给了 injectDll 就改写导入表注入它（结果写进 *injected）。期间把 CREATE_PROCESS/LOAD_DLL
+// 带的文件句柄关掉，非断点异常原样交回 vmx。兜底：超过 timeout_ms 仍没到断点也返回 true。
+bool WaitForStartup(DWORD timeout_ms, const char *injectDll, bool *injected) {
 	DWORD start = GetTickCount();
 	DEBUG_EVENT ev;
 	for (;;) {
@@ -134,6 +268,11 @@ bool WaitForStartup(DWORD timeout_ms) {
 		DWORD cont = DBG_CONTINUE;
 		switch (ev.dwDebugEventCode) {
 		case CREATE_PROCESS_DEBUG_EVENT:
+			if (injectDll && injected) {
+				// 此刻 ntdll 还没初始化、导入未绑定：正是改写导入表的时机。
+				*injected = InjectImportDll(ev.u.CreateProcessInfo.hProcess, ev.u.CreateProcessInfo.lpBaseOfImage,
+				                            injectDll);
+			}
 			if (ev.u.CreateProcessInfo.hFile) {
 				CloseHandle(ev.u.CreateProcessInfo.hFile);
 			}
@@ -184,6 +323,24 @@ int wmain() {
 	}
 	Log(L"启动：%s", rest);
 
+	// macOS 客体才起后端。进程内（默认）要在最早的调试事件改写导入表注入 vmx-loader，所以先把决定下好。
+	vmxhost::Config cfg;
+	vmxhost::LoadConfig(self_dir, &cfg);
+	wchar_t vmx[MAX_PATH] = L"";
+	bool isMac = vmxhost::VmxPath(rest, vmx, MAX_PATH) && vmxhost::IsMacGuest(vmx);
+	bool wantInproc = isMac && cfg.start && cfg.backend == vmxhost::Backend::InProcess;
+	char loaderA[MAX_PATH * 2] = "";
+	if (wantInproc) {
+		wchar_t loaderW[MAX_PATH];
+		vmxhost::Resolve(loaderW, MAX_PATH, self_dir, L"vmx-loader.dll");
+		if (!loaderW[0] || !vmxhost::Exists(loaderW)) {
+			Log(L"进程内：找不到 %s：退回独立进程宿主", loaderW);
+			wantInproc = false;
+		} else {
+			WideCharToMultiByte(CP_ACP, 0, loaderW, -1, loaderA, sizeof loaderA, nullptr, nullptr);
+		}
+	}
+
 	size_t len = wcslen(rest) + 1;
 	auto *cmd = static_cast<wchar_t *>(HeapAlloc(GetProcessHeap(), 0, len * sizeof(wchar_t)));
 	if (!cmd) {
@@ -214,7 +371,8 @@ int wmain() {
 		}
 	}
 
-	bool started = WaitForStartup(30000);
+	bool injected = false;
+	bool started = WaitForStartup(30000, wantInproc ? loaderA : nullptr, &injected);
 	if (!DebugActiveProcessStop(pi.dwProcessId)) {
 		Log(L"DebugActiveProcessStop 失败：%lu", GetLastError());
 	}
@@ -224,24 +382,23 @@ int wmain() {
 		Log(L"vmx pid %lu 启动成功，已解除调试附加", pi.dwProcessId);
 	}
 
-	// macOS 客体才起宿主；它跟着 vmx 的进程号自己退出。
+	// 后端：进程内已随 vmx-loader 注入，vmx 里自会起；否则（不是 macOS、start=0、backend=remote 或注入失败）
+	// 按需起独立进程宿主。
 	HANDLE host = nullptr;
-	wchar_t vmx[MAX_PATH];
 	if (started) {
-		if (!vmxhost::VmxPath(rest, vmx, MAX_PATH)) {
-			Log(L"命令行里没有 .vmx：只启动 vmx");
-		} else if (!vmxhost::IsMacGuest(vmx)) {
-			Log(L"不是 macOS 客体（%s）：只启动 vmx", vmx);
+		if (!isMac) {
+			Log(L"不是 macOS 客体（%s）：只启动 vmx", vmx[0] ? vmx : L"无 .vmx");
+		} else if (!cfg.start) {
+			Log(L"vmx-host.cfg 设了 start=0：不起后端");
+		} else if (wantInproc && injected) {
+			Log(L"进程内后端已注入 vmx pid %lu（vmx-loader），由它在 vmx 里起服务", pi.dwProcessId);
+		} else if (!cfg.host[0] || !vmxhost::Exists(cfg.host)) {
+			Log(L"起不了独立进程宿主：找不到 reims-vmware-host.exe（%s）", cfg.host);
 		} else {
-			vmxhost::Config cfg;
-			vmxhost::LoadConfig(self_dir, &cfg);
-			if (!cfg.start) {
-				Log(L"vmx-host.cfg 设了 start=0：不起宿主");
-			} else if (!cfg.host[0] || !vmxhost::Exists(cfg.host)) {
-				Log(L"找不到 reims-vmware-host.exe（%s；见 vmx-host.cfg）：不起宿主", cfg.host);
-			} else {
-				host = vmxhost::StartHost(cfg, pi.dwProcessId, vmx, Log);
+			if (wantInproc && !injected) {
+				Log(L"进程内注入失败：退回独立进程宿主");
 			}
+			host = vmxhost::StartHost(cfg, pi.dwProcessId, vmx, Log);
 		}
 	}
 

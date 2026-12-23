@@ -2,6 +2,7 @@
 /artifacts/
 /target/
 /offline-media/target/
+/host/reims-vmware-host/target/
 /OC4VM/
 /reims-vgpu/
 /LearnMetalCPP/

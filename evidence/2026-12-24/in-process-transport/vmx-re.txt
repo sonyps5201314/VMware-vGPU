@@ -1,0 +1,74 @@
+vmware-vmx.exe 26.5.0 build 25993741 的静态逆向：进程内后端要用的 backdoor 命令表、vCPU 寄存器、中断路由
+（2026-12-24，IDA 9.5 / idalib；样本是本机安装的 vmx 的拷贝 artifacts/re/vmx-26.5.0/vmware-vmx.exe）
+
+本机的 vmx 被 unlocker 改过（与官方同构建的哈希不同），所以运行时按"已知构建的 RVA + 逐处核对字节"定位，
+核对不过就不启用。PE：TimeDateStamp 0x6B16FF94，SizeOfImage 0x1DC0000，首选基址 0x140000000；
+文件 SHA-256 9c9914d59bc0d7dee7cbeae6ad9bed92cbbdd84d6f01c95820b88b92980dc85e。下面的地址是静态 VA。
+
+一、backdoor（端口 0x5658，bora\devices\misc\backdoor.c）
+
+- 端口处理函数 0x140452BB0（低带宽口；HB 口 0x5659 是 0x1404515A0）：读 vCPU 寄存器 0（eax）须为魔数
+  0x564D5868（0x140452BF8 cmp ebx, 564D5868h），寄存器 1（ecx）的低 16 位是命令号，须 < 0x6C
+  （cmp r15d, 6Ch）。命令表 0x141417DF8，0x6C 项、每项 0x28 字节：
+    +0x00 处理函数 u32 (*)(void *clientData)，返回值即客体的 eax
+    +0x08 名字（char *，登记时复制）
+    +0x10 clientData
+    +0x18 锁（可空；调用前后 0x14065F270 / 0x14065F820）
+    +0x20 u8 已登记
+    +0x21 u8 标志：bit0 调用前后拿全局锁（qword_1414B00D0 → +0x10 → +8，0x140608780/0x1406088D0）；
+          bit1 不查特权级（否则要 0x140617F30：vCPU 上下文 word[+0x2286]==0，即 CPL0）；
+          bit2 不查 0x140617EB0（byte[+0x25B8]&1，看来是 VM86）。两项检查不过记 "ignored due to
+          inappropriate mode"。
+  表项为空的命令号（及 ≥0x6C 的）答 0xFFFFFFFF：与客体实测"vmx 不认识的命令号返回 eax=-1、往返 4.8 us"
+  一致（guest/tools/backdoor_latency.c）。
+- 登记函数 0x1404529B0(u32 cmd, const char *name, fn, clientData, lock, u32 flags)：flags 0x2 → bit0，
+  0x8 → bit1，0x18 中任一 → bit2；按名字查配置（0x140132120），被禁用时处理函数置空。现有用法：MESSAGE、
+  GETMEMSIZE、GETMHZ 用 0x0A（拿全局锁、任意特权级），APMFUNCTION、PKUPDATE 等"只许 CPL0"的用 0x2，
+  GET_SVGA_CAPABILITIES 用 0x14（不拿锁、只许 CPL0、不查 VM86）。backdoor 初始化 0x140451E40 另直接写入
+  内建命令的表项。
+- 本构建静态可见的空闲命令号：0, 0x15, 0x16, 0x1A, 0x1B, 0x1D, 0x23, 0x26, 0x2A–0x2C, 0x2F, 0x33, 0x35,
+  0x38–0x3F, 0x42, 0x44, 0x46, 0x51–0x54, 0x57, 0x58, 0x5A, 0x5C, 0x5E, 0x60–0x63, 0x69, 0x6A。
+  选 0x2A（open-vm-tools 的 backdoor_def.h 里标"不再使用"的 TIMER_SPONGE）；运行时再查表项未登记。
+  我们登记的标志用 0（不拿全局锁、只许 CPL0、不许 VM86），即只有客体内核（nub）能调。
+- Codex 时期 26.0.1 的对应：登记函数 0x140448660，分派 0x140448860（请求 327），HB 登记 0x140448710，
+  TLS 偏移 0x2ED4（26.5.0 是 0x2EF4）。
+
+二、vCPU 寄存器（backdoor 处理函数在当前 vCPU 线程上读写客体寄存器）
+
+- 读 0x140617D50(idx) → u32：ctx = qword_1416BC610[TLS(vmx 模块的静态 TLS)+0x2EF4 处的 vCPU 号+1 再减 1]，
+  值在 [ctx + 0x20 + 8*idx]（只取低 32 位）。写 0x140617F70(idx, u32)，同一位置写低 32 位。
+- idx 按 x86 编码：0 rax，1 rcx，2 rdx，3 rbx，4 rsp，5 rbp，6 rsi，7 rdi。例：GETTIMEFULL 的处理函数
+  0x14063ADB0 写 3/1/2/6 号，再以读 0 号（魔数）为返回值。
+
+三、中断路由（任意线程可调）
+
+- 路由对象 0x30 字节：+0 电平，+4 类型（0 INTx 线，1 非 APIC 地址的 MSI，2 APIC MSI，3 经 IOMMU 重映射，
+  4 未配置），+8 目的（APIC ID<<24），+0xC data，+0x20 线号，+0x24 屏蔽，+0x25 屏蔽期间挂起，+0x28 标志。
+- 置电平 0x1406120D0(route, level)（MSI 时先查 0x1403F36B0(route+0x28)，像是总线主控）与 0x1406120E0
+  （不查）都跳到 0x140611960：电平不变即返回；类型 2 时电平 0→1 投递一次 MSI（0x140611780(dest, data, 1)
+  → 0x140613410 进 vCPU 的消息队列并踢它；非 vCPU 线程用 vCPU 0 的队列）；类型 0 时增减共享线的计数
+  （0x140611680）。所以 MSI 要"先置 0 再置 1"才再投一次（NVMe 的 0x140421600 就这样脉冲）。
+  另有一份变体 0x140057FD0 → 0x140057880（调用另一组底层函数，未用到）。
+- MSI-X 表更新 0x1404F3270：向量 i 改写路由 i（0x140612420 把 addr/data 解成目的与 data）；MSI 同理用
+  路由 0。客体启用 MSI 后路由 0 变成类型 2。
+- SVGA（bora\devices\svga\pciSvga.c）：设备结构指针 qword_14140B5C0，路由在其 +0x830，8 个；+0x9B0 是
+  中断类型（0 INTx，1 MSI，2 MSI-X，0x140509A50 记 "SVGA-PCI: Interrupt type changed"）；配置空间是静态
+  的 0x14140B5D8（命令寄存器 +4，中断线 +0x3C，MSI 能力 0x50，MSI-X 能力 0x70）。客体的
+  ReimsSvgaScanout 只用 FIFO 与 fence 轮询、不开 SVGA 中断（不写 IRQMASK），所以 SVGA 自己不会动这条
+  路由，可以借来通知客体。
+
+四、退出
+
+- vmx 导入 api-ms-win-crt-runtime 的 exit、_exit 与 kernel32 的 ExitProcess、TerminateProcess；exe 的
+  CRT 启动代码 main 返回后也经导入表调 exit。进程内后端在导入表里挂这几项，退出前先撤设备、静默库。
+
+五、运行时核对用的字节（? 是 RIP 相对位移）
+
+  分派     0x140452BF8: 81 FB 68 58 4D 56 44 0F B7 F8 BB FF FF FF FF 0F 85 ?? ?? ?? ?? 41 83 FF 6C
+           0x140452C1C: 4B 8D 0C BF 48 8D 05 [rel32 → 命令表]
+  读寄存器 0x140617D50: 8B 15 ?? ?? ?? ?? 65 48 8B 04 25 58 00 00 00 41 B8 F4 2E 00 00 48 8B 04 D0 48 63 D1
+           48 8B 0D ?? ?? ?? ?? 42 8B 04 00 FF C8 48 8B 04 C1 8B 44 D0 20 C3（全映像唯一）
+  写寄存器 0x140617F70: 44 8B 05 ?? ?? ?? ?? 65 48 8B 04 25 58 00 00 00 4C 63 C9 B9 F4 2E 00 00 4A 8B 04 C0
+           44 8B 04 08 48 8B 05 ?? ?? ?? ?? 41 FF C8 4A 8B 0C C0 42 89 54 C9 20 C3（唯一）
+  置电平   0x1406120D0: 44 8B C2 45 33 C9 33 D2 E9 [rel32 → 0x140611960]（全映像两处，另一处是变体）
+  SVGA     0x14050A341: 48 8B 0D [rel32 → qword_14140B5C0] 48 81 C1 30 08 00 00 48 03 CB E8（唯一）

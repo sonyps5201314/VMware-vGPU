@@ -12,6 +12,7 @@
 //   args=  追加给宿主的参数，缺省 --headless
 //   env=   NAME=VALUE，宿主环境里没有才补；可多行，给了就替换缺省的 REIMS_VGPU_LOG=warn
 //   start= 0 即不起宿主
+//   backend= inproc（默认，reims_vmx.dll 进本进程/注入 vmx）或 remote（独立进程 reims-vmware-host.exe）
 // 没有 cfg 或没给 host= 时按位置推：旁边有 reims-vmware-host.exe（装在一个独立目录）就全在本目录；本程序在
 // 构建树的 <根>\target\vmx-launcher\ 里就取 <根>\target\vmware-host\release 的宿主、<根>\target\reims\release
 // 的 DLL，工作目录 <根>，日志 <根>\artifacts\vmware-host-auto.log。
@@ -20,6 +21,7 @@
 #include <windows.h>
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
 
@@ -28,6 +30,9 @@ namespace vmxhost {
 using LogFn = void (*)(const wchar_t *fmt, ...);
 
 constexpr int kMaxEnv = 8;
+
+// 后端落法：InProcess（进程内，reims_vmx.dll 注入 vmx，默认）或 Remote（独立进程 reims-vmware-host.exe）。
+enum class Backend { InProcess, Remote };
 
 struct Config {
 	wchar_t host[MAX_PATH];
@@ -38,6 +43,7 @@ struct Config {
 	wchar_t env[kMaxEnv][256];
 	int envs;
 	bool start;
+	Backend backend;
 };
 
 // 命令行里最后一个以 .vmx 结尾的参数（去掉引号）：vmware-vmx 的命令行以它收尾。
@@ -146,6 +152,7 @@ inline void Trim(wchar_t *&s) {
 inline void LoadConfig(const wchar_t *self_dir, Config *c) {
 	*c = Config{};
 	c->start = true;
+	c->backend = Backend::InProcess;
 	wcscpy_s(c->args, L"--headless");
 	wcscpy_s(c->env[0], L"REIMS_VGPU_LOG=warn");
 	c->envs = 1;
@@ -212,6 +219,8 @@ inline void LoadConfig(const wchar_t *self_dir, Config *c) {
 			}
 		} else if (!_wcsicmp(key, L"start")) {
 			c->start = wcscmp(v, L"0") != 0;
+		} else if (!_wcsicmp(key, L"backend")) {
+			c->backend = !_wcsicmp(v, L"remote") ? Backend::Remote : Backend::InProcess;
 		}
 	}
 	fclose(f);
@@ -364,6 +373,91 @@ inline HANDLE StartHost(const Config &c, DWORD pid, const wchar_t *vmx, LogFn lo
 	}
 	CloseHandle(out);
 	return process;
+}
+
+// reims_vmx.dll 的进程内入口（见 host/reims-vmware-host/src/inproc.rs）。
+using ReimsVmxStartFn = unsigned(__cdecl *)(const wchar_t *vmx, const wchar_t *log, unsigned spin_us);
+
+// args 里的 --spin-us 值，缺省 500。
+inline unsigned SpinUs(const wchar_t *args) {
+	const wchar_t *p = wcsstr(args, L"--spin-us");
+	if (!p) {
+		return 500;
+	}
+	p += 9;
+	while (*p == L' ' || *p == L'\t') {
+		++p;
+	}
+	int v = _wtoi(p);
+	return v >= 0 ? static_cast<unsigned>(v) : 500;
+}
+
+// 进程内后端：在本进程（已是 vmware-vmx）里加载 reims_vgpu_c.dll 与 reims_vmx.dll，调 reims_vmx_start
+// 起一条服务线程把客体 RAM 交给 Reims 库当设备。reims_vmx.dll 与宿主 exe 同目录（c.host 旁），
+// reims_vgpu_c.dll 在 c.path；两者都用全路径 + LOAD_WITH_ALTERED_SEARCH_PATH 加载（依赖按各自目录找，
+// 且 reims_vmx.dll 对 reims_vgpu_c.dll 的导入按基名命中先加载的那个）。成功返回 true。
+inline bool StartBackend(const Config &c, const wchar_t *vmx, LogFn log) {
+	// 设环境变量（reims_vgpu_c.dll 读 REIMS_VGPU_LOG 等）：本进程里没有的才补。
+	wchar_t *block = GetEnvironmentStringsW();
+	for (int i = 0; i < c.envs; ++i) {
+		const wchar_t *eq = wcschr(c.env[i], L'=');
+		if (!eq) {
+			continue;
+		}
+		size_t nl = static_cast<size_t>(eq - c.env[i]);
+		wchar_t name[256];
+		if (nl == 0 || nl >= _countof(name)) {
+			continue;
+		}
+		wmemcpy(name, c.env[i], nl);
+		name[nl] = 0;
+		if (!block || !HasVar(block, c.env[i], nl)) {
+			SetEnvironmentVariableW(name, eq + 1);
+		}
+	}
+	if (block) {
+		FreeEnvironmentStringsW(block);
+	}
+
+	wchar_t vgpu[MAX_PATH];
+	wchar_t vmxdll[MAX_PATH];
+	wchar_t hostdir[MAX_PATH];
+	wcscpy_s(hostdir, c.host);
+	wchar_t *slash = wcsrchr(hostdir, L'\\');
+	if (slash) {
+		*slash = 0;
+	} else {
+		hostdir[0] = 0;
+	}
+	Resolve(vmxdll, MAX_PATH, hostdir, L"reims_vmx.dll");
+	Resolve(vgpu, MAX_PATH, c.path[0] ? c.path : hostdir, L"reims_vgpu_c.dll");
+	if (!vgpu[0] || !Exists(vgpu)) {
+		log(L"找不到 %s：不起进程内后端", vgpu);
+		return false;
+	}
+	if (!vmxdll[0] || !Exists(vmxdll)) {
+		log(L"找不到 %s：不起进程内后端", vmxdll);
+		return false;
+	}
+	// 先加载库 DLL，reims_vmx.dll 对它的导入才按基名命中这一个。
+	HMODULE mv = LoadLibraryExW(vgpu, nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+	if (!mv) {
+		log(L"加载 %s 失败：%lu", vgpu, GetLastError());
+		return false;
+	}
+	HMODULE mx = LoadLibraryExW(vmxdll, nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+	if (!mx) {
+		log(L"加载 %s 失败：%lu", vmxdll, GetLastError());
+		return false;
+	}
+	auto start = reinterpret_cast<ReimsVmxStartFn>(GetProcAddress(mx, "reims_vmx_start"));
+	if (!start) {
+		log(L"reims_vmx.dll 里没有 reims_vmx_start：%lu", GetLastError());
+		return false;
+	}
+	unsigned r = start(vmx, c.log[0] ? c.log : nullptr, SpinUs(c.args));
+	log(L"reims_vmx_start → %u（0 即已起服务线程；日志 %s）", r, c.log[0] ? c.log : L"(stdout)");
+	return r == 0;
 }
 
 } // namespace vmxhost

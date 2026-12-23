@@ -93,16 +93,21 @@ bool ResolveReal(HMODULE self) {
 	return true;
 }
 
-// 起只服务本 vmx 的宿主（过渡期）。DllMain 里建的线程，加载器锁放开后才跑到这里。
-DWORD WINAPI StartHostThread(void *) {
+// 起服务本 vmx 的后端。DllMain 里建的线程，加载器锁放开后才跑到这里。进程内（默认）直接在本进程里
+// 加载库建设备；backend=remote 时退回起独立进程宿主。
+DWORD WINAPI StartBackendThread(void *) {
 	vmxhost::Config cfg;
 	vmxhost::LoadConfig(g_dir, &cfg);
 	if (!cfg.start) {
-		Log(L"vmx-host.cfg 设了 start=0：不起宿主");
-	} else if (!cfg.host[0] || !vmxhost::Exists(cfg.host)) {
-		Log(L"找不到 reims-vmware-host.exe（%s；见 %s\\vmx-host.cfg）：不起宿主", cfg.host, g_dir);
-	} else if (HANDLE host = vmxhost::StartHost(cfg, GetCurrentProcessId(), g_vmx, Log)) {
-		CloseHandle(host); // 宿主跟着本 vmx 的进程号，自己随它退出
+		Log(L"vmx-host.cfg 设了 start=0：不起后端");
+	} else if (cfg.backend == vmxhost::Backend::Remote) {
+		if (!cfg.host[0] || !vmxhost::Exists(cfg.host)) {
+			Log(L"backend=remote 但找不到 reims-vmware-host.exe（%s；见 %s\\vmx-host.cfg）：不起后端", cfg.host, g_dir);
+		} else if (HANDLE host = vmxhost::StartHost(cfg, GetCurrentProcessId(), g_vmx, Log)) {
+			CloseHandle(host); // 宿主跟着本 vmx 的进程号，自己随它退出
+		}
+	} else {
+		vmxhost::StartBackend(cfg, g_vmx, Log);
 	}
 	return 0;
 }
@@ -152,9 +157,8 @@ void OnAttach(HMODULE self) {
 	} else if (!vmxhost::IsMacGuest(g_vmx)) {
 		Log(L"不是 macOS 客体（%s）：只透明转发 wtsapi32", g_vmx);
 	} else {
-		Log(L"macOS 客体（%s）：起服务它的宿主", g_vmx);
-		// 进程内后端做好后，这里改为在本进程里建设备（evidence/2026-12-23/in-process-backend/design.txt）。
-		if (HANDLE t = CreateThread(nullptr, 0, StartHostThread, nullptr, 0, nullptr)) {
+		Log(L"macOS 客体（%s）：起服务它的后端", g_vmx);
+		if (HANDLE t = CreateThread(nullptr, 0, StartBackendThread, nullptr, 0, nullptr)) {
 			CloseHandle(t);
 		} else {
 			Log(L"建线程失败：%lu", GetLastError());
