@@ -1,0 +1,71 @@
+vmx 进程内后端的启动器与设计对齐（2026-12-23）
+
+一、映像劫持启动器原型（host/vmx-launcher，已实测）
+
+目标：把 reims-vgpu 的设备后端搬进 vmware-vmx.exe 进程，去掉分进程宿主的三个遗留问题（宿主要赶在
+WindowServer 之前起、停了要重启客体、一次启动一台设备）。第一步是在不改 VMware 安装目录的前提下，
+在 vmx 启动时把我们的 DLL 送进它的进程。
+
+做法（参考 D:\...\CreateProcessWithDll 的 Detours creatwth.cpp 思路，但不复用那个闭源项目，自己重写）：
+- 注册表映像劫持：HKLM\...\Image File Execution Options\vmware-vmx.exe 的 Debugger 指向 vmx-launcher.exe。
+  Windows 启动 vmware-vmx.exe 时改为启动 `vmx-launcher.exe "<vmx 原命令行>"`。vmware.exe（界面）和 vmrun
+  都经这一条。
+- 启动器（host/vmx-launcher/vmx_launcher.cpp，MSVC /SUBSYSTEM:WINDOWS，同 vmx 是 GUI 子系统，不弹控制台）：
+  用 DEBUG_ONLY_THIS_PROCESS | CREATE_SUSPENDED 建原版 vmx（带调试标志时 Windows 不再触发映像劫持，避免
+  递归），随即 DebugActiveProcessStop 脱离调试、清 PEB.BeingDebugged，把 vmx 放进 KILL_ON_JOB_CLOSE 的 Job
+  （启动器被结束时 vmx 随之结束，生命周期与界面手里的进程一致），ResumeThread，等 vmx 退出后以它的退出码退出。
+- 正式版在这里按 vmx 命令行里的 .vmx 路径判断：只有 macOS 那台才注入 DLL（用 Detours 的
+  DetourCreateProcessWithDllEx 等价实现，改 vmx 的导入表预加载我们的 DLL），其余虚拟机原样放行、不注入。
+
+实测（Workstation 26.5.0 build-25993741，RTX 4060）：
+- 注册 Debugger 后 `vmrun start macos.vmx`：进程树 vmware.exe → vmx-launcher.exe(22384) → vmware-vmx.exe(29056)，
+  日志见 target\vmx-launcher\vmx-launcher.log（“PEB.BeingDebugged 已为 0”“vmx pid 29056 已运行”）。
+- 客体正常开机、ssh 正常。启动器此刻只转发、不注入。
+- 分进程宿主（run77）照常经 Toolhelp 扫描按命令行找到这个 vmx（真名仍是 vmware-vmx.exe），接上设备；
+  客体重启后 metal_check 0/1048576 错、GPU 5.292 ms。证明有启动器拦截时 GPU 端到端不受影响。
+- 撤销：删掉那个注册表项即可，已在运行的进程不受影响；本次测完已删。
+- 映像劫持是全局的，会拦所有 vmware-vmx.exe（含不能碰的另两台虚拟机）。正式版必须在启动器里按 .vmx 路径
+  过滤，只对 macOS 那台注入，其余透明转发；原型阶段是纯转发，对别的虚拟机无害，但注册期间它们的新启动也会
+  过一道启动器，所以原型只在需要时临时注册、测完即删。
+
+二、注入方式之争（用户第 2、3 问）
+
+- 代理 DLL（放一个与 vmx 同目录、vmx 会加载的 DLL 的同名壳）要改 VMware 安装目录（项目目录之外），且 VMware
+  升级会覆盖，还可能撞签名校验。映像劫持不碰安装目录，只动注册表，VMware 升级不影响，正式版按 .vmx 过滤即可
+  只作用于 macOS 那台。所以用映像劫持。
+- “后者（进程内）更快吗”：进程内后端的收益主要不是帧率，而是去掉分进程的三个结构性问题，以及省掉跨进程复制
+  客体 RAM 的 section/句柄复制与镜像页同步。延迟上，现在分进程已靠信箱页自旋把中断置起到客体取走压到多数
+  <2 ms（run77 日志的直方图），Metal 空往返 p50 约 50 us，未见跨进程本身是瓶颈。所以“执行更快”目前证不出来，
+  按用户第 2 点：先不以性能为由切换；进程内后端的理由是结构，不是快。
+
+三、挂起/恢复：VMware 原生 3D 如何绕开显存地址还原（用户第 4 问）
+
+VMware 的 SVGA3D（guest-backed objects，见 linux/drivers/gpu/drm/vmwgfx）根本不把宿主 GPU 地址给客体：
+- 客体用整数 ID 指代资源（surface/context/shader/mob id），ID 经对象表（otable，vmwgfx_mob.c 的 pre_dx_tables/
+  dx_tables）索引。每个资源的后备存储是一个 MOB（Memory OBject）= 客体 RAM 里的若干页。
+- BIND_GB_SURFACE 把一个 surface id 绑到一个 MOB（客体内存）；READBACK_GB_SURFACE 把宿主 GPU 里的内容读回
+  到那块客体 RAM。客体命令里只有 id 和 MOB 偏移，没有任何宿主 GPU 虚拟地址。
+- 于是挂起时，对象表和 MOB 都在客体 RAM 里（随虚拟机内存一起存盘）；恢复时宿主按 id 从 MOB 内容重建宿主侧
+  GPU 资源，宿主 GPU 给的新地址随便是多少都行，客体不知道也不关心。地址还原问题被“句柄间接”整个绕过了。
+
+Reims 不一样：现代 Metal 把真实 GPU 地址交给客体（gpuAddress、参数缓冲里的设备地址、buffer_device_address），
+客体应用已经把这些地址烤进了参数缓冲和命令缓冲。挂起/恢复要让同一地址复现，而本机 NVIDIA 581.57 的驱动做不到
+按指定 GPU 虚拟地址还原显存（上游 driver_bugs.rs 记的 CaptureReplay bug，buffer_device_address_capture_replay
+为假），所以 Reims 在 NVIDIA 上直接拒绝挂起（pool/replay_identity.rs 的 no_replay）。这是架构差异，不是实现缺陷：
+要像 VMware 那样扛挂起，得整条链路改成句柄间接、不暴露 GPU 地址，等于不要 Metal 的现代寻址，不现实。
+进程内后端对这一条也无能为力；结论不变：要挂起就先关客体。
+
+四、生命周期：自动启停、不常驻（用户第 5 问）
+
+分进程宿主现在是 --stay 常驻等开机。进程内后端天然满足“随 vmx 起、随 vmx 停”：后端就在 vmx 进程里，vmx 在
+它就在，vmx 退出它随之没了，不需要常驻进程。过渡期若仍用分进程宿主，则让启动器在判定是 macOS vmx 后，起一个
+只服务这一个 vmx 的宿主子进程（不带 --stay），并随 vmx（经 Job）一起终止，同样做到自动启停、不常驻。
+
+五、下一步（动手前仍需用户确认的点）
+
+- 设备形态：沿用现在的“预留内存 + 信箱页”协议、客体侧完全不动（省逆向，用户第 3 点倾向这个），还是在 vmx 里
+  挂真 PCI 设备（要逆向 vmx 的设备模型，工作量大）。倾向前者：进程内后端先把现有宿主库跑进 vmx 进程、直接拿
+  vmx 的客体 RAM 指针（省掉 section 句柄复制与镜像页），协议和客体 kext 不变。
+- 显示：继续 SVGA 镜像，还是进了 vmx 后把帧交给 vmx 自己的显示层（要逆向 vmx 的显示接口）。倾向先继续镜像。
+- 注入点与挂钩：DLL 进了 vmx 后，如何拿到客体 RAM 基址与大小、在哪个时机建设备（要在 WindowServer 之前，且
+  BAR 的 RAM 要已被固件预留）。这几处要定了再写注入的那一半。
