@@ -1,0 +1,84 @@
+设备区域里客体挑的 GPU 地址（rt-gpu-address-unpinned-region）
+=============================================================
+
+2026-12-23。PORT-PLAN 第 6 节的待定项：BUFFER_OVER_HOST_MEMORY / HEAP_OVER_HOST_MEMORY 在客体挑的地址上，
+metal2vulkan-runtime 不保留（它只在自己认识的 block 里兑现 pin，区域不是这样的 block）。要先分清哪些应用能拿到
+地址、是不是只因 VMware 没有 Shared pool 才出现。
+
+一、结论
+--------
+1. 区域在任何平台上都不是 rt 的 block（VMware 的 region_memory 是客体 RAM；其他宿主是进程私有内存或 memfd），
+   所以“区域里的 pin 不保留”本身与 VMware 无关。上游自己的测试注释也提到 rt-gpu-address-unpinned-region。
+2. 区域里的对象大多是 bundle 内部用的：上传暂存、IOSurface 影子、纹理 CPU 副本、扫描输出的 span。bundle 只按对象 id
+   用它们，应用拿不到地址，无害。每次开机几个到几十个，随负载变（run70 各次 5–42，run71/run72 刚开机都是 7）。归通用项。
+3. 应用能拿到地址的是区域 slab：没有 Shared pool 时（VMware），Shared 缓冲先从 pages 源（kext 的分块页或进程自己的页）
+   取 slab，pages 源拒绝时立刻改问区域（RgfxSlabs.hpp, THE SOURCES；有 pool 的上游宿主“nothing falls back to the
+   region”）。区域 slab 是一个 HEAP_OVER_HOST_MEMORY 堆，地址由客体挑、宿主不保留，应用经 gpuAddress（Metal 3）或参数
+   编码器把地址交给 GPU 就缺页，整台 rt 设备丢失，和 pages 源修复前一样（../../2026-12-22/gpu-address/notes.txt）。
+   这一种只因 VMware 没有 pool 才出现，归我们，已修（第四节）。
+4. pages 源什么时候拒绝：kext 的分块页是内核给的 64 KiB 物理连续块（IOBufferMemoryDescriptor::inTaskWithPhysicalMask），
+   内存紧张、碎片多时给不够，kext 拒绝（refuseChunks）。这时大于 2 MiB 的类 slab 不能用普通页（一个普通页堆最多 2 MiB），
+   于是落进区域。正常负载下碰不到（第二节）。
+
+二、正常负载下应用缓冲落在哪（run70，修复前）
+------------------------------------------
+guest/tools/metal_gpu_address.swift 的 slab-sources 情形：成批建缓冲，全部留到最后才放，按 contents 所在的虚拟内存区
+分类（不跑 GPU）。vmmap 显示设备区域是 0x10610c000–0x14610c000 一整块 1 GiB（被拆成几段只读映射，可写的块另行映射），
+kext 的分块是 64 KiB 一段的 IOKit 映射（tag 21）。
+
+  Shared 4 KiB ×4096、64 KiB ×2048、768 KiB ×256、3 MiB ×32、24 MiB ×4、WC 256 KiB ×256、
+  Managed 64 KiB ×512、5 MiB ×8，共 7212 个、664 MiB：全部在 64 KiB 分块映射里，没有一个落进区域，nil 0。
+
+宿主 MANAGED_BUFFER_SLABS 开着，Managed 缓冲排在 Shared 类里，大的 Managed 缓冲也走 pages 源。
+run70 最后一次开机的统计：rt-made-region 92，rt-gpu-address-unpinned-region 42（另 50 个本来就以地址 0 建，如上传）。
+
+三、bundle 里在区域上建对象的地方
+--------------------------------
+- RgfxSlabs.cpp RgfxRegionSlabSource::makeHeap：区域 slab 的堆（应用能拿到地址，已修）。
+- RgfxSlabs.cpp RgfxRegionSlabSource::makeBuffer 末尾：不建堆的 slab 上各占一段的缓冲。区域源里 Shared 类（包括大缓冲
+  独占的 slab）一律建堆，这里只有不建堆的 Managed 会走到，GPU 副本在客体挑的地址上；有 MANAGED_BUFFER_SLABS 的宿主
+  走不到。
+- RgfxBuffer.mm bufferOverBytes：newBufferWithBytesNoCopy 的指针恰在区域块里时。应用的指针只有来自区域 slab 缓冲的
+  contents 才会落在区域里，即先遇到第一节第 4 条的退路、再把这种缓冲包成 no-copy，没修（见第六节）。
+- RgfxHeap.mm：Shared 堆。只在 Apple GPU 上建，x86 客体上 Metal 直接断言。
+- RgfxIOSurface.mm（影子）、RgfxTexture.mm（CPU 副本）、RgfxUploads.mm（暂存）、RgfxMetalDevice.mm（扫描输出）：内部用。
+
+四、修复
+--------
+reims-vgpu fork（vmware-port-master）：
+- de1b6b0ea :new: Answer PAGES_BUFFER_ADDRESS for a heap over the region
+  宿主：地址为 0 的 HEAP_OVER_HOST_MEMORY 本来就由平台放置；PAGES_BUFFER_ADDRESS 现在对这种堆也回答首字节地址
+  （entry 的 span 表示它在区域上），和 pages 堆、pool 堆一样。其他堆仍回 NOT_FOUND。新测试
+  a_region_heap_s_address_is_answered_after_its_create。
+- c4c755ae4 :bug: Place region slabs at the host's address, asked at first use
+  客体：IMPORT_ADDRESSES_LATER 下区域 slab 的堆以地址 0 建（新的 createHeapOverHostMemoryAtHostAddress），堆里缓冲的
+  gpuAddress 第一次读时问宿主、slab 记住（沿用 pages 修复里的 RgfxSlabs::addressOf），不再占客体的地址。新测试
+  test_region_slab_source_at_the_host_s_address_later。
+网关仍是 IMPORT_ADDRESSES_LATER：宿主只在 rt 平台（只在已知 block 里保留 pin 的平台）上提供它，新加特性位会和上游以后
+的位号冲突。改的是线协议的语义（文档里写明），不涉及 metal2vulkan 的 SEMANTICS_VERSION（那是着色器缓存的版本）。
+
+五、验证
+--------
+宿主：reims-vgpu 1757、reims-vgpu-graphics 364、reims-vgpu-c 57 一例一进程全过，c_harness、counts_rewrite、exports、
+header（含头文件无漂移）、wire_sizes 全过（artifacts/tmp/region-addr/reims-tests.out）；rustfmt --check 通过；新增行
+不超过 100 列。客体：make -C guest test 失败数 15，与第四次变基后相同（都是缺 Metal 工具链的项）；serializer_tests OK
+（62137 项检查，含新测试）；make set 0 警告。
+
+端到端：在客体构建树里临时打一个不提交的补丁，设了环境变量的进程不用 pages 源，Shared 缓冲全部进区域 slab：
+  RgfxMetalDevice.mm: } else if (getenv("RGFX_TEST_REGION_SLABS") == nullptr && _region->hasPagesBlocks() &&
+- run70 的旧宿主（没有 de1b6b0ea）下：缓冲进了区域块（128 KiB、3072 KiB 的映射），gpuAddress 读出 0x0（宿主回 NOT_FOUND），
+  没有经它做 GPU 读。
+- run71（含修复的调试版 DLL，带 -dirty）与 run72（c4c755ae4 干净构建，DLL SHA256 A473DC7F…，临时版 RgfxGate 41f16d84 由提交后的
+  源码编出）下：区域 slab 缓冲拿到宿主地址，shared、shared-offset、shared-large（3 MiB 独占堆）、encoder-shared、managed
+  经 gpuAddress 读都是 0 of 4096 wrong；之后普通进程照常可用。run71 期间区域对象 30 → 42，没保住地址的一直是 7，
+  即新建的区域 slab 堆都在宿主地址上。（run71 用的临时版里 RgfxSlabs.o 是第一次构建留下的：tar 保留了宿主的修改时间，
+  撤掉一段走不到的分支后 make 没有重编；所以 run72 又用提交后的源码重做了一遍，结果相同。）
+最终版（RgfxGate 16bac92a，Graft 1289fc13、ReimsGraphics b138d1fa 未变）重启后：metal_check 0 of 1048576 wrong、
+GPU 5.277 ms；mps_check 0 of 5 wrong；metal_gpu_address 九种读法全对；环境变量在正式版里不起作用；slab-sources 的 664 MiB
+仍全在分块页里。
+
+六、剩下的
+--------
+- bundle 内部区域缓冲不保留地址：通用（上游任何平台一样），无害，记在 PORT-PLAN 第 6 节通用项。
+- 指针恰在区域块里的 newBufferWithBytesNoCopy：仍用客体挑的地址。要先遇到内存紧张时的区域退路，应用再把那种缓冲的
+  contents 包成 no-copy 才碰得到；Managed 的还要宿主能回答 Managed 缓冲的地址。不做，有实际报告再说。

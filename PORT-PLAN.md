@@ -102,7 +102,8 @@ Reims、两块显示器与 Metal compute 照常。改前拍了冷快照 `Tahoe-2
   状态自己的内容已没有顶点输入，一个 twin 也不做（用例改为按设备 profile 断言 0 或 1 个）。第四次变基时 c_harness
   的个数又踩了一次：上游自己已把 44 改成 45，拣选我方提交就丢了我方的 +1，改为 46。
 - 父仓库 `VMware-vGPU` 只跟踪：宿主 Rust、客体胶水/脚本、evidence、文档。
-- 当前：reims-vgpu `vmware-port-master` 为变基到上游 master `1b38f5461` 的 `0b3222e47`（我方 13 个提交），
+- 当前：reims-vgpu `vmware-port-master` 为变基到上游 master `1b38f5461` 的 `c4c755ae4`（我方 16 个提交：变基时 13 个
+  到 `0b3222e47`，其后 5d4b4724d（C 测试用 MSVC 工具链）、de1b6b0ea 与 c4c755ae4（区域 slab 用宿主地址，第 6 节）），
   metal2vulkan `vmware-port` 为变基到 `5fed5b60f` 的 `1f68aa899`（SEMANTICS_VERSION 2512，上游 2511 + 1），见第 1 节。
   metal2vulkan 上我方 6 个提交（括号里是变基前的提交号，此前的证据用它们）：210f4e18a（e3635098，非统一内存设备
   拉取全部顶点属性）、369b22091（44d2a6e2，补上前者漏改的运行时测试与文档，含第三次合并对 vertex_strides 新用例的
@@ -114,8 +115,8 @@ Reims、两块显示器与 Metal compute 照常。改前拍了冷快照 `Tahoe-2
   63d42c57a（5c 第 5 条的 ask 应答）→ cec7c13ea。
 - reims-vgpu 的测试：`cargo test` 一个进程里并发，读写进程全局状态的用例会互相干扰而失败（上游用 nextest 一例
   一进程）。用 `scripts/per-process-tests.sh <测试二进制> <日志目录>` 一例一进程跑：12-23 第四次变基后 reims-vgpu（testkit）
-  1756、reims-vgpu-graphics 364、reims-vgpu-c 57 全过。wire 头文件的编译测试写死调 `cc`，用指向 LLVM clang 的
-  符号链接（`artifacts/tmp/ccshim/cc.exe`）放进 PATH 再跑。客体里没有 Metal 工具链（要完整 Xcode，得登录 Apple ID），
+  1756、reims-vgpu-graphics 364、reims-vgpu-c 57 全过；区域 slab 修复后 reims-vgpu 1757。wire 头文件的编译测试
+  写死调 `cc`，用指向 LLVM clang 的符号链接（`artifacts/tmp/ccshim/cc.exe`）放进 PATH 再跑。客体里没有 Metal 工具链（要完整 Xcode，得登录 Apple ID），
   `make -C guest test` 里要编 .metal 的 15 项跑不了，其余全过。
   reims-vgpu-c 的集成测试里 c_harness_passes、c_harness_null_handle_aborts、the_dylib_exports_every_header_function、
   header_compiles_as_cxx_and_objc 上游按 MSYS2 CLANG64 写（链 `libreims_vgpu_c.dll.a`、调 PATH 上的 clang 和 nm，本机 PATH
@@ -288,6 +289,7 @@ EXECUTION_SPEED | IGNORE_TIMER_RESOLUTION、state 0（两类都不节流），�
    reims-vgpu fork 37c8b66b5（宿主：地址为 0 的 HEAP_OVER_PAGES 落在 block 视图的地址上，PAGES_BUFFER_ADDRESS
    可问堆）、9e4b98120（客体：slab 堆以 0 建，缓冲第一次读 gpuAddress 时问宿主、按 slab 缓存）。Shared、带偏移、
    3 MiB 独立缓冲、参数编码器四种读法都对，rt-gpu-address-unpinned-pages 19 → 0，Aquarium 20000 条 48–54 fps。
+   pages 源拿不到内存时退回的区域 slab 同样问题，12-23 照此修了（de1b6b0ea、c4c755ae4，见第 6 节）。
 7. **Safari 的 WebGPU 基本可用**（`webgpu/notes.txt`，`guest/tools/webgpu_check.sh` 经 safaridriver 跑）：自检的
    compute（1M 元素）与渲染回读全对；webgpu-samples 28 个里 25 个正常（MSAA、立方体贴图、阴影、延迟渲染、粒子、
    骨骼动画、3D 纹理、occlusion query 等）。renderBundles、textRenderingMsdf 失败：WebKit 用 ICB 实现 render bundle，
@@ -369,6 +371,12 @@ AppleVirtualPlatform 的设备身份路径，anisette 报 AKAnisetteError -8008�
 用户态置 0，现已写进 OC 配置的 NVRAM Add（原来只在 NVRAM 里）。真实账号输错一次密码，得到"你的Apple账户或密码
 不正确"，与真机相同；之前看到的 fetchAuthMode 403 是假账号不存在的正常回应。顺带把 vmx 身份配成 iMac20,1、
 DataHub board-id 与之对齐；上游 reims-util 的 hide_vm 内核补丁在本客体开机 panic，未采用。
+设备区域里应用能拿到的地址（`evidence/2026-12-23/gpu-address-region/notes.txt`）：没有 Shared pool 时，pages 源拒绝
+（内存紧张、kext 给不出 64 KiB 物理连续分块，类 slab 又大于 2 MiB）就立刻退回区域 slab，堆在客体挑的地址上、rt 不保留，
+应用经 gpuAddress 读就丢设备；正常负载下 664 MiB 的各类缓冲全在分块页里，一个也没进区域。reims-vgpu fork
+de1b6b0ea（宿主：PAGES_BUFFER_ADDRESS 也回答区域堆）、c4c755ae4（客体：区域 slab 的堆以 0 建，首次读时问宿主），
+用临时开关把一个进程的缓冲全赶进区域 slab 实测，五种读法全对。指针恰在区域块里的 newBufferWithBytesNoCopy 要先遇到
+这个退路、应用再把那种缓冲包成 no-copy 才碰得到，不做。
 
 仍待定，VMware 特有（我们做）：
 - **VMware 窗口显示的收尾**（5c 第 11 条已通，光标、模式跟随、默认接管也已通）：取帧已改用
@@ -386,13 +394,11 @@ DataHub board-id 与之对齐；上游 reims-util 的 hide_vm 内核补丁在本
   快照在本机被库拒绝（"their driver can't restore graphics memory"，NVIDIA 581.57 不能把显存还原到原 GPU 地址）；
   何况 VMware 恢复后客体立即运行，没有先加载再放行的时机，建设备还会把客体 RAM 里的 BAR2 清零。要挂起就先关客体；
   进程内后端时再看。
-- **设备区域里客体挑的地址同样不被保留**（`gpu-address/notes.txt` 第四节，rt-gpu-address-unpinned-region，
-  run48 有 8 个）：BUFFER_OVER_HOST_MEMORY / HEAP_OVER_HOST_MEMORY。多数是 bundle 内部的区域缓冲（上传暂存、
-  IOSurface 影子、纹理 CPU 副本），应用拿不到地址；pages 源退回的区域 slab、指针恰在区域里的
-  newBufferWithBytesNoCopy 应用能拿到，待查来源后照 pages 的办法（地址 0、按需问宿主）处理。先查它是否只因 region
-  在客体 RAM 里（region_memory，VMware 特有）才出现：是就归我们做，否则归下面的通用项。
 
 通用，与 VMware 无关（第 4 节的投入边界：不在 fork 里修，每次合并后复测、等上游）：
+- **bundle 内部的区域缓冲在客体挑的地址上不被保留**（rt-gpu-address-unpinned-region，刚开机约 7 个，随负载到几十个）：
+  上传暂存、IOSurface 影子、纹理 CPU 副本、扫描输出的 span。区域在任何平台上都不是 rt 的 block，上游一样（它自己的
+  shell_tests 注释里也提到）；bundle 只按对象 id 用它们，应用拿不到地址，无害，只是计数。
 - **索引经宿主内存抓取慢**（5c 第 4 条）：段首把绘制读到的宿主内存索引区间拷进显存（复用运行时 overs 的
   段首拷贝与写入跟踪），或对列表拓扑的小绘制用去索引形式；两者都要在 metal2vulkan 运行时动刀。实验表明
   Aquarium 现在不受 GPU 限制，优先级低。

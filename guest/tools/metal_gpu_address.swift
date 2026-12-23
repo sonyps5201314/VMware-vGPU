@@ -3,7 +3,9 @@
 // 用法（客体）：swiftc -O metal_gpu_address.swift -o metal_gpu_address && ./metal_gpu_address [情形…]
 // 情形：private heap-private managed encoder-private nocopy shared shared-offset shared-large encoder-shared；
 // 缺省全部，按此顺序（encoder-* 的参数缓冲由 MTLArgumentEncoder 写）。另有 probe（只列各类对象的 gpuAddress，
-// 不跑 GPU）和 heap-shared（Shared 堆：本设备上 Metal 断言 "Shared storage mode disallowed"，不在缺省里）。
+// 不跑 GPU）、where 与 slab-sources（几个或成批的缓冲，按 contents 所在的映射看落在 pages 源还是区域 slab，不跑
+// GPU；slab-sources 可设 HOLD=秒数 拿着缓冲停一会儿，好用 vmmap 看）和 heap-shared（Shared 堆：本设备上 Metal 断言
+// "Shared storage mode disallowed"，不在缺省里）。
 // 指针不成立时 GPU 读到的是别处（多半是 0 或缺页），宿主设备可能因此丢失：先跑不带风险的情形。
 import Foundation
 import Metal
@@ -89,6 +91,25 @@ func check(_ name: String, _ src: MTLBuffer, offset: Int = 0, heaps: [MTLHeap] =
 	return cb.status == .completed && wrong == 0
 }
 
+/// `p` 所在的虚拟内存区：大小与 user_tag。设备区域是 1 GiB 的只读映射，进程拿到的区域块在其中各占一段可写映射（大小同块，
+/// 如区域 slab 的 128 KiB、3 MiB）；kext 的分块页一段 64 KiB（都是 IOKit 的 tag 21）。
+func mapping(_ p: UnsafeMutableRawPointer) -> String {
+	var address = mach_vm_address_t(UInt(bitPattern: p))
+	var size: mach_vm_size_t = 0
+	var depth: natural_t = 0
+	var info = vm_region_submap_info_data_64_t()
+	var count = mach_msg_type_number_t(
+		MemoryLayout<vm_region_submap_info_data_64_t>.size / MemoryLayout<natural_t>.size)
+	let kr = withUnsafeMutablePointer(to: &info) {
+		$0.withMemoryRebound(to: Int32.self, capacity: Int(count)) {
+			mach_vm_region_recurse(mach_task_self_, &address, &size, &depth, $0, &count)
+		}
+	}
+	let at = UInt64(UInt(bitPattern: p))
+	if kr != KERN_SUCCESS || at < address || at >= address + size { return "无映射" }
+	return String(format: "%llu KiB 映射 tag %u", size >> 10, info.user_tag)
+}
+
 func run(_ name: String) -> Bool {
 	switch name {
 	case "shared":
@@ -130,6 +151,55 @@ func run(_ name: String) -> Bool {
 		var p: UnsafeMutableRawPointer?
 		posix_memalign(&p, Int(getpagesize()), 1 << 20)
 		show("no-copy 1 MiB", device.makeBuffer(bytesNoCopy: p!, length: 1 << 20, options: .storageModeShared, deallocator: nil)!)
+		withExtendedLifetime(kept) {}
+		return true
+	case "where":
+		// 不跑 GPU：几个 Shared 缓冲的 contents 落在哪个映射里（区域 slab 在设备区域的大映射里，pages 源在 64 KiB 分块里）。
+		var kept: [MTLBuffer] = []
+		for length in [4 << 10, 64 << 10, 3 << 20] {
+			let b = device.makeBuffer(length: length, options: .storageModeShared)!
+			kept.append(b)
+			print(String(format: "  Shared %8d：%@，gpuAddress 0x%llx", length, mapping(b.contents()), b.gpuAddress))
+		}
+		withExtendedLifetime(kept) {}
+		return true
+	case "slab-sources":
+		// 不跑 GPU：成批建 Shared / Managed 缓冲，按 contents 所在的虚拟内存区数各落在哪个源（mapping）：区域 slab
+		// （pages 源拒绝时的退路）的缓冲在区域块里，pages 源的在进程自己的页或 kext 的分块里。区域 slab 的堆原先在客体挑的
+		// 地址上、宿主不保留，GPU 经 gpuAddress 读就缺页；reims-vgpu c4c755ae4 起和 pages 的一样问宿主。每批都留到最后才放，
+		// 类 slab 才会一路长大。
+		var kept: [MTLBuffer] = []
+		func batch(_ what: String, count: Int, length: Int, options: MTLResourceOptions) {
+			var places: [String: Int] = [:]
+			var nilCount = 0
+			for _ in 0..<count {
+				guard let b = device.makeBuffer(length: length, options: options) else {
+					nilCount += 1
+					continue
+				}
+				kept.append(b)
+				places[mapping(b.contents()), default: 0] += 1
+				_ = b.gpuAddress
+			}
+			let line = places.sorted { $0.value > $1.value }.prefix(4).map { "\($0.key) ×\($0.value)" }
+			print(String(format: "  %-20@ %5d 个，nil %d：%@", what, count, nilCount, line.joined(separator: "；")))
+		}
+		batch("Shared 4 KiB", count: 4096, length: 4 << 10, options: .storageModeShared)
+		batch("Shared 64 KiB", count: 2048, length: 64 << 10, options: .storageModeShared)
+		batch("Shared 768 KiB", count: 256, length: 768 << 10, options: .storageModeShared)
+		batch("Shared 3 MiB", count: 32, length: 3 << 20, options: .storageModeShared)
+		batch("Shared 24 MiB", count: 4, length: 24 << 20, options: .storageModeShared)
+		batch("Shared WC 256 KiB", count: 256, length: 256 << 10,
+		      options: [.storageModeShared, .cpuCacheModeWriteCombined])
+		batch("Managed 64 KiB", count: 512, length: 64 << 10, options: .storageModeManaged)
+		batch("Managed 5 MiB", count: 8, length: 5 << 20, options: .storageModeManaged)
+		let total = kept.reduce(0) { $0 + $1.length }
+		print(String(format: "  共 %d 个缓冲，%.1f MiB", kept.count, Double(total) / 1048576))
+		// HOLD=秒数：拿着这些缓冲停一会儿，好用 vmmap 看进程的映射。
+		if let hold = ProcessInfo.processInfo.environment["HOLD"].flatMap(UInt32.init) {
+			fflush(stdout)
+			sleep(hold)
+		}
 		withExtendedLifetime(kept) {}
 		return true
 	case "shared-large":
