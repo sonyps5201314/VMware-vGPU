@@ -106,3 +106,36 @@ Phase B/C（下一步，客体侧）：
   - 现状：doorbell（G→H）与中断（H→G）都经共享信箱页轮询，故有 polling 延迟（histogram 可见）。
   - Phase B：客体 kext 的 doorbell 改走 backdoor 裸命令 0x2A（in eax,dx），同步进宿主 handler，免轮询。
   - Phase C：ReimsSvgaScanout 启用 SVGA MSI → route0 类型 2 → 宿主 pulse 真发中断；nub ISR 处理。
+
+========================================================================
+Phase B 结果（2026-12-24 ~06:55，第 5 次启动）—— 客体走 backdoor doorbell 成功
+========================================================================
+客体 kext 的寄存器访问改走 VMware backdoor 裸命令 0x2A，全链路工作：
+
+宿主日志关键行：
+  设备已创建（2.200 s）：region 0x40000000
+  已登记 backdoor 命令 0x2a ... 并向客体广播
+  访问：读 0 写 0，中断 10607；backdoor 读 1274 写 15036   ← 槽路径恒 0，全走 backdoor
+
+证明：
+  - 信箱槽 读/写 恒为 0：客体完全不用槽协议了。
+  - backdoor 读/写 稳定增长：每次寄存器访问都是一次同步 in eax,dx 进宿主 handler
+    （当前 vCPU 线程上执行、无槽、无宿主轮询）。
+  - 设备正常匹配、WindowServer 运行、ReimsGraphics 激活：说明第一次 MAGIC 读就走对了，
+    backdoor 约定（eax=magic、ecx低16=0x2A、ecx高16=op、ebx=offset、esi=value；返回
+    eax=值、ebx=状态）完全正确。
+  - 「中断 N」仍在涨 = H→G 中断仍走信箱待处理位轮询（Phase C 的 SVGA MSI 未做）。
+
+实现（两侧，优雅回退）：
+  宿主 mailbox.rs：页 offset 40 广播 (0x4244<<16)|cmd；open 清 0；advertise/retract。
+  宿主 vmx.rs：install 登记后 advertise_backdoor(0x2A)；Backdoor::drop 先 retract 再撤命令；
+    service 计 BDOOR_READS/WRITES；STATUS=0 写仍走 DEFERRED→复位线程→客体 POLL。
+  宿主 serve.rs：stats 行附加 backdoor 读/写（非零时）。
+  客体 RgfxRegisterMailbox.hpp：加 backdoor 协议常量 + x86_64 内联汇编（open-vm-tools 的
+    macOS 安全写法：push/pop rbx + 内存结构传参，避开被当 PIC 的 rbx）+ rgfxBackdoorAccess
+    （含 DEFERRED 轮询）；rgfxMailboxAccess 开头读 offer 字段，可用走 backdoor、否则原槽循环。
+  回退：QEMU 不用 mailbox、远程后端不广播、arm64 无 in、核对不过 → 字段为 0 → 走槽，零回归。
+
+退出路径续：第 5 次软关机（客体干净关机，ReimsGraphics 先撤设备）无新 dmp。印证：
+  on_exit 虽未触发（vmx 退出不经我们挂的 IAT 项），但干净关机下设备已被客体撤走，
+  拆进程时无活设备 → 不崩。on_exit 仅对"客体没来得及撤设备的突然退出"才要紧，优先级降。

@@ -43,6 +43,11 @@ const SPENT: u32 = u32::MAX;
 const LATE: u32 = u32::MAX - 1;
 const HOST_BEAT_AT: usize = 28;
 const SPIN_AT: usize = 32;
+/// 40 处：进程内后端登记了 backdoor 命令时写 `(BACKDOOR_READY << 16) | 命令号`，客体 nub 据此把
+/// 寄存器访问改走 VMware backdoor 裸命令（同步进宿主 handler、免槽免轮询）；否则（远程后端、或
+/// 核对不过）为 0，客体退回下面的槽协议。见 vmx.rs 的 install/Backdoor 与客体 RgfxRegisterMailbox.hpp。
+const BACKDOOR_AT: usize = 40;
+const BACKDOOR_READY: u32 = 0x4244; // "BD"
 const SLOTS_AT: usize = 64;
 const SLOT_SIZE: usize = 16;
 const SLOTS: usize = 32;
@@ -227,6 +232,7 @@ impl Page {
             self.word(at).store(0, Relaxed);
         }
         self.word(PENDING_AT).store(0, Relaxed);
+        self.word(BACKDOOR_AT).store(0, Relaxed);
         let epoch = match self.word(EPOCH_AT).load(Relaxed).wrapping_add(1) {
             0 => 1,
             e => e,
@@ -241,6 +247,17 @@ impl Page {
     /// 停止服务：之后客体的新访问立即得到全 1，客体 nub 随即撤掉设备。
     pub fn close(&self) {
         self.word(MAGIC_AT).store(0, Release);
+    }
+
+    /// 广播 backdoor 命令号：客体 nub 读到后把寄存器访问改走 VMware backdoor 裸命令（进程内后端）。
+    /// install 登记好命令后调；撤销见 [`retract_backdoor`]。
+    pub fn advertise_backdoor(&self, cmd: u32) {
+        self.word(BACKDOOR_AT).store((BACKDOOR_READY << 16) | (cmd & 0xFFFF), Release);
+    }
+
+    /// 撤回 backdoor 广播：客体下次访问即退回槽协议。Backdoor 析构时调。
+    pub fn retract_backdoor(&self) {
+        self.word(BACKDOOR_AT).store(0, Release);
     }
 
     /// 魔数仍是本宿主写下的：客体 nub 在每次启动时清掉它，所以它消失即客体重启了。

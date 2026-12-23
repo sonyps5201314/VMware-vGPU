@@ -456,7 +456,7 @@ fn ram_section(a: &Args, pid: u32, process: &guest_ram::Handle, memsize: u64) ->
 /// vmware-vmx 退出或停止文件出现即停止；访问计数有变时每 5 s 报一次；vmx 的电源节流每 5 s 查一次，
 /// 被改回就重设（throttle.rs）。STOP 后返回。
 fn watch(process: &guest_ram::Handle, vmx_proc: Option<&throttle::Process>, timers: bool) {
-    let mut told = (0, 0, 0);
+    let mut told = (0u64, 0, 0, 0, 0);
     let mut last_tell = Instant::now();
     let mut last_check: Option<Instant> = None;
     while !STOP.load(Relaxed) {
@@ -495,9 +495,14 @@ fn watch(process: &guest_ram::Handle, vmx_proc: Option<&throttle::Process>, time
                 Err(_) => say!("{SPIN_FILE} 里不是微秒数：{:?}", text.trim()),
             }
         }
-        let now = (READS.load(Relaxed), WRITES.load(Relaxed), IRQS.load(Relaxed));
+        let bd = (vmx::BDOOR_READS.load(Relaxed), vmx::BDOOR_WRITES.load(Relaxed));
+        let now = (READS.load(Relaxed), WRITES.load(Relaxed), IRQS.load(Relaxed), bd.0, bd.1);
         if now != told && last_tell.elapsed() >= Duration::from_secs(5) {
-            say!("访问：读 {} 写 {}，中断 {}", now.0, now.1, now.2);
+            if bd.0 + bd.1 > 0 {
+                say!("访问：读 {} 写 {}，中断 {}；backdoor 读 {} 写 {}", now.0, now.1, now.2, bd.0, bd.1);
+            } else {
+                say!("访问：读 {} 写 {}，中断 {}", now.0, now.1, now.2);
+            }
             if let Some(line) = mailbox::take_times() {
                 say!("{line}");
             }

@@ -12,7 +12,7 @@
 //!   带着活设备拆进程在 NVIDIA 驱动里崩。
 
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicUsize, Ordering::*};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering::*};
 use std::sync::{Mutex, OnceLock};
 use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
@@ -244,6 +244,9 @@ unsafe impl Sync for Context {}
 
 /// 当前在 [`handler`] 里的 vCPU 线程数：撤销命令前要等它归零。
 static INFLIGHT: AtomicU32 = AtomicU32::new(0);
+/// 经 backdoor 快路径服务的读/写次数（对照 mailbox 槽的 READS/WRITES，看客体是否切到了快路径）。
+pub static BDOOR_READS: AtomicU64 = AtomicU64::new(0);
+pub static BDOOR_WRITES: AtomicU64 = AtomicU64::new(0);
 /// pulse 是否已就位（install 置、uninstall 清）。
 static PULSE_ARMED: AtomicBool = AtomicBool::new(false);
 /// pulse 的 0→1 两步串行。
@@ -280,6 +283,7 @@ unsafe fn service(client: *mut c_void) -> u32 {
     let (st, ret) = match op {
         OP_HELLO => (ST_OK, HELLO_REPLY),
         OP_READ => {
+            BDOOR_READS.fetch_add(1, Relaxed);
             if register(offset) {
                 (ST_OK, ctx.device.mmio_read(offset))
             } else {
@@ -287,6 +291,7 @@ unsafe fn service(client: *mut c_void) -> u32 {
             }
         }
         OP_WRITE => {
+            BDOOR_WRITES.fetch_add(1, Relaxed);
             if offset == RGFX_REG_STATUS && value == 0 {
                 // 写 STATUS=0 会等 GPU 上已提交的工作：不能在 vCPU 线程上做，交复位线程，客体 POLL 等。
                 ctx.reset_pending.store(true, Release);
@@ -354,7 +359,9 @@ pub fn install(device: Device, page: Page) -> Backdoor {
         (*((e + ENT_REGISTERED) as *const AtomicU8)).store(1, Release);
     }
     PULSE_ARMED.store(true, Release);
-    say!("进程内：已登记 backdoor 命令 {CMD:#x}（基址 {:#x}）；SVGA 中断线待客体启用 MSI 后借用", v.base);
+    // 向客体广播命令号：客体 nub 读到后把寄存器访问改走此 backdoor，免槽免轮询。
+    page.advertise_backdoor(CMD);
+    say!("进程内：已登记 backdoor 命令 {CMD:#x}（基址 {:#x}）并向客体广播；SVGA 中断线待客体启用 MSI 后借用", v.base);
     Backdoor { installed: true, ctx, worker: Some(worker) }
 }
 
@@ -402,6 +409,9 @@ impl Drop for Backdoor {
         if !self.installed {
             return;
         }
+        // 先撤回广播：客体下次访问即退回槽协议（赶在撤命令之前，缩小竞态窗口）。
+        // SAFETY: ctx 由 install 泄漏，本函数末尾才释放，此刻仍有效。
+        unsafe { (*self.ctx).page.retract_backdoor() };
         let v = vmx().expect("installed 即已定位");
         // 先停新分派：撤已登记位与处理函数（Release），此后客体的命令 0x2A 得到 0xFFFFFFFF，退回信箱槽。
         let e = v.entry(CMD);
