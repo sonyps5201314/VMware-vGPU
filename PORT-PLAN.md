@@ -380,6 +380,12 @@ Aquarium 受客体 CPU 限制，可省的约 1.6% 在噪声内，不做）；Sha
   refused the pipeline"；合入的 01f5bebda 和之后的 master a609e839e 都还没有。metal2vulkan 运行时这层在本机 RTX 4060 上已画对；
   等上游接上、随定期合并进来后用 metal_mesh 在客体上验。Intel Mac 上用 mesh 着色器的应用少，不自己接。
 - **同一次启动内重新发布设备**：不支持（5c），宿主停后要重启客体。
+- **VMware 挂起/恢复**：不支持，恢复后客体的 WindowServer 重启、没有 Metal 设备，要重启客体
+  （`evidence/2026-12-23/suspend-resume/findings.txt`）。设备的映射撑不过挂起：恢复的 vmx 独占打开挂起前的 .vmem
+  当内存文件，而文件还有可写的 section 或视图时 Windows 拒绝独占打开（共享冲突），VMware 便另开新的分页文件、
+  从检查点懒加载，宿主的旧视图与客体从此不同步；库又要求映射活到进程结束，宿主不能中途放掉。上游为 QEMU 迁移做的
+  快照在本机被库拒绝（"their driver can't restore graphics memory"，NVIDIA 581.57 不能把显存还原到原 GPU 地址）；
+  何况 VMware 恢复后客体立即运行，没有先加载再放行的时机，建设备还会把客体 RAM 里的 BAR2 清零。要挂起就先关客体。
 - **OpenGL 的粗线**（5c 第 9 条）：GL 报告线宽 1..16，实际只画 1 像素。GL 渲染器经 setLineWidth:（SPI）设线宽，
   Reims 宿主平台不转发，上游 rt 也只画 1 像素宽的线（Vulkan 宽线是 wideLines 特性，上游底线不要求，也不另建形式）。
   要补得在 metal2vulkan fork 里按 wideLines 查询加第二种形式（管线加动态线宽、encoder 设宽度），再让平台转发；

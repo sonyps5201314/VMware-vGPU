@@ -1,0 +1,47 @@
+VMware 挂起/恢复与 Reims 设备（2026-12-23，Workstation，powerType.suspend = "soft"，客体 RAM 8 GiB 由 .vmem 文件承载）
+
+结论：本机上挂起会丢掉客体的 GPU，恢复后要重启客体。设备的客体 RAM 映射撑不过挂起（第二、三节），
+上游的设备快照在本机被库拒绝（第四节）。要挂起就先关客体。
+
+一 现状（run67，挂起 10:53:25，恢复 10:53:38）
+  宿主：vmx 退出即当关机——"vmware-vmx 已退出：停止"、"信箱页已撤下；设备已释放"，子进程以 10 退出；
+  恢复后常驻进程起的新子进程："客体本次启动的设备已撤下（之前的宿主停了），Reims 的客体驱动一次启动只驱动
+  一台设备：重启客体后才能再用；等客体重启"。
+  客体：WindowServer 重启（PID 203 → 945），loginwindow 重启，会话丢失；metal_check 报没有默认设备。
+  挂起时 VMware 把运行中的 564d8c1c-….vmem 改名为 macos-51a47593.vmem（同一文件，创建时间仍是开机时刻），
+  写 macos-51a47593.vmss，.vmx 记 checkpoint.vmState = "macos-51a47593.vmss"；整个挂起约 2 s。
+
+二 映射能否跨过挂起（探针 resume_probe.rs，建于 artifacts/tmp/resume-probe，复用宿主的 guest_ram.rs）
+  探针映射运行中 vmx 的客体 RAM section（视图 A），等 vmx 退出，挂起期间经 A 在信箱页 0xF00 写标记 1，
+  等新 vmx 写出它打开的分页文件、预取完毕后才碰它（不复制它的句柄，排除和它抢文件），再映射它的 section
+  （视图 B），然后经 A 写标记 2 由 B 读、经 B 写标记 3 由 A 读，并逐页比较 A 与 B。
+  干净的一次（run3.log，挂起 11:06:10，恢复 11:06:21）：
+    A 的文件：macos-51a47593.vmem（挂起前后都是）
+    新 vmx 的 vmware.log：
+      [msg.mainMemWin32.createFileNamed] Could not create paging file (…\macos-51a47593.vmem) for 8192 MB:
+        The process cannot access the file because it is being used by another process.
+      MainMem: Opened paging file, '…\564d8c1c-b0a0-bc63-150a-9223de2e4b14.vmem'.
+      MainMem: Prefetch 2720 MB from checkpoint (696480 hot, 71875 locked, lazy = 1).
+    B 的文件：新建的 564d8c1c-….vmem
+    B 读到标记 1（懒加载从检查点搬来的）；标记 2、3 两边互相看不到；2097152 页中 A/B 不同 574877～595462 页。
+  对照：没有进程持有映射时恢复，VMware 直接把检查点的 .vmem 当分页文件：
+    10:53 "Opened paging file, '…\macos-51a47593.vmem'"，Prefetch 7039 MB（lazy = 0）；
+    11:05 同一文件，Prefetch 3618 MB（lazy = 0）。
+  即：只要宿主还映射着挂起前的 .vmem，恢复的 vmx 就打不开它，改用新分页文件、从检查点懒加载，宿主的旧视图从此与
+  客体不同步。第一次试（run1.log）探针在新 vmx 起来时就反复复制它的句柄，结果相同；第二次（run2.log）因上一轮的
+  标记被懒加载带进新文件而中止，探针随后改为先清掉自己的旧标记。
+
+三 为什么打不开（sharetest.rs，在项目目录的临时文件上）
+  文件有可写的 section 或视图、文件句柄都已关时（section+视图、只剩视图、只剩 section 三种结果相同）：
+    读写、共享方式 0（独占）、OPEN_EXISTING 或 OPEN_ALWAYS：ERROR_SHARING_VIOLATION（32）
+    读写、共享读写、OPEN_EXISTING（加 DELETE 也一样）：成功
+    CREATE_ALWAYS、TRUNCATE_EXISTING：ERROR_USER_MAPPED_FILE（1224）
+  VMware 报的正是 32：它独占打开分页文件。宿主的设备必须可写地映射客体 RAM，库又要求 memory map 的内存映射到
+  进程结束（GPU 对其中各页的导入可比设备活得久），所以宿主进程活着就挡住 VMware 用回原文件。
+
+四 上游的设备快照（rvg_graphics_device_snapshot_save/load，为 QEMU 迁移而做）
+  临时给宿主加了一个触发文件调 rvg_graphics_device_snapshot_check（run68，开机后的桌面，实验后已撤掉）：
+    快照检查：the host refused memory, a pipe, a thread or a GPU device；the VM can't be suspended on this
+    computer's graphics, NVIDIA GeForce RTX 4060 Laptop GPU: their driver can't restore graphics memory
+  即 NVIDIA 581.57 不能把显存还原到原来的 GPU 地址，库在本机拒绝存快照。何况在 VMware 上：恢复后客体立即运行，
+  没有"先加载快照再让客体跑"的时机；建设备会把 region_memory 清零，而我们的 BAR2 就在客体 RAM 里。
