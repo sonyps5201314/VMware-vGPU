@@ -39,7 +39,8 @@ reads_unasked 改成看纹理是否被拷贝，而不是用例要的是哪种形
   已提交 profile 上，mesh_draws、mesh_order、mesh_simd 的 object/mesh 模块只在入口函数里 load 内建输入。关掉
   copy_builtin_inputs 时失败，开着通过；engine_mesh 11 例全过。设备上 a_mesh_draw_draws_metal_s_grids 转为 ok-dup。
 golden 表：SEMANTICS_VERSION 2503 > 表里的 2494，本来就要等上游的命名 pin 重新 bless。和表比，不带修复 15 格不同
-  （engine/unbound_handles.ll 的 uh_sampler，上游合入时没 bless），带修复 396 格，多出的 381 格全是 engine 夹具的
+  （engine/unbound_handles.ll 的 uh_sampler：我方 fadcebf48 让它能编了，按约定等上游命名 pin 再 bless；
+  b51794b9f 的提交说明误记成"上游合入时没 bless"），带修复 396 格，多出的 381 格全是 engine 夹具的
   object/mesh 入口，fragment 函数一个没动。bless 要 macOS 的 metal-as，本机和客体都没有，不做。
 开销（mesh_costs_print_per_card，RTX 4060，修复后 8 次）：65535 个 4 线程的线程组，M 128 时 292864–296960 ns
   （每组 4.36–4.42 ns），M 4 时 149504–154624 ns；mesh-only 1 组 7168 ns，object 1 组 5120–6144 ns，顶点 1 个三角形
@@ -60,7 +61,7 @@ golden 表：SEMANTICS_VERSION 2503 > 表里的 2494，本来就要等上游的�
     engine_dead_reads、engine_link、engine_target_indices、engine_uniform_varyings；
   - golden_hashes_match_the_table："bless due"，见上；
   - public_fixtures_engine::llvm_as::part_1_of_8：清单里 engine/unbound_handles.ll | uh_sampler 从
-    Unsupported{ArgumentBufferTextures} 变成 ok，是上游改了没重新 bless，不带修复也一样。
+    Unsupported{ArgumentBufferTextures} 变成 ok，是我方 fadcebf48 带来的，不带修复也一样。
 lint：cargo fmt 干净；clippy -p metal2vulkan --all-targets --all-features -D warnings 干净，运行时在 --cfg m2v_gpu 下
   同样干净。运行时守卫哈希不变（dd85871d：动的文件都不在它的输入里），不用升 RUNTIME_VERSION。
 脚本：scripts/m2v-device-tests.sh 现在构建失败就停（之前会接着跑 target 里旧的测试二进制），测试二进制取 cargo

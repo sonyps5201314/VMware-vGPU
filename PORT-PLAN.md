@@ -31,6 +31,12 @@ merge 不改我方提交号，证据里引用的提交号仍然有效）：reims
 宿主挑 Managed 纹理用几份副本，metal2vulkan 随之锁 `e2951d67`）得 `32cbc06bc`；metal2vulkan 合入 `e2951d67` 得
 `db207e9be`。合并前的 head 留在标签 `vmware-port-master-before-merge-2fb473f`、`vmware-port-before-merge-e2951d67`，
 见 `evidence/2026-12-23/upstream-sync/master-2fb473f.txt`。
+同日第三次合：reims-vgpu 合入 master `01f5bebda`（多 90 个提交：MPS 拿到不带厂商词的设备名、排在欠记录的命令缓冲
+后面的 ask 也立刻应答、CPU 编码/重置/复制 ICB 命令、IOFramebuffer 的显存用单独的描述符，metal2vulkan 随之锁
+`89fcf9de5`）得 `39b271ab5`；metal2vulkan 合入 `89fcf9de5` 得 `e13bdfdbb`。上游以自己的写法做了我方两处改动
+（reims-vgpu 63d42c57a 的 ask 应答、metal2vulkan fadcebf48 的参数缓冲采样器），合并时取上游的。合并前的 head 留在
+标签 `vmware-port-master-before-merge-01f5beb`、`vmware-port-before-merge-89fcf9de`，见
+`evidence/2026-12-23/upstream-sync/master-01f5beb.txt`。
 
 ## 2. 关键摸底结论（已实测）
 
@@ -76,21 +82,29 @@ Reims、两块显示器与 Metal compute 照常。改前拍了冷快照 `Tahoe-2
 - 合并要查“语义冲突”：两边文本改动相同或互不相交时 git 合得干净，结果却可能是错的。12-23 那次有三处：
   c_harness 的函数个数两边都从 44 改成 45（实际 46），上游给 `sampler::Source` 加的 match 没覆盖我方的
   `SlotSampler`，上游把 `Device::render_pipeline_state` 改成了自由函数而我方的 `for_formats_of` 还在调旧的。
+  第三次合并有一处：上游新用例断言 Vulkan 顶点输入取不到的步长每种都做一个拉取 twin，在我方拉取全部属性的设备上
+  状态自己的内容已没有顶点输入，一个 twin 也不做（用例改为按设备 profile 断言 0 或 1 个）。
 - 父仓库 `VMware-vGPU` 只跟踪：宿主 Rust、客体胶水/脚本、evidence、文档。
-- 当前：reims-vgpu `vmware-port-master` 为合入上游 master `2fb473fcf` 的 `32cbc06bc`，metal2vulkan `vmware-port` 为合入
-  `e2951d67` 的 `db207e9be` 再加两个提交到 `b51794b9f`（SEMANTICS_VERSION 2503，高于两边），见第 1 节。metal2vulkan
-  上我方 8 个提交：
+- 当前：reims-vgpu `vmware-port-master` 为合入上游 master `01f5bebda` 的 `39b271ab5`，metal2vulkan `vmware-port` 为
+  合入 `89fcf9de5` 的 `e13bdfdbb`（SEMANTICS_VERSION 2511，高于两边），见第 1 节。metal2vulkan 上我方 8 个提交：
   e3635098（非统一内存设备拉取全部顶点属性）、44d2a6e2（补上前者漏改的运行时测试与文档）、
   a20365e1（关光栅化的管线在附件不同的 pass 里绘制，见 5c 第 7 条）、0287a4076（API 签名表补记 e3635098 新增的
   两个公开项）、a8114f512（validation 的 runtime 守卫哈希补上 e3635098 动过的 device/ 文件）、fadcebf48（槽位纹理
-  经参数缓冲区的采样器采样，见 5c 第 10 条）；到 e2951d67 上游三处都还没修。合并后的 05ebf61b5（two_plane_targets
-  两例按纹理是否被拷贝判断能否不带 ShaderRead 读）、b51794b9f（object/mesh 入口替所调函数读内建输入，绕开 NVIDIA
-  的驱动问题）修的是本机 RTX 4060 上上游自己过不了的设备用例，见第 6 节。
+  经参数缓冲区的采样器采样，见 5c 第 10 条；上游 93c565056 以自己的写法做了，第三次合并取上游的）、05ebf61b5
+  （two_plane_targets 两例按纹理是否被拷贝判断能否不带 ShaderRead 读）、b51794b9f（object/mesh 入口替所调函数读
+  内建输入，绕开 NVIDIA 的驱动问题）；后两个修的是本机 RTX 4060 上上游自己过不了的设备用例，见第 6 节。除
+  fadcebf48 外，到 89fcf9de5 上游都还没做；上游 master 之后的 39b7eaf9d 做了 a20365e1 那件事，下次合并换成上游的。
+  reims-vgpu 上的 63d42c57a（5c 第 5 条的 ask 应答）同样被上游 cec7c13ea 取代。
 - reims-vgpu 的测试：`cargo test` 一个进程里并发，读写进程全局状态的用例会互相干扰而失败（上游用 nextest 一例
-  一进程）。用 `scripts/per-process-tests.sh <测试二进制> <日志目录>` 一例一进程跑：12-23 第二次合并后 reims-vgpu（testkit）
-  1718、reims-vgpu-graphics 348、reims-vgpu-c 57 全过。wire 头文件的编译测试写死调 `cc`，用指向 LLVM clang 的
+  一进程）。用 `scripts/per-process-tests.sh <测试二进制> <日志目录>` 一例一进程跑：12-23 第三次合并后 reims-vgpu（testkit）
+  1728、reims-vgpu-graphics 354、reims-vgpu-c 57 全过。wire 头文件的编译测试写死调 `cc`，用指向 LLVM clang 的
   符号链接（`artifacts/tmp/ccshim/cc.exe`）放进 PATH 再跑。客体里没有 Metal 工具链（要完整 Xcode，得登录 Apple ID），
   `make -C guest test` 里要编 .metal 的 15 项跑不了，其余全过。
+  reims-vgpu-c 的集成测试里 c_harness_passes、c_harness_null_handle_aborts、the_dylib_exports_every_header_function、
+  header_compiles_as_cxx_and_objc 按 MSYS2 CLANG64 写（链 `libreims_vgpu_c.dll.a`、调 PATH 上的 clang 和 nm，本机 PATH
+  上的 clang 又是 Embarcadero 的旧版），MSVC 构建下照同样的检查手动做（LLVM clang 对 MSVC 导入库编 harness、
+  llvm-readobj --coff-exports，见 `upstream-sync/master-01f5beb.txt` 第三节）；`cargo xtask header --check` 要把
+  `artifacts/tools/cbindgen/bin` 放进 PATH。
 - metal2vulkan 改动提交前跑运行时设备测试：`scripts/m2v-device-tests.sh <过滤串…>`（一例一进程，结果记 ok/ok-dup/
   SKIPPED/FAILED）。本机原先没有 llvm-as（`D:\Program Files\LLVM` 是官方安装版，不带 llvm-as/llvm-dis；msys2
   只装了 gdb），依赖 `.ll` 夹具的用例静默跳过还显示 ok，e3635098 就这样漏了两个被它改变行为的用例；现取固定
@@ -98,7 +112,8 @@ Reims、两块显示器与 Metal compute 照常。改前拍了冷快照 `Tahoe-2
   （`evidence/2026-12-22/m2v-tests/rt-device-suite.txt`：本机上游同样失败的有 12 个，mesh 1 个、核显 11 个；
   12-23 合到 e2951d67 后整套 1607 例，上游同样失败 14 个：RTX 4060 3 个、核显 11 个，见 `master-2fb473f.txt`；
   RTX 4060 的 3 个随后在 fork 里修掉，整套剩核显 11 个和 real_size_overs 的并发超时，见
-  `evidence/2026-12-23/m2v-tests/device-fixes.txt`）。
+  `evidence/2026-12-23/m2v-tests/device-fixes.txt`；第三次合并后整套 1643 例，剩核显 9 个（texture_contents 两例
+  上游改为拒绝后不再失败）和两个单独跑就过的并发超时，见 `master-01f5beb.txt`）。
   上游 worktree 用时再建：`git -C metal2vulkan worktree add --detach artifacts/tmp/m2v-upstream <锁定点>`，
   再 `M2V=artifacts/tmp/m2v-upstream OUT=<日志目录> scripts/m2v-device-tests.sh …`（OUT 要给绝对路径，脚本会先 cd）。
 - 翻译器 lib 测试要 spirv-val：`artifacts/tools/spirv-tools/` 放着 Khronos CI 构建的 SPIRV-Tools v2026.5-33
@@ -246,6 +261,8 @@ EXECUTION_SPEED | IGNORE_TIMER_RESOLUTION、state 0（两类都不节流），�
    47–51 fps。之后的瓶颈在客体 CPU：WebContent 主线程约 80%（JS 约 10.5 ms/帧，同步等 GPU 进程的 prepareForDisplay
    约 5 ms/帧），GPU 进程的 ANGLE 约 70%；每帧关键路径上还有约 1.3 ms 是信箱轮询延迟（门铃、SurfacePages、中断）。
    让客体一直自旋（20000 us）帧率不升（49.75/50.1 → 48.9 fps，`perf/mailbox-spin-e1.txt`），信箱延迟不再压。
+   上游 master 的 cec7c13ea（"Answer an ask behind buffers that owe their record"）做了同一件事，第三次合并取上游的
+   （`upstream-sync/master-01f5beb.txt`）。
 6. **Shared 缓冲的 gpuAddress 已修**（`gpu-address/notes.txt`）：没有 Shared pool 时，客体把 Shared 缓冲放在自己页面
    上的 slab 堆里，堆地址由客体挑，metal2vulkan-runtime 不在已知 block 里就不保留，堆落在别处；应用经 gpuAddress
    （Metal 3）或 MTLArgumentEncoder 在 GPU 上读它就缺页，整台 rt 设备永久丢失（上游在任何无 pool 的宿主上一样）。
@@ -258,6 +275,11 @@ EXECUTION_SPEED | IGNORE_TIMER_RESOLUTION、state 0（两类都不节流），�
    命令自带管线（inheritPipelineState=NO）、由 CPU 编码、执行前还要在 GPU 上改写，rt 不做这类 ICB
    （IndirectCommandsKind::CommandPipelines，上游写明原因：Vulkan 要靠 indirect execution set，AMD 卡不提供图形管线集合），
    rt 平台也没做 CPU 编码命令。timestampQuery 失败：上游客体 bundle 没做计数器采样。三者都是上游缺口，不在移植层。
+   第三次合并（metal2vulkan 89fcf9de5）带来 CPU 编码、命令自带管线、继承缓冲的 ICB（3ad340837、345157917、
+   c6a32c1c7）后：textRenderingMsdf 不再报错、立方体画出来，但文字缺失——文字四边形是 triangle-strip，rt 的 ICB
+   只做三角形列表（`encoded.rs` 的 `triangles()`）；renderBundles 改为 "Device lost"——WebKit 执行前在 GPU 上改写
+   索引绘制的顶点函数 vsUshortICB 要在着色器里编码 ICB 命令，翻译器拒绝（GpuEncodedIndirectCommands），这条 WebKit
+   内部管线建不成；timestampQuery 不变（`upstream-sync/master-01f5beb.txt` 第五节）。
    **间接绘制已修**（`webgpu/indirect-draws.txt`）：自检加了 draw/drawIndexed/drawIndirect/drawIndexedIndirect 回读，
    后两者原先什么都不画。WebKit 对 CPU 看不到的索引与间接参数，先在同一个 pass 里用只有顶点函数、无附件、关光栅化
    的管线夹取；rt 要求管线附件与 pass 完全一致而拒绝（Draw-AttachmentFormats，run48 累计 424 次），参数缓冲保持 0。
@@ -265,6 +287,9 @@ EXECUTION_SPEED | IGNORE_TIMER_RESOLUTION、state 0（两类都不节流），�
    宿主不再有 AttachmentFormats 拒绝。
 8. **Metal 框架可用**（`frameworks/metal-frameworks.txt`，`guest/tools/metal_frameworks.swift`）：MPS 矩阵乘与
    高斯模糊、MPSGraph（matmul+relu）、Core Image 的 Metal CIContext（对软件渲染器最差 1/255）结果都对。
+   但长内积的向量-矩阵乘原先只加了前一半（`guest/tools/mps_check.swift`：1xK 乘 Kx1 全 1，K = 256、768、1024、4096
+   得 K/2）：MPS 在设备不报 Apple 家族时按设备名定 SIMD 组宽度，名字里有 "AMD" 就取 64，而 x86-64 客体的设备名是
+   "AMD - ..."。上游 d3a5b791b 让 MPS 框架里的调用方拿到不带厂商词的名字，第三次合并后 5 个 K 全对。
 9. **OpenGL 可用**（`opengl/gl-check.txt`，`guest/tools/gl_check.c`）：Reims 加速器声明 IOGLBundleName =
    AppleMetalOpenGLRenderer，GL 经 Apple 的 OpenGL-on-Metal 跑在 Reims 上（GL_RENDERER 即 Reims 设备名，
    "4.1 Metal - 90.5"）。core 4.1 与 legacy 2.1 的清屏、绘制、scissor、blit、flat 着色两种约定、点大小、
@@ -273,6 +298,7 @@ EXECUTION_SPEED | IGNORE_TIMER_RESOLUTION、state 0（两类都不节流），�
    后台渲染都正确。EEVEE 的延迟光照原先被 metal2vulkan 拒绝（槽位纹理经参数缓冲区的采样器采样，
    HeapSamplerOnSlotTexture，上游 master 同样拒绝），立方体全黑；fork fadcebf48 补上后 run51 无拒绝、光照正确，
    出图 3.92 s（原 7.74 s）。Cycles 的 Metal 设备筛选跳过了 Reims（Blender 自己的规则，未到驱动），只能用 CPU。
+   上游 metal2vulkan 93c565056 以自己的写法做了同一功能（Source::SlotSampler），第三次合并取上游的。
 11. **VMware 窗口直接显示加速桌面**（`evidence/2026-12-23/svga-console/`、`svga-mirror/`）：
    客体 kext 的 ReimsSvgaScanout 以高于 VMwareGfx 的探测分接管 SVGA II，照 Linux vmwgfx 的 Screen Object 2 流程
    定义屏幕。OpenCore 在 BAR 0 之下另预留 126 MiB 镜像区，客体把它整段作一个 GMR。宿主（`svga.rs`）在设备活着时
@@ -314,7 +340,7 @@ EXECUTION_SPEED | IGNORE_TIMER_RESOLUTION、state 0（两类都不节流），�
 
 ## 6. 待确认/风险
 
-已了结：上游跟踪（第 1、4 节，现为合入 master 2fb473fcf，定期 merge）；虚拟机访问改为密钥 ssh、sudo 口令经 stdin 传、不落盘；
+已了结：上游跟踪（第 1、4 节，现为合入 master 01f5bebda，定期 merge）；虚拟机访问改为密钥 ssh、sudo 口令经 stdin 传、不落盘；
 BAR2 共享区直接用 vmx 的客体 RAM section 零拷贝（5b，取代 TCP 中转）；JK 自研代码已退役（第 3 节）；
 顶点属性经宿主内存抓取慢（5c 第 4 条，已改为着色器拉取）；信箱轮询延迟（5c 第 5 条：客体一直自旋帧率不升，
 Aquarium 受客体 CPU 限制，可省的约 1.6% 在噪声内，不做）；Shared 缓冲的 gpuAddress（5c 第 6 条）。
@@ -334,19 +360,24 @@ Aquarium 受客体 CPU 限制，可省的约 1.6% 在噪声内，不做）；Sha
   SVGA 协议的参考在根目录 `mesa/` 和 `linux/`（vmwgfx），由 bootstrap.ps1
   稀疏检出。SVGA 的 IRQ（fence、命令缓冲）只有 vmx 能举，帮不上宿主叫醒客体。
 - **rt 只有一条 VkQueue**：重负载进程会拖慢其他进程（包括 WindowServer）的往返，属上游设计，先记下。
-- **WebGPU 的 render bundle 与 timestamp query**（5c 第 7 条）：上游 rt 不做命令自带管线、由 CPU 编码的 ICB，
-  上游客体 bundle 不做计数器采样。补前者要在 rt 里新做"CPU 录制管线、GPU 改写参数"的混合 ICB；让设备报参数缓冲
-  Tier1 能让 WebKit 改走命令重放，但会降低所有 Metal 应用的能力，不做。等上游：metal2vulkan master 已有
-  3ad340837（Runtime: the CPU encodes indirect render commands），reims master 还没锁到它，锁到后随定期合并进来再测。
+- **WebGPU 的 render bundle 与 timestamp query**（5c 第 7 条）：第三次合并带来上游 CPU 编码、命令自带管线的 ICB
+  （metal2vulkan 3ad340837、345157917）后，textRenderingMsdf 不再报错但缺文字（rt 的 ICB 只画三角形列表，文字是
+  triangle-strip），renderBundles 改为设备丢失（WebKit 在 GPU 上改写索引绘制命令的 vsUshortICB 要着色器编码 ICB
+  命令，翻译器 NotImplemented）；timestampQuery 是上游客体 bundle 不做计数器采样。让设备报参数缓冲 Tier1 能让
+  WebKit 改走命令重放，但会降低所有 Metal 应用的能力，不做。metal2vulkan master 到 5fed5b60f 仍没有这两样，继续等上游，
+  随定期合并再测。前者若要自己补，思路是：CPU 编码的命令记下各自的图元类型，rt 已把命令自带状态的执行按"相邻
+  同状态"分段，再按图元类型分段、每段以那段的拓扑录（`executed_topology()` 现在固定为三角形列表；triangle-strip
+  与 list 同属三角形类，取同一个 VkPipeline，拓扑本是动态状态），未实测；后者要翻译器把着色器里的
+  render_command 编码落成 rt 的 DGC 记录布局，工作量大。
 - **本机设备用例里剩下的失败**：RTX 4060 上上游自己过不了的三个（`master-2fb473f.txt` 第三节）已在 metal2vulkan
   fork 里修掉（`evidence/2026-12-23/m2v-tests/device-fixes.txt`）：two_plane_targets 两例是用例的预期错了
   （05ebf61b5），mesh_state 的网格是 NVIDIA 581.57 在 TaskEXT/MeshEXT 入口所调函数里把 WorkgroupId/NumWorkgroups
-  读成 0（b51794b9f，入口先把内建输入存进 Private 副本，所有设备同一形式）。剩下核显的 11 个（主机内存原地纹理、
-  line_bytes 的堆对齐、多重采样深度/模板内容、10 s 超时，上游同样失败）和 real_size_overs 的并发超时（单独跑过），
-  不影响客体，后放。
+  读成 0（b51794b9f，入口先把内建输入存进 Private 副本，所有设备同一形式）。剩下核显的 9 个（主机内存原地纹理、
+  line_bytes 的堆对齐、10 s 超时、存储元素的错误原因，上游同样失败；多重采样深度/模板内容的两个在第三次合并后因上游
+  改为拒绝而不再失败）和两个并发超时（单独跑过），不影响客体，后放。
 - **客体的 mesh 着色器**：上游 Reims 的 rt 平台没接 mesh 管线和 mesh 绘制（`rt-unbuilt-mesh-pipeline`、
   `rt-unbuilt-render-command`），客体建 mesh 管线得到 NSError，`guest/tools/metal_mesh.swift` 实测 "the device
-  refused the pipeline"；上游 master 01f5bebda 也还没有。metal2vulkan 运行时这层在本机 RTX 4060 上已画对；
+  refused the pipeline"；合入的 01f5bebda 和之后的 master a609e839e 都还没有。metal2vulkan 运行时这层在本机 RTX 4060 上已画对；
   等上游接上、随定期合并进来后用 metal_mesh 在客体上验。Intel Mac 上用 mesh 着色器的应用少，不自己接。
 - **同一次启动内重新发布设备**：不支持（5c），宿主停后要重启客体。
 - **OpenGL 的粗线**（5c 第 9 条）：GL 报告线宽 1..16，实际只画 1 像素。GL 渲染器经 setLineWidth:（SPI）设线宽，

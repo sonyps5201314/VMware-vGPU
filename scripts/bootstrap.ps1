@@ -1,12 +1,12 @@
 $ErrorActionPreference = 'Stop'
-# 锁定的上游版本。reims-vgpu 取 master 2fb473fcf（12-23 第二次合入 vmware-port-master；最新 tag 仍是
-# 2026-12-22.6f5b0c8，在它之前），metal2vulkan 取它的 Cargo.toml 指定的 rev e2951d67（合入 vmware-port），两者配套。
+# 锁定的上游版本。reims-vgpu 取 master 01f5bebda（12-23 第三次合入 vmware-port-master；最新 tag 仍是
+# 2026-12-22.6f5b0c8，在它之前），metal2vulkan 取它的 Cargo.toml 指定的 rev 89fcf9de5（合入 vmware-port），两者配套。
 # 本地分支是锁定版本合入我方提交后的结果，所以这里只核对锁定版本是不是当前 HEAD 的祖先。
 $repos = [ordered]@{
     'DrDonk/OC4VM'             = 'd96aa006be696b70adaf2025e3289e52a4f1a709'
-    'steelbrain/reims-vgpu'    = '2fb473fcf80df8dd066f9857d27aeec9282f80cd'
+    'steelbrain/reims-vgpu'    = '01f5bebdabeb689db355a55c6e21aab9bc801686'
     'steelbrain/reims-util'    = '056f53c8648cacf7b5b60fec3076ad23ed915659'
-    'steelbrain/metal2vulkan'  = 'e2951d67361537dd120b16782b01762045c89a35'
+    'steelbrain/metal2vulkan'  = '89fcf9de58612bc534f8f3678a1e83894cce4614'
     'vmware/open-vm-tools'     = 'ec3aeb7d90dcbb04604110f1c7a0ee60c7061cb0'
 }
 

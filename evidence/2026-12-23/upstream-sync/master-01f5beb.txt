@@ -1,0 +1,173 @@
+上游同步到 reims-vgpu master 01f5bebda（metal2vulkan 89fcf9de5）：两个 fork 分支第三次 merge，MPS 算对了
+=========================================================================================
+
+环境：客体 macOS 26.7.5（VMware Workstation，8 vCPU / 8 GiB），宿主 Windows 11 + RTX 4060 Laptop（NVIDIA 581.57）
+  + Intel RaptorLake-S 核显。
+起因：按"定期跟上游 master"的约定，上次合到 2fb473fcf（master-2fb473f.txt）后上游又进了 90 个提交，其中两处
+  与我方 fork 的改动做的是同一件事，趁早合进来改用上游的做法。
+
+一、上游变化
+------------
+reims-vgpu：最新 tag 仍是 `nightly-2026-12-22.6f5b0c8`。master 01f5bebda ":wrench: Record the ROM's wire header as
+  it is now" 比 2fb473fcf 多 90 个提交，137 个文件（+9923/-1354），与我方改过的文件有 13 个交集。主要内容：
+  - d3a5b791b、4c621a42e：MPS 拿设备名里的 "AMD"/"Intel" 定 SIMD 组宽度（AMD 64、Intel 8、其他 32），x86-64 客体
+    的设备名是 "AMD - ..."，于是长内积的向量-矩阵乘按 64 宽的线程组只加了前一半；现在 MPS 框架里的调用方拿到
+    不带厂商词的名字（按返回地址所在映像判断），其他调用方不变。kext 的 rgfxDropWordsOnce 改为以词表为参数；
+  - cec7c13ea、0f01b29f8、da8e73ad1：ask 排在还欠着记录的命令缓冲后面时也立刻应答——与我方 63d42c57a 是同一处
+    优化（WebKit 的帧和它等的空命令缓冲）；
+  - 542579810、e19f24bbf、dd2123997、6d38e948d：由 CPU 编码、重置、复制的 ICB 命令（配 metal2vulkan 3ad340837、
+    345157917）；
+  - e5f0bf08d：给 IOFramebuffer 的显存（aperture、VRAM 范围）单独的描述符。原先它是设备区域的一段，模式切换时
+    macOS 以写合并映射它，改变整块内存对象的缓存模式，要先等对象上进行中的缺页，而缺页要的锁正被它拿着，
+    x86-64 客体可能在改分辨率时永久卡死（上游在 15.8.2 上复现）。我方客体在 VMware 里改窗口大小会跟随模式，
+    这条修复正好用得上；
+  - c9ee35343、dd24af5a4：WindowServer 错过显示器时重启它；cb6a4f29c：在缓存锁下可填任意多个表面；
+  - e02fa4906、4202db60c：提供宿主桌面自己的 HiDPI 尺寸；02b1f5031：按客体要求缩放曲面细分因子；
+  - x86-64 客体的触控板手势与滚轮滑动（37cbed3ec、23ca012f3、e4712a958、3e47acf50、1d1c21cf7）：走 Reims 自己的
+    输入设备，VMware 下输入由 VMware 的鼠标/键盘负责，这里不生效；
+  - QEMU 专用：Mac 上 QEMU 的 Metal 着色器缓存、声音时钟、Ambrosia、挂起相关；重编的客体 set（guest/prebuilt*）；
+  - metal2vulkan 锁定点 e2951d67 → 89fcf9de5（3cf240b01 先到 e3cf295bd，93c58b7a1 再到 89fcf9de5）。
+  C API 头文件没变；wire 头文件只多了触控板滚动的常量与 RgfxScrollStep 等结构（01f5bebda 记下 ROM 由它重建后
+  字节不变）。宿主 rvg.rs 只用 RGFX_REG_STATUS，不用改，宿主程序不用重编。
+metal2vulkan：e2951d67 → 89fcf9de5 共 129 个提交、319 个文件（+47688/-6142），SEMANTICS_VERSION 2501 → 2510，
+  RUNTIME_VERSION 2669 → 2680，上游自己的 runtime 守卫哈希 3ce769d4 → bcf96950（父项目
+  scripts/m2v-runtime-sources-hash.py 对 89fcf9de5 算出的也是 bcf96950，69 个输入）。主要内容：
+  - ICB：CPU 编码的渲染命令（3ad340837）、继承编码器的缓冲（c6a32c1c7）、命令自带管线（345157917）、blit 与
+    着色器复制命令（1c4bbd2c9）、命令缓冲大小（eb91203f2）；
+  - 93c565056：经参数缓冲里的采样器采样绑定的纹理（Source::SlotSampler）——与我方 fadcebf48 是同一个功能，
+    上游带了自己的测试、fixture、黄金表（399f3f06d）和 conformance 行；
+  - 512b69d78：Vulkan 顶点输入取不到的步长改由着色器拉取（我方 e3635098 在没有统一内存的设备上为速度拉取全部
+    属性，两者并存）；b4074a658：Metal 允许而 Vulkan 不允许的视口；
+  - 读自己这个 pass 附着的深度/模板（b030dff1e）、RGB10A8_2P_XR10 表面目标两平面（77ed8be83）、顶点与片元函数
+    里的可见函数表（e81db21f4）、曲面细分因子按实例读并缩放（036a66e0a）；
+  - 9b6c31640：Intel Windows 驱动上多重采样模板的内容改为拒绝（核显 texture_contents 两例因此不再失败）；
+  - 堆金字塔的影子层复用、只有主命令缓冲的录制器不用带次级的池等运行时开销优化；
+  - Metal 1.1–2.3 各种拼写的读法、simd_vote/quad_vote、nextafter、atomic<float> 的弱 CAS 等翻译修复。
+  我方 8 个提交里，fadcebf48 被上游 93c565056 取代；其余做的事（e36350986/44d2a6e24 没有统一内存时拉取全部属性、
+  a20365e10 不光栅化的状态在附件不同的 pass 里画、05ebf61b5 表面目标用例的预期、b51794b9f object/mesh 入口自己
+  读内建输入）上游到 89fcf9de5 仍都没有。上游 master 之后的 39b7eaf9d（在 reims master a609e839e 锁定的
+  5fed5b60f 之内）做了 a20365e10 那件事，下次合并换成上游的。
+reims-util：无新提交（远端 HEAD 仍是 056f53c）。
+
+二、合并（不 rebase；合并前的 head 打了标签）
+--------------------------------------------
+metal2vulkan：vmware-port b51794b9f（标签 vmware-port-before-merge-89fcf9de）合入 89fcf9de5 → e13bdfdbb
+  "Merge 89fcf9de5, the metal2vulkan reims-vgpu's master builds on"。
+  - fadcebf48 单独改过的采样器文件（lower/sampler 的 chroma、emit、mod、select，lower/select.rs，
+    lower/texture/mod.rs，error/mod.rs，pipeline/compile/tests.rs，engine_argument_buffer_causes、engine_handles、
+    运行时 argument_sampling 三组测试，docs/API.md）全取上游的；运行时测试标签 ArgumentSamplingSlotTexture 随
+    它的测试一起去掉，a20365e10 的 DrawVertexStoresAnyPass 留着；api_signatures.tsv 留我方 e3635098 的两行；
+  - render.rs：两边的 import 取并集；a20365e10 的 for_formats_of 留在状态的 twin 前面，那段文档上游放宽到所有 fold；
+  - SEMANTICS_VERSION 取 2511（我方 2503、上游 2510，合并后的翻译结果两边都没有过）；RUNTIME_VERSION 取上游的
+    2680（只有 validation crate 的观测读它）；runtime 守卫哈希改为合并树算出的 8ad5c54f；
+  - 语义冲突一处：上游新测试 every_device_draws_at_strides_vertex_input_does_not_fetch_at 断言每种这样的绘制都
+    做一个拉取 twin，而在我方 e3635098 拉取全部属性的设备上（RTX 4060、核显都没有统一内存），状态自己的内容
+    已经没有顶点输入、不需要 twin，实际 0 个。改为按设备 profile 的 pulls_vertex_attributes 断言 0 或 1 个，
+    模块文档写明两种情况。
+  - b51794b9f 的提交说明把 engine/unbound_handles.ll 里 uh_sampler 的 15 个黄金/清单格子说成"上游合进来、未
+    bless"，其实是我方 fadcebf48 的；上游在 2510 bless 了它自己的。合并说明里更正。
+  合并后的树与 89fcf9de5 只差我方的 23 个文件（+580/-71）。
+reims-vgpu：vmware-port-master 32cbc06bc（标签 vmware-port-master-before-merge-01f5beb）合入 01f5bebda → 39b271ab5
+  ":twisted_rightwards_arrows: Merge upstream master 01f5bebda"。
+  - crates/reims-vgpu/src/graphics/decode/cmdbuf.rs 取上游的（cec7c13ea 一组与我方 63d42c57a 是同一处优化）；
+    graphics/tests.rs 撤掉 63d42c57a 的测试（上游的 an_ask_schedules_the_buffers_before_it_on_its_queue_too 覆盖
+    同一情形），只剩 4f2bb7a10 的 96 行与上游不同；宿主的 trace 不再有 cbask 行（父项目脚本没用它）；
+  - guest/kext/src/RgfxDeviceName.hpp：rgfxDropWordsOnce 取上游以词表为参数的写法（词不分大小写、循环变量名），
+    我方 a042dc34b 的 kRgfxModelVendorWords 与 rgfxDeviceModelX86 留在旁边；
+  - guest/bundle/src/RgfxMetalDevice.mm：取上游的 rgfxDeviceNameFor（MPS 调用方拿无厂商名），`name` 上面的注释
+    加我方一句：x86-64 客体的 kext `model` 去掉的是厂商词；
+  - 语义冲突检查：C API 头文件没变，c_harness 的函数个数仍是 46（上游 45，多的一个是我方的）；cargo xtask
+    header --check ok；Cargo.lock 与上游一致，没有本地改写。
+  合并后的树与 01f5bebda 只差我方的 35 个文件（+1287/-177）。
+scripts/bootstrap.ps1 的锁定版本随之改为 reims-vgpu 01f5bebda、metal2vulkan 89fcf9de5。
+
+三、宿主测试
+------------
+metal2vulkan（合并树）：
+  cargo fmt --check、scripts/api-signatures/signatures.py --check 干净；clippy -p metal2vulkan-air -p metal2vulkan
+    -p metal2vulkan-runtime -p metal2vulkan-devtools -p metal2vulkan-conformance --all-targets --all-features
+    -D warnings，普通与 --cfg m2v_gpu 都干净。
+  cargo test -p metal2vulkan --lib --all-features（SPIRV-Tools v2026.5-33、固定 nightly 的 llvm-as/llvm-dis，一个进程，
+    3587 s）：2843 passed、6 failed、18 ignored。
+    - golden_hashes_match_the_table："bless due"，SEMANTICS_VERSION 2511 高于表里的 2510，381 格变了：都是 b51794b9f
+      改的 object/mesh 入口（列出的是 icb_mesh_template 等夹具的 mesh、object 函数）。b51794b9f 上是 396 格，多出的
+      15 格 uh_sampler 现在用上游的实现、上游在 2510 bless 过，不再不同；bless 要 macOS 的 metal-as，不做；
+    - 五个渲染用例在整套负载下超了编译时间预算（Budget(Time)）：engine_converter_module_flags、engine_coverage_loop、
+      engine_dead_reads、engine_link、engine_uniform_varyings，单独跑都过（合并前 b51794b9f 上同样，那次还有
+      engine_target_indices，这次整套里过了，单独跑也过）；
+    - 合并前失败的 public_fixtures_engine::llvm_as::part_1_of_8（uh_sampler 的清单行）这次过了。
+  运行时全部 --cfg m2v_gpu 用例（scripts/m2v-device-tests.sh 不带过滤，一例一进程）：1643 例（合并前 1607 例；
+    上游新加 41 例，去掉 5 例，其中有我方被取代的 argument_sampling 用例），ok 484、ok-dup 1147、SKIPPED 0、
+    FAILED 12。逐个查：
+    - 核显 9 例与合并前 b51794b9f 上的失败相同、panic 的行也相同：host_in_place 三例（host_in_place.rs 1016、
+      598、382 行）、line_bytes 的堆用例（558 行）、rows_attend 四例（254 行，命令缓冲 10 s 没完成）、
+      storage_element 一例（1225 行）；texture_contents 两例这次过了（上游 9b6c31640 在 Intel Windows 驱动上
+      改为拒绝多重采样模板的内容）；
+    - real_size_overs 一例、rows_attend::sum_in_a_fixed_loop 单独跑就过（整套并发时的负载问题）；
+    - vertex_strides 的新用例即上面的语义冲突，改过后 vertex_strides 全部 5 例在两张卡上都过。
+reims-vgpu（本地 metal2vulkan 即上面的合并树）：
+  scripts/build-reims.ps1：release 宿主库编完、0 警告（3 分 17 秒）。
+  scripts/per-process-tests.sh 一例一进程（各包目录下、设 CARGO_MANIFEST_DIR，8 路）：reims-vgpu（testkit）1728、
+    reims-vgpu-graphics 354、reims-vgpu-c 57，全过；counts_rewrite、c_harness_calls_every_function、header_has_no_drift、
+    exports 的另两例过；cargo xtask header --check：header: ok（cbindgen 0.29.4 在 artifacts/tools/cbindgen）；
+    两棵合并树 cargo fmt --check 都干净。
+  reims-vgpu-c 有四例按 MSYS2 CLANG64 工具链写（链 libreims_vgpu_c.dll.a、调 PATH 上的 clang/nm），本机 MSVC 构建
+    跑不了，按同样的检查手动做：
+    - c_harness_passes：LLVM clang -std=c11 -Wall -Wextra -Werror -pedantic 对 release DLL 的 MSVC 导入库编
+      tests/c/harness.c，运行打印 "harness: quiesce answered true"、"harness: ok"，退出码 0；
+    - c_harness_null_handle_aborts：同一 harness 带 die-null，以 0xC0000409 结束（测试套件的 signal_of 记作
+      SIGABRT），输出没有 "survived"；
+    - the_dylib_exports_every_header_function：llvm-readobj --coff-exports 列出 46 个 rvg_ 导出，与头文件声明的 46 个
+      完全相同；
+    - header_compiles_as_cxx_and_objc：头文件以 -x c++ -std=c++17 和 -x objective-c -std=c11 -fsyntax-only -Wall
+      -Werror 都编过（PATH 上的 clang 是 Embarcadero 的旧版，不认 c++17）。
+
+四、客体
+--------
+~/reims-build 按 fork 跟踪的文件（guest、crates/reims-vgpu-graphics/include、tests/shaders，895 个）重新铺一份，
+  旧树留在 ~/reims-build-old-20261223-093642。
+make -k -C guest test：只有编 .metal 的 15 项失败（客体没有 Metal 工具链），其余全过，device_name_test 有 x86-64
+  41 项、arm64e 15 项检查。直接跑：serializer_tests 61959 项 OK；inherited_tests 0 失败（182 个创建方法，设备
+  应答 150 个、交给基类 32 个）；video_driver 1677 项、h264 816 项、h265 9835 项。
+make -C guest set：0 警告。Graft 1289fc13…（与已部署相同），ReimsGraphics 6f50cb87… → 127b2124…，
+  RgfxGate 9018709b… → ddc2e8bb…。部署前把旧的移到 ~/kext-backups/20261222-174556-before-upstream-01f5beb（客体时区）。
+我方 PCI kext（ReimsVmwarePci）只从 fork 取 RgfxRegisterMailbox.hpp，合并没动它，不用重编。
+
+五、实测
+--------
+run66（合并提交前用合并树编的 DLL，版本 "reims-vgpu 32cbc06bc…-dirty on metal2vulkan 89fcf9de5…"）：
+  关机换 kext、宿主换 DLL 后开机：WindowServer 在 kern.boottime 后 3 s 启动、8.1 s "Created FB"（宿主同时在跑
+    翻译器测试套件）。
+  系统信息：GeForce RTX 4060 Laptop GPU，7.8 GB，Metal 3，主显示器 2048 x 1372；8-Core Intel Core i9。
+  metal_check：compute 0 of 1048576 wrong，GPU 5.282 ms。metal_gpu_address：9 种形式都 0 错。
+  MPS（新加的 guest/tools/mps_check.swift，MPSGraph 算 1xK 全 1 乘 Kx1 全 1，K = 64、256、768、1024、4096，应得 K）：
+    合并前 5 个错 4 个（256→128、768→384、1024→512、4096→2048，正是只加了前一半）；合并后 0 错。
+  WebGPU 自检：errors 空，computeWrong 0、renderWrong 0，四种绘制都 0 个像素错。helloTriangle 正常。
+  webgpu-samples 里原先失败的三个（截图 webgpu-msdf-01f5beb.png、webgpu-renderbundles-01f5beb.png）：
+    - textRenderingMsdf：页面不再报错，立方体画出来了，但文字没有：WebKit 的 render bundle 用 ICB，文字四边形是
+      triangle-strip，而 rt 的 CPU 编码 ICB 只做三角形列表（encoded.rs 的 triangles()，其余图元返回
+      Gap::IndirectCommandBuffers{Primitives}），宿主日志 "indirect command buffers of Primitives { primitive_type:
+      TriangleStrip } are not built"；
+    - renderBundles：改报 "Device lost ("unknown")"：WebKit 执行 ICB 前在 GPU 上改写索引绘制命令的顶点函数
+      vsUshortICB 要在着色器里编码 ICB 命令，翻译器拒绝（GpuEncodedIndirectCommands，NotImplemented），这条
+      WebKit 内部管线建不成，设备丢失；
+    - timestampQuery："Timestamp queries are not supported"，上游客体 bundle 没做计数器采样。
+    三者仍是上游缺口；metal2vulkan master 到 5fed5b60f（reims master a609e839e 锁定）也还没有非三角形图元的 ICB
+    和 GPU 编码命令。
+  宿主日志：除"同类第一次"的精度说明和已知的两条警告（没有 Shared 池、一个区域地址没钉住）外，被拒的只有上面
+    WebGPU 的两类和客体 mesh 测试的 rt-unbuilt-mesh-pipeline（上游 rt 没有 mesh 管线，见 PORT-PLAN 第 6 节）。
+  Blender 4.5.18（evidence/2026-12-22/blender，fadcebf48 换成上游 93c565056 后的真实应用对照）：出厂场景 1920x1080
+    后台渲染，EEVEE Next 64 采样 4.04 s（宿主同时在跑翻译器测试；run51 为 3.92 s），客体 0 条 "Failed to create
+    PSO"，宿主没有拒绝，立方体光照与 run51 的 eevee.png 一致；Workbench 1.07 s。
+  Aquarium 20000 条（aquarium_fps.sh，画布 1024x1024，先 killall Safari；客体开机约 45 分钟，期间跑过上面各项）：
+    宿主还在跑翻译器测试的最后两例时：39 41 45 45 41 45 43 46 40 40（均值 42.5）；
+    测试跑完、宿主空闲后 15 次：60 56 57 57 48 46 50 53 53 42 43 42 40 44 42（均值 48.9，后段落到 40–44）；
+    紧接着 25 次：56 53 53 54 53 59 51 57 50 53 53 56 60 53 51 60 48 53 46 48 42 46 50 53 42（均值 52.0）。
+    上次合并后（run64，开机 2 分钟）10 次均值 50.4。波动大（同一会话里 40–60），没看出合并带来的退化。
+    这次 reims-vgpu 的 ask 应答换成了上游 cec7c13ea：它和我方 63d42c57a 一样，只在前面欠记录的缓冲都没有在等事件
+    或推迟的设备缓存拷贝时提前应答（Begun 的 held/behind），条件基本相同。
+run67（两个合并提交后重编的 DLL，只重链了 reims-vgpu-c，17 s，SHA256 E06BFEDC…；版本 "reims-vgpu 39b271ab5… on
+  metal2vulkan 89fcf9de5…"，不再带 -dirty）：关机、换 DLL、开机：WindowServer 在 kern.boottime 后 3 s 启动、8.7 s
+  "Created FB 1 of 1"；系统信息同上；compute 0 of 1048576 wrong（GPU 5.268 ms），gpuAddress 9 种形式都 0 错，MPS 0 of 5
+  错。Aquarium 20000 条在开机 2 分钟时（与 run64 同条件，客体 load average 13.3）15 次：54 53 56 54 51 53 46 44 46 46
+  48 46 48 49 43，前 10 次均值 50.3（run64 50.4），15 次均值 49.1。
