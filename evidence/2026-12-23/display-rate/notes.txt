@@ -1,0 +1,56 @@
+VMware 窗口里的帧率与宿主的计时器分辨率（2026-12-23，Tahoe 26.7.5 客体，宿主 RTX 4060 Laptop，Windows 11 23H2）
+
+一、结论
+
+- 无宿主窗口（--headless，桌面启动器的缺省）时，整屏动画在 VMware 窗口里只有约 30 帧/秒，而客体自己画满
+  60 帧/秒。原因：宿主进程既没有要 1 ms 的计时器分辨率，又没有窗口，被 Windows 11 当后台进程（同 vmx，
+  host/reims-vmware-host/src/throttle.rs）。SVGA 镜像线程用 park_timeout 等节拍（16.7 ms）、等客体送完一帧
+  （每 1 ms 查一次），这两种等待都按 15.6 ms 的滴答走，一帧要两个滴答。
+- 带宿主窗口时没有这个问题：库在 Windows 上的窗口是 SDL3，SDL 初始化时会自己调 timeBeginPeriod(1)
+  （sdl3-src 3.4.22 的 SDL/src/timer/SDL_timer.c:571，SDL_HINT_TIMER_RESOLUTION 缺省 "1"），而且有可见窗口的
+  进程不受节流。所以 5c 第 11 条早先记的"宿主约 55–57 帧/s 送到、读回约 4.2 ms"是带窗口时量的；启动器缺省
+  改成 --headless 之后就退成了 30 帧。
+- 修（宿主，main.rs、throttle.rs）：宿主服务进程启动时，像对 vmx 那样，对自己也解除两项电源节流（执行速度、
+  忽略计时器分辨率），再调 timeBeginPeriod(1)。整屏动画升到 52–56 帧/秒。库读一帧从 8.6 ms 降到 5–7 ms，
+  整帧比较加写入从 1.3–1.5 ms 降到 0.7–1.1 ms。客体的 Metal 往返不受影响（A/B 见第三节）。
+- 原列的可选优化"让库的 GPU 直接拷进导入的客体内存"不做。量得整帧（2048x1372，11.2 MB）比较加写入
+  0.7–1.1 ms，55 帧/秒时约占一个核的 5%，空闲桌面接近 0。库给的帧内存 CPU 本就可缓存（read.rs 的模块文档：
+  metal2vulkan 运行时的 SHARED_MEMORY），而要改就得在库里加 fork 专有的接口；上游 QEMU 是原地显示帧的，
+  用不着这个接口。
+
+二、方法
+
+- 负载：guest/tools/display_flood.swift。一个盖满主显示器（2048x1372，连菜单栏）的无边框窗口，按 60 Hz 换
+  颜色，跑 N 秒后报自己画了多少帧。用 `launchctl asuser $(id -u jk) sudo -u jk ~/m2vtools/display_flood N`
+  在图形会话里跑。每帧整屏都变，是镜像路径的最坏情况。
+- 宿主的 SVGA 统计行（每 10 s 一行）加了"比较与写入平均"：发布的帧从比较变动行到写完客体缓冲用的 CPU 时间。
+- A/B：DLL 不变（reims-vgpu c4c755ae4，metal2vulkan 5fed5b60f，干净构建 A473DC7F…），两版宿主只差 main.rs、
+  throttle.rs、Cargo.toml 的改动，统计计时两边都有。每次都按同一顺序：关客体，换宿主，开机，登录后
+  killall Safari（它会恢复上次的 Aquarium 页面），然后测。metal_latency 每次 300 轮。
+
+三、数据（宿主每 10 s 统计一行，下面是负载期间满 10 s 的各行）
+
+  run73 旧（无计时器改动）
+    display_flood 59.9 帧/秒（40 s）
+    发布 235 / 280 / 325 / 281 帧，读一帧 8.57–8.75 ms，整帧比较加写入 1.28–1.54 ms
+    空闲桌面：每 10 s 取到新帧约 20 次，读 8.6–9.9 ms，每帧约 17 行
+  run74 新
+    display_flood 56.5、59.8 帧/秒
+    发布 558 / 536 / 538、544 / 540 / 548 帧，读 5.40–6.93 ms，比较加写入 0.73–1.12 ms
+    metal_latency：empty p50 58 / 59 / 46 us，p90 66 / 67 / 57 us；blit 4 KiB p50 190 / 966 / 150 us
+  run75 旧（A/B，同 run73 的代码）
+    display_flood 59.4 帧/秒
+    发布 306 / 307 / 274 帧，读 8.63–8.83 ms，比较加写入 0.91–1.35 ms
+    metal_latency：empty p50 51 / 46 / 47 us，p90 72 / 55 / 69 us；blit 4 KiB p50 139 / 544 / 171 us
+  run76 新（正式）
+    display_flood 59.8 帧/秒
+    发布 523 / 558 帧，读 5.02–5.87 ms，比较加写入 0.66–0.78 ms
+    metal_check 0 of 1048576 wrong，GPU 5.290 ms
+
+  blit 4 KiB 的 p50 两版都在 140 到 970 us 之间跳，分布是双峰的；empty 稳定在 46–59 us。改动前后看不出差别。
+
+四、剩下的
+
+- 库读一帧要 5–7 ms（画、拷、等 GPU），这在库内部，是通用的，不在我们这里改。
+- 宿主按 60 Hz 节拍取帧，与客体的呈现不同步，所以客体画 60 帧时窗口里是 52–56 帧（偶尔错过一帧）。
+  进程内后端时显示路径可能整个换掉，到时再看。

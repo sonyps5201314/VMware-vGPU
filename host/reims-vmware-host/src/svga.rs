@@ -72,6 +72,10 @@ const CURSOR_Y_AT: usize = BLOCK_AT + 68;
 const CURSOR_SHOWN_AT: usize = BLOCK_AT + 72;
 
 /// 读回的节拍上限：60 Hz。
+///
+/// 这里的 park_timeout 都要本进程 1 ms 的计时器分辨率（main.rs 的 timeBeginPeriod，throttle.rs 解了
+/// 忽略它的节流）：按缺省的 15.6 ms 滴答走时，等节拍、等客体送完各多等一个滴答，整屏动画在
+/// VMware 窗口里只有约 30 帧/秒（evidence/2026-12-23/display-rate）。
 const FRAME_EVERY: Duration = Duration::from_micros(16_667);
 /// 客体送完最新一帧之前等它的时长；之后它至少送完上一帧就写。
 const WAIT_GUEST: Duration = Duration::from_millis(100);
@@ -233,6 +237,8 @@ struct Stats {
     unchanged: u64,
     published: u64,
     rows: u64,
+    /// 发布的帧比较变动行、写进客体缓冲所用的 CPU 时间。
+    write_time: Duration,
     cursor_images: u64,
     cursor_moves: u64,
     since: Instant,
@@ -246,6 +252,7 @@ impl Stats {
             unchanged: 0,
             published: 0,
             rows: 0,
+            write_time: Duration::ZERO,
             cursor_images: 0,
             cursor_moves: 0,
             since: Instant::now(),
@@ -373,13 +380,14 @@ pub fn mirror(page: Page, mirror: Mirror, device: Device, stop: &AtomicBool) {
 
         if stats.since.elapsed() >= TELL_EVERY && (stats.published > 0 || stats.cursor_moves > 0) {
             println!(
-                "SVGA：{:.0} s 内取到新帧 {} 次（平均 {:.2} ms）、画面未变 {} 次，发布 {} 帧（平均 {} 行），光标图像 {} 次、位置 {} 次",
+                "SVGA：{:.0} s 内取到新帧 {} 次（平均 {:.2} ms）、画面未变 {} 次，发布 {} 帧（平均 {} 行，比较与写入平均 {:.2} ms），光标图像 {} 次、位置 {} 次",
                 stats.since.elapsed().as_secs_f64(),
                 stats.reads,
                 stats.read_time.as_secs_f64() * 1000.0 / stats.reads.max(1) as f64,
                 stats.unchanged,
                 stats.published,
                 stats.rows / stats.published.max(1),
+                stats.write_time.as_secs_f64() * 1000.0 / stats.published.max(1) as f64,
                 stats.cursor_images,
                 stats.cursor_moves,
             );
@@ -452,6 +460,7 @@ fn publish_frame(page: Page, mirror: Mirror, device: Device, f: &mut Frames, sta
     let target = latest ^ 1;
     // SAFETY: 两个缓冲都在镜像区的帧部分内（上面查过），彼此不重叠；客体只读不写。
     let buf = |i: usize| unsafe { mirror.bytes(i * bytes, stride * height) };
+    let write_started = Instant::now();
     let dirty = if f.written[latest] {
         match changed_rows(frame, buf(latest), stride, height) {
             Some(d) => d,
@@ -464,6 +473,7 @@ fn publish_frame(page: Page, mirror: Mirror, device: Device, f: &mut Frames, sta
     // 目标缓冲里是上上帧：与本帧不同的行只在上次与这次的变动行里。
     let copy = if f.written[target] { (dirty.0.min(f.last_dirty.0), dirty.1.max(f.last_dirty.1)) } else { (0, height) };
     buf(target)[copy.0 * stride..copy.1 * stride].copy_from_slice(&frame[copy.0 * stride..copy.1 * stride]);
+    stats.write_time += write_started.elapsed();
     f.written[target] = true;
     f.last_dirty = dirty;
     let blit = if f.whole { (0, height) } else { dirty };

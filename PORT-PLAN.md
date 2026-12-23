@@ -329,6 +329,9 @@ EXECUTION_SPEED | IGNORE_TIMER_RESOLUTION、state 0（两类都不节流），�
    12-23 起取帧改用上游 master 新加的 `rvg_graphics_device_display_frame_at`（原为 `read_display`）：库在 GPU 上画好、
    拷进它自己带缓存的内存，宿主原地读；画面没变时库只答没有新帧、不动 GPU。空闲桌面的宿主进程从单核 4.8% 降到
    0.5%、GPU 利用率从 8–9% 降到 2–4%；Aquarium 500 条每帧 1.74 ms、约 57 帧/s 送到（`svga-mirror.txt` 末节）。
+   这些是带宿主窗口时量的：窗口的 SDL3 会替宿主要 1 ms 的计时器分辨率。无窗口（`--headless`）时没有，宿主又被
+   Windows 当后台进程，镜像线程的等待按 15.6 ms 的滴答走，整屏动画只剩约 30 帧/s。12-23 起宿主自己解节流、要 1 ms，
+   整屏动画回到 52–56 帧/s（`evidence/2026-12-23/display-rate/notes.txt`）。
    光标：读回不含硬件光标，宿主接库的 cursor_* 回调把图像写进镜像区末尾、位置写进块，客体驱动发 SVGA 的
    alpha 光标与 CURSOR4，VMware 把它当宿主指针显示（macOS 箭头）。无宿主窗口时（`--headless`，桌面启动器的
    缺省）显示器的模式跟着 VMware 控制台视图的大小（`console.rs`，用 fork 2f94b85ed 加的
@@ -377,11 +380,17 @@ DataHub board-id 与之对齐；上游 reims-util 的 hide_vm 内核补丁在本
 de1b6b0ea（宿主：PAGES_BUFFER_ADDRESS 也回答区域堆）、c4c755ae4（客体：区域 slab 的堆以 0 建，首次读时问宿主），
 用临时开关把一个进程的缓冲全赶进区域 slab 实测，五种读法全对。指针恰在区域块里的 newBufferWithBytesNoCopy 要先遇到
 这个退路、应用再把那种缓冲包成 no-copy 才碰得到，不做。
+无窗口宿主的显示帧率（`evidence/2026-12-23/display-rate/notes.txt`）：`--headless` 时整屏动画在 VMware 窗口里只有
+约 30 帧/s（客体自己 60 帧/s）。宿主没有窗口，没人替它要 1 ms 的计时器分辨率（带窗口时 SDL3 会要），又被 Windows
+当后台进程，SVGA 镜像线程的 park_timeout 按 15.6 ms 的滴答走。现在宿主启动时对自己也解除两项电源节流并
+timeBeginPeriod(1)，整屏动画 52–56 帧/s，库读一帧 8.6 → 5–7 ms；A/B 下客体的 Metal 往返不变。
 
 仍待定，VMware 特有（我们做）：
 - **VMware 窗口显示的收尾**（5c 第 11 条已通，光标、模式跟随、默认接管也已通）：取帧已改用
   `rvg_graphics_device_display_frame_at`（画面没变时 GPU 不干活、不经 CPU 拷贝读回），帧仍由 CPU 把变动行写进
-  客体内存，要省这一步得让库的 GPU 直接拷进导入的客体内存。宿主在客体运行中退出时仍没有退路显示器（SVGA 已被接管，
+  客体内存：整帧（2048x1372，11.2 MB）比较加写入 0.7–1.1 ms，55 帧/s 时约占一个核的 5%。让库的 GPU 直接拷进导入的
+  客体内存得在库里加 fork 专有的接口（上游 QEMU 原地显示用不着），不做（`evidence/2026-12-23/display-rate/notes.txt`）。
+  宿主在客体运行中退出时仍没有退路显示器（SVGA 已被接管，
   VMware 窗口停在最后一帧），宿主不在时重启客体即回到 VMwareGfx。开机时第一帧晚的问题已了结（5c 第 11 条）。
   SVGA 协议的参考在根目录 `mesa/` 和 `linux/`（vmwgfx），由 bootstrap.ps1
   稀疏检出。SVGA 的 IRQ（fence、命令缓冲）只有 vmx 能举，帮不上宿主叫醒客体。

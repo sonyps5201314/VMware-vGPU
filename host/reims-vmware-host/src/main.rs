@@ -31,6 +31,7 @@ use std::{io, ptr, thread};
 
 use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
 use windows_sys::core::BOOL;
+use windows_sys::Win32::Media::timeBeginPeriod;
 use windows_sys::Win32::System::Console::SetConsoleCtrlHandler;
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess, WaitForSingleObject};
 
@@ -239,9 +240,15 @@ fn run(a: Args) -> io::Result<bool> {
     unsafe { SetConsoleCtrlHandler(Some(console_ctrl), 1) };
     mailbox::SPIN_US.store(a.spin_us, Relaxed);
     println!("客体取走中断后自旋 {} us 再睡（--spin-us；运行中写 {SPIN_FILE} 可改）", a.spin_us);
-    let vmx = throttle::Vmx::open(pid)
+    let vmx = throttle::Process::open(pid)
         .inspect_err(|e| println!("警告：打不开 vmx 设电源节流（{e}）：客体计时器可能只有 15.6 ms 精度"))
         .ok();
+    // 宿主自己也没有窗口：先解了忽略计时器分辨率的节流，1 ms 的分辨率才算数（throttle.rs）。
+    if let Err(e) = throttle::Process::open(std::process::id()).and_then(|p| p.unthrottle(true)) {
+        println!("警告：设本进程电源节流失败（{e}）：镜像线程的等待可能只有 15.6 ms 精度");
+    }
+    // SAFETY: 普通 winmm 调用；进程结束时随之撤销。
+    unsafe { timeBeginPeriod(1) };
     // 无窗口且没给 --mode 时，显示器跟着 VMware 控制台视图的大小（console.rs）。
     let follow = !a.window && a.mode.is_none();
     match (a.window, a.mode) {
@@ -330,7 +337,7 @@ fn run(a: Args) -> io::Result<bool> {
 
 /// vmware-vmx 退出或停止文件出现即停止；访问计数有变时每 5 s 报一次；vmx 的电源节流每 5 s 查一次，
 /// 被改回就重设（throttle.rs）。STOP 后返回。
-fn watch(process: &guest_ram::Handle, vmx: Option<&throttle::Vmx>, timers: bool) {
+fn watch(process: &guest_ram::Handle, vmx: Option<&throttle::Process>, timers: bool) {
     let mut told = (0, 0, 0);
     let mut last_tell = Instant::now();
     let mut last_check: Option<Instant> = None;

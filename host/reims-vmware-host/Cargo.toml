@@ -8,6 +8,7 @@ description = "VMware 宿主：以运行中虚拟机的客体 RAM 承载 reims-g
 [dependencies]
 windows-sys = { version = "=0.61.2", features = [
     "Win32_Foundation",
+    "Win32_Media",
     "Win32_Security",
     "Win32_System_Console",
     "Win32_System_Diagnostics_ToolHelp",
