@@ -1,0 +1,133 @@
+上游同步到 reims-vgpu master 1b38f5461（metal2vulkan 5fed5b60f）：第四次，两个 fork 分支改为变基
+=========================================================================================
+
+环境：客体 macOS 26.7.5（VMware Workstation，8 vCPU / 8 GiB），宿主 Windows 11 + RTX 4060 Laptop（NVIDIA 581.57）
+  + Intel RaptorLake-S 核显。
+起因：上次合到 01f5bebda（master-01f5beb.txt）后一天里上游又进了 163 个提交，它锁定的 metal2vulkan 也往前走了
+  31 个提交，其中 39b7eaf9d 与我方 a20365e10 做的是同一件事。
+方式改变：用户要求以后跟上游一律变基（rebase），让 fork 分支上一眼能看出我方提交了什么、也不再多出合并提交；
+  变基前用分支备份旧的 head，对应之前的开发记录。这一轮先按老办法做了合并并测完，再把同一棵树变基成线性
+  提交（见第二节），测试结果对变基后的树同样有效。
+
+一、上游变化
+------------
+reims-vgpu：最新 tag 仍是 `nightly-2026-12-22.6f5b0c8`（在 1b38f5461 之前）。master 1b38f5461 ":package: Rebuild
+  the guest sets and the option ROM" 比 01f5bebda 多 163 个提交，304 个文件（+10741/-7715），按前缀：:bug: 82、
+  :racehorse: 19、:memo: 18、:art: 16、:fire: 13、:white_check_mark: 8 等。与我方改过的文件有 17 个交集。主要内容：
+  - 性能：大缓冲的 slab 清零期间复用（3aca2bcc0）、函数的参数缓冲布局只问一次（53f16ccc8）、编译库一次转换
+    全部函数（15b594905）、命令缓冲少做不需要的分配（cf092f1f7）、GL 存储修剪不持锁（a8f43497a）、表面块与
+    矩阵的查询移出注册表锁（ccf30f6c3、b24cc6345）等；
+  - 表面：导入页之前先就地问形状（a859563a3），忙的表面就地拒绝形状（a345175ab），按 pitch 记住拒绝（ae527cf2f）；
+  - 设备快照的 read/write（为 QEMU 迁移；VMware 下用不上，见 evidence/2026-12-23/suspend-resume/）；
+  - QEMU 专用：SMBIOS 查询合并（f3cb8d9d3）、Mac 上只编构建要读的 metallib（90901cf7c）；重编的客体 set 与
+    option ROM（1b38f5461）；
+  - metal2vulkan 锁定点 89fcf9de5 → 59611cc82（5ce92814f）→ 5fed5b60f（a609e839e）。
+  C API 头文件只改了文档注释；wire 头文件没有影响宿主 rvg.rs 的改动，宿主程序不用重编。
+metal2vulkan：89fcf9de5 → 5fed5b60f 共 31 个提交、105 个文件（+11988/-4734），SEMANTICS_VERSION 2510 → 2511，
+  RUNTIME_VERSION 2680 → 2681，ARTIFACT_FORMAT_VERSION 640 → 641，上游守卫哈希 bcf96950 → 21a8a38c。主要内容：
+  - 39b7eaf9d "a state whose rasterization is disabled draws in any pass"——与我方 a20365e10 是同一件事；
+  - get_sample_position（dacdbd418 等）、Metal 4.1 的 ilogb/frexp（567216877）；
+  - 命令缓冲记录改为队列给的一次分配、最多留 64 个退役记录、编码器首个绘制只记命令缓冲没有的状态等运行时开销
+    优化（d006ca809、fb81cb0ac、7d393fa76、654b5a491）；Canon 只在结构体含函数指针或表时重做函数体（92c60bd08）。
+  我方 6 个提交里，a20365e10 被 39b7eaf9d 取代；其余（e36350986/44d2a6e24 没有统一内存时拉取全部顶点属性、
+  0287a4076 签名表、a8114f512 守卫哈希、05ebf61b5 表面目标用例的预期、b51794b9f object/mesh 入口自己读内建
+  输入）上游到 5fed5b60f 仍都没有。
+reims-util：无新提交（远端 HEAD 仍是 056f53c）。
+
+二、变基（先合并测完，再变基成同一棵树）
+--------------------------------------
+metal2vulkan：备份分支 backup/vmware-port-before-5fed5b60 = e13bdfdbb（第三次合并后的 head）。vmware-port 从
+  5fed5b60f 起重放我方提交，树与测过的合并树 d4b5ea7f 完全相同：
+    e36350986 → 210f4e18a  Vertex input: pull every attribute on a device without unified memory
+    44d2a6e24 → 369b22091  （第三次合并里对上游新测试 vertex_strides 的改法并进这个提交）
+    0287a4076 → a390a174c  API signatures（说明里的提交号改为 210f4e18）
+    a8114f512 → 3ebb28c4a  Runtime guard：守卫哈希 3176f098（父项目脚本对 5fed5b60f 算出上游自己的 21a8a38c，
+                           对 a390a174c 算出 3176f098）
+    05ebf61b5 → c3517b376  Runtime tests: a surface's target reads ...
+    b51794b9f → 1f68aa899  SEMANTICS_VERSION 2512（上游 2511 + 1）
+    a20365e10、fadcebf48   去掉（被上游 39b7eaf9d、93c565056 取代）
+  RUNTIME_VERSION、ARTIFACT_FORMAT_VERSION 取上游的 2681、641。与 5fed5b60f 只差我方 18 个文件（+360/-52）。
+reims-vgpu：备份分支 backup/vmware-port-master-before-1b38f54 = 39b271ab5。vmware-port-master 从 1b38f5461 起
+  重放，冲突处取测过的合并树里该文件的内容、再反向打上后面提交的补丁（GNU patch -R），最终树与测过的合并树
+  6067fd08 完全相同，Cargo.lock 与上游一致：
+    e8606b0dc + da6a260c3 → 4f4a31968  Let the host give the region's memory（格式修正并入）
+    1edb5b20f → ce683c6b5   ac0298c3a → faa03ce41   3edf4b632 → d8e2dce4b   9e66aecfa → 1f68bd8d0
+    45683df14 → 600d2005d   b506babc6 → bacd93069   f80b5a0b3 → 43ec401e5   4f2bb7a10 → 4d89f79bc
+    f3e79342a → 451e59bbe   7e0e96aff → 0e1d348b9
+    2f94b85ed → 5b8afc205  set_headless_mode；c_harness 的函数个数改为 46（上游自己已从 44 改到 45，直接拣选会
+                           丢掉我方的 +1）
+    a042dc34b → 0b3222e47  x86-64 客体的设备名不带厂商
+    63d42c57a              去掉（被上游 cec7c13ea 取代，第三次合并时已取上游的）
+  文本冲突只有 docs/api.md 一处（RVG_ERR_INVALID_ARGUMENT 那行两边各加条款：我方 set_headless_mode，上游快照
+  read/write，取并集）。语义检查：上游的 slab 复用只改 take 里的缓存和清零，与我方按需问 slab 地址（451e59bbe）
+  不相干；上游新的 kext 代码没有绕开信箱直接读写寄存器的地方。与 1b38f5461 只差我方 35 个文件（+1287/-177）。
+scripts/bootstrap.ps1 的锁定版本改为 reims-vgpu 1b38f5461、metal2vulkan 5fed5b60f。
+
+三、宿主测试
+------------
+metal2vulkan（变基后的树）：
+  cargo fmt --check、scripts/api-signatures/signatures.py --check 干净；clippy -p metal2vulkan-air -p metal2vulkan
+    -p metal2vulkan-runtime -p metal2vulkan-devtools -p metal2vulkan-conformance --all-targets --all-features
+    -D warnings，普通与 --cfg m2v_gpu 都干净（对 1f68aa899）。
+  cargo test -p metal2vulkan --lib --all-features（一个进程，1958 s）：2839 passed、14 failed、18 ignored。这次整套
+    恰好在宿主关机时跑完（日志 13:21:55 写完，宿主 13:20 前后重启），逐个看：
+    - public_fixtures_engine::llvm_as 的 8 个分片和 engine_skeleton 的 every_public_fixture_compiles_or_refuses：
+      报 "spirv-dis failed (exit code: 0xc0000142)"，即关机时起子进程失败（STATUS_DLL_INIT_FAILED）。
+      重跑这 9 例（一个进程，1378 s）全过；
+    - 四个渲染用例超了编译时间预算（Budget(Time)）：engine_converter_module_flags、engine_dead_reads、engine_link、
+      engine_uniform_varyings，和上一轮是同一批，--test-threads=1 单独跑 4 例全过；
+    合计 2852 passed、1 failed、18 ignored（上一轮 2843 passed、6 failed）。
+    - golden_hashes_match_the_table："bless due"，SEMANTICS_VERSION 2512 高于表里的 2511，381 格变了，与上一轮
+      相同，都是 b51794b9f 改的 object/mesh 入口；bless 要 macOS 的 metal-as，不做。
+  运行时全部 --cfg m2v_gpu 用例（scripts/m2v-device-tests.sh，一例一进程，8 路）：1663 例（上轮 1643），ok 486、
+    ok-dup 1168、FAILED 9。9 例都是核显上与上一轮相同的失败、panic 的行也相同：host_in_place 三例（1016、598、
+    382 行）、line_bytes 堆用例（558 行）、rows_attend 四例（254 行）、storage_element 一例（1225 行）。
+    整套里另有 real_size_overs 一例失败、translate 的 observers 一例没跑完（会话中断），单独重跑都只报
+    "ran on it twice"（核显枚举两次的 ok-dup），已计入上面的 ok-dup。
+reims-vgpu（本地 metal2vulkan 即上面的树）：
+  scripts/build-reims.ps1：release 宿主库编完、0 警告（2 分 53 秒），Cargo.lock 没被改写。
+  一例一进程（8 路）：reims-vgpu（testkit）1756、reims-vgpu-graphics 364、reims-vgpu-c 57，全过；counts_rewrite、
+    c_harness_calls_every_function、header_has_no_drift、exports 的另两例、header 三例、wire_sizes 四例过；
+    cargo xtask header --check：header: ok；cargo fmt --check 干净。
+  reims-vgpu-c 按 MSYS2 CLANG64 写的四例在 MSVC 构建下跑不了，手动做等价检查都过：C harness 对 release DLL 的
+    导入库编译运行退出码 0；die-null 以 0xC0000409 结束；DLL 导出 46 个 rvg_ 函数，与头文件完全相同；头文件按
+    C++17、ObjC 都能编过。
+  之后（用户要求改用原生 Windows 工具链，MSVC 优先、LLVM 后备）：reims-vgpu fork 加 5d4b4724d ":white_check_mark:
+    Build the C tests with the MSVC target's own tools"。MSVC 目标下这四例先用 vswhere 找到的 Visual Studio
+    （vcvars64 环境里的 cl /W4 /WX /experimental:c11atomics、dumpbin /exports），找不到就用面向 MSVC 目标的
+    LLVM clang、llvm-readobj。c_harness（5 例）与 exports（3 例）在 VS 18（MSVC 14.52）下全过；去掉
+    ProgramFiles(x86)、把 D:\Program Files\LLVM\bin 放进 PATH 走 LLVM 后备，也全过。调试版 DLL 是增量链接的，
+    dumpbin 的导出行是 "名字 = 跳板"，第一版只认 4 段的行，一个名字也没读到，改为读表头之后各行的第 4 段。
+    clippy -D warnings、fmt 干净。
+
+四、客体
+--------
+~/reims-build 按 fork 跟踪的文件（guest、tests/shaders、wire 头文件，899 个）重铺，旧树留在
+  ~/reims-build-old-20261222-192115。
+make -k -C guest test：退出码 2，只有编 .metal 的 15 项失败（客体没有 Metal 工具链），其余全过（features、
+  wire_sizes 362 项、user_client_words 1142 项、submit_gate 1636 项、vblank_clock 2245 项等）。bundle 的测试
+  被 metallib 卡住没跑，手动跑：serializer_tests 62069 项 OK（含上游与我方的 slab 用例）；shell_tests 在
+  "--dies encoder-no-buffer" 一例中止（要 tests/air_arguments.metal 编出的 AIR，客体编不了），上一轮的旧树同样。
+make -C guest set：0 警告。Graft 1289fc13（不变）、ReimsGraphics 127b2124 → b138d1fa、RgfxGate ddc2e8bb →
+  74b71053。旧的移到 ~/kext-backups/20261222-192923-before-upstream-1b38f54（客体时区）。
+
+五、实测
+--------
+run69（合并树编的 DLL，-dirty）：关机换 kext、宿主换 DLL 后开机：kern.boottime 后 9 s "Created FB 1 of 1"。
+  系统信息：GeForce RTX 4060 Laptop GPU（不带厂商前缀），7.8 GB，Metal 3，2048 x 1372。
+  metal_check：compute 0 of 1048576 wrong，GPU 5.272 ms；metal_gpu_address 9 种都对；mps_check 0 of 5 wrong。
+  Blender 4.5.18 出厂场景 1920x1080 后台渲染：EEVEE Next 64 采样 2.21 s、Workbench 0.90 s，0 条 PSO 失败；两张图
+    与上一轮（blender-merge3）逐字节相同。
+  WebGPU 自检：errors 空，computeWrong 0、renderWrong 0，四种绘制 0 错。webgpu-samples 29 个里 26 个不报错；
+    reversedZ 的 "precision-error" 是页面选项名；renderBundles 仍 "Device lost"、timestampQuery 仍不支持、
+    textRenderingMsdf 仍缺文字——都是上游缺口，与上一轮相同。
+  Aquarium 20000 条 25 次（宿主同时在跑设备用例）：51 48 50 53 53 50 49 48 48 56 48 50 50 50 48 47 51 48 49 49 50
+    54 48 47 50，均值 49.8（上一轮 52.0、50.4），在波动范围内。
+run70（两个 fork 提交后重编的 DLL，"reims-vgpu 5d4b4724d on metal2vulkan 5fed5b60f"，不带 -dirty；release 重编
+  2 分 26 秒、0 警告；reims_vgpu_c.dll 的 SHA256 是 7B4AFC0E6621224227EB8EC929425A90CB3B680FA8ADB28DC6D827E679731271）：
+  开机后，kern.boottime 起 10 s 出现 "Created FB 1 of 1"。
+  metal_check：compute 0 of 1048576 wrong，GPU 5.268 ms。mps_check：0 of 5 wrong。
+  run70 期间客体做了这些：vmx 换成 iMac20,1 身份，DataHub 的 board-id 与之对齐，修好了 Apple ID 登录
+  （../apple-id/findings.txt，不含序列号）。
+  改完 OC 配置后又关机再开机一次（宿主常驻模式：第一个子进程撞上 vmx 的内存 section 还没建好，退出码 1；
+  第二个子进程起来后服务正常）：metal_check 0 错、GPU 5.272 ms，mps_check 0 of 5 wrong。

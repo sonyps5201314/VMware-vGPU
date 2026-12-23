@@ -1,0 +1,77 @@
+客体登录 Apple ID（2026-12-23，macOS 26.7.5 25G450 x86_64，VMware Workstation，宿主 run70）
+==================================================================================
+
+结论
+----
+已修好。用户报的"验证失败 / 发生未知错误"（输完账号和密码立刻报，换账号也一样）根因是 kern.hv_vmm_present=1：
+新版 macOS 的 akd 在虚拟机里取不到 anisette，报 AKAnisetteError -8008（"No Anisette for you today"）。10.15 没有
+这条检查，所以当年用 unlocker 时没遇到。
+EFI 里本来就有 RestrictEvents 1.1.7（OC4VM 带的 DrDonk 版），它的 revpatch=novmm 只对用户态把这个 sysctl 改成 0。
+设上之后 anisette 恢复正常，Apple 服务器也接受这台设备。
+
+现在的配置
+----------
+- NVRAM 4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102:revpatch = sbvmm,asset,novmm。
+  OC config.plist 的 NVRAM Add 原来只写了 sbvmm,asset（OC4VM 默认值）。实际生效的 novmm 是之前用 nvram 命令写的，
+  能保留下来只是因为 OC 不覆盖已存在的变量（这个 GUID 的 Delete 里没有 revpatch）。
+  12-23 把 config 里的值也改成带 novmm，这样重置 NVRAM 后修复不会丢。
+- DataHub BoardProduct 原来是 "440BX Desktop Reference Platform"（Codex 在 12-14 加的，为了让 Lilu 早点拿到板子
+  信息，见 evidence/2026-12-14/prelogin），现改成与 vmx 一致的 Mac-CFF7D910A743CAAF。
+  现在 ioreg 的 board-id、model 和 hw.model 都是 iMac20,1 这一套。
+- vmx 的身份（12-23 早些时候配的）：iMac20,1；序列号和 MLB 由 macserial 随机生成；ROM 是 6 个随机字节；en0 是内建的
+  主网卡。原来是 VMware 默认的 VMware20,1。OC4VM 默认的 iMac19,2 Tahoe 已不支持，上游的 x86 客体也用 iMac20,1。
+  这次改身份对修复是不是必需的，没有单独验证（-8008 靠 novmm 就能解决）。
+  随机序列号有极小概率与某台真机重号。本文件不记录这些值。
+- 用户态：sysctl kern.hv_vmm_present = 0。
+  内核里的 Sandbox 和 AMFI 仍然认为在虚拟机里：它们在 RestrictEvents 起来之前就按名字读了这个 sysctl。
+
+验证（客体时间 12-23 01:12–01:21；登录界面经 /tmp/clicker、/tmp/typer 操作）
+----------------------------------------------------------------------------
+1. 假账号（一个不存在的 example.com 地址）：
+   - fetchAuthMode 回 403（AKAuthenticationError -7029），界面立刻报"发生未知错误"。
+   - 之后 akd 仍走了 SRP：GsService2 回 200，但内容里没有 sp（AppleIDAuthSupport 报 "selected protocol key missing"），
+     账号不存在时就是这种回复。
+   - 所以这里的 403 表示"没有这个账号"，不是设备被拒。wsm-rs#16 用假地址测，也得到 403。
+   - 12-23 早些时候把 403 当成"设备身份被拒"去查（board-id、vmx 身份、hide_vm 内核补丁），都是因为这个误判。
+2. 用户的真实账号，只输邮箱：fetchAuthMode 回 200，界面进入密码页。
+3. 同一账号故意输错一次密码（与用户的复现步骤相同，只试了一次）：
+   - SRP 两步都回 200。
+   - 界面提示"验证失败 / 你的Apple账户或密码不正确。"（AKAuthenticationError -7006），与真机输错密码时一样。
+   - 用真实密码加双重认证完成登录，留给用户自己做。
+4. 改完 OC 配置后关机再开机：
+   - ssh 29 s 起来；kern.hv_vmm_present 为 0，board-id 正确，revpatch 还在。
+   - metal_check：1048576 个结果 0 个错，GPU 耗时 5.272 ms。mps_check：5 项 0 错。
+
+没采用：上游 reims-util 的 hide_vm 内核补丁
+-------------------------------------------
+reims-util（src/opencore/config.rs）的做法：
+- 用两条 OC Kernel->Patch，在内核字符串表里互换 hibernatecount 和 hv_vmm_present 两个 sysctl 名（都是 14 字节），
+  让内核和用户态读到的都是 0。
+- reims-util#4 再给 com.apple.security.sandbox 打一条补丁，让 Sandbox 改读 kern.hibernatecount，也就是真实值。
+
+在本客体上的结果：
+- 只打互换的两条：开机 panic，日志为 "mount_apfs: volume could not be mounted: Permission denied" →
+  "mount: / failed with 66" → "panic: mount[7] exited"。
+- 再加上 #4 的 Sandbox 补丁：结果一样。
+- 恢复办法：vmrun stop hard，然后在宿主上把 opencore-000022.vmdk 里每条补丁 Find 的 base64 改掉一个字符（长度不变），
+  补丁就不再匹配。这三条已从 config 删除（备份在客体 ~/m2vtools/oc-backups/）。
+
+失败点：
+- launchd 的开机任务 mount-phase-2 跑的是 `mount -P 2`。
+- /sbin/mount 先读 vfs.generic.apfs.rosp：
+  - 非 0：exec apfs_boot_util 2，挂 Data 卷。正常开机走这条。
+  - 读失败或为 0：改做 `mount -u /`（MNT_UPDATE）。根卷是封存快照，被 EPERM 拒绝；这个开机任务是 RequireSuccess，
+    失败就 panic。
+- rosp 由 APFS kext 的 sysctl 处理函数当场算出（BootKernelExtensions.kc，com.apple.filesystems.apfs）：
+  - 根 vnode 所在挂载是 apfs、卷 role 为 1（System）、volume group UUID 非空时，先置 3；
+  - 再看挂载私有数据 +0x140 和 +0x344 的值，改成 2 或 1；
+  - 这几个条件不满足就是 0。正常开机读到的是 2。
+- 这几项都是盘上的属性。补丁为什么让 rosp 读成 0（或者读失败），没有查到：
+  - boot KC 里只有 AMFI 和 Sandbox 按名字读这两个 sysctl，各一处；
+  - AMFI 读到虚拟机后置的 "Booted in a VM" 标志，在它自己的代码里只看到写、没看到读；
+  - 早期的用户态程序（launchd、mount、apfs_boot_util、mount_apfs）和 dyld 共享缓存都不读 hibernatecount。
+  novmm 已经够用，这个问题不再追。
+
+上游提到的副作用与我们无关：
+- 上游说 Safari 的半虚拟化视频解码要求 Sandbox 认为在虚拟机里（reims-vgpu docs/video/devices.md）。
+- 但上游不给 x86-64 客体提供半虚拟化编解码器，而且 novmm 也不改变 Sandbox 的判断。
