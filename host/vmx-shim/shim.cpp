@@ -2,9 +2,12 @@
 // 顺带把我们的 GPU 后端加载进它自己的进程（进程内后端的加载点）。
 //
 // 为什么这样做：vmware-vmx.exe 静态依赖 wtsapi32.dll，而 wtsapi32 不在 KnownDLLs 里，所以放在 vmx
-// 目录的同名 DLL 会被按搜索顺序优先加载。本 DLL 的全部 wtsapi32 导出都由 wtsapi32.def 转发给同目录的
-// wtsapi32_orig.dll（安装时从 System32 拷来），对 vmx 完全透明；本文件只决定要不要为这个 vmx 初始化
-// 后端。不改注册表、不需要运行时管理员权限（安装时往 vmx 目录放文件要一次管理员）。
+// 目录的同名 DLL 会被按搜索顺序优先加载。本 DLL 的 65 个 wtsapi32 导出是 stubs.asm 里的裸 jmp 跳板，
+// 加载时从 System32 的真 wtsapi32 取到各函数真地址填进 g_real，跳板跳向它们，对 vmx 完全透明；本文件
+// 只决定要不要为这个 vmx 初始化后端。不改注册表、不需要运行时管理员权限（安装时往 vmx 目录放文件要一次
+// 管理员）。取真身不拷文件：用全路径 LoadLibraryExW 加载 System32\wtsapi32.dll（Win10+ 加载器按全路径
+// 给出独立模块、不会和本模块的基名撞、DllMain 里也不死锁）；注意不能用基名 L"wtsapi32.dll" 加载——那会
+// 按基名命中已加载的本模块自身、跳板跳回自己无限自旋。
 //
 // 按虚拟机过滤：vmx 目录是所有虚拟机共用的，本 DLL 会被每个 vmware-vmx 进程加载。只有命令行里的 .vmx
 // 路径与配置匹配（默认 macOS 那台，可由同目录 vmx-shim.cfg 首行的路径子串覆盖）时才初始化后端；其余
@@ -17,8 +20,11 @@
 #include <string.h>
 #include <wchar.h>
 
-// 把本 DLL 的全部 wtsapi32 导出转发给同目录的 wtsapi32_orig.dll（真 wtsapi32 的拷贝）。
-#include "forwards.h"
+#include "exports.gen.h"
+
+// stubs.asm 的 65 个跳板各 jmp qword ptr [g_real + 8*i]；OnAttach 里按 kExportNames 的同序填好真地址。
+extern "C" void *g_real[VMX_SHIM_EXPORT_COUNT];
+void *g_real[VMX_SHIM_EXPORT_COUNT];
 
 namespace {
 
@@ -95,6 +101,45 @@ void ReadNeedle(wchar_t *out, size_t cap) {
 	fclose(f);
 }
 
+// 加载 System32 里真正的 wtsapi32（用全路径，不走基名搜索），把 65 个真地址填进 g_real。
+// 基名冲突检测：若加载器因已有同基名模块（我们自己）而把自身句柄返回，判出并记录。
+bool ResolveReal(HMODULE self) {
+	wchar_t sys[MAX_PATH];
+	UINT n = GetSystemDirectoryW(sys, MAX_PATH);
+	if (n == 0 || n >= MAX_PATH) {
+		Log(L"取 System32 目录失败：%lu", GetLastError());
+		return false;
+	}
+	wchar_t path[MAX_PATH];
+	if (swprintf_s(path, L"%s\\wtsapi32.dll", sys) < 0) {
+		return false;
+	}
+	HMODULE real = LoadLibraryExW(path, nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+	if (!real) {
+		Log(L"加载 %s 失败：%lu", path, GetLastError());
+		return false;
+	}
+	wchar_t got[MAX_PATH] = L"";
+	GetModuleFileNameW(real, got, MAX_PATH);
+	if (real == self) {
+		Log(L"基名冲突：LoadLibraryExW 返回了本模块自身（%s），真 wtsapi32 没加载到", got);
+		return false;
+	}
+	Log(L"真 wtsapi32 = %s（句柄 %p，自己 %p）", got, (void *)real, (void *)self);
+	int missing = 0;
+	for (int i = 0; i < VMX_SHIM_EXPORT_COUNT; ++i) {
+		g_real[i] = reinterpret_cast<void *>(GetProcAddress(real, kExportNames[i]));
+		if (!g_real[i]) {
+			++missing;
+		}
+	}
+	if (missing) {
+		Log(L"wtsapi32 有 %d 个导出没解析到", missing);
+		return false;
+	}
+	return true;
+}
+
 void OnAttach(HMODULE self) {
 	if (GetModuleFileNameW(self, g_dir, MAX_PATH)) {
 		wchar_t *slash = wcsrchr(g_dir, L'\\');
@@ -104,6 +149,10 @@ void OnAttach(HMODULE self) {
 		} else {
 			g_dir[0] = 0;
 		}
+	}
+	// 先把转发接通（否则本 vmx 一调 wtsapi32 就跳空）。
+	if (!ResolveReal(self)) {
+		return;
 	}
 	wchar_t needle[MAX_PATH];
 	ReadNeedle(needle, MAX_PATH);

@@ -8,15 +8,20 @@ vmx 进程内后端的启动器与设计对齐（2026-12-23）
 选定：**DLL 搜索顺序加载（wtsapi32 转发壳）**。host/vmx-shim 编出 wtsapi32.dll：
 - vmware-vmx.exe 静态依赖 wtsapi32.dll，而 wtsapi32 不在 KnownDLLs（已查注册表），所以放在 vmx 目录
   （C:\Program Files\VMware\VMware Workstation\x64）的同名 DLL 会被按搜索顺序优先加载。
-- 壳的 65 个导出全部用 `#pragma comment(linker,"/export:名=wtsapi32_orig.名")` 转发给同目录的
-  wtsapi32_orig.dll（安装时从 System32 拷来），对 vmx 完全透明；dumpbin 核对 65 条 forwarded 齐全。
+- 壳的 65 个导出是 stubs.asm 里的裸 x64 jmp 跳板（`jmp qword ptr [g_real + 8*i]`），加载时从 System32 的真
+  wtsapi32 取到各函数真地址填进 g_real；裸 jmp 不碰寄存器和栈，签名无关。dumpbin 核对 65 个真导出齐全。
+- 取真身不拷文件：DllMain 里用全路径 `LoadLibraryExW(System32\wtsapi32.dll, LOAD_WITH_ALTERED_SEARCH_PATH)`。
+  实测（load.exe/test.exe 隔离冒烟）：全路径加载给出独立模块（真身句柄≠本模块句柄，路径 C:\Windows\system32\
+  wtsapi32.dll），WTSEnumerateSessionsW 经跳板正确返回、不死锁、不自旋。**坑**：不能用基名 L"wtsapi32.dll"
+  加载——加载器按基名命中已加载的本模块自身，g_real 指回自己的跳板、一调就无限 jmp 自旋（先踩过）。
+  Win10+ 加载器按全路径区分模块、DllMain 里这一步也不死锁（用户指出，已验证）。
 - 按虚拟机过滤在壳的 DllMain 里：读本进程命令行，命中指定 .vmx（默认 VMware-vGPU-Tahoe26\macos.vmx，
   可由同目录 vmx-shim.cfg 首行覆盖）才初始化后端；其余 vmx 进程里只透明转发、零副作用。现阶段初始化是
   占位（只写 vmx-shim.log 证明被正确加载与过滤），真正把后端跑进进程是对齐后的下一步。
 - vmx 的缓解策略全 OFF（BinarySignature.MicrosoftSignedOnly、ImageLoad.BlockRemoteImageLoads、
   ChildProcess、ExtensionPoint 都 OFF），所以加载我们未签名的 DLL 会被放行。
-- 安装：把 wtsapi32.dll 放进 vmx 目录、把 System32\wtsapi32.dll 拷成同目录的 wtsapi32_orig.dll（都要一次
-  管理员权限）。卸载：删这两个文件。VMware 升级会覆盖 x64 目录，升级后要重装。运行时不需要管理员。
+- 安装：只把 wtsapi32.dll 放进 vmx 目录（要一次管理员权限）；不拷 System32 的任何文件。卸载：删这一个文件。
+  VMware 升级会覆盖 x64 目录，升级后要重放。运行时不需要管理员。
 - 若将来某版 vmx 不再导入 wtsapi32，退回改 vmx 导入表（Detours setdll 式，在 vmx.exe 里加导入项）；
   再不行才用后备的 IFEO 启动器（host/vmx-launcher，下节）。
 
