@@ -7,6 +7,8 @@ $Step = 'target\vmware-host\release\reims-vmware-host.exe'
 # --headless：不开宿主窗口，画面只在 VMware 窗口里，显示器的模式跟着 VMware 控制台视图的大小。
 # --stay：常驻，虚拟机没开机就等它开机，关机后等下一次；客体只在开机时有宿主才接管 SVGA，
 # 所以先开这个窗口再开机（或重启客体），VMware 窗口就显示加速的桌面。
+# 登记了映像劫持（host/vmx-launcher/register.ps1）时不必再开这个窗口：macOS 虚拟机开机时启动器自动起宿主、
+# 关机随之结束。两者同时在也只有一个服务（宿主按 vmx 进程号互斥），这里的只等着。
 $StepArgs = @('--headless', '--stay')
 
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(

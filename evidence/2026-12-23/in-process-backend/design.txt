@@ -41,9 +41,9 @@ Windows 启动 vmx 时改为启动 `vmx-launcher.exe "<vmx 原命令行>"`。启
   wtsapi32.dll），WTSEnumerateSessionsW 经跳板正确返回、不死锁、不自旋。**坑**：不能用基名 L"wtsapi32.dll"
   加载——加载器按基名命中已加载的本模块自身，g_real 指回自己的跳板、一调就无限 jmp 自旋（先踩过）。
   Win10+ 加载器按全路径区分模块、DllMain 里这一步也不死锁（用户指出，已验证）。
-- 按虚拟机过滤在壳的 DllMain 里：读本进程命令行，命中指定 .vmx（默认 VMware-vGPU-Tahoe26\macos.vmx，
-  可由同目录 vmx-shim.cfg 首行覆盖）才初始化后端；其余 vmx 进程里只透明转发、零副作用。现阶段初始化是
-  占位（只写 vmx-shim.log 证明被正确加载与过滤），真正把后端跑进进程是对齐后的下一步。
+- 按虚拟机过滤在壳的 DllMain 里：只在 vmware-vmx*.exe 里、且命令行最后的 .vmx 的 guestOS 以 darwin 开头
+  （macOS 客体）时才动作；其余进程里只透明转发、零副作用。过渡期的动作是起服务本 vmx 的宿主（第四节），
+  进程内后端做好后改为在本进程里建设备。（12-24 前是按 .vmx 路径子串匹配、动作只是写日志占位。）
 - vmx 的缓解策略全 OFF（BinarySignature.MicrosoftSignedOnly、ImageLoad.BlockRemoteImageLoads、
   ChildProcess、ExtensionPoint 都 OFF），所以加载我们未签名的 DLL 会被放行。
 - 安装：只把 wtsapi32.dll 放进 vmx 目录（要一次管理员权限）；不拷 System32 的任何文件。卸载：删这一个文件。
@@ -59,6 +59,10 @@ Windows 启动 vmx 时改为启动 `vmx-launcher.exe "<vmx 原命令行>"`。启
   客体 RAM 的 section/句柄复制与镜像页同步。延迟上，现在分进程已靠信箱页自旋把中断置起到客体取走压到多数
   <2 ms（run77 日志的直方图），Metal 空往返 p50 约 50 us，未见跨进程本身是瓶颈。所以“执行更快”目前证不出来，
   按用户第 2 点：先不以性能为由切换；进程内后端的理由是结构，不是快。
+- **12-24 更正**（用户指出转进程内的目的就是性能、帧率）：上面的说法只对“把现在的轮询原样搬进 vmx”成立。现在
+  数据面已是共享内存零拷贝，慢在通知两头靠轮询：客体收中断约 0.4 ms（靠自旋压到 51 us，代价是客体与宿主都空
+  转）。进程内才能用 vmx 才有的同步陷入（backdoor 命令，实测约 5 us）和真中断注入替掉轮询，这才是进程内的
+  性能来源。方案与实测见第六节和 evidence/2026-12-24/in-process-transport/notes.txt。
 
 三、挂起/恢复：VMware 原生 3D 如何绕开显存地址还原（用户第 4 问）
 
@@ -80,8 +84,13 @@ Reims 不一样：现代 Metal 把真实 GPU 地址交给客体（gpuAddress、�
 四、生命周期：自动启停、不常驻（用户第 5 问）
 
 分进程宿主现在是 --stay 常驻等开机。进程内后端天然满足“随 vmx 起、随 vmx 停”：后端就在 vmx 进程里，vmx 在
-它就在，vmx 退出它随之没了，不需要常驻进程。过渡期若仍用分进程宿主，则让启动器在判定是 macOS vmx 后，起一个
-只服务这一个 vmx 的宿主子进程（不带 --stay），并随 vmx（经 Job）一起终止，同样做到自动启停、不常驻。
+它就在，vmx 退出它随之没了，不需要常驻进程。
+
+过渡期（12-24 已做，host/vmx-common/host_spawn.h）：启动器（或壳）判定是 macOS 客体后起
+`reims-vmware-host --stay --vmx-pid <pid> --vmx <.vmx> --headless`，它只跟这个 vmx——客体重启照常服务，vmx 退出
+即结束。宿主不放进 vmx 的 Job：vmx 退出后它要自己把库静默完（最多 10 s，超时自行结束）再退，启动器在 vmx 退出
+时立即返回，不让 vmware.exe 等。宿主按 vmx 进程号持命名互斥体，同一 vmx 只有一个宿主服务（桌面启动器的常驻宿主
+同时在时只等着）。实测见 evidence/2026-12-24/in-process-transport/notes.txt 第五节。
 
 五、下一步（动手前仍需用户确认的点）
 
@@ -91,3 +100,21 @@ Reims 不一样：现代 Metal 把真实 GPU 地址交给客体（gpuAddress、�
 - 显示：继续 SVGA 镜像，还是进了 vmx 后把帧交给 vmx 自己的显示层（要逆向 vmx 的显示接口）。倾向先继续镜像。
 - 注入点与挂钩：DLL 进了 vmx 后，如何拿到客体 RAM 基址与大小、在哪个时机建设备（要在 WindowServer 之前，且
   BAR 的 RAM 要已被固件预留）。这几处要定了再写注入的那一半。
+- 12-24 用户同意以上都按倾向：沿用预留内存 + 信箱页、上游客体驱动不动；显示先继续 SVGA 镜像；客体 RAM 用现在的
+  办法找（按大小找 section，进程内不必跨进程复制句柄），等它建好、在 WindowServer 之前建设备。
+
+六、通信方式（12-24，待用户确认）
+
+详见 evidence/2026-12-24/in-process-transport/notes.txt。要点：
+- 现在没有套接字：数据面是共享客体内存、零拷贝；只有通知两头是轮询。进程内只换通知，数据面不动。
+- 客体→宿主（寄存器读写、门铃）：backdoor 裸命令，不用 RPCI。实测本机 CPL0 monitor 把所有 backdoor 命令（含 vmx
+  不认识的命令号）都交给 vmx 用户态的 vCPU 线程同步处理，往返约 5 us；RPCI 开一次通道 77 us，只适合低频控制。
+  在 vmx 的命令表里登记一个命令号，处理函数直接调库的 mmio_read/mmio_write。会阻塞的操作先应答“进行中”、完成后
+  发中断。
+- 宿主→客体（中断）：真中断，优先借 SVGA 设备的中断线（VMware 3D 驱动的 fence 完成通知走它；客体的
+  ReimsSvgaScanout 本就驱动 SVGA），退路是 vmx 里通用的中断/MSI 投递函数。
+- 逆向量：backdoor 登记简单（Codex 时期已摸清 26.0.1 的分派），中断路径中等；客体侧只改我们自己的 nub（寄存器
+  访问改一条 in 指令、中断改挂 SVGA 的中断），上游客体驱动不动。
+- 估计效果：门铃/寄存器约 5 us 且确定；Metal 空往返不自旋约 55–70 us（与现在开自旋的 51 us 同一水平），但两头都
+  不再空转，p99 与负载下抖动好得多。VMware 窗口帧率（52–56）另由镜像取帧节拍与读帧 5–7 ms 决定，进程内后可让
+  镜像跟着客体呈现走。

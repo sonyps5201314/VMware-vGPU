@@ -8,14 +8,19 @@
 // “关闭即杀”的 Job，本程序被结束时 vmx 随之结束。
 //
 // 两种加载方式之一（主）：本方式不污染 VMware 目录（我们的文件装在独立目录），代价是写注册表的映像劫持
-// 项、且有些机器会拦截改 Debugger；兜底是 host/vmx-shim 的侧载壳。原型阶段只转发、不注入；记录日志到
-// 本程序旁的 vmx-launcher.log。
+// 项、且有些机器会拦截改 Debugger；兜底是 host/vmx-shim 的侧载壳。记录日志到本程序旁的 vmx-launcher.log。
+//
+// 过渡期（进程内后端做好前）：vmx 跑的是 macOS 客体时，起一个只服务这个 vmx 的 Reims 宿主（host_spawn.h）。
+// 宿主跟着 vmx 的进程号，vmx 退出（虚拟机关机，或本程序被结束、Job 带走 vmx）后自己把库静默完再退——随虚拟
+// 机自动起停、不常驻；本程序在 vmx 退出时立即返回，不让 vmware.exe 等宿主。别的虚拟机只原样启动 vmx。
 #include <windows.h>
 #include <winternl.h>
 
 #include <stdarg.h>
 #include <stdio.h>
 #include <wchar.h>
+
+#include "../vmx-common/host_spawn.h"
 
 namespace {
 
@@ -161,9 +166,11 @@ bool WaitForStartup(DWORD timeout_ms) {
 } // namespace
 
 int wmain() {
+	wchar_t self_dir[MAX_PATH] = L"";
 	if (GetModuleFileNameW(nullptr, g_log, MAX_PATH)) {
 		wchar_t *slash = wcsrchr(g_log, L'\\');
 		if (slash && static_cast<size_t>(slash - g_log) + 17 < MAX_PATH) {
+			wcsncpy_s(self_dir, g_log, static_cast<size_t>(slash - g_log));
 			wcscpy_s(slash + 1, MAX_PATH - (slash + 1 - g_log), L"vmx-launcher.log");
 		} else {
 			g_log[0] = 0;
@@ -217,10 +224,36 @@ int wmain() {
 		Log(L"vmx pid %lu 启动成功，已解除调试附加", pi.dwProcessId);
 	}
 
+	// macOS 客体才起宿主；它跟着 vmx 的进程号自己退出。
+	HANDLE host = nullptr;
+	wchar_t vmx[MAX_PATH];
+	if (started) {
+		if (!vmxhost::VmxPath(rest, vmx, MAX_PATH)) {
+			Log(L"命令行里没有 .vmx：只启动 vmx");
+		} else if (!vmxhost::IsMacGuest(vmx)) {
+			Log(L"不是 macOS 客体（%s）：只启动 vmx", vmx);
+		} else {
+			vmxhost::Config cfg;
+			vmxhost::LoadConfig(self_dir, &cfg);
+			if (!cfg.start) {
+				Log(L"vmx-host.cfg 设了 start=0：不起宿主");
+			} else if (!cfg.host[0] || !vmxhost::Exists(cfg.host)) {
+				Log(L"找不到 reims-vmware-host.exe（%s；见 vmx-host.cfg）：不起宿主", cfg.host);
+			} else {
+				host = vmxhost::StartHost(cfg, pi.dwProcessId, vmx, Log);
+			}
+		}
+	}
+
 	WaitForSingleObject(pi.hProcess, INFINITE);
 	DWORD code = 0;
 	GetExitCodeProcess(pi.hProcess, &code);
 	Log(L"vmx pid %lu 退出：%lu", pi.dwProcessId, code);
 	CloseHandle(pi.hProcess);
+	if (host) {
+		Log(WaitForSingleObject(host, 0) == WAIT_OBJECT_0 ? L"宿主已退出"
+		                                                  : L"宿主随后自己退出（库静默最多 10 s）");
+		CloseHandle(host);
+	}
 	return static_cast<int>(code);
 }

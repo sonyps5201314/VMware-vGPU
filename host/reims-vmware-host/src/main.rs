@@ -5,10 +5,12 @@
 //! nub kext 以同样的物理地址发布这台 PCI 设备，上游 kext 不改匹配直接绑定。BAR 0 之下另有一段
 //! 预留的镜像区：svga.rs 把显示器逐帧写进去，客体的 ReimsSvgaScanout 把它送上 VMware 自己的窗口。
 //!
-//! 用法：reims-vmware-host [--stay] [--vmx <path>] [--headless [--mode WxH]] [--no-ram-map] [--spin-us <n>] [--timer-throttle]
+//! 用法：reims-vmware-host [--stay] [--vmx <path>] [--vmx-pid <pid>] [--headless [--mode WxH]] [--no-ram-map] [--spin-us <n>] [--timer-throttle]
 //! 与 vmware-vmx.exe 同一用户运行即可（复制其句柄无需管理员），reims_vgpu_c.dll 须在 PATH 中。
 //! 不带 `--stay` 时虚拟机须已开机，它关机即退出。`--stay`：常驻，等虚拟机开机，每次开机起一个
 //! 不带 `--stay` 的子进程服务它，关机后再等下一次（supervise）。
+//! `--vmx-pid`：服务这个 vmware-vmx 进程，不按 `--vmx` 的命令行去找；与 `--stay` 同用时只跟这一个
+//! 进程，它退出（虚拟机关机）即结束，不常驻（follow）——host/vmx-launcher 在 macOS 虚拟机开机时这样起。
 //! `--headless`：不开宿主窗口，画面只在 VMware 窗口里；显示器的模式跟着 VMware 控制台视图的大小
 //! （console.rs），`--mode` 则固定为 WxH。
 //! `--spin-us`：客体取走中断后自旋多久再睡（缺省 500，0 不自旋；mailbox.rs 的 SPIN_US）；运行中
@@ -29,11 +31,11 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::*};
 use std::time::{Duration, Instant};
 use std::{io, ptr, thread};
 
-use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
+use windows_sys::Win32::Foundation::{WAIT_ABANDONED, WAIT_OBJECT_0};
 use windows_sys::core::BOOL;
 use windows_sys::Win32::Media::timeBeginPeriod;
 use windows_sys::Win32::System::Console::SetConsoleCtrlHandler;
-use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess, WaitForSingleObject};
+use windows_sys::Win32::System::Threading::{CreateMutexW, GetCurrentProcess, TerminateProcess, WaitForSingleObject};
 
 use guest_ram::GIB;
 use mailbox::{IRQS, PAGE, Page, READS, WRITES};
@@ -49,6 +51,8 @@ static STOP: AtomicBool = AtomicBool::new(false);
 /// vmware-vmx 已退出（虚拟机关机）：进程以 EXIT_VM_GONE 结束，常驻的父进程据此等下一次开机。
 static VM_GONE: AtomicBool = AtomicBool::new(false);
 const EXIT_VM_GONE: u8 = 10;
+/// 这台虚拟机服务不了（.vmx 读不出 memsize、BAR 不在客体 RAM 中）：重试也没用，常驻的父进程随之结束。
+const EXIT_UNSERVABLE: u8 = 11;
 /// 出现即停止（相对工作目录，桌面启动器把它设为项目根）：供脚本干净地停下宿主。
 const STOP_FILE: &str = r"artifacts\reims-vmware-host.stop";
 /// 出现即把其中的数作为新的 SPIN_US，读后删掉。
@@ -58,6 +62,8 @@ struct Args {
     /// 常驻：等虚拟机开机，每次开机起子进程服务它（supervise）。
     stay: bool,
     vmx: PathBuf,
+    /// 服务这个 vmware-vmx 进程（`--vmx-pid`）；None 即按 `vmx` 的命令行找。
+    vmx_pid: Option<u32>,
     window: bool,
     ram_map: bool,
     spin_us: u32,
@@ -70,6 +76,7 @@ fn args() -> Result<Args, String> {
     let mut a = Args {
         stay: false,
         vmx: DEFAULT_VMX.into(),
+        vmx_pid: None,
         window: true,
         ram_map: true,
         spin_us: mailbox::SPIN_US.load(Relaxed),
@@ -81,6 +88,7 @@ fn args() -> Result<Args, String> {
         match arg.as_str() {
             "--stay" => a.stay = true,
             "--vmx" => a.vmx = it.next().ok_or("--vmx 缺路径")?.into(),
+            "--vmx-pid" => a.vmx_pid = Some(it.next().and_then(|v| v.parse().ok()).ok_or("--vmx-pid 缺进程号")?),
             "--headless" => a.window = false,
             "--no-ram-map" => a.ram_map = false,
             "--timer-throttle" => a.timers = false,
@@ -96,7 +104,7 @@ fn args() -> Result<Args, String> {
             }
             _ => {
                 return Err(format!(
-                    "未知参数 {arg}；用法：[--stay] [--vmx <path>] [--headless [--mode WxH]] [--no-ram-map] [--spin-us <n>] [--timer-throttle]"
+                    "未知参数 {arg}；用法：[--stay] [--vmx <path>] [--vmx-pid <pid>] [--headless [--mode WxH]] [--no-ram-map] [--spin-us <n>] [--timer-throttle]"
                 ));
             }
         }
@@ -143,17 +151,29 @@ fn ram_without(memsize: u64, start: u64, end: u64) -> Vec<(u64, u64, u64)> {
 }
 
 fn run(a: Args) -> io::Result<bool> {
-    let memsize = guest_ram::memsize(&a.vmx)?;
-    let (pid, process) = guest_ram::vmx_process(&a.vmx)?;
-    let section = guest_ram::guest_ram_section(pid, &process, memsize)?;
-    let view = guest_ram::map_whole(&section, memsize)?;
+    // 这几步出错是这台虚拟机本身服务不了（Unsupported → EXIT_UNSERVABLE），重试无用。
+    let memsize = guest_ram::memsize(&a.vmx)
+        .map_err(|e| io::Error::new(io::ErrorKind::Unsupported, format!("{}：{e}", a.vmx.display())))?;
     let place = |phys, len| {
-        guest_ram::section_offset(memsize, phys, len)
-            .ok_or_else(|| io::Error::other(format!("{phys:#x}+{len:#x} 不在 {memsize:#x} 字节客体 RAM 中")))
+        guest_ram::section_offset(memsize, phys, len).ok_or_else(|| {
+            io::Error::new(io::ErrorKind::Unsupported, format!("{phys:#x}+{len:#x} 不在 {memsize:#x} 字节客体 RAM 中"))
+        })
     };
     let bar0_at = place(BAR0_PHYS, PAGE)?;
     let bar2_at = place(BAR2_PHYS, BAR2_LENGTH)?;
     let mirror_at = place(svga::MIRROR_PHYS, svga::MIRROR_LENGTH)?;
+    let (pid, process) = match a.vmx_pid {
+        Some(pid) => (pid, guest_ram::open_vmx(pid, &a.vmx)?),
+        None => guest_ram::vmx_process(&a.vmx)?,
+    };
+    // 进程退出前一直持有：同一 vmx 的别的宿主在这期间只等着。
+    let Some(_serving) = claim_vmx(pid, &process) else {
+        return Ok(true);
+    };
+    let Some(section) = ram_section(&a, pid, &process, memsize)? else {
+        return Ok(true);
+    };
+    let view = guest_ram::map_whole(&section, memsize)?;
     println!("vmx {pid}，客体 RAM {} GiB；BAR0 {BAR0_PHYS:#x}（section {bar0_at:#x}），BAR2 {BAR2_PHYS:#x}（section {bar2_at:#x}）", memsize / GIB);
 
     // 库按页导入客体 RAM 时不碰 BAR 所在的预留区。
@@ -331,8 +351,74 @@ fn run(a: Args) -> io::Result<bool> {
         STOP.store(true, Relaxed);
         Ok(())
     })?;
+    let started = Instant::now();
     // SAFETY: 所有设备已释放，库的调用都已返回。
-    Ok(unsafe { rvg::rvg_quiesce_for_exit(10_000) })
+    let quiet = unsafe { rvg::rvg_quiesce_for_exit(10_000) };
+    println!("库静默{}：{:.2} s", if quiet { "完" } else { "超时" }, started.elapsed().as_secs_f64());
+    Ok(quiet)
+}
+
+/// 同一个 vmx 只许一个宿主服务：桌面启动器的常驻宿主（`--stay`）和映像劫持启动器起的宿主可能同时在，
+/// 两个都去接手信箱页就会互相撤下对方的魔数。按 vmx 进程号的命名互斥体，拿到了才碰客体内存，进程退出时
+/// 随之放开（线程结束即弃置）。拿不到（被占，或对方以管理员建的、本进程打不开）就等：对方结束后客体的设备
+/// 已撤下，take_over 会等客体重启。其间 vmx 退出（置 VM_GONE）或叫停返回 None。
+fn claim_vmx(pid: u32, process: &guest_ram::Handle) -> Option<guest_ram::Handle> {
+    let name: Vec<u16> = format!("Local\\reims-vmware-host-vmx-{pid}").encode_utf16().chain(Some(0)).collect();
+    let mut told = false;
+    loop {
+        // SAFETY: 名字以 0 结尾；失败返回 NULL。
+        let h = unsafe { CreateMutexW(ptr::null(), 0, name.as_ptr()) };
+        if !h.is_null() {
+            let h = guest_ram::Handle(h);
+            // SAFETY: 互斥体句柄有效。
+            if matches!(unsafe { WaitForSingleObject(h.0, 0) }, WAIT_OBJECT_0 | WAIT_ABANDONED) {
+                if told {
+                    println!("另一个宿主已结束：接手 vmx {pid}");
+                }
+                return Some(h);
+            }
+        }
+        if !told {
+            println!("另一个宿主正在服务 vmx {pid}：等它结束");
+            told = true;
+        }
+        // SAFETY: 进程句柄带 SYNCHRONIZE。
+        if unsafe { WaitForSingleObject(process.0, 0) } == WAIT_OBJECT_0 {
+            println!("vmware-vmx 已退出");
+            VM_GONE.store(true, Relaxed);
+            return None;
+        }
+        if !nap(Duration::from_millis(250)) {
+            return None;
+        }
+    }
+}
+
+/// vmx 的客体 RAM section。按进程号服务（`--vmx-pid`：启动器在 vmx 刚起来时就起宿主）时 vmx 可能还没
+/// 建好客体 RAM，就等它建好；其间 vmx 退出（置 VM_GONE）或叫停返回 None。按命令行找时照旧直接报错。
+fn ram_section(a: &Args, pid: u32, process: &guest_ram::Handle, memsize: u64) -> io::Result<Option<guest_ram::Handle>> {
+    let mut told = false;
+    loop {
+        match guest_ram::guest_ram_section(pid, process, memsize) {
+            Ok(section) => return Ok(Some(section)),
+            Err(e) if a.vmx_pid.is_some() => {
+                if !told {
+                    println!("等 vmx {pid} 建好客体 RAM（{e}）");
+                    told = true;
+                }
+            }
+            Err(e) => return Err(e),
+        }
+        // SAFETY: 进程句柄带 SYNCHRONIZE。
+        if unsafe { WaitForSingleObject(process.0, 0) } == WAIT_OBJECT_0 {
+            println!("vmware-vmx 在建好客体 RAM 之前就退出了");
+            VM_GONE.store(true, Relaxed);
+            return Ok(None);
+        }
+        if !nap(Duration::from_millis(250)) {
+            return Ok(None);
+        }
+    }
 }
 
 /// vmware-vmx 退出或停止文件出现即停止；访问计数有变时每 5 s 报一次；vmx 的电源节流每 5 s 查一次，
@@ -417,6 +503,9 @@ fn supervise(a: &Args) -> ExitCode {
         }
     };
     let child_args: Vec<String> = std::env::args().skip(1).filter(|s| s != "--stay").collect();
+    if let Some(pid) = a.vmx_pid {
+        return follow(&exe, &child_args, pid, &a.vmx);
+    }
     println!("常驻：等 {} 开机；Ctrl+C 或建 {STOP_FILE} 停止", a.vmx.display());
     loop {
         let mut told = 0;
@@ -451,6 +540,10 @@ fn supervise(a: &Args) -> ExitCode {
                 return ExitCode::SUCCESS;
             }
             Some(code) if code == i32::from(EXIT_VM_GONE) => println!("常驻：虚拟机已关机，等它下次开机"),
+            Some(code) if code == i32::from(EXIT_UNSERVABLE) => {
+                println!("常驻：这台虚拟机服务不了（见上），常驻随之停止");
+                return ExitCode::from(EXIT_UNSERVABLE);
+            }
             code => {
                 println!("常驻：子进程结束（退出码 {code:?}）");
                 if matches!(guest_ram::vmx_count(&a.vmx), Ok(1)) && !nap(Duration::from_secs(5)) {
@@ -462,6 +555,55 @@ fn supervise(a: &Args) -> ExitCode {
         if STOP.load(Relaxed) {
             println!("常驻：停止");
             return ExitCode::SUCCESS;
+        }
+    }
+}
+
+/// `--stay --vmx-pid <pid>`（host/vmx-launcher 在 macOS 虚拟机开机时这样起）：只跟这一个 vmware-vmx
+/// 进程。同 supervise 起不带 `--stay` 的子进程服务它（子进程跨客体重启一直服务，自己等 vmx 建好客体
+/// RAM）；子进程出错且 vmx 还在就 1 s 后再起；vmx 退出（虚拟机关机）即结束：随虚拟机起停，不常驻。
+fn follow(exe: &std::path::Path, child_args: &[String], pid: u32, vmx: &std::path::Path) -> ExitCode {
+    let process = match guest_ram::open_vmx(pid, vmx) {
+        Ok(process) => process,
+        Err(e) => {
+            eprintln!("失败：打不开 vmx {pid}：{e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    println!("跟随 vmx {pid}（{}）：它退出即结束；建 {STOP_FILE} 停止", vmx.display());
+    loop {
+        // SAFETY: 进程句柄带 SYNCHRONIZE。
+        if unsafe { WaitForSingleObject(process.0, 0) } == WAIT_OBJECT_0 {
+            println!("跟随：vmx {pid} 已退出，结束");
+            return ExitCode::SUCCESS;
+        }
+        let status = match std::process::Command::new(exe).args(child_args).status() {
+            Ok(status) => status,
+            Err(e) => {
+                eprintln!("失败：起子进程：{e}");
+                return ExitCode::FAILURE;
+            }
+        };
+        match status.code() {
+            Some(0) => {
+                println!("跟随：子进程按要求停止，随之结束");
+                return ExitCode::SUCCESS;
+            }
+            Some(code) if code == i32::from(EXIT_VM_GONE) => {
+                println!("跟随：虚拟机已关机，结束");
+                return ExitCode::SUCCESS;
+            }
+            Some(code) if code == i32::from(EXIT_UNSERVABLE) => {
+                println!("跟随：这台虚拟机服务不了（见上），结束");
+                return ExitCode::from(EXIT_UNSERVABLE);
+            }
+            code => {
+                println!("跟随：子进程结束（退出码 {code:?}），1 s 后再起");
+                if !nap(Duration::from_secs(1)) {
+                    println!("跟随：停止");
+                    return ExitCode::SUCCESS;
+                }
+            }
         }
     }
 }
@@ -486,6 +628,10 @@ fn main() -> ExitCode {
             // SAFETY: 结束本进程。
             unsafe { TerminateProcess(GetCurrentProcess(), 3) };
             ExitCode::from(3)
+        }
+        Err(e) if e.kind() == io::ErrorKind::Unsupported => {
+            eprintln!("这台虚拟机服务不了：{e}");
+            ExitCode::from(EXIT_UNSERVABLE)
         }
         Err(e) => {
             eprintln!("失败：{e}");

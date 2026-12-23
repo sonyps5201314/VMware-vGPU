@@ -10,16 +10,18 @@
 // 按基名命中已加载的本模块自身、跳板跳回自己无限自旋。
 //
 // 按虚拟机过滤：vmx 目录是所有虚拟机共用的，本 DLL 会被每个 vmware-vmx 进程加载。只有命令行里的 .vmx
-// 路径与配置匹配（默认 macOS 那台，可由同目录 vmx-shim.cfg 首行的路径子串覆盖）时才初始化后端；其余
-// vmx 进程里本 DLL 只透明转发、零副作用。
+// 是 macOS 客体（guestOS 以 darwin 开头）时才动作；其余 vmx 进程里本 DLL 只透明转发、零副作用。
 //
-// 现阶段后端初始化是占位：只写日志证明被正确加载与过滤。真正把设备后端跑进 vmx 进程是对齐设计后的下一步。
+// 过渡期（进程内后端做好前）的动作：同启动器，起一个只服务本 vmx 的 Reims 宿主（../vmx-common/host_spawn.h；
+// 宿主位置由本 DLL 旁的 vmx-host.cfg 给），它随本 vmx 退出而结束。在 DllMain 里不能建进程，所以交给一个
+// 线程——它要等加载器锁放开（vmx 初始化完）才真正跑起来。
 #include <windows.h>
 
 #include <stdio.h>
 #include <string.h>
 #include <wchar.h>
 
+#include "../vmx-common/host_spawn.h"
 #include "exports.gen.h"
 
 // stubs.asm 的 65 个跳板各 jmp qword ptr [g_real + 8*i]；OnAttach 里按 kExportNames 的同序填好真地址。
@@ -28,11 +30,9 @@ void *g_real[VMX_SHIM_EXPORT_COUNT];
 
 namespace {
 
-// 默认只对这台 macOS 虚拟机初始化后端；同目录 vmx-shim.cfg 首行给别的 .vmx 路径子串可覆盖。
-const wchar_t kDefaultNeedle[] = L"VMware-vGPU-Tahoe26\\macos.vmx";
-
-wchar_t g_dir[MAX_PATH];   // 本 DLL 所在目录（vmx 目录），日志与 cfg 都放这里
-wchar_t g_log[MAX_PATH];
+wchar_t g_dir[MAX_PATH];   // 本 DLL 所在目录（vmx 目录），cfg 放这里
+wchar_t g_log[MAX_PATH];   // 本 DLL 的日志：vmx 目录写不进（Program Files）就放 %TEMP%
+wchar_t g_vmx[MAX_PATH];   // 本 vmx 跑的 .vmx
 
 void Log(const wchar_t *fmt, ...) {
 	if (!g_log[0]) {
@@ -51,53 +51,6 @@ void Log(const wchar_t *fmt, ...) {
 	vfwprintf(f, fmt, ap);
 	va_end(ap);
 	fputwc(L'\n', f);
-	fclose(f);
-}
-
-// 本进程命令行里有没有 needle（不分大小写）。
-bool CommandLineHas(const wchar_t *needle) {
-	const wchar_t *cmd = GetCommandLineW();
-	size_t n = wcslen(needle);
-	if (n == 0) {
-		return false;
-	}
-	for (const wchar_t *p = cmd; *p; ++p) {
-		if (_wcsnicmp(p, needle, n) == 0) {
-			return true;
-		}
-	}
-	return false;
-}
-
-// 读 vmx-shim.cfg 首行作为匹配子串；没有就用默认。去掉行尾的回车换行与首尾空白。
-void ReadNeedle(wchar_t *out, size_t cap) {
-	wcscpy_s(out, cap, kDefaultNeedle);
-	if (!g_dir[0]) {
-		return;
-	}
-	wchar_t path[MAX_PATH];
-	if (swprintf_s(path, L"%s\\vmx-shim.cfg", g_dir) < 0) {
-		return;
-	}
-	FILE *f = nullptr;
-	if (_wfopen_s(&f, path, L"r, ccs=UTF-8") != 0 || !f) {
-		return;
-	}
-	wchar_t line[MAX_PATH];
-	if (fgetws(line, MAX_PATH, f)) {
-		wchar_t *s = line;
-		while (*s == L' ' || *s == L'\t') {
-			++s;
-		}
-		size_t len = wcslen(s);
-		while (len > 0 && (s[len - 1] == L'\r' || s[len - 1] == L'\n' || s[len - 1] == L' ' ||
-		                   s[len - 1] == L'\t')) {
-			s[--len] = 0;
-		}
-		if (len > 0) {
-			wcscpy_s(out, cap, s);
-		}
-	}
 	fclose(f);
 }
 
@@ -140,28 +93,72 @@ bool ResolveReal(HMODULE self) {
 	return true;
 }
 
+// 起只服务本 vmx 的宿主（过渡期）。DllMain 里建的线程，加载器锁放开后才跑到这里。
+DWORD WINAPI StartHostThread(void *) {
+	vmxhost::Config cfg;
+	vmxhost::LoadConfig(g_dir, &cfg);
+	if (!cfg.start) {
+		Log(L"vmx-host.cfg 设了 start=0：不起宿主");
+	} else if (!cfg.host[0] || !vmxhost::Exists(cfg.host)) {
+		Log(L"找不到 reims-vmware-host.exe（%s；见 %s\\vmx-host.cfg）：不起宿主", cfg.host, g_dir);
+	} else if (HANDLE host = vmxhost::StartHost(cfg, GetCurrentProcessId(), g_vmx, Log)) {
+		CloseHandle(host); // 宿主跟着本 vmx 的进程号，自己随它退出
+	}
+	return 0;
+}
+
+// 日志放本 DLL 旁；那里写不进（装在 Program Files 时）就放 %TEMP%。
+void PickLog() {
+	if (g_dir[0]) {
+		swprintf_s(g_log, L"%s\\vmx-shim.log", g_dir);
+		FILE *f = nullptr;
+		if (_wfopen_s(&f, g_log, L"a") == 0 && f) {
+			fclose(f);
+			return;
+		}
+	}
+	wchar_t tmp[MAX_PATH];
+	DWORD n = GetTempPathW(MAX_PATH, tmp);
+	if (n && n < MAX_PATH - 16) {
+		swprintf_s(g_log, L"%svmx-shim.log", tmp);
+	} else {
+		g_log[0] = 0;
+	}
+}
+
 void OnAttach(HMODULE self) {
 	if (GetModuleFileNameW(self, g_dir, MAX_PATH)) {
 		wchar_t *slash = wcsrchr(g_dir, L'\\');
 		if (slash) {
 			*slash = 0;
-			swprintf_s(g_log, L"%s\\vmx-shim.log", g_dir);
 		} else {
 			g_dir[0] = 0;
 		}
 	}
+	PickLog();
 	// 先把转发接通（否则本 vmx 一调 wtsapi32 就跳空）。
 	if (!ResolveReal(self)) {
 		return;
 	}
-	wchar_t needle[MAX_PATH];
-	ReadNeedle(needle, MAX_PATH);
-	if (CommandLineHas(needle)) {
-		Log(L"命中 \"%s\"：为本 vmx 初始化 GPU 后端（占位，尚未实际启动）", needle);
-		// TODO（对齐设计后）：在这里把设备后端跑进本进程——拿 vmx 的客体 RAM 基址与大小，
-		// 在 WindowServer 之前建设备。见 evidence/2026-12-23/in-process-backend/design.txt。
+	// vmx 目录里别的程序也可能加载本 DLL：只在 vmware-vmx*.exe 里动作。
+	wchar_t exe[MAX_PATH] = L"";
+	GetModuleFileNameW(nullptr, exe, MAX_PATH);
+	const wchar_t *base = wcsrchr(exe, L'\\');
+	base = base ? base + 1 : exe;
+	if (_wcsnicmp(base, L"vmware-vmx", 10) != 0) {
+		Log(L"不在 vmware-vmx 里（%s）：只透明转发 wtsapi32", base);
+	} else if (!vmxhost::VmxPath(GetCommandLineW(), g_vmx, MAX_PATH)) {
+		Log(L"命令行里没有 .vmx：只透明转发 wtsapi32");
+	} else if (!vmxhost::IsMacGuest(g_vmx)) {
+		Log(L"不是 macOS 客体（%s）：只透明转发 wtsapi32", g_vmx);
 	} else {
-		Log(L"未命中 \"%s\"：只透明转发 wtsapi32，不初始化后端", needle);
+		Log(L"macOS 客体（%s）：起服务它的宿主", g_vmx);
+		// 进程内后端做好后，这里改为在本进程里建设备（evidence/2026-12-23/in-process-backend/design.txt）。
+		if (HANDLE t = CreateThread(nullptr, 0, StartHostThread, nullptr, 0, nullptr)) {
+			CloseHandle(t);
+		} else {
+			Log(L"建线程失败：%lu", GetLastError());
+		}
 	}
 }
 

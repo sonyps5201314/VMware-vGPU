@@ -117,13 +117,31 @@ pub fn vmx_count(vmx: &Path) -> io::Result<usize> {
     Ok(vmx_processes(vmx)?.len())
 }
 
+/// 按进程号打开 vmware-vmx（`--vmx-pid`）：权限同 vmx_process。命令行里没有 `vmx` 的路径时只提醒，
+/// 不拒绝（启动器从 vmx 的命令行取的路径，两边本应一致）。
+pub fn open_vmx(pid: u32, vmx: &Path) -> io::Result<Handle> {
+    // SAFETY: 普通 Win32 调用；失败返回 NULL。
+    let h = unsafe { OpenProcess(VMX_ACCESS, 0, pid) };
+    if h.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+    let h = Handle(h);
+    let want = vmx.to_string_lossy().to_lowercase();
+    if !command_line(h.0).is_some_and(|c| c.to_lowercase().contains(&want)) {
+        println!("提醒：进程 {pid} 的命令行里没有 {}", vmx.display());
+    }
+    Ok(h)
+}
+
+/// 复制句柄、查命令行、等它退出。
+const VMX_ACCESS: u32 = PROCESS_DUP_HANDLE | PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE;
+
 fn vmx_processes(vmx: &Path) -> io::Result<Vec<(u32, Handle)>> {
     let want = vmx.to_string_lossy().to_lowercase();
     let mut hits = Vec::new();
     for pid in pids_named("vmware-vmx.exe")? {
-        let access = PROCESS_DUP_HANDLE | PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE;
         // SAFETY: 普通 Win32 调用；失败返回 NULL。
-        let h = unsafe { OpenProcess(access, 0, pid) };
+        let h = unsafe { OpenProcess(VMX_ACCESS, 0, pid) };
         if h.is_null() {
             continue;
         }
