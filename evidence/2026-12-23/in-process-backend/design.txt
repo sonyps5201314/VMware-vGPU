@@ -2,10 +2,36 @@ vmx 进程内后端的启动器与设计对齐（2026-12-23）
 
 一、把后端 DLL 加载进 vmx 进程的方式（2026-12-23 定）
 
-用户定下优先级：先试 vmx 目录下的 DLL 自动加载，不行再改 vmx 导入表；映像劫持（IFEO）因为要写 HKLM、
-安装时必须管理员、且全局拦所有 vmx，退居后备。
+两种方式都保留，各有缺点：
+- **映像劫持启动器（host/vmx-launcher）= 主**：我们的文件装在独立目录、不污染 VMware 目录；编译出来就能用，
+  本地拉代码编译更新方便。代价是写注册表的映像劫持项（污染注册表），且有些机器会拦截改 Debugger。
+- **DLL 侧载壳（host/vmx-shim）= 兜底**：要把文件放进 VMware 目录（污染安装目录），VMware 升级会覆盖。
+  在机器拦截改 Debugger、映像劫持用不了时兜底。
 
-选定：**DLL 搜索顺序加载（wtsapi32 转发壳）**。host/vmx-shim 编出 wtsapi32.dll：
+一·主、已实测：映像劫持启动器（host/vmx-launcher）
+
+注册表映像劫持：HKLM\...\Image File Execution Options\vmware-vmx.exe 的 Debugger 指向 vmx-launcher.exe，
+Windows 启动 vmx 时改为启动 `vmx-launcher.exe "<vmx 原命令行>"`。启动器：
+- 以 DEBUG_ONLY_THIS_PROCESS 创建真 vmx（带调试标志创建的进程不再触发映像劫持，避免递归，不必临时删
+  注册表）。不挂起，用调试事件循环（WaitForDebugEvent/ContinueDebugEvent）驱动它初始化，期间关掉
+  CREATE_PROCESS/LOAD_DLL 带的文件句柄、非断点异常原样交回；一旦到初始断点（加载器把静态依赖都加载完、
+  即将进入 vmx 代码，即“启动成功”）就 DebugActiveProcessStop 解除调试附加，vmx 照常运行、此后不处于被调试
+  态（用户之后用 VS 等附加调试它不受影响）。30 s 兜底超时也解除。
+- vmx 放进 KILL_ON_JOB_CLOSE 的 Job：启动 vmx 的一方（vmware.exe、vmrun）手里的进程是启动器，启动器
+  陪 vmx 活到底、被结束时 vmx 随之结束。GUI 子系统（同 vmx，不弹控制台），MSVC /utf-8 编。
+- 正式版按 vmx 命令行里的 .vmx 路径过滤，只对 macOS 那台注入（用启动器把独立目录里的后端 DLL 塞进 vmx，
+  Detours DetourCreateProcessWithDllEx 式改导入表——趁调试循环时做），其余虚拟机原样放行、不注入。
+- 映像劫持是全局的，会拦所有 vmware-vmx.exe（含不能碰的另两台虚拟机）。过滤没做前，原型只在需要时临时注册、
+  测完即删（删键不影响已运行进程）。
+
+实测（Workstation 26.5.0 build-25993741，RTX 4060）：
+- 新脱离逻辑：注册 Debugger 后 `vmrun start macos.vmx`，启动器日志“vmx pid 20292 启动成功，已解除调试附加”、
+  “PEB.BeingDebugged 已为 0”；脱离发生在创建后约 40 ms（初始断点很快到）。进程树 vmx 20292 ← vmx-launcher 27824。
+- 客体正常开机；分进程宿主 run77 照常经 Toolhelp 按命令行找到这个 vmx（真名仍是 vmware-vmx.exe）接上设备，
+  metal_check 0/1048576 错。证明新启动器下 GPU 端到端不受影响、脱离干净。测完已删注册表项。
+
+二·兜底、已实测：DLL 侧载壳（host/vmx-shim 编出 wtsapi32.dll）
+
 - vmware-vmx.exe 静态依赖 wtsapi32.dll，而 wtsapi32 不在 KnownDLLs（已查注册表），所以放在 vmx 目录
   （C:\Program Files\VMware\VMware Workstation\x64）的同名 DLL 会被按搜索顺序优先加载。
 - 壳的 65 个导出是 stubs.asm 里的裸 x64 jmp 跳板（`jmp qword ptr [g_real + 8*i]`），加载时从 System32 的真
@@ -22,24 +48,7 @@ vmx 进程内后端的启动器与设计对齐（2026-12-23）
   ChildProcess、ExtensionPoint 都 OFF），所以加载我们未签名的 DLL 会被放行。
 - 安装：只把 wtsapi32.dll 放进 vmx 目录（要一次管理员权限）；不拷 System32 的任何文件。卸载：删这一个文件。
   VMware 升级会覆盖 x64 目录，升级后要重放。运行时不需要管理员。
-- 若将来某版 vmx 不再导入 wtsapi32，退回改 vmx 导入表（Detours setdll 式，在 vmx.exe 里加导入项）；
-  再不行才用后备的 IFEO 启动器（host/vmx-launcher，下节）。
-
-一·后备、已实测：映像劫持启动器（host/vmx-launcher）
-
-目标同上。注册表映像劫持：HKLM\...\Image File Execution Options\vmware-vmx.exe 的 Debugger 指向
-vmx-launcher.exe，Windows 启动 vmx 时改为启动 `vmx-launcher.exe "<vmx 原命令行>"`。启动器用
-
-实测（Workstation 26.5.0 build-25993741，RTX 4060）：
-- 注册 Debugger 后 `vmrun start macos.vmx`：进程树 vmware.exe → vmx-launcher.exe(22384) → vmware-vmx.exe(29056)，
-  日志见 target\vmx-launcher\vmx-launcher.log（“PEB.BeingDebugged 已为 0”“vmx pid 29056 已运行”）。
-- 客体正常开机、ssh 正常。启动器此刻只转发、不注入。
-- 分进程宿主（run77）照常经 Toolhelp 扫描按命令行找到这个 vmx（真名仍是 vmware-vmx.exe），接上设备；
-  客体重启后 metal_check 0/1048576 错、GPU 5.292 ms。证明有启动器拦截时 GPU 端到端不受影响。
-- 撤销：删掉那个注册表项即可，已在运行的进程不受影响；本次测完已删。
-- 映像劫持是全局的，会拦所有 vmware-vmx.exe（含不能碰的另两台虚拟机）。正式版必须在启动器里按 .vmx 路径
-  过滤，只对 macOS 那台注入，其余透明转发；原型阶段是纯转发，对别的虚拟机无害，但注册期间它们的新启动也会
-  过一道启动器，所以原型只在需要时临时注册、测完即删。
+- 若将来某版 vmx 不再导入 wtsapi32，退回改 vmx 导入表（Detours setdll 式，在 vmx.exe 里加导入项）。
 
 二、注入方式之争（用户第 2、3 问）
 
