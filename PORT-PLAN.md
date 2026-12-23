@@ -437,9 +437,11 @@ timeBeginPeriod(1)，整屏动画 52–56 帧/s，库读一帧 8.6 → 5–7 ms�
 下一阶段：**vmx 进程内后端**。上面 VMware 特有的几项没有遗留问题后转入：设备后端跑在 vmware-vmx.exe 进程里，
 不再是单独的宿主进程（宿主要赶在 WindowServer 之前起、停了要重启客体、一次启动一台设备，都出自分进程）。
 设计对齐见 `evidence/2026-12-23/in-process-backend/design.txt`。要点：
-- **注入方式**：映像劫持（IFEO Debugger）+ 自写的 Detours CreateProcessWithDll 式注入，不改 VMware 安装目录、
-  不复用闭源项目。启动器 `host/vmx-launcher`（原型已实测：拦截 vmx 启动、脱离调试、放进 kill-on-close 的 Job、
-  转发，GPU 端到端不受影响）。正式版按 vmx 命令行里的 .vmx 路径过滤，只对 macOS 那台注入，其余透明转发。
+- **注入方式**：vmx 目录下放 wtsapi32 转发壳（`host/vmx-shim`），让 vmware-vmx.exe 按 DLL 搜索顺序加载我们的
+  DLL（vmx 依赖 wtsapi32、它不在 KnownDLLs）；壳的 65 个导出全转发给同目录 wtsapi32_orig.dll，DllMain 按
+  vmx 命令行里的 .vmx 路径过滤，只对 macOS 那台初始化后端、其余透明转发。不写注册表、运行时不要管理员
+  （装壳要一次管理员、VMware 升级后重装）。后备方案：改 vmx 导入表；再后备是映像劫持启动器 `host/vmx-launcher`
+  （已实测可行，但要写 HKLM、全局拦 vmx）。vmx 缓解策略全 OFF，加载未签名 DLL 放行。
 - **为什么进程内**：不是为更快（现在分进程的跨进程延迟未见是瓶颈，证不出更快，按用户意见先不以性能为由切换），
   而是去掉分进程的三个结构问题，并省掉客体 RAM 的 section 句柄复制与镜像页同步。
 - **挂起/恢复仍不支持**：VMware 原生 3D 靠句柄间接（guest-backed objects：客体只用 id + 客体 RAM 里的 MOB，

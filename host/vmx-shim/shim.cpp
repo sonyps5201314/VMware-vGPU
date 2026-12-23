@@ -1,0 +1,127 @@
+// vmx-shim：放进 VMware 的 vmx 目录、冒用 wtsapi32.dll 这个名字，让 vmware-vmx.exe 启动时
+// 顺带把我们的 GPU 后端加载进它自己的进程（进程内后端的加载点）。
+//
+// 为什么这样做：vmware-vmx.exe 静态依赖 wtsapi32.dll，而 wtsapi32 不在 KnownDLLs 里，所以放在 vmx
+// 目录的同名 DLL 会被按搜索顺序优先加载。本 DLL 的全部 wtsapi32 导出都由 wtsapi32.def 转发给同目录的
+// wtsapi32_orig.dll（安装时从 System32 拷来），对 vmx 完全透明；本文件只决定要不要为这个 vmx 初始化
+// 后端。不改注册表、不需要运行时管理员权限（安装时往 vmx 目录放文件要一次管理员）。
+//
+// 按虚拟机过滤：vmx 目录是所有虚拟机共用的，本 DLL 会被每个 vmware-vmx 进程加载。只有命令行里的 .vmx
+// 路径与配置匹配（默认 macOS 那台，可由同目录 vmx-shim.cfg 首行的路径子串覆盖）时才初始化后端；其余
+// vmx 进程里本 DLL 只透明转发、零副作用。
+//
+// 现阶段后端初始化是占位：只写日志证明被正确加载与过滤。真正把设备后端跑进 vmx 进程是对齐设计后的下一步。
+#include <windows.h>
+
+#include <stdio.h>
+#include <string.h>
+#include <wchar.h>
+
+// 把本 DLL 的全部 wtsapi32 导出转发给同目录的 wtsapi32_orig.dll（真 wtsapi32 的拷贝）。
+#include "forwards.h"
+
+namespace {
+
+// 默认只对这台 macOS 虚拟机初始化后端；同目录 vmx-shim.cfg 首行给别的 .vmx 路径子串可覆盖。
+const wchar_t kDefaultNeedle[] = L"VMware-vGPU-Tahoe26\\macos.vmx";
+
+wchar_t g_dir[MAX_PATH];   // 本 DLL 所在目录（vmx 目录），日志与 cfg 都放这里
+wchar_t g_log[MAX_PATH];
+
+void Log(const wchar_t *fmt, ...) {
+	if (!g_log[0]) {
+		return;
+	}
+	FILE *f = nullptr;
+	if (_wfopen_s(&f, g_log, L"a, ccs=UTF-8") != 0 || !f) {
+		return;
+	}
+	SYSTEMTIME t;
+	GetLocalTime(&t);
+	fwprintf(f, L"%02u:%02u:%02u.%03u [%lu] ", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds,
+	         GetCurrentProcessId());
+	va_list ap;
+	va_start(ap, fmt);
+	vfwprintf(f, fmt, ap);
+	va_end(ap);
+	fputwc(L'\n', f);
+	fclose(f);
+}
+
+// 本进程命令行里有没有 needle（不分大小写）。
+bool CommandLineHas(const wchar_t *needle) {
+	const wchar_t *cmd = GetCommandLineW();
+	size_t n = wcslen(needle);
+	if (n == 0) {
+		return false;
+	}
+	for (const wchar_t *p = cmd; *p; ++p) {
+		if (_wcsnicmp(p, needle, n) == 0) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// 读 vmx-shim.cfg 首行作为匹配子串；没有就用默认。去掉行尾的回车换行与首尾空白。
+void ReadNeedle(wchar_t *out, size_t cap) {
+	wcscpy_s(out, cap, kDefaultNeedle);
+	if (!g_dir[0]) {
+		return;
+	}
+	wchar_t path[MAX_PATH];
+	if (swprintf_s(path, L"%s\\vmx-shim.cfg", g_dir) < 0) {
+		return;
+	}
+	FILE *f = nullptr;
+	if (_wfopen_s(&f, path, L"r, ccs=UTF-8") != 0 || !f) {
+		return;
+	}
+	wchar_t line[MAX_PATH];
+	if (fgetws(line, MAX_PATH, f)) {
+		wchar_t *s = line;
+		while (*s == L' ' || *s == L'\t') {
+			++s;
+		}
+		size_t len = wcslen(s);
+		while (len > 0 && (s[len - 1] == L'\r' || s[len - 1] == L'\n' || s[len - 1] == L' ' ||
+		                   s[len - 1] == L'\t')) {
+			s[--len] = 0;
+		}
+		if (len > 0) {
+			wcscpy_s(out, cap, s);
+		}
+	}
+	fclose(f);
+}
+
+void OnAttach(HMODULE self) {
+	if (GetModuleFileNameW(self, g_dir, MAX_PATH)) {
+		wchar_t *slash = wcsrchr(g_dir, L'\\');
+		if (slash) {
+			*slash = 0;
+			swprintf_s(g_log, L"%s\\vmx-shim.log", g_dir);
+		} else {
+			g_dir[0] = 0;
+		}
+	}
+	wchar_t needle[MAX_PATH];
+	ReadNeedle(needle, MAX_PATH);
+	if (CommandLineHas(needle)) {
+		Log(L"命中 \"%s\"：为本 vmx 初始化 GPU 后端（占位，尚未实际启动）", needle);
+		// TODO（对齐设计后）：在这里把设备后端跑进本进程——拿 vmx 的客体 RAM 基址与大小，
+		// 在 WindowServer 之前建设备。见 evidence/2026-12-23/in-process-backend/design.txt。
+	} else {
+		Log(L"未命中 \"%s\"：只透明转发 wtsapi32，不初始化后端", needle);
+	}
+}
+
+} // namespace
+
+BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
+	if (reason == DLL_PROCESS_ATTACH) {
+		DisableThreadLibraryCalls(module);
+		OnAttach(module);
+	}
+	return TRUE;
+}
