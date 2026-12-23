@@ -78,11 +78,14 @@ Reims、两块显示器与 Metal compute 照常。改前拍了冷快照 `Tahoe-2
   `SlotSampler`，上游把 `Device::render_pipeline_state` 改成了自由函数而我方的 `for_formats_of` 还在调旧的。
 - 父仓库 `VMware-vGPU` 只跟踪：宿主 Rust、客体胶水/脚本、evidence、文档。
 - 当前：reims-vgpu `vmware-port-master` 为合入上游 master `2fb473fcf` 的 `32cbc06bc`，metal2vulkan `vmware-port` 为合入
-  `e2951d67` 的 `db207e9be`（SEMANTICS_VERSION 2502，高于两边），见第 1 节。metal2vulkan 上我方 6 个提交：
+  `e2951d67` 的 `db207e9be` 再加两个提交到 `b51794b9f`（SEMANTICS_VERSION 2503，高于两边），见第 1 节。metal2vulkan
+  上我方 8 个提交：
   e3635098（非统一内存设备拉取全部顶点属性）、44d2a6e2（补上前者漏改的运行时测试与文档）、
   a20365e1（关光栅化的管线在附件不同的 pass 里绘制，见 5c 第 7 条）、0287a4076（API 签名表补记 e3635098 新增的
   两个公开项）、a8114f512（validation 的 runtime 守卫哈希补上 e3635098 动过的 device/ 文件）、fadcebf48（槽位纹理
-  经参数缓冲区的采样器采样，见 5c 第 10 条）；到 e2951d67 上游三处都还没修。
+  经参数缓冲区的采样器采样，见 5c 第 10 条）；到 e2951d67 上游三处都还没修。合并后的 05ebf61b5（two_plane_targets
+  两例按纹理是否被拷贝判断能否不带 ShaderRead 读）、b51794b9f（object/mesh 入口替所调函数读内建输入，绕开 NVIDIA
+  的驱动问题）修的是本机 RTX 4060 上上游自己过不了的设备用例，见第 6 节。
 - reims-vgpu 的测试：`cargo test` 一个进程里并发，读写进程全局状态的用例会互相干扰而失败（上游用 nextest 一例
   一进程）。用 `scripts/per-process-tests.sh <测试二进制> <日志目录>` 一例一进程跑：12-23 第二次合并后 reims-vgpu（testkit）
   1718、reims-vgpu-graphics 348、reims-vgpu-c 57 全过。wire 头文件的编译测试写死调 `cc`，用指向 LLVM clang 的
@@ -93,7 +96,9 @@ Reims、两块显示器与 Metal compute 照常。改前拍了冷快照 `Tahoe-2
   只装了 gdb），依赖 `.ll` 夹具的用例静默跳过还显示 ok，e3635098 就这样漏了两个被它改变行为的用例；现取固定
   nightly 的 rustup llvm-tools（C: 上 387 MB）。失败要和上游锁定点的 worktree 对照归因
   （`evidence/2026-12-22/m2v-tests/rt-device-suite.txt`：本机上游同样失败的有 12 个，mesh 1 个、核显 11 个；
-  12-23 合到 e2951d67 后整套 1607 例，上游同样失败 14 个：RTX 4060 3 个、核显 11 个，见 `master-2fb473f.txt`）。
+  12-23 合到 e2951d67 后整套 1607 例，上游同样失败 14 个：RTX 4060 3 个、核显 11 个，见 `master-2fb473f.txt`；
+  RTX 4060 的 3 个随后在 fork 里修掉，整套剩核显 11 个和 real_size_overs 的并发超时，见
+  `evidence/2026-12-23/m2v-tests/device-fixes.txt`）。
   上游 worktree 用时再建：`git -C metal2vulkan worktree add --detach artifacts/tmp/m2v-upstream <锁定点>`，
   再 `M2V=artifacts/tmp/m2v-upstream OUT=<日志目录> scripts/m2v-device-tests.sh …`（OUT 要给绝对路径，脚本会先 cd）。
 - 翻译器 lib 测试要 spirv-val：`artifacts/tools/spirv-tools/` 放着 Khronos CI 构建的 SPIRV-Tools v2026.5-33
@@ -333,11 +338,16 @@ Aquarium 受客体 CPU 限制，可省的约 1.6% 在噪声内，不做）；Sha
   上游客体 bundle 不做计数器采样。补前者要在 rt 里新做"CPU 录制管线、GPU 改写参数"的混合 ICB；让设备报参数缓冲
   Tier1 能让 WebKit 改走命令重放，但会降低所有 Metal 应用的能力，不做。等上游：metal2vulkan master 已有
   3ad340837（Runtime: the CPU encodes indirect render commands），reims master 还没锁到它，锁到后随定期合并进来再测。
-- **本机 RTX 4060 上上游自己过不了的设备用例**（`master-2fb473f.txt` 第三节）：two_plane_targets 的
-  `..._through_a_surface_s_own_format_view` 在 4e796a71 上过、525908b6 起失败（视图可读性与用例的预期不符，
-  上游在这之间改过它三次），另有新用例 `..._made_without_shader_reads` 与 mesh_state 的网格。客体用的是这张卡，
-  两平面表面（视频 YUV）和 mesh 着色器都可能受影响；按约定上游最新版也败就自己查，先查 two_plane 这例。
-  核显上的 11 个（主机内存原地纹理、line_bytes 的堆对齐、多重采样深度/模板内容、10 s 超时）不影响客体，后放。
+- **本机设备用例里剩下的失败**：RTX 4060 上上游自己过不了的三个（`master-2fb473f.txt` 第三节）已在 metal2vulkan
+  fork 里修掉（`evidence/2026-12-23/m2v-tests/device-fixes.txt`）：two_plane_targets 两例是用例的预期错了
+  （05ebf61b5），mesh_state 的网格是 NVIDIA 581.57 在 TaskEXT/MeshEXT 入口所调函数里把 WorkgroupId/NumWorkgroups
+  读成 0（b51794b9f，入口先把内建输入存进 Private 副本，所有设备同一形式）。剩下核显的 11 个（主机内存原地纹理、
+  line_bytes 的堆对齐、多重采样深度/模板内容、10 s 超时，上游同样失败）和 real_size_overs 的并发超时（单独跑过），
+  不影响客体，后放。
+- **客体的 mesh 着色器**：上游 Reims 的 rt 平台没接 mesh 管线和 mesh 绘制（`rt-unbuilt-mesh-pipeline`、
+  `rt-unbuilt-render-command`），客体建 mesh 管线得到 NSError，`guest/tools/metal_mesh.swift` 实测 "the device
+  refused the pipeline"；上游 master 01f5bebda 也还没有。metal2vulkan 运行时这层在本机 RTX 4060 上已画对；
+  等上游接上、随定期合并进来后用 metal_mesh 在客体上验。Intel Mac 上用 mesh 着色器的应用少，不自己接。
 - **同一次启动内重新发布设备**：不支持（5c），宿主停后要重启客体。
 - **OpenGL 的粗线**（5c 第 9 条）：GL 报告线宽 1..16，实际只画 1 像素。GL 渲染器经 setLineWidth:（SPI）设线宽，
   Reims 宿主平台不转发，上游 rt 也只画 1 像素宽的线（Vulkan 宽线是 wideLines 特性，上游底线不要求，也不另建形式）。

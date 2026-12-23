@@ -1,0 +1,80 @@
+metal2vulkan fork：本机 RTX 4060 上上游自己过不了的三个设备用例（2026-12-23，宿主 Windows 11）
+
+卡：RTX 4060 Laptop GPU（NVIDIA 581.57）和 RaptorLake-S 核显（Intel 101.7088）。跑法同
+evidence/2026-12-22/m2v-tests/rt-device-suite.txt（scripts/m2v-device-tests.sh，一例一进程，验证层关）。
+三例在上游原版 e2951d67 上以同样的 panic 失败（evidence/2026-12-23/upstream-sync/master-2fb473f.txt 第三节），
+按约定"上游最新版也败就自己修"。
+
+一、two_plane_targets 两例：用例的预期错了（05ebf61b5，只改测试）
+-------------------------------------------------------------------
+every_device_reads_and_renders_both_planes_through_a_surface_s_own_format_view 和
+every_device_reads_both_planes_of_a_surface_s_target_made_without_shader_reads 认为按设备线性行距做的表面纹理
+（FORMS 第一种）是原地的，所以在每台设备上都能不带 ShaderRead 读（reads_unasked 的 `!apart`）。但设备不在
+Shared 块上放线性图像时，两个平面也各是一份拷贝（Texture::copied_over）：本机两张卡两种形式都是拷贝。
+RTX 4060 有附件反馈环、没有统一图像布局，这样的目标常驻附件布局，没有元素能指它，运行时不给它 set 2 的元素、
+拒绝在槽位上读它（和行距多一档的那种形式一样）；核显没有反馈环，拷贝是常驻 general 布局的输入附件，两种都能读。
+reads_unasked 改成看纹理是否被拷贝，而不是用例要的是哪种形式。two_plane_targets 14 例两张卡全过（ok-dup）。
+
+二、mesh_state 的网格：NVIDIA 驱动的问题，翻译器绕开（b51794b9f，SEMANTICS_VERSION 2503）
+---------------------------------------------------------------------------------------
+现象：a_mesh_draw_draws_metal_s_grids 在 RTX 4060 上 5 个绘制错。每个 mesh 线程组都当成网格的第一个画，
+  像素 (0, 0)、网格 0x0；每个 object 线程组都发第一个的 mesh 网格。核显不报 mesh 着色器，不跑这例。
+结构：object/mesh 函数的入口是包装函数（lower::mesh 的 wrap_entry），它调用走查出的函数体，函数体直接读
+  WorkgroupId、NumWorkgroups 等 Input 变量。
+定位：在 render.rs 里临时加转储、替换 SPIR-V 的钩子，直接在卡上改模块试（已还原，模块在 artifacts/tmp/mesh-spv/）：
+  - 往接口里补没用到的 LocalInvocationId：不变；
+  - 整条管线一次建成、不用 pipeline library：不变；
+  - spirv-opt --merge-return --inline-entry-points-exhaustive 把函数体内联进入口：全对；
+  - 只 --merge-return：不变；
+  - 函数照旧调用，只让入口先把 WorkgroupId/NumWorkgroups 读进 Private 变量、函数体读这两个变量：全对。
+    task 阶段（object 函数）也要这样改，mesh-only、object、object 下的 mesh 三个模块都改后整例通过。
+  结论：NVIDIA 581.57 上，TaskEXT/MeshEXT 入口调用的函数里读 WorkgroupId、NumWorkgroups，而入口自己不读它们时，
+  读到的是 0。
+修复：包装函数体的入口在建模块时，ModuleBuilder::builtin 把每个内建输入声明成它的 Private 副本
+  （copy_builtin_inputs，由 lower::emit 的 declare 对 object/mesh 函数开启），各家族（调度内建量、simdgroup 的 lane、
+  quad 交换用的子组内建量）都读副本；包装函数在做任何事之前把每个变量存进副本（end_input_copies）。所有设备
+  同一形式（AGENTS.md 的阶梯第 1 级），不加驱动 bug 行。改后的模块：mesh-only 入口把 WorkGroupID、NumWorkGroups、
+  LocalInvocationID、LocalInvocationIndex 存进副本，函数体只读副本；task 阶段的副本还有 DrawIndex；都过 spirv-val。
+测试：新加翻译器测试 an_object_or_mesh_entry_reads_its_builtin_inputs_itself：所有列出 VK_EXT_mesh_shader 的
+  已提交 profile 上，mesh_draws、mesh_order、mesh_simd 的 object/mesh 模块只在入口函数里 load 内建输入。关掉
+  copy_builtin_inputs 时失败，开着通过；engine_mesh 11 例全过。设备上 a_mesh_draw_draws_metal_s_grids 转为 ok-dup。
+golden 表：SEMANTICS_VERSION 2503 > 表里的 2494，本来就要等上游的命名 pin 重新 bless。和表比，不带修复 15 格不同
+  （engine/unbound_handles.ll 的 uh_sampler，上游合入时没 bless），带修复 396 格，多出的 381 格全是 engine 夹具的
+  object/mesh 入口，fragment 函数一个没动。bless 要 macOS 的 metal-as，本机和客体都没有，不做。
+开销（mesh_costs_print_per_card，RTX 4060，修复后 8 次）：65535 个 4 线程的线程组，M 128 时 292864–296960 ns
+  （每组 4.36–4.42 ns），M 4 时 149504–154624 ns；mesh-only 1 组 7168 ns，object 1 组 5120–6144 ns，顶点 1 个三角形
+  6144 ns。修复前这张卡画错：网格是 65535x1，修复后第 8 组起的三角形都落在目标外被裁掉，修复前全部挤在像素
+  (0, 0)，光栅化工作量不同，交替跑的 8 次两边方向也不一致（M 128 修复前 270336–302080 ns，M 4 修复前 164864–165888 ns），不是同口径的比较；
+  本机没有别的能跑 mesh 的卡。原始数据在 artifacts/tmp/mesh-costs/runs.txt（不入库）。
+
+三、修完后的整套
+----------------
+运行时设备用例（b51794b9f 的树，--cfg m2v_gpu，8 路，一例一进程）：1607 例，ok 482、ok-dup 1113、SKIPPED 0、
+  FAILED 12（合并时是 ok-dup 1110、FAILED 15）。剩下的 12 个：
+  - 核显 11 个，和合并时一样，上游原版 e2951d67 同样失败：host_in_place 三例、line_bytes 的堆用例、rows_attend
+    四例（命令缓冲 10 s 没完成）、storage_element 一例、texture_contents 两例；
+  - real_size_overs 的 every_device_reads_picture_size_textures_over_a_buffer_every_texel：8 路并发时等不到完成
+    （command.rs:305 超时），单独跑 ok-dup。
+翻译器 lib 测试（一个进程，3594 s）：2793 passed、8 failed、18 ignored。失败的：
+  - 6 个渲染用例只在并发负载下失败、单独跑都过：engine_converter_module_flags、engine_coverage_loop、
+    engine_dead_reads、engine_link、engine_target_indices、engine_uniform_varyings；
+  - golden_hashes_match_the_table："bless due"，见上；
+  - public_fixtures_engine::llvm_as::part_1_of_8：清单里 engine/unbound_handles.ll | uh_sampler 从
+    Unsupported{ArgumentBufferTextures} 变成 ok，是上游改了没重新 bless，不带修复也一样。
+lint：cargo fmt 干净；clippy -p metal2vulkan --all-targets --all-features -D warnings 干净，运行时在 --cfg m2v_gpu 下
+  同样干净。运行时守卫哈希不变（dd85871d：动的文件都不在它的输入里），不用升 RUNTIME_VERSION。
+脚本：scripts/m2v-device-tests.sh 现在构建失败就停（之前会接着跑 target 里旧的测试二进制），测试二进制取 cargo
+  自己报的路径（target 里可能有别的 checkout 编出的同名二进制，12-23 主树曾因共用 target 链上上游的 metal2vulkan）。
+
+四、客体：mesh 着色器在 Reims 上还没接
+--------------------------------------
+新工具 guest/tools/metal_mesh.swift：在 8x8 的 R32Uint 目标上画一次不带 object 函数的 8x4 网格、一次 4 个 object
+线程组各发 i + 1 个 mesh 线程组，每个 mesh 线程组盖一个像素、值记下它读到的线程组位置和网格大小，回读逐像素比。
+run65（宿主 DLL 还是修复前的 metal2vulkan）上，第一条 mesh 管线就被拒：
+  device AMD - GeForce RTX 4060 Laptop GPU, metal3 true
+  state -/grid_mesh: Error Domain=RgfxMetalErrorDomain Code=5 "pipeline: the device refused the pipeline"
+宿主日志："a mesh render pipeline state is not built on metal2vulkan-runtime; refused (rt-unbuilt-mesh-pipeline)"。
+上游 Reims 的 rt 平台没接 mesh 管线和 mesh 绘制（docs/accuracy-ledger.md 的 rt-unbuilt-mesh-pipeline、
+rt-unbuilt-render-command，rt_platform/render_pipeline.rs 的模块文档），上游 master 01f5bebda（比我们合入的
+2fb473fcf 多 90 个提交）也还没有。所以这次的翻译器修复眼下不影响客体；等上游接上 mesh、随定期合并进来后，
+用 metal_mesh 在客体上验。

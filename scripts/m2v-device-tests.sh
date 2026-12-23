@@ -6,6 +6,8 @@
 #   例：scripts/m2v-device-tests.sh tests::draw:: tests::no_attachment
 # 结果：每例一行 ok/FAILED，日志在 artifacts/tmp/m2v-device-tests/<用例名>.log。
 # 另一份 checkout（例如上游基线的 worktree）：M2V=<目录> OUT=<日志目录> scripts/m2v-device-tests.sh …
+#   它要有自己的 target：cargo 给 workspace 包的 hash 与路径无关、dep-info 按包内相对路径记，共用 target 时
+#   一边编出的产物比另一边的源文件新，另一边就直接拿来用（2026-12-23 主树因此链上了上游的 metal2vulkan）。
 #
 # 本机环境：
 # - Intel 核显被同一 ICD 报成三个物理设备（GPU0/2/3，NVIDIA 是 GPU1），each_device 第二次
@@ -30,8 +32,18 @@ if [[ ! -f $METAL2VULKAN_LLVM_AS ]]; then
 fi
 export RUSTC_WRAPPER= RUSTFLAGS='--cfg m2v_gpu' CARGO_TARGET_DIR=target/gpucfg
 export METAL2VULKAN_TEST_UNVALIDATED=1
-cargo test -p metal2vulkan-runtime --lib --no-run 2>&1 | tail -1
-exe=$(ls -t target/gpucfg/debug/build/metal2vulkan-runtime/*/out/metal2vulkan_runtime-*.exe | head -1)
+build=$(cargo test -p metal2vulkan-runtime --lib --no-run 2>&1)
+status=$?
+echo "$build" | tail -1
+if (( status )); then
+  echo "$build" | grep -E -A3 '^error' | head -40 >&2
+  echo "构建失败，不跑（否则会跑到 target 里旧的测试二进制）" >&2
+  exit 1
+fi
+# 测试二进制取 cargo 自己报的那个：target 里可能还有别的 checkout 编出的同名二进制。
+exe=$(echo "$build" | sed -n 's/^ *Executable unittests src.lib\.rs (\(.*\))$/\1/p' | tail -1)
+[[ -n $exe ]] || { echo "cargo 没报测试二进制的路径" >&2; exit 1; }
+exe=$(cygpath -u "$exe")
 out=${OUT:-$root/artifacts/tmp/m2v-device-tests}
 rm -rf "$out"; mkdir -p "$out"
 "$exe" --list "$@" 2>/dev/null | sed -n 's/: test$//p' > "$out/list.txt"
