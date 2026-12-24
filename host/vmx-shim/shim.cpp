@@ -12,15 +12,17 @@
 // 按虚拟机过滤：vmx 目录是所有虚拟机共用的，本 DLL 会被每个 vmware-vmx 进程加载。只有命令行里的 .vmx
 // 是 macOS 客体（guestOS 以 darwin 开头）时才动作；其余 vmx 进程里本 DLL 只透明转发、零副作用。
 //
-// 过渡期（进程内后端做好前）的动作：同启动器，起一个只服务本 vmx 的 Reims 宿主（../vmx-common/host_spawn.h；
-// 宿主位置由本 DLL 旁的 vmx-host.cfg 给），它随本 vmx 退出而结束。在 DllMain 里不能建进程，所以交给一个
-// 线程——它要等加载器锁放开（vmx 初始化完）才真正跑起来。
+// 起后端（../vmx-common/host_spawn.h）：进程内（默认）在本进程里加载 Reims 库建设备；backend=remote 时起一个
+// 只服务本 vmx 的 Reims 宿主（位置由本 DLL 旁的 vmx-host.cfg 给），它随本 vmx 退出而结束。DllMain 里不能
+// 加载别的 DLL、建进程，所以挂 vmx 的入口点（../vmx-common/entry_hook.h）：入口被调时（主线程上、加载器锁
+// 已放开、vmx 自己的代码还一行没跑）同步起好后端再进原入口，不与 vmx 主线程赛跑。
 #include <windows.h>
 
 #include <stdio.h>
 #include <string.h>
 #include <wchar.h>
 
+#include "../vmx-common/entry_hook.h"
 #include "../vmx-common/host_spawn.h"
 #include "exports.gen.h"
 
@@ -93,9 +95,10 @@ bool ResolveReal(HMODULE self) {
 	return true;
 }
 
-// 起服务本 vmx 的后端。DllMain 里建的线程，加载器锁放开后才跑到这里。进程内（默认）直接在本进程里
-// 加载库建设备；backend=remote 时退回起独立进程宿主。
-DWORD WINAPI StartBackendThread(void *) {
+// 起服务本 vmx 的后端。正常在 vmx 入口钩子里跑（主线程、加载器锁已放开、vmx 代码未跑）；挂不上入口时
+// 退而在线程里跑。进程内（默认）直接在本进程里加载库建设备；backend=remote 时退回起独立进程宿主。
+void StartBackendNow() {
+	DWORD t0 = GetTickCount();
 	vmxhost::Config cfg;
 	vmxhost::LoadConfig(g_dir, &cfg);
 	if (!cfg.start) {
@@ -109,6 +112,17 @@ DWORD WINAPI StartBackendThread(void *) {
 	} else {
 		vmxhost::StartBackend(cfg, g_vmx, Log);
 	}
+	Log(L"起后端用时 %lu ms", GetTickCount() - t0);
+}
+
+// vmx 入口钩子：先起后端，再进 vmx 原入口（entry_hook.h 负责后者）。
+void BeforeVmxEntry() {
+	Log(L"vmx 入口钩子：在 vmx 代码跑之前起后端");
+	StartBackendNow();
+}
+
+DWORD WINAPI StartBackendThread(void *) {
+	StartBackendNow();
 	return 0;
 }
 
@@ -131,7 +145,8 @@ void PickLog() {
 	}
 }
 
-void OnAttach(HMODULE self) {
+// at_init：本 DLL 是随进程初始化静态加载的（DllMain 的 lpReserved 非空），vmx 入口还没跑、可挂。
+void OnAttach(HMODULE self, bool at_init) {
 	if (GetModuleFileNameW(self, g_dir, MAX_PATH)) {
 		wchar_t *slash = wcsrchr(g_dir, L'\\');
 		if (slash) {
@@ -158,20 +173,30 @@ void OnAttach(HMODULE self) {
 		Log(L"不是 macOS 客体（%s）：只透明转发 wtsapi32", g_vmx);
 	} else {
 		Log(L"macOS 客体（%s）：起服务它的后端", g_vmx);
-		if (HANDLE t = CreateThread(nullptr, 0, StartBackendThread, nullptr, 0, nullptr)) {
-			CloseHandle(t);
+		LONG e = at_init ? vmxhost::HookExeEntry(BeforeVmxEntry) : ERROR_INVALID_FUNCTION;
+		if (e == NO_ERROR) {
+			Log(L"已挂 vmx 入口：进 vmx 代码之前先在主线程上起后端");
 		} else {
-			Log(L"建线程失败：%lu", GetLastError());
+			if (at_init) {
+				Log(L"挂 vmx 入口失败：%ld，退而交给线程（与 vmx 主线程并行）", e);
+			} else {
+				Log(L"本 DLL 不是随 vmx 初始化加载的（入口早已跑过）：交给线程");
+			}
+			if (HANDLE t = CreateThread(nullptr, 0, StartBackendThread, nullptr, 0, nullptr)) {
+				CloseHandle(t);
+			} else {
+				Log(L"建线程失败：%lu", GetLastError());
+			}
 		}
 	}
 }
 
 } // namespace
 
-BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
+BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
 	if (reason == DLL_PROCESS_ATTACH) {
 		DisableThreadLibraryCalls(module);
-		OnAttach(module);
+		OnAttach(module, reserved != nullptr);
 	}
 	return TRUE;
 }
