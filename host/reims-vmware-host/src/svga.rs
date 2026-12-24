@@ -36,6 +36,7 @@ use std::time::{Duration, Instant};
 
 use crate::mailbox::Page;
 use crate::rvg::{self, Device};
+use crate::say;
 
 /// guest/vmware-pci/Info.plist 的 ReimsSvgaMirror、ReimsSvgaMirrorLength：BAR 0 的页之下 126 MiB，
 /// OpenCore 的预留从这里起到 BAR 2 之末。
@@ -71,12 +72,22 @@ const CURSOR_X_AT: usize = BLOCK_AT + 64;
 const CURSOR_Y_AT: usize = BLOCK_AT + 68;
 const CURSOR_SHOWN_AT: usize = BLOCK_AT + 72;
 
-/// 读回的节拍上限：60 Hz。
+/// 两次取到新帧之间至少隔这么久（约 80 Hz 封顶）。客体按自己的节拍（60 Hz）呈现，宿主若也按固定
+/// 60 Hz 去取，两边相位漂移，常有两次呈现落进宿主的同一个间隔、前一帧被盖掉：客体画 60 帧时窗口里只有
+/// 52–56 帧（evidence/2026-12-23/display-rate）。所以隔够之后每 POLL_EVERY 问一次库，呈现一到即取：
+/// 画面没变时库只比几个计数、不动 GPU。下限防的是显示器显示客体扫描输出（首次呈现之前，每次都算
+/// 新帧）时把读回跑满 GPU。
 ///
-/// 这里的 park_timeout 都要本进程 1 ms 的计时器分辨率（main.rs 的 timeBeginPeriod，throttle.rs 解了
-/// 忽略它的节流）：按缺省的 15.6 ms 滴答走时，等节拍、等客体送完各多等一个滴答，整屏动画在
-/// VMware 窗口里只有约 30 帧/秒（evidence/2026-12-23/display-rate）。
-const FRAME_EVERY: Duration = Duration::from_micros(16_667);
+/// 这里的 park_timeout 都要本进程 1 ms 的计时器分辨率（独立进程：main.rs 的 timeBeginPeriod，
+/// throttle.rs 解了忽略它的节流；进程内：vmx 自己设的）：按缺省的 15.6 ms 滴答走时，每次等待都多等
+/// 一个滴答，整屏动画在 VMware 窗口里只有约 30 帧/秒。
+const FRAME_GAP: Duration = Duration::from_millis(12);
+/// 隔够 FRAME_GAP 后问库有没有新帧的间隔。
+const POLL_EVERY: Duration = Duration::from_millis(1);
+/// 这么久没有新帧就改按 IDLE_POLL 问，免得每毫秒醒一次（静止的桌面也每秒约两帧：菜单栏的钟等，
+/// 阈值长了就几乎一直在每毫秒问）；新帧一到即回到 POLL_EVERY。30 帧/秒的内容仍在快问里。
+const IDLE_AFTER: Duration = Duration::from_millis(100);
+const IDLE_POLL: Duration = Duration::from_micros(16_667);
 /// 客体送完最新一帧之前等它的时长；之后它至少送完上一帧就写。
 const WAIT_GUEST: Duration = Duration::from_millis(100);
 /// 客体心跳停这么久即当客体驱动不在。
@@ -241,6 +252,13 @@ struct Stats {
     write_time: Duration,
     cursor_images: u64,
     cursor_moves: u64,
+    /// 发布后多久见到客体送完（DONE），见到时量；含宿主自己隔 FRAME_GAP 的那段。
+    done_seen: u64,
+    done_time: Duration,
+    done_max: Duration,
+    /// 宿主到点要取帧、客体还没送完时等它的小睡：次数与实际睡的时长（也看出本进程的计时器精度）。
+    naps: u64,
+    nap_time: Duration,
     since: Instant,
 }
 
@@ -255,6 +273,11 @@ impl Stats {
             write_time: Duration::ZERO,
             cursor_images: 0,
             cursor_moves: 0,
+            done_seen: 0,
+            done_time: Duration::ZERO,
+            done_max: Duration::ZERO,
+            naps: 0,
+            nap_time: Duration::ZERO,
             since: Instant::now(),
         }
     }
@@ -287,6 +310,8 @@ impl Drop for Held {
 struct Frames {
     generation: u32,
     published_at: Instant,
+    /// 已量过客体送完这一代的时刻（Stats::done_*）。
+    done_noted: bool,
     /// 当前尺寸 (宽, 高)。
     size: (usize, usize),
     /// 各缓冲是否已有本进程按当前尺寸写的帧。
@@ -312,6 +337,7 @@ pub fn mirror(page: Page, mirror: Mirror, device: Device, stop: &AtomicBool) {
     let mut frames = Frames {
         generation: word(GEN_AT).load(Relaxed),
         published_at: Instant::now(),
+        done_noted: true,
         size: (0, 0),
         written: [false; 2],
         last_dirty: (0, 0),
@@ -327,7 +353,9 @@ pub fn mirror(page: Page, mirror: Mirror, device: Device, stop: &AtomicBool) {
     // 心跳上次跳的时刻：宿主起来时客体的心跳是旧是新不知道，见它跳了才算在。
     let mut beat_at: Option<Instant> = None;
     let mut present = false;
-    let mut next_frame = Instant::now();
+    // 下次最早何时问库，与上次取到新帧的时刻（见 FRAME_GAP）。
+    let mut next_read = Instant::now();
+    let mut last_new = Instant::now();
     let mut stats = Stats::new();
     while !stop.load(Relaxed) {
         let now = Instant::now();
@@ -340,14 +368,14 @@ pub fn mirror(page: Page, mirror: Mirror, device: Device, stop: &AtomicBool) {
             && beat_at.is_some_and(|t| now.duration_since(t) < GUEST_GONE);
         if !alive {
             if present {
-                println!("SVGA：客体驱动不在了，停止往镜像区写");
+                say!("SVGA：客体驱动不在了，停止往镜像区写");
                 present = false;
             }
             thread::park_timeout(ABSENT_POLL);
             continue;
         }
         if !present {
-            println!(
+            say!(
                 "SVGA：客体驱动在（帧号 {}，已送完 {}）：开始往镜像区写",
                 frames.generation,
                 word(DONE_AT).load(Relaxed)
@@ -363,24 +391,43 @@ pub fn mirror(page: Page, mirror: Mirror, device: Device, stop: &AtomicBool) {
         // 光标先于帧：它不等读回。
         push_cursor(page, mirror, device, &mut cursor_image, &mut cursor_move, &mut stats);
 
-        if now < next_frame {
-            thread::park_timeout(next_frame - now);
+        if now < next_read {
+            thread::park_timeout(next_read - now);
             continue;
         }
         let done = word(DONE_AT).load(Acquire);
+        if done == frames.generation && !frames.done_noted {
+            frames.done_noted = true;
+            let lag = now.duration_since(frames.published_at);
+            stats.done_seen += 1;
+            stats.done_time += lag;
+            stats.done_max = stats.done_max.max(lag);
+        }
         if !frames.whole && done != frames.generation {
             let waited = now.duration_since(frames.published_at) >= WAIT_GUEST;
             if !waited || done.wrapping_add(1) != frames.generation {
+                let nap = Instant::now();
                 thread::park_timeout(DONE_POLL);
+                stats.naps += 1;
+                stats.nap_time += nap.elapsed();
                 continue;
             }
         }
-        next_frame = now + if frames.lit { FRAME_EVERY } else { UNLIT_EVERY };
-        publish_frame(page, mirror, device, &mut frames, &mut stats);
+        let fresh = publish_frame(page, mirror, device, &mut frames, &mut stats);
+        next_read = if !frames.lit {
+            now + UNLIT_EVERY
+        } else if fresh {
+            last_new = now;
+            now + FRAME_GAP
+        } else if now.duration_since(last_new) >= IDLE_AFTER {
+            Instant::now() + IDLE_POLL
+        } else {
+            Instant::now() + POLL_EVERY
+        };
 
         if stats.since.elapsed() >= TELL_EVERY && (stats.published > 0 || stats.cursor_moves > 0) {
-            println!(
-                "SVGA：{:.0} s 内取到新帧 {} 次（平均 {:.2} ms）、画面未变 {} 次，发布 {} 帧（平均 {} 行，比较与写入平均 {:.2} ms），光标图像 {} 次、位置 {} 次",
+            say!(
+                "SVGA：{:.0} s 内取到新帧 {} 次（平均 {:.2} ms）、画面未变 {} 次，发布 {} 帧（平均 {} 行，比较与写入平均 {:.2} ms），客体送完平均 {:.1} ms（最长 {:.1}），等客体小睡 {} 次（平均 {:.2} ms），光标图像 {} 次、位置 {} 次",
                 stats.since.elapsed().as_secs_f64(),
                 stats.reads,
                 stats.read_time.as_secs_f64() * 1000.0 / stats.reads.max(1) as f64,
@@ -388,6 +435,10 @@ pub fn mirror(page: Page, mirror: Mirror, device: Device, stop: &AtomicBool) {
                 stats.published,
                 stats.rows / stats.published.max(1),
                 stats.write_time.as_secs_f64() * 1000.0 / stats.published.max(1) as f64,
+                stats.done_time.as_secs_f64() * 1000.0 / stats.done_seen.max(1) as f64,
+                stats.done_max.as_secs_f64() * 1000.0,
+                stats.naps,
+                stats.nap_time.as_secs_f64() * 1000.0 / stats.naps.max(1) as f64,
                 stats.cursor_images,
                 stats.cursor_moves,
             );
@@ -398,8 +449,8 @@ pub fn mirror(page: Page, mirror: Mirror, device: Device, stop: &AtomicBool) {
 }
 
 /// 取显示器的新一帧（画面没变就没有，整屏发布时用手里那一帧）；与客体手里最新一帧不同就写进另一个
-/// 缓冲并发布。
-fn publish_frame(page: Page, mirror: Mirror, device: Device, f: &mut Frames, stats: &mut Stats) {
+/// 缓冲并发布。返回库是否给了新帧（用了 GPU）。
+fn publish_frame(page: Page, mirror: Mirror, device: Device, f: &mut Frames, stats: &mut Stats) -> bool {
     let word = |at| -> &AtomicU32 { page.word(at) };
     let mut count = f.count;
     let mut frame = std::ptr::null_mut();
@@ -412,17 +463,18 @@ fn publish_frame(page: Page, mirror: Mirror, device: Device, f: &mut Frames, sta
     };
     if status != rvg::RVG_OK {
         if !f.failed {
-            println!("SVGA：取显示器的帧失败：{}", rvg::status_message(status));
+            say!("SVGA：取显示器的帧失败：{}", rvg::status_message(status));
             f.failed = true;
         }
-        return;
+        return false;
     }
     f.failed = false;
-    if frame.is_null() {
+    let fresh = !frame.is_null();
+    if !fresh {
         // 显示器仍是手里这一帧，库没动 GPU；只有整屏发布要再送它一次（还没出画面时它查过是黑的）。
         stats.unchanged += 1;
         if !f.whole || !f.lit {
-            return;
+            return fresh;
         }
     } else {
         stats.reads += 1;
@@ -431,19 +483,19 @@ fn publish_frame(page: Page, mirror: Mirror, device: Device, f: &mut Frames, sta
         // 换下的上一帧交还给库，作它画下一帧的缓冲。
         f.held = Some(Held { frame, pixels, width: w, height: h });
     }
-    let Some(held) = &f.held else { return };
+    let Some(held) = &f.held else { return fresh };
     let (width, height) = (held.width as usize, held.height as usize);
     let stride = width * 4;
     let bytes = buffer_bytes(stride, height);
     if width == 0 || height == 0 || 2 * bytes as u64 > FRAMES_LENGTH {
         if f.size != (width, height) {
-            println!("SVGA：{width}x{height} 的帧放不进镜像区的两个缓冲（{FRAMES_LENGTH:#x} 字节）");
+            say!("SVGA：{width}x{height} 的帧放不进镜像区的两个缓冲（{FRAMES_LENGTH:#x} 字节）");
             f.size = (width, height);
         }
-        return;
+        return fresh;
     }
     if f.size != (width, height) {
-        println!("SVGA：显示器 {width}x{height}");
+        say!("SVGA：显示器 {width}x{height}");
         f.size = (width, height);
         f.written = [false; 2];
     }
@@ -451,9 +503,9 @@ fn publish_frame(page: Page, mirror: Mirror, device: Device, f: &mut Frames, sta
     if !f.lit {
         // BGRA：蓝绿红全 0 即黑，alpha 不论。
         if frame.as_chunks::<4>().0.iter().all(|p| p[..3] == [0, 0, 0]) {
-            return;
+            return fresh;
         }
-        println!("SVGA：显示器上有了画面：开始发布（此前客体的 VMware 窗口显示固件的帧缓冲）");
+        say!("SVGA：显示器上有了画面：开始发布（此前客体的 VMware 窗口显示固件的帧缓冲）");
         f.lit = true;
     }
     let latest = (f.generation & 1) as usize;
@@ -465,7 +517,7 @@ fn publish_frame(page: Page, mirror: Mirror, device: Device, f: &mut Frames, sta
         match changed_rows(frame, buf(latest), stride, height) {
             Some(d) => d,
             None if f.whole => (0, height),
-            None => return,
+            None => return fresh,
         }
     } else {
         (0, height)
@@ -485,10 +537,15 @@ fn publish_frame(page: Page, mirror: Mirror, device: Device, f: &mut Frames, sta
     f.generation = f.generation.wrapping_add(1);
     // 帧号的 Release 让客体先看见缓冲与各字。
     word(GEN_AT).store(f.generation, Release);
+    // 进程内：借 SVGA 的 MSI 叫醒客体，ReimsSvgaScanout 见有未送的帧就当即 blit，不等它的 tick
+    // （独立进程与客体没登记 MSI 时 pulse 什么都不做，客体照旧按 tick 取）。
+    crate::vmx::pulse();
     f.published_at = Instant::now();
+    f.done_noted = false;
     f.whole = false;
     stats.published += 1;
     stats.rows += (blit.1 - blit.0) as u64;
+    fresh
 }
 
 /// 光标的图像或位置变了就写进镜像区与块。

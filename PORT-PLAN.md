@@ -402,7 +402,7 @@ timeBeginPeriod(1)，整屏动画 52–56 帧/s，库读一帧 8.6 → 5–7 ms�
   从检查点懒加载，宿主的旧视图与客体从此不同步；库又要求映射活到进程结束，宿主不能中途放掉。上游为 QEMU 迁移做的
   快照在本机被库拒绝（"their driver can't restore graphics memory"，NVIDIA 581.57 不能把显存还原到原 GPU 地址）；
   何况 VMware 恢复后客体立即运行，没有先加载再放行的时机，建设备还会把客体 RAM 里的 BAR2 清零。要挂起就先关客体；
-  进程内后端时再看。
+  进程内后端也救不了（见下面进程内一节）。
 
 通用，与 VMware 无关（第 4 节的投入边界：不在 fork 里修，每次合并后复测、等上游）：
 - **bundle 内部的区域缓冲在客体挑的地址上不被保留**（rt-gpu-address-unpinned-region，刚开机约 7 个，随负载到几十个）：
@@ -434,7 +434,7 @@ timeBeginPeriod(1)，整屏动画 52–56 帧/s，库读一帧 8.6 → 5–7 ms�
   Metal 本身画平行四边形，Vulkan 的 strictLines 设备画矩形，斜线会有差别，可用 VK_EXT_line_rasterization 的
   Bresenham 模式贴近。影响 legacy 作图/CAD 类应用，等上游。
 
-下一阶段：**vmx 进程内后端**。上面 VMware 特有的几项没有遗留问题后转入：设备后端跑在 vmware-vmx.exe 进程里，
+**vmx 进程内后端**（12-24 做成缺省，未提交）：设备后端跑在 vmware-vmx.exe 进程里，
 不再是单独的宿主进程（宿主要赶在 WindowServer 之前起、停了要重启客体、一次启动一台设备，都出自分进程）。
 设计对齐见 `evidence/2026-12-23/in-process-backend/design.txt`。要点：
 - **注入方式**（两种都保留）：**主**用映像劫持启动器 `host/vmx-launcher`（HKLM 的 vmware-vmx.exe Debugger 指向
@@ -449,17 +449,27 @@ timeBeginPeriod(1)，整屏动画 52–56 帧/s，库读一帧 8.6 → 5–7 ms�
 - **为什么进程内：为性能**（12-24 用户更正了此前“为结构、不为快”的说法）。现在数据面已是共享客体内存、零拷贝，
   没有套接字；慢在通知两头靠轮询——客体收中断约 0.4 ms，靠自旋压到 Metal 空往返 p50 51 us，代价是客体与宿主都
   空转。原样搬进 vmx 不会更快；进程内才能用 vmx 才有的同步陷入和真中断注入替掉轮询。
-- **通信方式（待用户确认）**：数据照旧共享内存；客体→宿主用 backdoor 裸命令（在 vmx 命令表里登记，实测 CPL0
-  monitor 把所有命令号都交给 vmx 用户态 vCPU 线程，往返约 5 us；RPCI 开通道 77 us 不用）；宿主→客体用真中断，
-  优先借 SVGA 设备的中断线（VMware 3D 驱动的 fence 通知走它）。逆向：backdoor 登记简单、中断路径中等；客体只改
-  我们的 nub，上游客体驱动不动。见 `evidence/2026-12-24/in-process-transport/notes.txt`。
+- **通信方式（12-24 用户确认，已实现）**：数据照旧共享内存；客体→宿主用 backdoor 裸命令 0x2A（在 vmx 命令表里
+  登记，CPL0 monitor 把所有命令号都交给 vmx 用户态 vCPU 线程，往返约 5 us，在该线程上同步服务；RPCI 开通道 77 us
+  不用）；宿主→客体借 SVGA 设备的 MSI（vmx 只给 SVGA3 建 MSI，入口前改两处让 SVGA II 也呈现 MSI，并钩 PCI 复位
+  清使能；INTx 投递有计数竞态不用）。客体只改我们的 nub 与 ReimsSvgaScanout，上游客体驱动不动。方案与实测见
+  `evidence/2026-12-24/in-process-transport/notes.txt`，逆向与 Phase A–D 见同目录 `vmx-re.txt`，镜像帧率与宿主
+  线程（Phase E）见 `mirror-rate.txt`。
+- **现状（12-24 晚，未提交）**：启动器用上游 Detours 把 vmx-loader 加进 vmx 导入表，loader 挂 vmx 入口、入口前
+  同步打补丁并起后端。Metal 空往返 p50 约 47–78 us（随宿主上别的活动漂移，对照要在同一次开机里交替做），客体收
+  中断后不必自旋（自动定为 0）；满屏动画时 VMware 窗口约 59.8 帧/s，与客体帧数持平（独立宿主时 52–56）；关机
+  静默 0.2–0.5 s、vmx 退出码 0；空闲时我们在 vmx 里的线程合计每秒约 130 次唤醒。踩过的坑：vmx 给 winmm 的
+  timeBeginPeriod/timeEndPeriod 装了包装（第三方再设即 PANIC；关机后锁已释放，NVIDIA 拆设备时调 end 访问违例），
+  两个都中和；backdoor 表项名字须是 UCRT `_strdup` 的（vmx 拆表时逐项 free）；进程内也要解 vmx 的电源节流（否则
+  没人碰窗口时计时器按 15.6 ms 走）；vmx 的标准句柄是 NULL（日志一律 say!）。
 - **挂起/恢复仍不支持**：VMware 原生 3D 靠句柄间接（guest-backed objects：客体只用 id + 客体 RAM 里的 MOB，
   不碰宿主 GPU 地址）绕开地址还原；Reims 把真实 GPU 地址交给客体，本机 NVIDIA 不能按址还原显存，架构差异，
   进程内后端也救不了。要挂起先关客体。
-- **生命周期**：进程内后端天然随 vmx 起停、不常驻。**过渡期已做**（12-24）：启动器（或壳）对 macOS 客体起
+- **生命周期**：进程内后端天然随 vmx 起停、不常驻，现在是缺省（vmx-host.cfg 的 `backend=inproc`）。**过渡期的
+  独立宿主仍保留**（`backend=remote`，12-24 先做的）：启动器（或壳）对 macOS 客体起
   `reims-vmware-host --stay --vmx-pid <pid>`，它只跟这个 vmx，客体重启照常服务、vmx 退出即结束；不放进 Job（库
   静默最多 10 s，不让 vmware.exe 等）。同一 vmx 只一个宿主服务（按进程号的命名互斥体），桌面启动器的常驻宿主
   同时在时只等着。实测：开机、客体重启（纪元 2）、关机、过滤、与常驻宿主共存都对，metal_check 0 错。
 - **设备形态、显示**：12-24 用户同意按倾向——沿用预留内存 + 信箱页、上游客体驱动不动；显示先继续 SVGA 镜像；
-  客体 RAM 用现在的办法找（进程内不必复制句柄），等它建好、在 WindowServer 之前建设备。通信方式确认后再写
-  注入的那一半。
+  客体 RAM 用现在的办法找（进程内也照样映射 section，与 vmx 的视图是同一批物理页），等它建好、在 WindowServer
+  之前建设备。都已按此实现。

@@ -20,6 +20,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use windows_sys::core::BOOL;
 
 use crate::rvg::{self, Device};
+use crate::say;
 
 /// 多久量一次视图。
 const POLL: Duration = Duration::from_millis(250);
@@ -33,9 +34,14 @@ const MAX: (u32, u32) = (5120, 2880);
 /// 这台虚拟机（vmware-vmx 进程 `vmx_pid`）的控制台视图此刻的外框大小（物理像素）；找不到、
 /// 不可见（别的标签页在前）或窗口最小化时为 None。
 pub fn size(vmx_pid: u32) -> Option<(u32, u32)> {
+    size_at(vmx_pid, &mut ptr::null_mut())
+}
+
+/// 同 [`size`]；`embedded` 是上次找到的 MKSEmbedded，它仍是这台虚拟机可见的那个就直接用，否则重找并记下。
+fn size_at(vmx_pid: u32, embedded: &mut HWND) -> Option<(u32, u32)> {
     // SAFETY: 只改本线程的 DPI 感知，返回前改回。
     let old = unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
-    let size = view_size(vmx_pid);
+    let size = view_size(vmx_pid, embedded);
     // SAFETY: 同上。
     unsafe { SetThreadDpiAwarenessContext(old) };
     size
@@ -49,15 +55,19 @@ pub fn fit((w, h): (u32, u32)) -> (u16, u16) {
 
 /// 跟着控制台视图改显示器 0 的模式，直到 `stop`。`first` 是设备创建时给的视图大小。视图连续
 /// STEADY 次量得一样、又和上次设的不同时才设；找不到视图时不动。
+///
+/// 记住找到的 MKSEmbedded，每次只验它（几个 win32k 调用）：每次都把桌面上所有顶层窗口的子窗口枚举
+/// 一遍是几百次调用，进程内实测这个线程每秒约 107 次上下文切换（每 250 ms 才量一次）。
 pub fn follow(device: Device, vmx_pid: u32, first: Option<(u32, u32)>, stop: &AtomicBool) {
     let mut set = first;
     let mut seen = None;
     let mut same = 0;
+    let mut embedded: HWND = ptr::null_mut();
     // 库按 16 / 2 取整：视图小变时显示器可能不变，只在它真变了时才说。
     let mut shown = device.display_size();
     while !stop.load(Relaxed) {
         thread::sleep(POLL);
-        let Some(now) = size(vmx_pid) else {
+        let Some(now) = size_at(vmx_pid, &mut embedded) else {
             seen = None;
             continue;
         };
@@ -72,25 +82,28 @@ pub fn follow(device: Device, vmx_pid: u32, first: Option<(u32, u32)>, stop: &At
         if status == rvg::RVG_OK {
             let (mw, mh) = device.display_size();
             if (mw, mh) != shown {
-                println!("VMware 控制台 {}x{}：显示器改为 {mw}x{mh}", now.0, now.1);
+                say!("VMware 控制台 {}x{}：显示器改为 {mw}x{mh}", now.0, now.1);
                 shown = (mw, mh);
             }
         } else {
-            println!("警告：按 VMware 控制台 {}x{} 改显示器模式失败：{}", now.0, now.1, rvg::status_message(status));
+            say!("警告：按 VMware 控制台 {}x{} 改显示器模式失败：{}", now.0, now.1, rvg::status_message(status));
         }
     }
 }
 
-fn view_size(vmx_pid: u32) -> Option<(u32, u32)> {
-    let mut search = Search { pid: vmx_pid, found: ptr::null_mut() };
-    // SAFETY: 回调只在调用期间用这个指针。
-    unsafe { EnumWindows(Some(top), ptr::from_mut(&mut search) as LPARAM) };
-    if search.found.is_null() {
-        return None;
+fn view_size(vmx_pid: u32, embedded: &mut HWND) -> Option<(u32, u32)> {
+    if embedded.is_null() || !is_view(*embedded, vmx_pid) {
+        let mut search = Search { pid: vmx_pid, found: ptr::null_mut() };
+        // SAFETY: 回调只在调用期间用这个指针。
+        unsafe { EnumWindows(Some(top), ptr::from_mut(&mut search) as LPARAM) };
+        *embedded = search.found;
+        if search.found.is_null() {
+            return None;
+        }
     }
     // SAFETY: 句柄失效时这些调用只是失败（返回空或 0）。
     unsafe {
-        let guest = GetParent(search.found);
+        let guest = GetParent(*embedded);
         let view = if guest.is_null() { guest } else { GetParent(guest) };
         if view.is_null() || IsIconic(GetAncestor(view, GA_ROOT)) != 0 {
             return None;
@@ -120,15 +133,20 @@ unsafe extern "system" fn top(hwnd: HWND, search: LPARAM) -> BOOL {
 unsafe extern "system" fn child(hwnd: HWND, search: LPARAM) -> BOOL {
     // SAFETY: 同 top。
     let search = unsafe { &mut *(search as *mut Search) };
-    let mut pid = 0;
-    // SAFETY: hwnd 来自枚举；失效时返回 0，pid 不变。
-    unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
-    // SAFETY: 同上。
-    if pid != search.pid || !class_is(hwnd, "MKSEmbedded") || unsafe { IsWindowVisible(hwnd) } == 0 {
+    if !is_view(hwnd, search.pid) {
         return 1;
     }
     search.found = hwnd;
     0
+}
+
+/// `hwnd` 是 vmx 进程 `vmx_pid` 的可见 MKSEmbedded（窗口已毁时各调用失败，为 false）。
+fn is_view(hwnd: HWND, vmx_pid: u32) -> bool {
+    let mut pid = 0;
+    // SAFETY: hwnd 来自枚举或上次的结果；失效时返回 0，pid 不变。
+    unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
+    // SAFETY: 同上。
+    pid == vmx_pid && class_is(hwnd, "MKSEmbedded") && unsafe { IsWindowVisible(hwnd) } != 0
 }
 
 fn class_is(hwnd: HWND, name: &str) -> bool {

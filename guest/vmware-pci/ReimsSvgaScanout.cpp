@@ -116,8 +116,11 @@ constexpr uint32_t kCursorArea = 2 * kCursorSlot;
 
 constexpr uint32_t kGmrId = 0;
 constexpr uint32_t kScreenId = 0;
-// The tick while frames come, and once none came for kIdleAfter ticks.
+// The tick while frames come, and once none came for kIdleAfter ticks. While a blit's fence is
+// still to pass the tick is kFenceTickMs: the host writes its next frame only once this driver
+// reports the last one done.
 constexpr uint32_t kTickMs = 4;
+constexpr uint32_t kFenceTickMs = 1;
 constexpr uint32_t kIdleTickMs = 16;
 constexpr uint32_t kIdleAfter = 250;
 constexpr uint32_t kWaitUs = 1000000;
@@ -252,6 +255,10 @@ bool ReimsSvgaScanout::start(IOService *provider) {
 		teardown();
 		return false;
 	}
+	// Take the device's message-signalled interrupt for the host's pulse (best effort, after the
+	// work loop it is added to): enabling it turns the device's interrupt route on, which is what
+	// lets the host deliver on it.
+	armHostKick();
 	// A frame the host published before the magic below is a former boot's (the host writes
 	// nothing until it sees the magic): it is taken as shown, and the first to show is the next,
 	// which the host publishes whole once it sees the driver. The host may write either buffer
@@ -536,8 +543,8 @@ uint32_t ReimsSvgaScanout::step() {
 	}
 	if (inFlight) {
 		// The device reads the frame's buffer until the blit's fence passes.
-		if (static_cast<int32_t>(fifo[kFifoFence] - fence) < 0) {
-			return kTickMs;
+		if (!fencePassed()) {
+			return kFenceTickMs;
 		}
 		inFlight = false;
 		__atomic_store_n(&block[kBlockDone], blittedFrame, __ATOMIC_RELEASE);
@@ -588,13 +595,23 @@ uint32_t ReimsSvgaScanout::step() {
 		IOLog("ReimsSvga: frame %u not submitted: stopping\n", frame);
 		return 0;
 	}
-	blittedFrame = frame;
+	__atomic_store_n(&blittedFrame, frame, __ATOMIC_RELAXED);
 	anyBlitted = true;
-	inFlight = true;
 	if (++blits % 1000 == 0) {
 		IOLog("ReimsSvga: %u blits, frame %u\n", blits, frame);
 	}
-	return kTickMs;
+	// The device often runs the FIFO as the submit's sync is written: report the frame done at once
+	// where its fence passed already, so the host may write the next one.
+	if (fencePassed()) {
+		__atomic_store_n(&block[kBlockDone], frame, __ATOMIC_RELEASE);
+		return kTickMs;
+	}
+	inFlight = true;
+	return kFenceTickMs;
+}
+
+bool ReimsSvgaScanout::fencePassed() {
+	return static_cast<int32_t>(fifo[kFifoFence] - fence) >= 0;
 }
 
 // The host's cursor, where it changed: its image as an alpha cursor, its hot spot's place and
@@ -652,12 +669,128 @@ void ReimsSvgaScanout::tick(OSObject *owner, IOTimerEventSource *sender) {
 	if (!self || !self->block) {
 		return;
 	}
-	if (uint32_t ms = self->step()) {
-		sender->setTimeoutMS(ms);
+	self->stepAndRearm();
+}
+
+// One step now, on the work loop, and the timer set for the next; a step that stops leaves the
+// timer off and the driver stopped (no pulse steps it again).
+void ReimsSvgaScanout::stepAndRearm() {
+	if (__atomic_load_n(&stopped, __ATOMIC_RELAXED)) {
+		return;
+	}
+	if (uint32_t ms = step()) {
+		timer->setTimeoutMS(ms);
+	} else {
+		__atomic_store_n(&stopped, true, __ATOMIC_RELAXED);
+		timer->cancelTimeout();
+	}
+}
+
+// The host of the in-process backend raises the bridge's vectors by pulsing the SVGA device's
+// interrupt line, which it borrows: this driver takes none of the device's own interrupts (it
+// leaves the device's IRQs masked and polls the FIFO's fence), so the line is free, and a pulse on
+// it means only that the bridge has a vector to take. macOS gives this device a message-signalled
+// interrupt where it can, else its legacy INTx line (index 0, shared through the I/O APIC);
+// registering the handler is what unmasks the line, which is what lets the host deliver on it
+// (host/reims-vmware-host/src/vmx.rs pulses either by the route's type). Best effort: the display
+// works without it, the bridge's thread waking on its timer alone, so a device that offers no
+// interrupt, or a failure to take it, only logs and leaves the timer to do the waking.
+void ReimsSvgaScanout::armHostKick() {
+	// A message-signalled interrupt if the device offers one (no sharing, no line to deassert), else
+	// index 0, the INTx line macOS set up for it.
+	int index = -1;
+	bool messaged = false;
+	for (int i = 0;; i++) {
+		int type = 0;
+		if (pci->getInterruptType(i, &type) != kIOReturnSuccess)
+			break;
+		if (type & (kIOInterruptTypePCIMessaged | kIOInterruptTypePCIMessagedX)) {
+			index = i;
+			messaged = true;
+			break;
+		}
+		if (index < 0)
+			index = i;
+	}
+	if (index < 0) {
+		IOLog("ReimsSvga: the SVGA device offers no interrupt; the bridge's thread wakes on its timer "
+		      "alone\n");
+		return;
+	}
+	// A filter source: the filter wakes the bridge in primary-interrupt context and returns false, so
+	// a shared INTx line is never disabled and the work-loop action never runs.
+	hostIrq = IOFilterInterruptEventSource::filterInterruptEventSource(
+	    this, &ReimsSvgaScanout::hostKickAction, &ReimsSvgaScanout::hostKickFilter, pci, index);
+	if (!hostIrq || workLoop->addEventSource(hostIrq) != kIOReturnSuccess) {
+		IOLog("ReimsSvga: the SVGA device's interrupt %d was not taken; the bridge's thread wakes on "
+		      "its timer alone\n",
+		      index);
+		OSSafeReleaseNULL(hostIrq);
+		return;
+	}
+	hostMessaged = messaged;
+	hostIrq->enable();
+	IOLog("ReimsSvga: the host's pulse comes on the SVGA device's %s interrupt %d, to wake the "
+	      "bridge's thread at once%s\n",
+	      messaged ? "message-signalled" : "INTx", index,
+	      messaged ? " and blit a frame as the host publishes it" : "");
+}
+
+// In primary-interrupt context, as a pulse arrives: wake the bridge's thread first, before any
+// bookkeeping, so it takes the host's vectors with the least delay (ReimsVmwarePci.cpp,
+// reimsHostKick). The pulse carries no payload; the vectors are bits the host set in BAR 0's page,
+// which the thread reads. The host also pulses as it publishes a frame: where the block names a
+// frame this driver has not blitted and no blit is in flight, the filter claims the pulse, so the
+// work-loop action steps at once rather than at the next tick. That is only on a message-signalled
+// interrupt, which no other device shares; on INTx it returns false always, so a shared line is
+// never disabled.
+bool ReimsSvgaScanout::hostKickFilter(OSObject *owner, IOFilterInterruptEventSource *sender) {
+	(void)sender;
+	reimsHostKick();
+	ReimsSvgaScanout *self = OSDynamicCast(ReimsSvgaScanout, owner);
+	if (self) {
+		const uint32_t n = __atomic_add_fetch(&self->hostInterrupts, 1u, __ATOMIC_RELAXED);
+		// The first says the line works; a rare one after says it keeps working, without a line a pulse.
+		if (n == 1 || n % 4096 == 0) {
+			uint64_t ns = 0;
+			absolutetime_to_nanoseconds(mach_absolute_time(), &ns);
+			IOLog("ReimsSvga: host pulse %u on the SVGA device's interrupt at %llu ms\n", n,
+			      ns / 1000000);
+		}
+		// Racy reads, as a hint only: the action's step reads them again on the work loop.
+		volatile uint32_t *b = self->block;
+		if (self->hostMessaged && b && !__atomic_load_n(&self->stopped, __ATOMIC_RELAXED) &&
+		    !__atomic_load_n(&self->inFlight, __ATOMIC_RELAXED) &&
+		    __atomic_load_n(&b[kBlockFrame], __ATOMIC_ACQUIRE) !=
+		        __atomic_load_n(&self->blittedFrame, __ATOMIC_RELAXED)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// On the work loop, after the filter claimed a pulse for a frame: step now (stepAndRearm).
+void ReimsSvgaScanout::hostKickAction(OSObject *owner, IOInterruptEventSource *sender, int count) {
+	(void)sender;
+	(void)count;
+	ReimsSvgaScanout *self = OSDynamicCast(ReimsSvgaScanout, owner);
+	if (self && self->block && self->timer) {
+		self->stepAndRearm();
 	}
 }
 
 void ReimsSvgaScanout::teardown() {
+	__atomic_store_n(&stopped, true, __ATOMIC_RELAXED);
+	// The interrupt before the timer: its action steps and sets the timer. Removing a source closes
+	// the work loop's gate, so an action under way ends first.
+	if (hostIrq) {
+		hostIrq->disable();
+		if (workLoop) {
+			workLoop->removeEventSource(hostIrq);
+		}
+		hostIrq->release();
+		hostIrq = nullptr;
+	}
 	if (timer) {
 		timer->cancelTimeout();
 		if (workLoop) {

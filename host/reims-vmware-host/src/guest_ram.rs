@@ -12,6 +12,7 @@ use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
 use windows_sys::Win32::System::Memory::{FILE_MAP_READ, FILE_MAP_WRITE, MapViewOfFile};
+use crate::say;
 use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, OpenProcess, PROCESS_DUP_HANDLE, PROCESS_QUERY_LIMITED_INFORMATION,
     PROCESS_SYNCHRONIZE,
@@ -128,7 +129,7 @@ pub fn open_vmx(pid: u32, vmx: &Path) -> io::Result<Handle> {
     let h = Handle(h);
     let want = vmx.to_string_lossy().to_lowercase();
     if !command_line(h.0).is_some_and(|c| c.to_lowercase().contains(&want)) {
-        println!("提醒：进程 {pid} 的命令行里没有 {}", vmx.display());
+        say!("提醒：进程 {pid} 的命令行里没有 {}", vmx.display());
     }
     Ok(h)
 }

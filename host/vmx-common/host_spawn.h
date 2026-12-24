@@ -1,8 +1,11 @@
-// host_spawn.h：vmx-launcher（映像劫持，主）与 vmx-shim（侧载，兜底）共用的过渡期自动启停。
+// host_spawn.h：vmx-launcher（映像劫持，主）/ vmx-loader（它注入 vmx 的 DLL）与 vmx-shim（侧载，兜底）共用的
+// 后端自动启停。
 //
 // 判断一个 vmware-vmx 跑的是不是 macOS 客体（命令行最后的 .vmx 里 guestOS 以 darwin 开头），是就起 Reims
-// 宿主 `reims-vmware-host --stay --vmx-pid <pid> --vmx "<.vmx>" <args>`：它只跟这一个 vmx，客体重启照常服务，
-// vmx 退出（虚拟机关机）即结束——随虚拟机自动起停，不常驻。进程内后端做好后，这里改为把后端 DLL 注入 vmx。
+// 后端，随虚拟机自动起停、不常驻：
+//  - 进程内（默认）：vmx-loader 或壳在 vmx 入口之前、于 vmx 进程里加载 reims_vmx.dll 起服务（[`StartBackend`]）。
+//  - 独立进程：起宿主 `reims-vmware-host --stay --vmx-pid <pid> --vmx "<.vmx>" <args>`（[`StartHost`]）：它只跟
+//    这一个 vmx，客体重启照常服务，vmx 退出（虚拟机关机）即结束。
 //
 // 宿主在哪由 vmx-host.cfg 给（放在启动器或壳旁边；UTF-8，每行 键=值，# 起注释；相对路径相对 cfg 所在目录）：
 //   host=  reims-vmware-host.exe
@@ -375,14 +378,18 @@ inline HANDLE StartHost(const Config &c, DWORD pid, const wchar_t *vmx, LogFn lo
 	return process;
 }
 
-// reims_vmx.dll 的进程内入口（见 host/reims-vmware-host/src/inproc.rs）。
-using ReimsVmxStartFn = unsigned(__cdecl *)(const wchar_t *vmx, const wchar_t *log, unsigned spin_us);
+// reims_vmx.dll 的进程内入口（见 host/reims-vmware-host/src/inproc.rs，签名须一致；两边同在构建树里、一同部署）。
+// dir：控制文件（artifacts\reims-vmware-host.{stop,spin}）相对的目录，即 c.dir。
+using ReimsVmxStartFn = unsigned(__cdecl *)(const wchar_t *vmx, const wchar_t *log, const wchar_t *dir,
+                                            unsigned spin_us);
 
-// args 里的 --spin-us 值，缺省 500。
+// args 里的 --spin-us 值（只给进程内后端用；远程模式的宿主自己解析 args，缺省 500）。
+// 没给 --spin-us 时返回 kSpinAuto：进程内后端自动定（借到 SVGA 的 MSI 时 0，否则 500）。
+constexpr unsigned kSpinAuto = 0xFFFFFFFFu;
 inline unsigned SpinUs(const wchar_t *args) {
 	const wchar_t *p = wcsstr(args, L"--spin-us");
 	if (!p) {
-		return 500;
+		return kSpinAuto;
 	}
 	p += 9;
 	while (*p == L' ' || *p == L'\t') {
@@ -455,7 +462,7 @@ inline bool StartBackend(const Config &c, const wchar_t *vmx, LogFn log) {
 		log(L"reims_vmx.dll 里没有 reims_vmx_start：%lu", GetLastError());
 		return false;
 	}
-	unsigned r = start(vmx, c.log[0] ? c.log : nullptr, SpinUs(c.args));
+	unsigned r = start(vmx, c.log[0] ? c.log : nullptr, c.dir[0] ? c.dir : nullptr, SpinUs(c.args));
 	log(L"reims_vmx_start → %u（0 即已起服务线程；日志 %s）", r, c.log[0] ? c.log : L"(stdout)");
 	return r == 0;
 }

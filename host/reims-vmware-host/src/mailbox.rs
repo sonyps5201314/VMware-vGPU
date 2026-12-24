@@ -25,6 +25,7 @@ use windows_sys::Win32::System::Threading::{
 
 use crate::guest_ram::Handle;
 use crate::rvg::{Device, RGFX_REG_STATUS, RVG_GRAPHICS_MSIX_OFFSET};
+use crate::say;
 
 pub const PAGE: u64 = 4096;
 const MAGIC: u32 = 0x574D_5652; // "RVMW"
@@ -62,6 +63,12 @@ const OP_WRITE: u32 = 1;
 const SPIN_FOR: Duration = Duration::from_micros(200);
 const YIELD_FOR: Duration = Duration::from_millis(2);
 const IDLE_WAIT_100NS: i64 = 5_000;
+/// 客体最近一次寄存器访问走的是 backdoor（进程内：vmx.rs 的快路径在 vCPU 线程上同步服务，不经槽）时，
+/// 空闲改为每这么久查一次。那时这个循环只剩撤魔数排空、客体重启或撤设备、宿主心跳与自旋字这些不急的事，
+/// 按 IDLE_WAIT 查是每秒约 2000 次白醒（实测是 vmx 里上下文切换最多的线程）。客体若又用了槽，第一次请求
+/// 最多晚这么久，之后照常自旋、让出、按 IDLE_WAIT 查。同一次开机里与 0.5 ms 交替对照，Metal 往返不变
+/// （evidence/2026-12-24/in-process-transport/mirror-rate.txt 之六）。
+const BACKDOOR_WAIT_100NS: i64 = 100_000;
 /// 停止时先撤下魔数，再把已发出的请求答完这么久。
 const DRAIN_FOR: Duration = Duration::from_millis(100);
 /// 宿主心跳的步进间隔：客体见它停 5 s 即当宿主已死。
@@ -77,15 +84,24 @@ pub static IRQS: AtomicU64 = AtomicU64::new(0);
 /// 要等它的计时器一跳（约 0.5 ms）才醒，自旋期间宿主再置的中断微秒级就被取走。缺省 500：
 /// Metal 空往返 p50 0.49 ms → 51 us，60 fps 的 Aquarium 5000 条时自旋约占客体 0.2 个 CPU
 /// （evidence/2026-12-22/wake/）。open 时写进页，之后的改动由 serve 循环写进页。
-pub static SPIN_US: AtomicU32 = AtomicU32::new(500);
+pub static SPIN_US: AtomicU32 = AtomicU32::new(SPIN_DEFAULT);
+pub const SPIN_DEFAULT: u32 = 500;
+/// 自旋时长自动定（进程内没给 --spin-us 时）：宿主的脉冲能借 SVGA 的 MSI 真投递时客体不必自旋
+/// （中断本身就叫醒它；实测 Metal 空往返自旋 0 与 500 一样，evidence/2026-12-24/in-process-transport/
+/// vmx-re.txt 的 Phase D），否则用 SPIN_DEFAULT。vmx.rs 的 pulse 见 route0 变化时改；显式给值或运行中
+/// 写自旋文件即关掉。
+pub static SPIN_AUTO: AtomicBool = AtomicBool::new(false);
 
 /// 诊断：待处理中断字从 0 置起，到客体 nub 把它取走（清零）用的时间，按这些上界（us）分桶，
 /// 末桶是其余。serve 循环每圈看一次，不为它多自旋：循环在让出（有活动后 2 ms 内）时分辨率
-/// 足够，在定时等待时最多晚 0.5 ms。
+/// 足够，在定时等待时最多晚 0.5 ms。客体走 backdoor 时循环按 BACKDOOR_WAIT 查，量不准，不量
+/// （TIMING_TAKES）：进程内的中断延迟看客体的 metal_latency。
 const TAKE_BOUNDS_US: [u64; 10] = [25, 50, 100, 200, 300, 400, 500, 750, 1000, 2000];
 static TAKES: [AtomicU64; TAKE_BOUNDS_US.len() + 1] = [const { AtomicU64::new(0) }; TAKE_BOUNDS_US.len() + 1];
 /// 置起的时刻（进程时钟的纳秒 + 1）；0 是没有待取走的。
 static RAISED_AT: AtomicU64 = AtomicU64::new(0);
+/// serve 循环此刻查得够勤、量取走用时才有意义。
+static TIMING_TAKES: AtomicBool = AtomicBool::new(true);
 
 fn clock_ns() -> u64 {
     static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
@@ -94,7 +110,9 @@ fn clock_ns() -> u64 {
 
 /// raise_interrupt 刚把待处理中断字从 0 置起。
 pub fn raised() {
-    RAISED_AT.store(clock_ns(), Release);
+    if TIMING_TAKES.load(Relaxed) {
+        RAISED_AT.store(clock_ns(), Release);
+    }
 }
 
 /// 客体取走了置起的字就记一笔。
@@ -169,7 +187,7 @@ impl Page {
                 first = None;
             }
             if !told {
-                println!("等客体 nub 的心跳（客体未预留 BAR 的 RAM 前，宿主不写任何客体内存）");
+                say!("等客体 nub 的心跳（客体未预留 BAR 的 RAM 前，宿主不写任何客体内存）");
                 told = true;
             }
             thread::sleep(Duration::from_millis(100));
@@ -183,7 +201,7 @@ impl Page {
     pub fn take_over(&self, stop: &AtomicBool) -> TakeOver {
         if self.served() {
             self.close();
-            println!("页上留有上一个宿主的魔数（它没能停下）：已撤下");
+            say!("页上留有上一个宿主的魔数（它没能停下）：已撤下");
         }
         for i in 0..SLOTS {
             if self.slot(i, 0).load(Acquire) == BUSY {
@@ -197,14 +215,14 @@ impl Page {
                 0 if spent => return TakeOver::GuestRestarted,
                 0 => return TakeOver::Ready,
                 SPENT if !spent => {
-                    println!(
+                    say!(
                         "客体本次启动的设备已撤下（之前的宿主停了），Reims 的客体驱动一次启动只驱动一台设备：\
                          重启客体后才能再用；等客体重启"
                     );
                     spent = true;
                 }
                 LATE if !spent => {
-                    println!(
+                    say!(
                         "客体的 WindowServer 已先于宿主起来：此时加入 GPU 会让它断言退出、丢掉会话，所以客体本次启动\
                          不发布设备。重启客体即可接上（宿主会在客体启动时接上，请保持宿主运行）；等客体重启"
                     );
@@ -212,7 +230,7 @@ impl Page {
                 }
                 SPENT | LATE => {}
                 epoch if !told => {
-                    println!("等客体撤下纪元 {epoch} 的设备");
+                    say!("等客体撤下纪元 {epoch} 的设备");
                     told = true;
                 }
                 _ => {}
@@ -296,7 +314,7 @@ fn register(offset: u32) -> bool {
 
 fn trace(op: &str, offset: u32, value: u32) {
     if READS.load(Relaxed) + WRITES.load(Relaxed) <= TRACE_FIRST {
-        println!("mailbox: {op} {offset:#05x} = {value:#010x}");
+        say!("mailbox: {op} {offset:#05x} = {value:#010x}");
     }
 }
 
@@ -343,12 +361,19 @@ pub fn serve(page: Page, device: Device, epoch: u32, stop: &AtomicBool) -> Ended
         let mut published = false;
         let mut drain_until: Option<Instant> = None;
         let mut spun = page.word(SPIN_AT).load(Relaxed);
+        // 客体最近一次访问走的路：backdoor 计数（只在进程内会涨）比上一圈多了即 backdoor，取到槽请求即槽。
+        let backdoor_count = || crate::vmx::BDOOR_READS.load(Relaxed) + crate::vmx::BDOOR_WRITES.load(Relaxed);
+        let mut backdoor_seen = backdoor_count();
+        let mut via_backdoor = false;
+        let mut told_backdoor = false;
+        let mut told_slots = false;
         let ended = loop {
             let now = Instant::now();
             match drain_until {
                 None if stop.load(Relaxed) => {
                     page.close();
                     drain_until = Some(now + DRAIN_FOR);
+                    crate::serve::stage("信箱排空（mailbox::serve 收尾）");
                 }
                 None if !page.served() => break Ended::GuestRestarted,
                 Some(t) if now >= t => break Ended::Stopped,
@@ -377,7 +402,22 @@ pub fn serve(page: Page, device: Device, epoch: u32, stop: &AtomicBool) -> Ended
                 page.word(SPIN_AT).store(spin, Release);
                 spun = spin;
             }
-            note_take(page.pending());
+            let backdoor = backdoor_count();
+            if backdoor != backdoor_seen {
+                backdoor_seen = backdoor;
+                if !via_backdoor {
+                    via_backdoor = true;
+                    TIMING_TAKES.store(false, Relaxed);
+                    RAISED_AT.store(0, Relaxed);
+                    if !told_backdoor {
+                        say!("信箱：客体的寄存器访问走 backdoor，槽空闲时改为每 {} ms 查一次", BACKDOOR_WAIT_100NS / 10_000);
+                        told_backdoor = true;
+                    }
+                }
+            }
+            if !via_backdoor {
+                note_take(page.pending());
+            }
 
             let mut any = false;
             for i in 0..SLOTS {
@@ -405,7 +445,7 @@ pub fn serve(page: Page, device: Device, epoch: u32, stop: &AtomicBool) -> Ended
                         }
                     }
                     (op, offset, _) => {
-                        println!("mailbox: 未知操作 {op} @ {offset:#x}");
+                        say!("mailbox: 未知操作 {op} @ {offset:#x}");
                         page.answer(i, u32::MAX);
                     }
                 }
@@ -413,6 +453,15 @@ pub fn serve(page: Page, device: Device, epoch: u32, stop: &AtomicBool) -> Ended
 
             if any {
                 last = now;
+                if via_backdoor {
+                    via_backdoor = false;
+                    RAISED_AT.store(0, Relaxed);
+                    TIMING_TAKES.store(true, Relaxed);
+                    if !told_slots {
+                        say!("信箱：客体又用了槽：回到有活动后自旋、空闲每 0.5 ms 查");
+                        told_slots = true;
+                    }
+                }
             } else {
                 let idle = now - last;
                 if idle < SPIN_FOR {
@@ -420,16 +469,18 @@ pub fn serve(page: Page, device: Device, epoch: u32, stop: &AtomicBool) -> Ended
                 } else if idle < YIELD_FOR {
                     thread::yield_now();
                 } else {
-                    timer.wait();
+                    timer.wait(if via_backdoor { BACKDOOR_WAIT_100NS } else { IDLE_WAIT_100NS });
                 }
             }
         };
+        TIMING_TAKES.store(true, Relaxed);
         drop(resets);
+        crate::serve::stage("等信箱的复位线程（STATUS=0 在等 GPU）");
         ended
     })
 }
 
-/// 高精度可等待定时器：空闲时每次等约 0.5 ms，比 Sleep(1) 的粒度细。
+/// 高精度可等待定时器：空闲时每次等约 0.5 ms（客体走 backdoor 时 10 ms），比 Sleep(1) 的粒度细。
 struct IdleTimer(Handle);
 
 fn idle_timer() -> IdleTimer {
@@ -441,12 +492,13 @@ fn idle_timer() -> IdleTimer {
 }
 
 impl IdleTimer {
-    fn wait(&self) {
+    /// 等 `due_100ns`（100 ns 为单位）。
+    fn wait(&self, due_100ns: i64) {
         if self.0.0.is_null() {
-            thread::sleep(Duration::from_millis(1));
+            thread::sleep(Duration::from_nanos(due_100ns as u64 * 100).max(Duration::from_millis(1)));
             return;
         }
-        let due = -IDLE_WAIT_100NS;
+        let due = -due_100ns;
         // SAFETY: 定时器句柄有效；相对时间，无完成例程。
         unsafe {
             SetWaitableTimer(self.0.0, &due, 0, None, std::ptr::null(), 0);

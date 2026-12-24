@@ -95,11 +95,21 @@ bool parseId(const char *&p, uint32_t *value, uint32_t *mask)
 // Set once a host serves this boot's device (ReimsVmwareBridge::waitForHost).
 uint32_t hostServedThisBoot = 0;
 
+// The token the bridge's thread sleeps on between polls, which reimsHostKick wakes: its own, so
+// that the host's interrupt on the SVGA line ends the sleep at once (ReimsVmwareBridge::serve).
+// Never read or written, only its address is taken.
+int hostKickEvent = 0;
+
 } // namespace
 
 bool hostServed()
 {
 	return __atomic_load_n(&hostServedThisBoot, __ATOMIC_ACQUIRE) != 0;
+}
+
+void reimsHostKick()
+{
+	thread_wakeup(reinterpret_cast<event_t>(&hostKickEvent));
 }
 
 // The descriptors are read where they lie in physical memory.
@@ -857,11 +867,14 @@ bool ReimsVmwareBridge::publish(uint32_t epoch)
 const char *ReimsVmwareBridge::serve(uint32_t *beat, uint32_t epoch)
 {
 	// Spun on for as long as the host's word at RGFX_MAILBOX_SPIN_OFFSET says after an interrupt,
-	// then polled every 50 us until 50 ms after it, then every 1 ms. A sleep ends on the guest's
-	// timer, whose tick is about 0.5 ms here (VMware's on a Windows host), so a 50 us wait takes
-	// about 0.45 ms, and a completion waited on would wait that out; one that follows the last
-	// within the spin is taken at once (evidence/2026-12-22/wake/). The guest's heartbeat goes on
-	// every 250 ms, for a host started later.
+	// then polled every 50 us until 50 ms after it, then every 1 ms. A sleep ends early on the
+	// interrupt the host delivers over the SVGA device's borrowed line (ReimsSvgaScanout calls
+	// reimsHostKick), so a host that raises a vector is taken at once where the backend has that
+	// line; without it, a sleep ends on the guest's timer, whose tick is about 0.5 ms here
+	// (VMware's on a Windows host), so a 50 us wait takes about 0.45 ms, and a completion waited on
+	// would wait that out; one that follows the last within the spin is taken at once
+	// (evidence/2026-12-22/wake/). The guest's heartbeat goes on every 250 ms, for a host started
+	// later.
 	uint64_t busy = 0, beatEvery = 0, hostGone = 0, spin = 0;
 	nanoseconds_to_absolutetime(50 * NSEC_PER_MSEC, &busy);
 	nanoseconds_to_absolutetime(250 * NSEC_PER_MSEC, &beatEvery);
@@ -907,7 +920,7 @@ const char *ReimsVmwareBridge::serve(uint32_t *beat, uint32_t epoch)
 			__builtin_ia32_pause();
 			continue;
 		}
-		assert_wait_timeout(reinterpret_cast<event_t>(&thread), THREAD_UNINT,
+		assert_wait_timeout(reinterpret_cast<event_t>(&hostKickEvent), THREAD_UNINT,
 		                    now - last < busy ? 50 : 1000, NSEC_PER_USEC);
 		thread_block(THREAD_CONTINUE_NULL);
 	}

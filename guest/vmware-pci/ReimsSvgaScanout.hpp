@@ -45,6 +45,7 @@
 #ifndef REIMS_SVGA_SCANOUT_HPP
 #define REIMS_SVGA_SCANOUT_HPP
 
+#include <IOKit/IOFilterInterruptEventSource.h>
 #include <IOKit/IOMemoryDescriptor.h>
 #include <IOKit/IOService.h>
 #include <IOKit/IOTimerEventSource.h>
@@ -71,8 +72,18 @@ private:
 	bool defineScreen(uint32_t w, uint32_t h);
 	bool blit(uint32_t offset, uint32_t stride, uint32_t top, uint32_t bottom);
 	uint32_t step();
+	void stepAndRearm();
+	bool fencePassed();
 	bool cursorStep();
 	static void tick(OSObject *owner, IOTimerEventSource *timer);
+	// Takes the SVGA device's interrupt, so the host's pulse on that line wakes the bridge's thread
+	// at once; a no-op where the device offers none (armHostKick logs it). The filter does the wake
+	// in primary-interrupt context. On a message-signalled interrupt it also claims a pulse that
+	// comes with a frame to blit, and the action steps at once; on INTx it claims nothing (returns
+	// false), so a shared line is not disabled, and the action is never run.
+	void armHostKick();
+	static bool hostKickFilter(OSObject *owner, IOFilterInterruptEventSource *sender);
+	static void hostKickAction(OSObject *owner, IOInterruptEventSource *sender, int count);
 	void hideFromWrangler();
 	void teardown();
 
@@ -119,6 +130,8 @@ private:
 	bool inFlight;
 	uint32_t blits;
 	uint32_t idleTicks;
+	// A step stopped the driver (the SVGA device did not come up, or a frame could not be sent).
+	bool stopped;
 
 	// The mirror's two cursor slots, the cursor image and position last taken, and the
 	// DEFINE_ALPHA_CURSOR command a change is copied into.
@@ -133,6 +146,13 @@ private:
 
 	IOWorkLoop *workLoop;
 	IOTimerEventSource *timer;
+	// The SVGA device's interrupt, the line the in-process backend's host pulses to wake the
+	// bridge's thread; null where the device offers none, and the thread wakes on its timer alone.
+	// hostInterrupts counts the pulses taken, for the record.
+	IOFilterInterruptEventSource *hostIrq;
+	uint32_t hostInterrupts;
+	// hostIrq is a message-signalled interrupt (no other device shares it).
+	bool hostMessaged;
 };
 
 #endif /* REIMS_SVGA_SCANOUT_HPP */

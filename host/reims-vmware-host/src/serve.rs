@@ -9,6 +9,7 @@
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::{Mutex, OnceLock};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::*};
 use std::time::{Duration, Instant};
 use std::{io, ptr, thread};
@@ -42,6 +43,33 @@ pub const EXIT_UNSERVABLE: u8 = 11;
 const STOP_FILE: &str = r"artifacts\reims-vmware-host.stop";
 /// 出现即把其中的数作为新的 SPIN_US，读后删掉。
 const SPIN_FILE: &str = r"artifacts\reims-vmware-host.spin";
+/// Args::spin_us 取这个值即自动定（mailbox::SPIN_AUTO）：进程内没给 --spin-us 时（host_spawn.h 的 SpinUs）。
+pub const SPIN_AUTO: u32 = u32::MAX;
+
+/// 上面两个控制文件相对的目录。独立进程宿主不设：它的工作目录就是（vmx-host.cfg 的 dir=，或桌面启动器设的
+/// 项目根）。进程内的工作目录是 vmx 的（虚拟机目录），由 reims_vmx_start 给出 cfg 的 dir= 设在这里。
+static CONTROL_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+/// 服务线程收尾走到了哪一步：进程内的 exit 钩子等静默超时时报出它，好知道卡在哪。
+static STAGE: Mutex<&str> = Mutex::new("未开始");
+
+/// 记下服务线程走到的一步（见 [`STAGE`]）。
+pub fn stage(at: &'static str) {
+    *STAGE.lock().unwrap_or_else(|e| e.into_inner()) = at;
+}
+
+/// 服务线程最近走到的一步。
+pub fn current_stage() -> &'static str {
+    *STAGE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// 控制文件的路径（见 [`CONTROL_DIR`]）。
+fn control(file: &str) -> PathBuf {
+    match CONTROL_DIR.get() {
+        Some(dir) => dir.join(file),
+        None => PathBuf::from(file),
+    }
+}
 
 /// 落法：独立进程 vs 进程内（见模块文档）。
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -64,11 +92,14 @@ pub struct Args {
     mode: Option<(u16, u16)>,
     /// 独立进程恒 Remote；inproc.rs 用 [`Args::inprocess`] 建 InProcess。
     backend: Backend,
+    /// 控制文件相对的目录（见 [`CONTROL_DIR`]）；None 即工作目录。
+    control_dir: Option<PathBuf>,
 }
 
 impl Args {
-    /// 进程内服务的参数：pid 即本进程，无窗口（画面只走 SVGA 镜像），走 backdoor/MSI。
-    pub fn inprocess(vmx: PathBuf, spin_us: u32) -> Self {
+    /// 进程内服务的参数：pid 即本进程，无窗口（画面只走 SVGA 镜像），走 backdoor/MSI；控制文件放
+    /// `control_dir` 下（vmx 的工作目录是虚拟机目录，不能用相对路径）。
+    pub fn inprocess(vmx: PathBuf, control_dir: Option<PathBuf>, spin_us: u32) -> Self {
         Self {
             stay: false,
             vmx,
@@ -79,6 +110,7 @@ impl Args {
             timers: true,
             mode: None,
             backend: Backend::InProcess,
+            control_dir,
         }
     }
 }
@@ -94,6 +126,7 @@ fn args() -> Result<Args, String> {
         timers: true,
         mode: None,
         backend: Backend::Remote,
+        control_dir: None,
     };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
@@ -272,20 +305,31 @@ pub fn run(a: Args) -> io::Result<bool> {
 
     // SAFETY: 处理函数只置一个原子标志。
     unsafe { SetConsoleCtrlHandler(Some(console_ctrl), 1) };
-    mailbox::SPIN_US.store(a.spin_us, Relaxed);
-    say!("客体取走中断后自旋 {} us 再睡（--spin-us；运行中写 {SPIN_FILE} 可改）", a.spin_us);
-    // 进程内：vmx 自己管定时器分辨率与电源节流（MKS 启动时已关电源节流；它把别的"第三方时钟频率"
-    // 视为致命，再设一次 timeBeginPeriod 就 PANIC，见 evidence/2026-12-24/in-process-transport/
-    // phaseA-crash.txt）。所以进程内一概不碰，让 NVIDIA 驱动初始化时那次成为唯一的第三方设置。
-    // 独立进程才解 vmx 与自己的节流、设 1 ms 分辨率（throttle.rs）。
-    let remote = a.backend == Backend::Remote;
-    let vmx_proc = if remote {
-        throttle::Process::open(pid)
-            .inspect_err(|e| say!("警告：打不开 vmx 设电源节流（{e}）：客体计时器可能只有 15.6 ms 精度"))
-            .ok()
+    if let Some(dir) = &a.control_dir {
+        let _ = CONTROL_DIR.set(dir.clone());
+    }
+    if a.spin_us == SPIN_AUTO {
+        mailbox::SPIN_AUTO.store(true, Relaxed);
+        mailbox::SPIN_US.store(mailbox::SPIN_DEFAULT, Relaxed);
+        say!(
+            "客体取走中断后自旋：宿主借到 SVGA 的 MSI 前 {} us、借到后 0（运行中写 {} 可固定）",
+            mailbox::SPIN_DEFAULT,
+            control(SPIN_FILE).display()
+        );
     } else {
-        None
-    };
+        mailbox::SPIN_US.store(a.spin_us, Relaxed);
+        say!("客体取走中断后自旋 {} us 再睡（--spin-us；运行中写 {} 可改）", a.spin_us, control(SPIN_FILE).display());
+    }
+    // vmx 的电源节流两种模式都由 watch 每 5 s 查、被改回就重设（throttle.rs）：vmx 自己只关了执行速度
+    // 节流，没窗口时 Windows 会忽略它替客体要的计时器分辨率，客体的计时器与镜像线程的等待都按 15.6 ms
+    // 的滴答走（进程内实测：没人碰这台虚拟机的窗口时，镜像线程 1 ms 的小睡睡 15 ms、客体送完一帧要
+    // 33 ms，窗口里只剩约 20 帧/秒）。进程内本进程就是 vmx，解的就是它自己。
+    // 进程内不调 timeBeginPeriod：vmx 把别的"第三方时钟频率"视为致命（已中和，见 vmx.rs 的
+    // defuse_clock_guard），分辨率由 vmx 自己设。独立进程没有窗口，自己也要解节流、设 1 ms。
+    let remote = a.backend == Backend::Remote;
+    let vmx_proc = throttle::Process::open(pid)
+        .inspect_err(|e| say!("警告：打不开 vmx 设电源节流（{e}）：客体计时器可能只有 15.6 ms 精度"))
+        .ok();
     if remote {
         // 宿主自己也没有窗口：先解了忽略计时器分辨率的节流，1 ms 的分辨率才算数（throttle.rs）。
         if let Err(e) = throttle::Process::open(std::process::id()).and_then(|p| p.unthrottle(true)) {
@@ -294,7 +338,7 @@ pub fn run(a: Args) -> io::Result<bool> {
         // SAFETY: 普通 winmm 调用；进程结束时随之撤销。
         unsafe { timeBeginPeriod(1) };
     } else {
-        say!("进程内：定时器分辨率与电源节流交给 vmx（不调 timeBeginPeriod，免触发其第三方时钟频率 PANIC）");
+        say!("进程内：定时器分辨率由 vmx 自己设（不调 timeBeginPeriod），本进程（vmx）的电源节流照样每 5 s 解");
     }
     // 无窗口且没给 --mode 时，显示器跟着 VMware 控制台视图的大小（console.rs）。
     let follow_console = !a.window && a.mode.is_none();
@@ -307,7 +351,10 @@ pub fn run(a: Args) -> io::Result<bool> {
         s.spawn(|| watch(&process, vmx_proc.as_ref(), a.timers));
         // 每次启动一台设备：BAR 所在的 RAM 由客体固件在该次启动预留之后才是设备的，此前只读
         // 客体内存；客体撤掉设备之后，等它重启才开新纪元（mailbox.rs）。
-        while page.wait_for_guest(&STOP) {
+        while {
+            stage("等客体 nub 心跳（wait_for_guest）");
+            page.wait_for_guest(&STOP)
+        } {
             say!("客体 nub 心跳已见：BAR 的 RAM 已预留");
             match page.take_over(&STOP) {
                 mailbox::TakeOver::Ready => {}
@@ -359,12 +406,16 @@ pub fn run(a: Args) -> io::Result<bool> {
                 if follow_console {
                     s.spawn(move || console::follow(device, pid, first, halt));
                 }
+                stage("服务中（mailbox::serve）");
                 let ended = mailbox::serve(page, device, epoch, &STOP);
+                stage("等镜像/跟随线程退出");
                 device_stop.store(true, Relaxed);
                 ended
             });
             // backdoor 快路径先撤（此后客体的 doorbell 退回信箱槽），再释放设备。
+            stage("撤 backdoor");
             drop(backdoor);
+            stage("释放设备（rvg_graphics_device_release）");
             // SAFETY: 服务线程已结束，设备不再被使用。
             unsafe {
                 rvg::rvg_write_counts();
@@ -385,7 +436,9 @@ pub fn run(a: Args) -> io::Result<bool> {
     })?;
     let started = Instant::now();
     // SAFETY: 所有设备已释放，库的调用都已返回。
+    stage("库静默（rvg_quiesce_for_exit）");
     let quiet = unsafe { rvg::rvg_quiesce_for_exit(10_000) };
+    stage("已返回");
     say!("库静默{}：{:.2} s", if quiet { "完" } else { "超时" }, started.elapsed().as_secs_f64());
     Ok(quiet)
 }
@@ -480,19 +533,20 @@ fn watch(process: &guest_ram::Handle, vmx_proc: Option<&throttle::Process>, time
             STOP.store(true, Relaxed);
             break;
         }
-        if std::fs::remove_file(STOP_FILE).is_ok() {
-            say!("见到 {STOP_FILE}：停止");
+        if std::fs::remove_file(control(STOP_FILE)).is_ok() {
+            say!("见到 {}：停止", control(STOP_FILE).display());
             STOP.store(true, Relaxed);
             break;
         }
-        if let Ok(text) = std::fs::read_to_string(SPIN_FILE) {
-            let _ = std::fs::remove_file(SPIN_FILE);
+        if let Ok(text) = std::fs::read_to_string(control(SPIN_FILE)) {
+            let _ = std::fs::remove_file(control(SPIN_FILE));
             match text.trim().parse::<u32>() {
                 Ok(us) => {
+                    mailbox::SPIN_AUTO.store(false, Relaxed);
                     mailbox::SPIN_US.store(us, Relaxed);
                     say!("客体取走中断后改为自旋 {us} us");
                 }
-                Err(_) => say!("{SPIN_FILE} 里不是微秒数：{:?}", text.trim()),
+                Err(_) => say!("{} 里不是微秒数：{:?}", control(SPIN_FILE).display(), text.trim()),
             }
         }
         let bd = (vmx::BDOOR_READS.load(Relaxed), vmx::BDOOR_WRITES.load(Relaxed));
@@ -506,6 +560,9 @@ fn watch(process: &guest_ram::Handle, vmx_proc: Option<&throttle::Process>, time
             if let Some(line) = mailbox::take_times() {
                 say!("{line}");
             }
+            if let Some(line) = vmx::take_serve_times() {
+                say!("{line}");
+            }
             told = now;
             last_tell = Instant::now();
         }
@@ -516,7 +573,7 @@ fn watch(process: &guest_ram::Handle, vmx_proc: Option<&throttle::Process>, time
 fn nap(d: Duration) -> bool {
     let until = Instant::now() + d;
     while Instant::now() < until {
-        if STOP.load(Relaxed) || std::fs::remove_file(STOP_FILE).is_ok() {
+        if STOP.load(Relaxed) || std::fs::remove_file(control(STOP_FILE)).is_ok() {
             return false;
         }
         thread::sleep(Duration::from_millis(250));

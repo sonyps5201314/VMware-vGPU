@@ -139,3 +139,135 @@ Phase B 结果（2026-12-24 ~06:55，第 5 次启动）—— 客体走 backdoor
 退出路径续：第 5 次软关机（客体干净关机，ReimsGraphics 先撤设备）无新 dmp。印证：
   on_exit 虽未触发（vmx 退出不经我们挂的 IAT 项），但干净关机下设备已被客体撤走，
   拆进程时无活设备 → 不崩。on_exit 仅对"客体没来得及撤设备的突然退出"才要紧，优先级降。
+
+========================================================================
+Phase C（H→G 真中断，借 SVGA 中断线）——遇阻：SVGA 是 INTx，vmx 的 INTx 投递与
+合成式 assert+deassert 有竞态，中断丢失。
+
+实测（客体装了 ReimsSvgaScanout 的 armHostKick、宿主 pulse 支持按类型投递后）：
+  客体串口：ReimsSvgaScanout 登记到的是 "INTx interrupt 0"（不是消息中断）。
+  宿主日志：SVGA route0 中断类型 = 0（INTx）。pulse 走 SetLevel(1)/(0) 的 INTx 分支。
+  客体收到 pulse 数 = 0（filter 的计数日志从未出现）。直方图尾部不变（仍 200–2000us）。
+
+静态逆向（反汇编 0x140611960 / 0x140611680）：
+  - IOPCIDevice getInterruptType 对 SVGA 只枚举出 index 0 = INTx（io-apic-0）；
+    IOInterruptSpecifiers=(<0900000007000000>)，IOInterruptControllers=("io-apic-0")。
+    【更正】起初把这里的 9 读成 GSI 9、并以为 SVGA 有 MSI 能力只是 macOS 默认不用——都不对：
+    vmx 进程里 SVGA 的配置空间 int line 16、pin 1（与 EHCI 共用 GSI 16），能力链只有 0x40 的厂商
+    能力，0x50/0x68/0x70 全零，根本没有 MSI。原因见下文 Phase C'：vmx 只给 SVGA3 建 MSI。
+    所以“客体启用 MSI→route0 变类型2”从未发生。
+  - SetLevel 公共体 0x140611960：先查 route+0 电平（不变即返回）；查 route+0x24 屏蔽位
+    （屏蔽则只置 +0x25 挂起后返回）；再按 route+4 类型分支：
+      类型 2（MSI）→ 0x140611780 同步投递一次 MSI 并踢 vCPU（即发即忘，无竞态）。
+      类型 0（INTx）→ 0x140611680：count[line]+=assert?+1:-1；仅 0↔正跳变时
+        or [vcpu+0x8C],1<<line 置「线已变」位并踢 vCPU（sub_140613190）。io-apic 的输入电平
+        由 vCPU 线程异步地按最终 count 对账。
+  - 竞态：宿主线程背靠背 SetLevel(1) 再 SetLevel(0)，若 vCPU 在两者间没采样，最终 count 回 0
+    → io-apic 输入从未置起 → 中断丢失。要可靠投递须持续 assert 到 vCPU 采样过（需按客体 ack
+    自适应 hold），或改走 MSI。两者都有代价（见下）。
+
+可选路线与代价（待对齐）：
+  A 接受轮询现状 + 自适应自旋：常见快路径已很好（空 CB p50 53us）；尾部（blit p99≈1.7ms）
+    靠调大 spinUs 覆盖，但桥线程在活跃期烧一个 vCPU。零 vmx 改动、最安全。
+  B INTx + ack 握手：客体 filter 经信箱字 ack；宿主 pulse 持续 assert 到 ack 或超时再 deassert。
+    投递可靠、延迟 ~us。风险：pulse 可能在 vCPU 线程上（客体经 backdoor 写 doorbell→库同步
+    raise），自旋等 ack 会冻结该 vCPU（受超时上限约束）；还有 deassert 前的少量重入。
+  C 阻塞式 backdoor「等中断」：桥线程在宿主 handler 里阻塞到有向量或短超时。即时唤醒、不碰
+    io-apic。风险：冻结一个 vCPU → 对它的 IPI/TLB-shootdown 延迟（受超时约束）。
+  D 强制 MSI：让 SVGA 呈现 MSI → 客体登记消息中断 → route0 变类型 2 → pulse 同步投递（最干净）。
+    → 采用，见 Phase C'（问题不在 macOS，在 vmx 没给 SVGA II 建 MSI 能力）。
+
+度量基线（Phase B，backdoor + 轮询，spin 500us，RTX 4060 承载）：
+  metal_latency 500 轮：空 CB mean58/p50 53/p90 62/p99 141/max404 us；
+                        blit4KiB mean386/p50 149/p90 1069/p99 1677/max4164 us。
+  解读：连续快操作桥线程在自旋窗口内抓取→快；耗时超过自旋窗口的操作完成回调落在睡眠期→
+       定时器唤醒→1ms+ 尾。中断只对这个尾有价值，常见路径 backdoor 已够。
+
+========================================================================
+Phase C'（2026-12-24 下午）：SVGA II 为什么只有 INTx、怎样让它呈现 MSI
+
+结论：不是 vmx 针对 macOS 过滤，也不是 macOS 偏好 INTx。vmx 只给设备类型 3（SVGA3，PCI 0x0406）建
+MSI/MSI-X，x86 版从不选类型 3，所以任何客体见到的 SVGA II（0x0405）都只有 INTx。
+
+  - sub_1404CE6C0（RVA 0x4CE6C0）：读 svga.allowSVGA3 后丢掉；[svga_dev+0x808] 设备类型只在 1（vgaOnly）
+    与 2（SVGA II）之间选。
+  - sub_140509530（RVA 0x509530，bora\devices\svga\pciSvga.c）建静态配置空间 word_14140B5D8：厂商 0x15AD，
+    能力指针 0x40。RVA 0x509687 起一段：cmp dword [svga_dev+808h],3; jnz +0x45——类型 3 才
+    lea rcx,[rbx+50h]; mov edx,80h; call sub_1404E5740（MSI：64 位地址、1 个向量）并接着在 0x70 建 MSI-X
+    （表在 BAR0）；类型 2 跳去 sub_1404E5760 / sub_1404F38A0 把两者清零。
+  - sub_140509250（RVA 0x509250）：配置空间访问 (reg, flags 1写/2读, *data)；结构 +0x68 的 MSI 偏移字节
+    非零时把那段交给 vmx 通用的 MSI 仿真（客体使能 MSI → route0 改为类型 2，屏蔽位 = !总线主控）。
+  - PCI 复位 sub_14050A690 只清命令寄存器与 BAR、不碰 MSI；经异步操作表 off_140BB3EC0 第 4 项
+    sub_14041D6E0（jmp 到它）分派（sub_140420E80，CFG 守卫的间接调用）。
+  - 运行中核对（artifacts/tmp/read_pci_cfg.py，pid 36596）：15AD:0405，状态寄存器有能力链位、指针 0x40，
+    链上只有 @0x40 id 0x09（厂商），0x50/0x68/0x70 全零；class 030000，int line 16，pin 1。
+
+做法（host/reims-vmware-host/src/vmx.rs 的 expose_svga_msi，进程内、vmx 建 SVGA 之前）：
+  - RVA 0x509687+0x17 的 jnz 改成 66 90（2 字节 NOP）：类型 2 也走"建 MSI"那支，vmx 自己把 0x44（AF）
+    的 next 指向 0x4C、记下偏移、建 MSI 能力；+0x2A 改成 jmp 跳过 MSI-X（SVGA II 的 BAR0 是 I/O 口，放不下
+    表）直接去清零 MSI-X。能力链成为 0x40 厂商 → 0x44 AF → 0x4C MSI。
+  - 异步操作表的 PCI 复位项换成钩子：照常复位后经访问函数把 MSI 控制字写 0（清使能），route0 回 INTx，
+    客体下次开机重新登记。不进检查点（进程内本就不支持挂起）。
+  - 时机：必须在 PowerOff 建 SVGA 之前。原先 vmx-loader 在 DllMain 起线程、等加载器锁放开后才打补丁，
+    与 vmx 主线程并行（靠约 2 s 余量赢）；改为启动器用 Detours 的 DetourCreateProcessWithDllsW 注入、
+    vmx-loader 在 DllMain 里用 Detours 挂 vmx 入口，入口钩子里同步打完补丁再进 vmx 原入口（实测 15–31 ms）。
+
+实测（18:24 起的这次开机，客体 ReimsSvgaScanout 未改）：
+  - 宿主：进程内：SVGA route0 中断类型 = 2（APIC MSI，未屏蔽）。
+  - 客体 dmesg：the host's pulse comes on the SVGA device's message-signalled interrupt 1；
+    host pulse 1 at 8661 ms、host pulse 4096 at 40637 ms（串口日志丢了这两行，dmesg 里有）。
+
+度量（Phase D，metal_latency 500 轮 ×2，RTX 4060；对照上面 Phase B 基线）：
+  自旋 500 us：空 CB  mean 63–69 / p50 59–62 / p90 76–94  / p99 137–156  / max 221–227 us
+               blit4K mean 228–270 / p50 171–178 / p90 261–591 / p99 1253–1331 / max 1985–3040 us
+  自旋 0     ：空 CB  mean 69–70 / p50 61–62 / p90 92–93  / p99 192–210  / max 222–313 us
+               blit4K mean 201–257 / p50 153–173 / p90 214–572 / p99 1173–1255 / max 1950–2078 us
+  （客体 dmesg 证实运行中已切到 spin 0。）
+  解读：blit 的 p90 从 1069 降到 214–591、平均降三到四成；不自旋时空 CB p50 仍 61 us（轮询不自旋时
+  是 494 us）——桥线程不必再拿约 0.2 个 CPU 空转换延迟。blit 的 p99 仍约 1.2 ms，不在唤醒上，另查。
+  （测时客体每秒有一次 AHCI 2 号口中止命令的噪声：光驱弹出后的空驱动器，之后已去掉该光驱。）
+
+========================================================================
+关机时 vmx 以 0xC0000374（堆损坏）结束——backdoor 表项的名字
+
+  - 现象：Phase B 起每次进程内运行关机，启动器记 vmx 退出码 3221226356（06:50、08:17、17:09），无 dmp；
+    exit 钩子从未记到（崩在 exit 之前）。
+  - 原因：backdoor 拆除 sub_1404516F0（RVA 0x4516F0，PowerOff）对命令表 0x6C 项逐项 free(+8 名字)，
+    再把整片表（0x141417D40 起 0x1220 字节）清零；登记 sub_1404529B0 用 sub_1406414A0（UCRT _strdup）复制
+    名字。我们 install 时往 0x2A 项写的是 reims_vmx.dll 里的静态串 → free 非堆指针 → 0xC0000374。分派
+    sub_140452BB0 从不读名字。
+  - 证实：对运行中的 vmx（pid 24644）核对 0x2A 项（已登记、名字指向 DLL 里的 "reimsVgpu"）后把名字指针
+    清零（artifacts/tmp/clear_bdoor_name.py），这次关机 vmx 退出码 0，exit 钩子首次记到。
+  - 修复：名字用 UCRT 的 _strdup 复制（与 vmx 同一 ucrtbase 堆），由表持有：撤销时不动、不释放（vmx 拆除时
+    释放；下一纪元沿用）。
+  - vmx 拆 SVGA（sub_140420120）会把 SVGA 设备指针清零，pulse 每次重读、见 0 即返回，故 PowerOff 后
+    的 pulse 不会用到拆掉的路由。
+
+========================================================================
+关机时库静默超时——其实是 timeEndPeriod 包装里的访问违例
+
+  - 现象：名字修好后 exit 钩子能触发，但"等静默超时（12 s 未完成）"；加收尾阶段标记后定位到服务线程停在
+    "释放设备（rvg_graphics_device_release）"。vmx 的 stderr 是空句柄（artifacts/tmp/proc_stdhandles.py），
+    不是写日志阻塞。
+  - 取证：关机时等 exit 钩子那行出现后，cdb -pv（非侵入）抓 vmx 全部线程的栈（artifacts/tmp/
+    exit-hang-watch.sh）。服务线程：rvg_graphics_device_release → RtPlatform::let_go_of_device →
+    metal2vulkan_runtime 的 device Core drop → vulkan-1 → nvoglv64（拆设备）→ vmware_vmx+0xA30D3 →
+    +0xA1B5B → +0x6641FA 处 KiUserExceptionDispatcher → UnhandledExceptionFilter → 宿主装的 SocksCapEx
+    注入 DLL 的 MiniDumper::Handler 弹框（另一线程 MessageBoxW）并等它——所以表现为"挂住"而不是崩。
+  - 原因：vmx 起步时 sub_1400A2260 经 sub_140354F70 给 winmm 的 timeBeginPeriod / timeEndPeriod（及
+    advapi32/kernelbase/kernel32 的 RegOpenUserClassesRoot）装包装。timeEndPeriod 包装 sub_1400A30C0 调
+    sub_1400A1B20(2, 0, 1)，后者先锁 qword_140EE1388（sub_1406641F0：cmp [rcx+68h],0）。vmx 关机时定时器
+    模块的退出 sub_1400A18E0 释放这把锁并把 qword_140EE1388 清零；我们在 vmx exit 之后才释放设备，NVIDIA
+    驱动拆设备时调 timeEndPeriod → 读 [0+68h] 访问违例。Phase A 第 3 次关机那份 vmware-vmx.dmp 多半也是它。
+  - 修复：defuse_clock_guard 把 timeEndPeriod 包装入口也改成 xor eax,eax; ret（核对整个函数 26 字节，
+    call 的 rel32 通配）。begin 早已中和，第三方那格一直是 0，end 本来就无事可做。
+  - 结果（19:03 关机）：库已静默（0.355 s），放行 vmx 退出；vmx 退出码 0；客体下令到断电 9 s。
+
+========================================================================
+Phase D 复测（去掉光驱后无 AHCI 噪声，18:31–18:34，metal_latency 500 轮 ×2）
+
+  自旋 500 us：空 CB  mean 52/61  p50 47/55  p90 60/89  p99 135/170  max 174/340 us
+               blit4K mean 238/155 p50 145/147 p90 237/177 p99 1108/280 max 17600/756 us
+  自旋 0     ：空 CB  mean 62/58  p50 55/55  p90 64/63  p99 244/153  max 315/182 us
+               blit4K mean 199/163 p50 152/149 p90 277/199 p99 695/349 max 1627/398 us
+  结论：有 MSI 后自旋 0 与 500 在噪声内一样，桥线程不必空转。前面 blit p99 约 1.2 ms 主要是 AHCI 噪声。

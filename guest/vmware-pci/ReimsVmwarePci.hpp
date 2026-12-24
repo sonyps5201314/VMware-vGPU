@@ -190,4 +190,9 @@ bool firmwareReserved(uint64_t start, uint64_t end);
 // then.
 bool hostServed();
 
+// Wakes the bridge's polling thread at once, so it takes the host's pending vectors without waiting
+// out its spin and poll. ReimsSvgaScanout calls it from the interrupt the host delivers on the SVGA
+// device's borrowed line (the in-process backend's pulse); a no-op where the thread is not waiting.
+void reimsHostKick();
+
 #endif /* REIMS_VMWARE_PCI_HPP */
