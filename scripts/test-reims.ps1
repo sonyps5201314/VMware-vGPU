@@ -43,7 +43,8 @@ metal2vulkan-runtime = { path = "$m2v/metal2vulkan-runtime" }
         $common = @('--locked', '-p', $Package, '--features', 'testkit', '--lib', '--target-dir', "$root\target\reims")
         cargo nextest --version *> $null
         if ($LASTEXITCODE -eq 0) {
-            cargo --config $deps nextest run @common --no-fail-fast @Filters
+            # --config 给 nextest 而不是 cargo：nextest 自己跑的 cargo metadata 只认它转过去的这份。
+            cargo nextest run --config $deps @common --no-fail-fast @Filters
         } else {
             Write-Warning '没装 cargo-nextest（cargo install cargo-nextest --locked），退回 cargo test：全在一个进程里并发'
             cargo --config $deps test @common -- @Filters

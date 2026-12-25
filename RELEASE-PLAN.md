@@ -76,6 +76,11 @@
 - [ ] 5. 下载器（Rust）：从 sucatalog 取 InstallAssistant.pkg 与 IntegrityData、从 osrecovery 取 BaseSystem 与签名的
        chunklist；多连接分段下载，空闲连接拆分剩余最多的区段接着下；断点续传；也可列出直链让用户用 IDM/迅雷下到
        指定目录，再按同一份哈希校验。
+       进展（12-26）：不另写，直接在 reims-util 的 fork（vmware-port 分支）上加通用功能，以后提 PR：
+       `--connections N` 多连接（默认 4，逐 10 MiB 块按 Apple chunklist 的 SHA-256 校验，坏块重取，
+       空闲连接偷最长剩余区段的后一半）；`offline-installer --print-urls` 给下载工具的直链，
+       `--package FILE` 导入外部下好的 pkg 并逐块校验，任何一块不符即拒。剩：父仓库这边按 VMware 生成
+       vmdk 描述符并接进一键部署。
 - [ ] 6. 引导盘构建器：第二节第 1 条的第 1 步。
 - [ ] 7. 建虚拟机与安装：生成 vmx（含声卡、优先级、SATA 两口等已验证的设置）、挂引导盘与安装盘；恢复环境里那一步
        改成自动（候选：安装期间打开 vmx 自带的 VNC，只监听本机，由安装器发按键打开终端运行脚本），装完自动部署 kext、

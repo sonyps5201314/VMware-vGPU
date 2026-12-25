@@ -24,7 +24,7 @@ $repos = [ordered]@{
                         Head = '117e40fe318347e0c2fe2fa1ddb2ec40fa0cc9f0' }
     'reims-util'   = @{ Upstream = 'steelbrain/reims-util'; Fork = 'sonyps5201314/reims-util'
                         Branch = 'vmware-port'; Pin = '056f53c8648cacf7b5b60fec3076ad23ed915659'
-                        Head = '1ba8a44a6e174cc30455d13b2524d0c592ad1fea' }
+                        Head = 'b4ae19771e3951523502b83c3f80bf610939f3c0' }
     'Detours'      = @{ Upstream = 'microsoft/Detours'; Pin = '8ec477064c39a260fb6d9916c3e602168e63c0a4' }
 }
 
