@@ -32,13 +32,14 @@ VMware 不能给客体加自定义 PCI 设备，所以设备的 BAR 放在客体
 | `host/reims-vmware-host/` | 宿主后端（进程内的 reims_vmx.dll 与独立进程的 reims-vmware-host.exe）；`host/step.ps1` 是桌面启动器"VMware-vGPU 下一步.cmd"运行的步骤 |
 | `host/vmx-launcher/`、`host/vmx-loader/`、`host/vmx-shim/`、`host/vmx-common/` | 把后端放进 vmware-vmx：映像劫持启动器（`register.ps1` 登记）、vmx 里的加载器、侧载壳，及共用的起后端、挂 vmx 入口与编 Detours 的部分 |
 | `guest/vmware-pci/` | 客体 nub kext |
+| `guest/voodoohda/` | 客体声卡驱动 VoodooHDA 的构建（fork 在根目录 `VoodooHDA/` 的 `vmware-port` 分支） |
 | `guest/tools/` | 客体上的验收与测量工具（metal_check、metal_latency、main_display 等） |
 | `scripts/` | 拉取并锁定上游（bootstrap.ps1）、编宿主库（build-reims.ps1）、建测试机与免密 ssh、trace 统计 |
 | `experiments/` | 方案验证时的一次性实验（客体 RAM 复制、Vulkan 导入等），结果在 evidence/ |
 | `offline-media/` | 离线组装测试机安装介质 |
 | `evidence/` | 每次实测的原始记录 |
 
-上游仓库（reims-vgpu、metal2vulkan、reims-util、OC4VM、open-vm-tools）由 `scripts/bootstrap.ps1` 克隆到根目录下，
+上游仓库（reims-vgpu、metal2vulkan、reims-util、OC4VM、open-vm-tools、VoodooHDA）由 `scripts/bootstrap.ps1` 克隆到根目录下，
 不进本仓库；它同时稀疏检出两份只读参考：Mesa 的 svga 驱动（含 VMware SVGA 设备头文件）和 Linux 的 vmwgfx，
 供查 SVGA 设备协议。Codex 时期自研的 Metal 设备、wire 与 JK* kext 已在本分支退役，需要时看 main 分支。
 
@@ -66,3 +67,19 @@ vmware-vmx 起停，日志在 `artifacts\vmware-host-auto.log`。登记期间别
 那样撤下 Reims 设备，本次启动不再发布，要再用也须重启客体。VMware 的挂起同样丢掉设备（恢复后要重启客体，
 原因见 PORT-PLAN.md 第 6 节），要暂停就关掉客体。
 `--spin-us` 调客体收中断后的自旋时长（独立进程缺省 500；进程内缺省自动，借到 SVGA 的 MSI 后为 0），见 PORT-PLAN.md 5c。
+
+## 声音
+
+macOS 26 的 Intel 版不再带 AppleHDA，VMware 的 HD Audio（`sound.virtualDev = "hdaudio"`）在客体里没有驱动，系统里一个
+音频设备也没有，Safari 播不了带音轨的视频（bilibili 报 6003）。上游 Reims 在 QEMU 上给客体 virtio 声卡（macOS 自带
+AppleVirtIOSound 驱动），VMware 没有 virtio 声卡，所以这里用 VoodooHDA 驱动 VMware 的 HDA：
+
+- fork 的 `vmware-port` 分支（Release368 之上）：engine 的时序参数与 BDL 条目数从 personality 读、可用 boot-arg 覆盖；
+  [guest/voodoohda/Makefile](guest/voodoohda/Makefile) 按 PCI 类匹配，设 `BufferBlocks 128`（让 VMware 的 5 ms 周期
+  铺满缓冲）和 `SampleOffset 512`。`P=<客体 sudo 密码> sh scripts/guest-voodoohda.sh` 在客体编译、装进
+  /Library/Extensions 并自动批准（[scripts/guest-kext-approve.py](scripts/guest-kext-approve.py)），之后重启客体。
+- vmx：`sound.maxPeriodSizeMS = "5"`、`sound.dmaRateGain = "1024"`；`priority.grabbed` / `priority.ungrabbed = "high"`。
+- 宿主：交流电下关掉核心停放（以管理员运行 [scripts/host-core-parking.ps1](scripts/host-core-parking.ps1) `-Unpark`，
+  `-Restore` 恢复）。停放时几个空转的 vCPU 占满少数没停放的核，其余 vCPU 就绪了也要等约 30 ms，客体 Core Audio
+  因此跳周期，听起来像喇叭撕裂。
+- 排查经过与测量：[evidence/2026-12-25/guest-audio/](evidence/2026-12-25/guest-audio/)。

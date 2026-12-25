@@ -1,7 +1,7 @@
 $ErrorActionPreference = 'Stop'
 # 锁定的上游版本。reims-vgpu 取 master fafe4af12（12-25，vmware-port-master 变基到它上面；最新 tag
 # nightly-2026-12-24.fbc266b 在它之前），metal2vulkan 取它的 Cargo.toml 指定的 rev aabeb86c1（vmware-port 变基到它上面），
-# 两者配套。
+# 两者配套。VoodooHDA 取 Release368（8c7e8e2，最新的正式版；main 上之后只有 alpha），客体声卡驱动，vmware-port 分支在它上面。
 # 本地分支是锁定版本加上我方提交，所以这里只核对锁定版本是不是当前 HEAD 的祖先。
 $repos = [ordered]@{
     'DrDonk/OC4VM'             = 'd96aa006be696b70adaf2025e3289e52a4f1a709'
@@ -9,6 +9,7 @@ $repos = [ordered]@{
     'steelbrain/reims-util'    = '056f53c8648cacf7b5b60fec3076ad23ed915659'
     'steelbrain/metal2vulkan'  = 'aabeb86c1ad6c94748afa1a4e8e187afa7e1bb64'
     'vmware/open-vm-tools'     = 'ec3aeb7d90dcbb04604110f1c7a0ee60c7061cb0'
+    'CloverHackyColor/VoodooHDA' = '8c7e8e2ce6de0a917be663a3192857955288c937'
 }
 
 Push-Location (Split-Path -Parent $PSScriptRoot)

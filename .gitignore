@@ -12,6 +12,7 @@
 /mesa/
 /linux/
 /Detours/
+/VoodooHDA/
 **/__pycache__/
 /.vs/
 *.user

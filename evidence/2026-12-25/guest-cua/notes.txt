@@ -1,0 +1,43 @@
+客体 cua-driver 能不能用、升级有没有破坏 MCP（2026-12-25）
+========================================================
+
+背景：codex 时期（12-13）在客体装了 cua-driver 0.73.7，用 scripts/tahoe_cua.py 经 ssh 起 `cua-driver mcp`，
+调 list_windows / get_window_state / run_steps 完成 kext 批准里的输入和点击（tahoe_cua.py、tahoe_cua.md、
+tahoe_approval.py、tahoe_driver.py 已在 ef89006 退役，用 `git show ef89006~1:scripts/<文件>` 查看）。
+之后用户把客体 cua-driver 升级了两次，现在是 0.85.0（/Applications/CuaDriver.app，~/.local/bin/cua-driver 是
+指向它的链接）。
+
+结论：驱动本身是好的，这次批准 VoodooHDA 用的就是它。升级只改了 MCP 默认暴露的工具：
+  - `cua-driver mcp`（默认）只列 4 个高层工具：apps、computer、browser、recording。tahoe_cua.py 那种按
+    get_window_state / run_steps 调 MCP 的用法，在 0.85.0 下会找不到工具。
+  - `cua-driver mcp --legacy-mcp` 列出完整注册表，共 52 个工具，list_windows、get_window_state、run_steps、
+    set_value 都在，经 ssh 实测 initialize（serverInfo cua-driver 0.85.0，protocol 2025-06-18）、tools/list、
+    调用 list_windows 都正常。所以想恢复 codex 那套 MCP 用法，命令行加 --legacy-mcp 即可。
+  - 现在仓库里没有脚本走客体 MCP（git grep 无结果），升级没有弄坏现有流程。宿主 ~/.codex/config.toml 里的
+    mcp_servers.cua-driver 指的是宿主 Windows 上的 cua-driver.exe，不是客体的。
+
+现在的用法（scripts/guest-kext-approve.py 用的就是这套）：
+  - CLI `cua-driver call <工具> '<json>'` 要常驻守护进程（~/Library/Caches/cua-driver/cua-driver.sock）。
+    客体重启后守护进程不会自己起来，用 `open -g -a /Applications/CuaDriver.app --args serve` 起。
+    `cua-driver status` 的 "daemon is running / not running" 打在 stderr 上。
+  - 每次 call 是独立会话，元素令牌不跨调用，所以在一次 run_steps 里按 role/name 定位再操作。
+  - 标准权限模式（默认）拒绝操作 SecurityAgent 的系统授权框（返回 security_prompt_protected）。kext 批准不走
+    SecurityAgent，走的是系统设置自己弹出的 AXSheet，所以标准模式就够，不需要 unrestricted 模式。
+  - 密码框是安全输入框，type_text（合成 CGEvent 按键）进不去；对 AXTextField "密码" 用 set_value 可以。
+  - 截屏：cua-driver call get_desktop_state '{"screenshot_out_file":"/tmp/desk.png","max_image_dimension":1600}'，
+    再 scp 回宿主。
+
+Tahoe 上 kext 批准的界面（与 codex 时期一致，这次复核过）：
+  1. UserNotificationCenter 弹"系统扩展已更新"，按钮"打开系统设置"/"好"。
+  2. 系统设置"隐私与安全性"页：文字"来自开发者“Unidentified - <名字>”的系统软件已经更新。"和"允许"按钮。
+  3. 点"允许"后，系统设置同一个进程里多出一个没有标题的新窗口，里面是 AXSheet："“隐私与安全性”正在尝试
+     修改你的系统设置。"，AXTextField 用户名（jk）、AXTextField "密码"，按钮"取消"/"修改设置"。另一个叫
+     "隐私与安全性"的进程也有窗口，但它的 AX 树取不到，不是这张表单，别去点它。
+  4. set_value 密码、点"修改设置"之后，页面显示"需要重新启动才能使用新的系统扩展。"和"重新启动"按钮。
+
+这次没成功的做法（留作排除）：
+  - 标准模式下点 SecurityAgent：被拒绝。
+  - 对"隐私与安全性"进程的窗口操作：AX 树取不到。
+  - 按桌面坐标 type_text：安全输入框里收不到字。
+  - 宿主 Windows 的 cua-driver 操作 VMware 窗口（codex 最早的办法）：MCP computer 报 "pixels changed"，
+    CLI 的 SendInput 点击能到、type_text 没有效果。

@@ -1,0 +1,56 @@
+客体没有声音、Safari 播不了 bilibili（2026-12-25）
+================================================
+
+环境：macOS 26.7.5（25G450），VMware Workstation 26.5.0，macos.vmx 里是
+  sound.present = "TRUE"、sound.virtualDev = "hdaudio"、sound.autoDetect = "TRUE"。
+
+一、现象
+--------
+  - 开机时能听到"咚"的一声，进系统后什么声音都没有，播视频也没声音。
+  - Safari 打开 bilibili 视频报"网络状况异常，请刷新后重试 错误码:6003"；同一页面在 Chrome 里能播。
+    用户已排除代理（关掉 clash verge 和 SocksCapEx 的全局注入、重启 vmnat 和虚拟机后结果一样）。
+  - 同步上游 fafe4af/aabeb86 之后两个现象都还在，与 Reims 无关。
+
+二、原因
+--------
+  - macOS 26 Tahoe 去掉了 AppleHDA 和 AppleHDAController，系统里只剩 IOAudioFamily 和 AppleUSBAudio。
+    VMware 的 HD Audio 控制器（ACPI HDEF，vendor 15ad、device 1977、class-code 040300，compatible
+    "pci15ad,1977","pciclass,040300","HDEF"）因此没有驱动，系统里一个音频设备都没有。macOS 15 及以前
+    还有 AppleHDA，所以早年的客体有声音。这与 OC4VM 无关：用 unlocker + VMware Tools 装 Tahoe 也一样没声音。
+  - 开机那一声是 OpenCore 的 AudioDxe.efi 在固件阶段放的（UEFI Audio：AudioSupport true、PlayChime Auto、
+    AudioDevice PciRoot(0x0)/Pci(0x11,0x0)/Pci(0x1,0x0)），不经过 macOS。
+  - Safari 的视频走 WebKit/AVFoundation，系统没有音频输出设备时播放器起不来，bilibili 就报成 6003；
+    Chrome 用自己的音频栈，没有输出设备也能播。装上声卡驱动后，Safari 不改任何设置、刷新页面就能播。
+
+三、处理
+--------
+驱动：上游 CloverHackyColor/VoodooHDA Release368
+  https://github.com/CloverHackyColor/VoodooHDA/releases/download/Release368/VoodooHDA.kext-368.zip
+  sha256 9aaa01b245f4827b2de5edfdc028700b9bc8823f03bfb1daf280b8571f88adb0，x86_64，ad-hoc 签名，3.6.8。
+  宿主下载到 artifacts/downloads/voodoohda-368/，scp 到客体 /tmp 后用 ditto -x -k 解开。
+改匹配：原版的 IOKitPersonalities 只认 IONameMatch HDAS 和 AMD HDMI，加载后不挂到 HDEF。把 VoodooHDA
+  规则的 IONameMatch 换成按 PCI 类匹配（与 chris1111 3.0.3 版相同，DrDonk 在 VMware 上验证过的就是这种写法）：
+    PlistBuddy -c 'Delete :IOKitPersonalities:VoodooHDA:IONameMatch' Info.plist
+    PlistBuddy -c 'Add :IOKitPersonalities:VoodooHDA:IOPCIClassMatch string 0x04000000&0xfffc0000' Info.plist
+    codesign -f -s - VoodooHDA.kext
+  改好的副本在客体 ~/m2vtools/voodoohda-368-vmware。
+安装：IOAudioFamily 不在 Boot KC 里，OpenCore 注入不了，只能走 AuxKC：拷到 /Library/Extensions，
+  root:wheel、755，sudo kmutil load -p 得到 "not approved"。客体 SIP 本来就是 csr-active-config 0x7F，不用改。
+批准：用客体 cua-driver 自动完成，不用人点（scripts/guest-kext-approve.py，见 ../guest-cua/notes.txt）：
+    ssh -F artifacts/tahoe-ssh/config tahoe 'P=<密码> /usr/local/bin/python3 -I - VoodooHDA' < scripts/guest-kext-approve.py
+  脚本停在"需要重新启动才能使用新的系统扩展"，之后按常规流程关机、vmrun 开机。
+
+四、验证（重启后）
+------------------
+  kmutil showloaded：139 0 … org.voodoo.driver.VoodooHDA (3.6.8) E25BA5AD-4F0F-31BB-BADD-A6C29E861FDB
+  ioclasscount：VoodooHDADevice 1、IOAudioEngine 1、IOAudioDevice 1
+  system_profiler SPAudioDataType：Line-in (Blue Rear)、SPDIF-in (White Rear)、Headphones (Green Front，
+    默认输出和系统输出)、Line-out (Green Rear)、SPDIF-out (White Rear)
+  VMware 侧（vmware.log，vmx pid 34256）每次客体出声都会开一路 WAVE 流：
+    21:04:05–21:04:08Z  固件阶段 OC 的开机声
+    21:05:19–21:05:26Z  客体里 afplay /System/Library/Sounds/Glass.aiff
+    21:06:28–21:07:36Z  Safari 播放 bilibili 视频
+    每次的日志都是：SOUNDLIB: Creating WAVE backend stream. / SoundWaveSelectHostDevice: Found device
+    扬声器 (Realtek(R) Audio) / Starting WAVE stream …
+  Safari：刷新后视频正常播放（有字幕、进度条在走、显示扬声器图标），不再报 6003；同一时间 VMware 开了
+    上面第三路 WAVE 流，把声音送到宿主的 Realtek 扬声器（是否听得到没有人耳确认，只看了日志）。
