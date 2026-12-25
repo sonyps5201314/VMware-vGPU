@@ -1,0 +1,85 @@
+# 发布计划
+
+目标：像上游 reims-ctl 那样，一条命令在 VMware Workstation（Windows 宿主）里装好带 Metal 加速的 macOS，
+并能本地一键编译打包、GitHub 上自动编译测试发版。本文是 2026-12-25 的调研结论与分步计划，做完一项勾一项。
+
+## 一、现状（调研结论）
+
+**OpenCore**
+- 客体现在用的是 OC4VM 3.0.1 发布包（OpenCore 1.0.7，原版 Lilu 1.7.2），在它上面加了：ReservedMemory（BAR 0 页、
+  BAR 2 区域、SVGA 镜像区）、nub 与上游 kext、ProcessorType、boot-args 里的调试项、DataHub BoardProduct。
+- 12-14 的 Lilu 卡死：原版 Lilu 1.7.2 读不到 board-id 就无限重试（OC 的早期 DataHub 没有这项）。codex 的修法是
+  PlatformInfo > DataHub > BoardProduct（8cc5c07，当时填 VMware 的 "440BX Desktop Reference Platform"；客体现在
+  填的是 iMac20,1 的 Mac-CFF7D910A743CAAF，同样有效）。OC4VM 的 d96aa00 与 nextgen 自带 DrDonk 改过的 Lilu 1.7.3，
+  读不到 board-id 时回退到 VMM-X86_64，不靠 DataHub 也不卡。
+- OC4VM nextgen（9cba177，4.0.0）：OpenCore 仍是 1.0.7；仍带 Lilu、VirtualSMC、RestrictEvents、DebugEnhancer，新增
+  CryptexFixup；Cpuid1Data 改成 Ivy Bridge；去掉了 NVRAM Delete 里的 boot-args；新增 VmwareNvram/VmwareTimeout/
+  VmwareMouse 三个 UEFI 驱动（经 RPCI 读 vmx 的 guestinfo.oc4vm.*）；vmx 模板加了 sata0.numPorts 2。我们的
+  ReservedMemory、kext、ProcessorType、novmm 等它都没有，已有的只有 SATA 两口。
+- 上游 reims-util：官方 OpenCore 1.0.8 发布包（钉 SHA256），由 Sample.plist 生成 config；ShowPicker false；
+  不放 Lilu（c8cd41a，被 reims-vgpu 自己的 Graft 取代），从没用过 RestrictEvents。隐藏 hv_vmm_present 用两条
+  Kernel Patch 互换 hv_vmm_present / hibernatecount 两个 sysctl 名——**在我们的客体上开机 panic**
+  （evidence/2026-12-23/apple-id/findings.txt），所以这一招不能照搬。
+- 我们自己的 kext 已不依赖 Lilu；Lilu 在客体上只服务于 VirtualSMC、RestrictEvents、DebugEnhancer。
+
+**安装自动化**
+- reims-ctl 也没做到无人值守：在线版要在恢复环境点"重新安装 macOS"，离线版要在终端运行
+  `sh /Volumes/Installer/install-macos.sh`，设置助理也要人手走完。
+- 它的下载做得扎实：BaseSystem 按 chunklist 逐块校验、chunklist 本身验 Apple 的 RSA 签名；InstallAssistant.pkg
+  从 sucatalog 取，按 IntegrityData 每 10 MiB 验 SHA-256。
+- codex 时期的 scripts/fetch_full.py：按 10 MB 块分给线程池（最多 16 路），块级校验、整包再验、断点续传；但哈希是
+  写死的常量，空闲线程不会去拆慢的那块（当时靠多开进程从尾部反向下凑到 24 路），IDM/迅雷因审批和窗口无响应没用上，
+  恢复环境里最后仍是用户手敲命令。
+
+**构建**
+- 宿主 C/C++（Detours、vmx-launcher、vmx-loader、vmx-shim）是 build.cmd 直接调 cl，每次全编；Detours 只看 lib 在不在。
+- 客体 kext 是 Makefile，头文件依赖手写、不全。
+- Rust 编译实际用的是 stable 1.100.1，没用上上游钉的 nightly-2026-11-03（脚本在仓库根目录跑 cargo），每次
+  `rustup update` 都会全量重编 reims（约 5 GB）。release 档默认不开增量。
+
+**上游兼容性**（reims-vgpu 14 个提交、metal2vulkan 6 个提交逐个审过）
+- 可单独提给上游的通用修复：m2v 双平面测试修正（c6e016938）、m2v object/mesh 内建输入（30e7667d8）、reims 区域 slab
+  用宿主地址（e696534f7）、reims 拔出时驱动正常结束 + 保留进程映射（eb8c66872 + ca028be95）、reims
+  set_headless_mode（cac4edfb4，需带 QEMU 侧用法）、reims GPU 名去厂商词（3dc72c24a，属行为变更）。
+- 留在 fork：邮箱页与 backdoor 一组、region_memory、自旋时长、SERVED_LATE（VMware 专用，上游没有用户，且违反
+  "C API 只有 QEMU 一个宿主""不加调优开关"）；C 测试 MSVC 工具链（本机专用）；m2v 独显拉取全部顶点属性（要多卡数据）。
+- 上游已比我们的基点又走了 reims +668、m2v +229 个提交，提 PR 前要先变基、重测。上游规矩：gitmoji 标题 ≤72 字符；
+  动了 guest/ 要连同 guest/prebuilt 与 prebuilt-arm64e 一起提交；m2v 改 src/ 要带 `Conformance:` 行。
+
+## 二、决定
+
+1. **OpenCore**：照 reims-util 的思路，用官方 OpenCore 发布包（钉哈希）自建 VMware 版引导盘，不再依赖 OC4VM 的
+   整包；虚拟机类型由 unlocker（[sonyps5201314/unlocker](https://github.com/sonyps5201314/unlocker)，DrDonk/unlocker 的 fork）在 VMware 界面里暴露 macOS。分三步，每步都在客体上验证开机、
+   Apple ID、`softwareupdate -l`、Metal 检查后再走下一步：
+   1. 官方 OpenCore + ShowPicker false + 我们的 ReservedMemory/kext/ProcessorType + Intel82574L；Lilu、VirtualSMC、
+      RestrictEvents 暂用 OC4VM nextgen 里 DrDonk 改过的二进制（钉哈希），DataHub BoardProduct 保留。
+   2. 改用 VMware 自己的 SMC（`smc.present = "TRUE"`，unlocker 补的 OSK），去掉 VirtualSMC。
+   3. 在 nub 里用 Graft 替换 `kern.hv_vmm_present` 的处理函数（对普通进程答 0，对 softwareupdated、
+      UpdateBrainService、AssetCache 答 1），去掉 RestrictEvents，最后去掉 Lilu。
+2. **第三方参考源码**（open-vm-tools、mesa、linux）：不再由 bootstrap 克隆，README 里给链接。
+3. **仓库**：reims-vgpu、metal2vulkan、VoodooHDA 用 gh fork（公开仓库的 fork 只能公开；里面只有上游代码和我们的
+   英文提交，以后提 PR 也用它们），父仓库先建私有，发布前做完隐私检查再公开。bootstrap 改从 fork 拉。
+4. **免手动安装**：恢复环境里那一步由安装器经 vmx 自带的 VNC（只监听本机、装完关掉）发按键完成。
+
+（以上 1–4 条用户已于 2026-12-25 确认。）
+
+## 三、步骤
+
+- [x] 1. 建仓：父仓库、三个 fork；bootstrap 改从 fork 拉（并钉住验证过的 fork 提交）；参考源码改成链接。（12-26）
+- [x] 2. 构建：`VMware-vGPU.slnx`（Detours 静态库、launcher、loader、shim 各一个 vcxproj，共用 props；cargo 用
+       Makefile 型工程包起来）；客体 Makefile 加 `-MMD -MP`；Rust 钉上游 nightly、本地开增量、去掉 8 路上限。（12-26：
+       全量 105 s、碰一个源文件后 6.6 s、空编 4 s；vmx 占用的产物先挪进 target\inuse\；测试改用 nextest）
+- [x] 3. 一键脚本（scripts\build.ps1，12-26）：照 msvcr14x 的做法查环境（vswhere、v145、SDK、rustup、git，缺什么提示安装）、bootstrap、
+       devenv.com 编译、打包；只有登记映像劫持、unlocker、核心停放这几步带标记参数以管理员重启自己。（unlocker 归第 7 步）
+- [ ] 4. CI：windows-2025-vs2026 编宿主并跑测试；xcode-27（Metal bundle 要 macOS 27 SDK，同上游）编 x86_64 kext；
+       打 tag 时打包并 `gh release create`。已写 .github/workflows/ci.yml，待在 GitHub 上跑通。
+- [ ] 5. 下载器（Rust）：从 sucatalog 取 InstallAssistant.pkg 与 IntegrityData、从 osrecovery 取 BaseSystem 与签名的
+       chunklist；多连接分段下载，空闲连接拆分剩余最多的区段接着下；断点续传；也可列出直链让用户用 IDM/迅雷下到
+       指定目录，再按同一份哈希校验。
+- [ ] 6. 引导盘构建器：第二节第 1 条的第 1 步。
+- [ ] 7. 建虚拟机与安装：生成 vmx（含声卡、优先级、SATA 两口等已验证的设置）、挂引导盘与安装盘；恢复环境里那一步
+       改成自动（候选：安装期间打开 vmx 自带的 VNC，只监听本机，由安装器发按键打开终端运行脚本），装完自动部署 kext、
+       建用户、跳过设置助理（待实测可行性）。
+- [ ] 8. 第二节第 1 条的第 2、3 步：去掉 VirtualSMC、RestrictEvents、Lilu。
+- [ ] 9. 变基到上游最新、重测；按"小而通用先提"的顺序提 PR。
+- [ ] 10. 发布页 README（含捐赠二维码）、宿主核心停放等注意事项；公开前做一次隐私检查（evidence 里的路径、标识）。

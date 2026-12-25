@@ -43,17 +43,17 @@ PERS     = :IOKitPersonalities:VoodooHDA
 .PHONY: all clean
 all: $(KEXT)/Contents/_CodeSignature/CodeResources
 
-build/%.o: $(SRC)/%.cpp $(wildcard $(SRC)/*.h) Makefile
+build/%.o: $(SRC)/%.cpp Makefile
 	@mkdir -p build
-	xcrun clang++ $(CXXFLAGS) -c $< -o $@
+	xcrun clang++ $(CXXFLAGS) -MMD -MP -c $< -o $@
 
-build/Tables.o: $(SRC)/Tables.c $(wildcard $(SRC)/*.h) Makefile
+build/Tables.o: $(SRC)/Tables.c Makefile
 	@mkdir -p build
-	xcrun clang $(FLAGS) -std=gnu11 -c $< -o $@
+	xcrun clang $(FLAGS) -std=gnu11 -MMD -MP -c $< -o $@
 
 build/kmod_info.o: kmod_info.c Makefile
 	@mkdir -p build
-	xcrun clang $(FLAGS) -std=c11 -c $< -o $@
+	xcrun clang $(FLAGS) -std=c11 -MMD -MP -c $< -o $@
 
 $(BIN): $(OBJS)
 	@mkdir -p $(@D)
@@ -77,3 +77,6 @@ $(KEXT)/Contents/_CodeSignature/CodeResources: $(BIN) $(PLIST)
 
 clean:
 	rm -rf build
+
+# Header dependencies come from the compiler (-MMD -MP into build/*.d): a changed header rebuilds only its users.
+-include $(wildcard build/*.d)

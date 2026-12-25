@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  本仓库的 VMware 宿主 crate：target\vmware-host\release\reims_vmx.dll（进程内后端）与 reims-vmware-host.exe（独立进程）。
+  在本目录里调 cargo，rust-toolchain.toml（与上游 Reims 同一个 nightly）才生效；本地开增量。
+-->
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>18.0</VCProjectVersion>
+    <ProjectGuid>{CD412958-F039-49F4-9F42-5EA4B30DA0F1}</ProjectGuid>
+    <Keyword>MakeFileProj</Keyword>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>Makefile</ConfigurationType>
+    <PlatformToolset>v145</PlatformToolset>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <Import Project="..\common.props" />
+  <PropertyGroup>
+    <CargoHost>cd /d "$(MSBuildProjectDirectory)" &amp;&amp; set CARGO_PROFILE_RELEASE_INCREMENTAL=true&amp;&amp; cargo build --release --locked --target-dir "$(RepoRoot)target\vmware-host"</CargoHost>
+    <NMakeBuildCommandLine>$(CargoHost)</NMakeBuildCommandLine>
+    <NMakeReBuildCommandLine>$(CargoHost)</NMakeReBuildCommandLine>
+    <NMakeCleanCommandLine>cd /d "$(MSBuildProjectDirectory)" &amp;&amp; cargo clean --release --target-dir "$(RepoRoot)target\vmware-host"</NMakeCleanCommandLine>
+    <NMakeOutput>$(RepoRoot)target\vmware-host\release\reims_vmx.dll</NMakeOutput>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="Cargo.toml" />
+    <None Include="rust-toolchain.toml" />
+    <InUseCandidate Include="$(RepoRoot)target\vmware-host\release\reims_vmx.dll;$(RepoRoot)target\vmware-host\release\deps\reims_vmx.dll" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>

@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  宿主 C/C++ 工程共用的设置（VMware-vGPU.slnx 里的 vcxproj 在 Microsoft.Cpp.props 之后导入）。
+  与 vmware-vmx.exe 一样用动态 CRT（/MD）；产物仍放 target\ 下原来的位置（映像劫持指向 target\vmx-launcher），
+  中间文件放 target\obj\<工程>\。
+-->
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <RepoRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\'))</RepoRoot>
+    <DetoursSrc>$(RepoRoot)Detours\src\</DetoursSrc>
+    <IntDir>$(RepoRoot)target\obj\$(MSBuildProjectName)\</IntDir>
+    <LinkIncremental>false</LinkIncremental>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <WarningLevel>Level4</WarningLevel>
+      <TreatWarningAsError>true</TreatWarningAsError>
+      <Optimization>MaxSpeed</Optimization>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+      <RuntimeLibrary>MultiThreadedDLL</RuntimeLibrary>
+      <ExceptionHandling>Sync</ExceptionHandling>
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalIncludeDirectories>$(DetoursSrc);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
+      <SDLCheck>false</SDLCheck>
+      <ConformanceMode>false</ConformanceMode>
+    </ClCompile>
+    <Link>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+      <OptimizeReferences>true</OptimizeReferences>
+      <EnableCOMDATFolding>true</EnableCOMDATFolding>
+    </Link>
+  </ItemDefinitionGroup>
+
+  <!--
+    虚拟机开着时 vmx 映射着 vmx-loader.dll、reims_vgpu_c.dll、reims_vmx.dll，写不了也删不了，但能改名：
+    链接（Makefile 工程是调 cargo）之前把被占用的产物挪进 target\inuse\，新文件照常写到原位置，下次开机用新的。
+    顺手删掉 target\inuse\ 里已经没人占用的旧文件。cargo 的 release\ 与 release\deps\ 下是同一文件的两个硬链接，都要挪。
+  -->
+  <UsingTask TaskName="MoveAsideInUse" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Files ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+      <Dir ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        if (System.IO.Directory.Exists(Dir))
+            foreach (var old in System.IO.Directory.GetFiles(Dir))
+                try { System.IO.File.Delete(old); } catch (System.Exception) { }
+        var stamp = System.DateTime.Now.ToString("yyyyMMdd-HHmmss");
+        foreach (var item in Files) {
+            var path = item.GetMetadata("FullPath");
+            if (!System.IO.File.Exists(path)) continue;
+            try {
+                using (System.IO.File.Open(path, System.IO.FileMode.Open, System.IO.FileAccess.ReadWrite, System.IO.FileShare.None)) { }
+                continue;
+            } catch (System.IO.IOException) {
+            } catch (System.UnauthorizedAccessException) {
+            }
+            System.IO.Directory.CreateDirectory(Dir);
+            var dest = System.IO.Path.Combine(Dir, System.IO.Path.GetFileName(path) + "." + stamp + "." + System.Guid.NewGuid().ToString("N").Substring(0, 6));
+            System.IO.File.Move(path, dest);
+            Log.LogMessage(MessageImportance.High, "in use, moved aside: " + path + " -> " + dest);
+        }
+      ]]></Code>
+    </Task>
+  </UsingTask>
+  <Target Name="MoveAsideInUseOutputs" BeforeTargets="Link;Build" Condition="'@(InUseCandidate)' != '' or '$(ConfigurationType)' == 'DynamicLibrary' or '$(ConfigurationType)' == 'Application'">
+    <ItemGroup>
+      <InUseCandidate Include="$(TargetPath)" Condition="'$(ConfigurationType)' != 'Makefile'" />
+    </ItemGroup>
+    <MoveAsideInUse Files="@(InUseCandidate)" Dir="$(RepoRoot)target\inuse" />
+  </Target>
+</Project>

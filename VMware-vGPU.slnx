@@ -1,0 +1,24 @@
+<Solution>
+  <Configurations>
+    <BuildType Name="Release" />
+    <Platform Name="x64" />
+  </Configurations>
+  <Folder Name="/host/">
+    <Project Path="host/vmx-common/detours.vcxproj" Id="13660543-4cdc-48fc-897b-6b21a9f2aba0" />
+    <Project Path="host/vmx-launcher/vmx-launcher.vcxproj" Id="70eb9a62-1244-4f96-92cd-7b174675eff1" />
+    <Project Path="host/vmx-loader/vmx-loader.vcxproj" Id="20deb035-6c18-460f-96ed-44d866a6f0da" />
+    <Project Path="host/vmx-shim/vmx-shim.vcxproj" Id="662277d0-9c09-455a-9739-dec38b3c316e" />
+    <Project Path="host/reims-vgpu-c/reims-vgpu-c.vcxproj" Id="8c45b97a-7d15-459c-9dff-d4dff05a2a41" />
+    <Project Path="host/reims-vmware-host/reims-vmware-host.vcxproj" Id="cd412958-f039-49f4-9f42-5ea4b30da0f1" />
+  </Folder>
+  <Folder Name="/scripts/">
+    <File Path="scripts/bootstrap.ps1" />
+    <File Path="scripts/build-reims.ps1" />
+    <File Path="scripts/test-reims.ps1" />
+  </Folder>
+  <Folder Name="/docs/">
+    <File Path="README.md" />
+    <File Path="PORT-PLAN.md" />
+    <File Path="RELEASE-PLAN.md" />
+  </Folder>
+</Solution>

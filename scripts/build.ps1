@@ -1,0 +1,161 @@
+# 一键构建宿主部分：拉齐锁定的上游与 fork → 用 devenv.com 编 VMware-vGPU.slnx（增量）→ 按需测试、打包、登记。
+#
+#   scripts\build.ps1                 本地构建（产物在 target\ 下，映像劫持指向构建树）
+#   scripts\build.ps1 -Test           再跑上游 Reims 的单元测试（nextest，-TestProfile ci 跳过要 GPU 的）
+#   scripts\build.ps1 -Dist           发布构建（上游 release 配置：thin LTO、不增量）并打包到 artifacts\dist\
+#   scripts\build.ps1 -Register       登记映像劫持，指向构建树（或 -Dist 时指向打好的包）
+#   scripts\build.ps1 -Unpark         交流电下关掉核心停放（客体声音不撕裂，见 README“声音”）
+#
+# 要管理员的只有 -Register 与 -Unpark：脚本本身不必以管理员运行，到这两步时以 runas 只把这两步提权执行
+# （弹一次 UAC）；已经是管理员就直接做。虚拟机开着也能编：被 vmx 占用的产物会先挪进 target\inuse\。
+[CmdletBinding(PositionalBinding = $false)]
+param(
+    [switch]$Dist,
+    [switch]$Test,
+    [string]$TestProfile = 'default',
+    [switch]$Register,
+    [switch]$Unpark,
+    [switch]$NoBootstrap,
+    # 内部用：提权后的子进程只执行这里列的步骤（逗号分隔），参数同上。
+    [string]$AdminSteps,
+    [string]$LauncherPath
+)
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+
+function Test-Admin {
+    ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
+        [Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
+function Invoke-AdminStep([string]$step, [string]$launcher) {
+    switch ($step) {
+        'register' { & "$root\host\vmx-launcher\register.ps1" -Launcher $launcher }
+        'unpark'   { & "$root\scripts\host-core-parking.ps1" -Unpark }
+        default    { throw "未知的管理员步骤：$step" }
+    }
+}
+
+# 提权子进程：只做指定的步骤，结果写日志让父进程转述（UAC 起的窗口一闪而过）。
+if ($AdminSteps) {
+    $log = Join-Path $root 'artifacts\tmp\build-admin.log'
+    try {
+        foreach ($s in $AdminSteps -split ',') { Invoke-AdminStep $s $LauncherPath *>&1 | Out-File -Append -Encoding utf8 $log }
+        exit 0
+    } catch {
+        "失败：$_" | Out-File -Append -Encoding utf8 $log
+        exit 1
+    }
+}
+
+function Find-VisualStudio {
+    $missing = @()
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) { $missing += 'Git：https://git-scm.com/download/win' }
+    if (-not (Get-Command rustup -ErrorAction SilentlyContinue)) { $missing += 'rustup（Rust）：https://rustup.rs' }
+    $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+    $vs = if (Test-Path $vswhere) {
+        & $vswhere -latest -products * -version '[18.0,)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+    }
+    if (-not $vs) {
+        $missing += 'Visual Studio 2026，勾选“使用 C++ 的桌面开发”（v145 工具集与 Windows SDK）：https://visualstudio.microsoft.com/'
+    }
+    if ($missing) { throw "缺少构建环境，请先安装：`n  $($missing -join "`n  ")" }
+    $vs
+}
+
+function Invoke-Cargo([string]$dir, [string[]]$cargoArgs) {
+    Push-Location $dir
+    try {
+        cargo @cargoArgs
+        if ($LASTEXITCODE) { throw "cargo $($cargoArgs -join ' ') 失败（$LASTEXITCODE）" }
+    } finally { Pop-Location }
+}
+
+Push-Location $root
+try {
+    $vs = Find-VisualStudio
+    if (-not $NoBootstrap) { & "$PSScriptRoot\bootstrap.ps1" }
+    $devenv = Join-Path $vs 'Common7\IDE\devenv.com'
+    New-Item -ItemType Directory -Force 'artifacts\tmp' | Out-Null
+
+    # 解决方案：Detours、vmx-launcher、vmx-loader、vmx-shim（MSBuild 增量），reims-vgpu-c 与 reims-vmware-host（cargo 增量）。
+    $buildLog = 'artifacts\tmp\build-slnx.log'
+    & $devenv 'VMware-vGPU.slnx' /Build 'Release|x64' /Out $buildLog | Out-Host
+    if ($LASTEXITCODE) { throw "VMware-vGPU.slnx 构建失败，见 $buildLog" }
+
+    if ($Test) {
+        & "$PSScriptRoot\test-reims.ps1" -Profile $TestProfile
+    }
+
+    $launcher = "$root\target\vmx-launcher\vmx-launcher.exe"
+    if ($Dist) {
+        # 发布构建的 Rust 部分另放 target\*-dist，不打乱本地增量的缓存。
+        & "$PSScriptRoot\build-reims.ps1" -Dist -NoBootstrap
+        $env:CARGO_PROFILE_RELEASE_INCREMENTAL = 'false'
+        try {
+            Invoke-Cargo "$root\host\reims-vmware-host" @('build', '--release', '--locked', '--target-dir', "$root\target\vmware-host-dist")
+        } finally { $env:CARGO_PROFILE_RELEASE_INCREMENTAL = $null }
+
+        $version = (git describe --tags --always --dirty 2>$null)
+        if (-not $version) { $version = 'dev' }
+        $name = "VMware-vGPU-$version-windows-x64"
+        $out = Join-Path $root "artifacts\dist\$name"
+        if (Test-Path $out) { Remove-Item -Recurse -Force $out }
+        New-Item -ItemType Directory -Force "$out\shim" | Out-Null
+        # 平铺在一个目录：启动器看到旁边有 reims-vmware-host.exe 就全在本目录找（host_spawn.h 的 LoadConfig）。
+        $files = [ordered]@{
+            'target\vmx-launcher\vmx-launcher.exe'              = '.'
+            'target\vmx-launcher\vmx-loader.dll'                = '.'
+            'target\vmware-host-dist\release\reims_vmx.dll'     = '.'
+            'target\vmware-host-dist\release\reims-vmware-host.exe' = '.'
+            'target\reims-dist\release\reims_vgpu_c.dll'        = '.'
+            'host\vmx-launcher\register.ps1'                    = '.'
+            'scripts\host-core-parking.ps1'                     = '.'
+            'target\vmx-shim\wtsapi32.dll'                      = 'shim'
+        }
+        foreach ($f in $files.Keys) { Copy-Item -LiteralPath $f -Destination (Join-Path $out $files[$f]) }
+        Copy-Item README.md $out
+        # 包里的 .ps1 存成带 BOM 的 UTF-8：Windows PowerShell 5.1 不认无 BOM 的 UTF-8，中文会乱。
+        Get-ChildItem -Path $out -Filter *.ps1 -File | ForEach-Object {
+            [IO.File]::WriteAllText($_.FullName, [IO.File]::ReadAllText($_.FullName), [Text.UTF8Encoding]::new($true))
+        }
+        # 随包附上被链接进来的上游的许可证。
+        New-Item -ItemType Directory -Force "$out\licenses" | Out-Null
+        foreach ($l in @(
+                @('reims-vgpu', 'LICENSE*'), @('metal2vulkan', 'LICENSE*'), @('Detours', 'LICENSE*'))) {
+            Get-ChildItem -Path $l[0] -Filter $l[1] -File -ErrorAction SilentlyContinue |
+                ForEach-Object { Copy-Item $_.FullName "$out\licenses\$($l[0])-$($_.Name)" }
+        }
+        $sums = Get-ChildItem -Recurse -File $out | Sort-Object FullName | ForEach-Object {
+            '{0}  {1}' -f (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower(),
+                $_.FullName.Substring($out.Length + 1).Replace('\', '/')
+        }
+        Set-Content -Encoding utf8 "$out\SHA256SUMS" $sums
+        $zip = "$out.zip"
+        if (Test-Path $zip) { Remove-Item -Force $zip }
+        Compress-Archive -Path "$out\*" -DestinationPath $zip
+        "打包：$zip（SHA256 $((Get-FileHash -Algorithm SHA256 $zip).Hash.ToLower())）"
+        $launcher = "$out\vmx-launcher.exe"
+    }
+
+    $steps = @()
+    if ($Register) { $steps += 'register' }
+    if ($Unpark) { $steps += 'unpark' }
+    if ($steps) {
+        if (Test-Admin) {
+            foreach ($s in $steps) { Invoke-AdminStep $s $launcher }
+        } else {
+            $log = Join-Path $root 'artifacts\tmp\build-admin.log'
+            Remove-Item -Force $log -ErrorAction SilentlyContinue
+            $shell = (Get-Process -Id $PID).Path
+            $argv = @('-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"",
+                '-AdminSteps', ($steps -join ','), '-LauncherPath', "`"$launcher`"")
+            "以管理员执行：$($steps -join '、')（UAC）"
+            $p = Start-Process -FilePath $shell -ArgumentList $argv -Verb RunAs -Wait -PassThru
+            if (Test-Path $log) { Get-Content $log }
+            if ($p.ExitCode) { throw "管理员步骤失败（$($p.ExitCode)）" }
+        }
+    }
+} finally {
+    Pop-Location
+}

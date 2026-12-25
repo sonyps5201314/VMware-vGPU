@@ -1,39 +1,60 @@
-# 在本机跑上游 Reims（reims-vgpu）的单元测试，环境同 build-reims.ps1（本地 metal2vulkan、Ninja）。
-# 用法：scripts\test-reims.ps1 [-Package reims-vgpu] [测试名过滤...]
+# 在本机跑上游 Reims（reims-vgpu）的单元测试，环境同 build-reims.ps1（上游锁定的 nightly、本地 metal2vulkan、Ninja）。
+# 用法：scripts\test-reims.ps1 [-Package reims-vgpu] [-Profile default] [nextest 的过滤参数...]
 #   例：scripts\test-reims.ps1 graphics::tests::an_ask graphics::decode::cmdbuf::tests::closed_asks
-# 注意：上游用 nextest，每个测试一个进程；这里是 cargo test，全在一个进程里并发。读写进程全局状态的测试
-# （trace 文件、降级计数、日志“只记一次”、gauge 等，reims-vgpu 里约 96 个）这样跑会互相干扰而失败，要单独再跑：
-# 直接调测试二进制 `<exe> --exact <测试名>`，并设 CARGO_MANIFEST_DIR=reims-vgpu\crates\<包>（个别测试要它）。
+#   例：scripts\test-reims.ps1 -Profile ci           # 上游 CI 的配置（跳过要 GPU 的测试）
+# 跟上游一样用 cargo-nextest：每个测试一个进程，读写进程全局状态的测试（trace 文件、降级计数、日志“只记一次”、
+# gauge 等）不再互相干扰。没装 nextest 时退回 cargo test（这些测试会失败，要单独再跑）。
 [CmdletBinding(PositionalBinding = $false)]
 param(
     [string]$Package = 'reims-vgpu',
+    [string]$Profile = 'default',
     [Parameter(ValueFromRemainingArguments = $true)][string[]]$Filters
 )
 $ErrorActionPreference = 'Stop'
 Push-Location (Split-Path -Parent $PSScriptRoot)
 $old = @{}
-foreach ($name in 'TEMP','TMP','Path','CMAKE_GENERATOR','CARGO_BUILD_JOBS') {
+foreach ($name in 'TEMP','TMP','Path','CMAKE_GENERATOR','CARGO_BUILD_JOBS','NEXTEST_PROFILE') {
     $old[$name] = [Environment]::GetEnvironmentVariable($name)
 }
 try {
+    $root = (Get-Location).Path
     $env:TEMP = (New-Item -ItemType Directory -Force '.\artifacts\tmp').FullName
     $env:TMP = $env:TEMP
-    $env:Path = "C:\Program Files\Microsoft Visual Studio\18\Enterprise\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja;$env:Path"
+    $vs = $env:VSINSTALLDIR
+    if (-not $vs) {
+        $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * `
+            -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+    }
+    $env:Path = "$(Join-Path $vs 'Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja');$env:Path"
     $env:CMAKE_GENERATOR = 'Ninja'
-    $env:CARGO_BUILD_JOBS = '8'
-    $root = (Get-Location).Path.Replace('\','/')
+    $env:CARGO_BUILD_JOBS = $null
+    $env:NEXTEST_PROFILE = $Profile
+    $deps = "$root\artifacts\local-deps.toml"
+    $m2v = ($root -replace '\\', '/') + '/metal2vulkan/crates'
     @"
 [patch."https://github.com/steelbrain/metal2vulkan"]
-metal2vulkan = { path = "$root/metal2vulkan/crates/metal2vulkan" }
-metal2vulkan-runtime = { path = "$root/metal2vulkan/crates/metal2vulkan-runtime" }
-"@ | Set-Content -Encoding utf8 'artifacts\local-deps.toml'
-    $testArgs = @('--config', 'artifacts/local-deps.toml', 'test', '--locked',
-        '--manifest-path', 'reims-vgpu/Cargo.toml', '-p', $Package, '--features', 'testkit',
-        '--lib', '--target-dir', 'target/reims', '--')
-    if ($Filters) { $testArgs += $Filters }
-    cargo @testArgs
-    if ($LASTEXITCODE) { throw "Reims 测试失败（$LASTEXITCODE）" }
+metal2vulkan = { path = "$m2v/metal2vulkan" }
+metal2vulkan-runtime = { path = "$m2v/metal2vulkan-runtime" }
+"@ | Set-Content -Encoding utf8 $deps
+
+    # 在 reims-vgpu 里跑：rust-toolchain.toml、.cargo\config.toml 与 .config\nextest.toml 都按当前目录找。
+    Push-Location 'reims-vgpu'
+    try {
+        $common = @('--locked', '-p', $Package, '--features', 'testkit', '--lib', '--target-dir', "$root\target\reims")
+        cargo nextest --version *> $null
+        if ($LASTEXITCODE -eq 0) {
+            cargo --config $deps nextest run @common --no-fail-fast @Filters
+        } else {
+            Write-Warning '没装 cargo-nextest（cargo install cargo-nextest --locked），退回 cargo test：全在一个进程里并发'
+            cargo --config $deps test @common -- @Filters
+        }
+        if ($LASTEXITCODE) { throw "Reims 测试失败（$LASTEXITCODE）" }
+    } finally { Pop-Location }
 } finally {
-    foreach ($name in $old.Keys) { [Environment]::SetEnvironmentVariable($name, $old[$name]) }
+    # 原来没有的变量要删掉：[Environment]::SetEnvironmentVariable 收到 PowerShell 的 $null 会变成空串留下来。
+    foreach ($name in $old.Keys) {
+        if ($null -eq $old[$name]) { Remove-Item "Env:$name" -ErrorAction SilentlyContinue }
+        else { Set-Item "Env:$name" $old[$name] }
+    }
     Pop-Location
 }

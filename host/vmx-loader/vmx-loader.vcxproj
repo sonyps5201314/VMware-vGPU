@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  target\vmx-launcher\vmx-loader.dll（放在 vmx-launcher.exe 旁）：启动器的 DetourCreateProcessWithDllsW 把它注入
+  vmware-vmx；DllMain 用 Detours 挂 vmx 的入口，钩子里加载 reims_vgpu_c.dll 与 reims_vmx.dll、调 reims_vmx_start，
+  再放 vmx 的代码跑。导出序号 1 的 DetourFinishHelperProcess 是 Detours 注入要的。
+-->
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>18.0</VCProjectVersion>
+    <ProjectGuid>{20DEB035-6C18-460F-96ED-44D866A6F0DA}</ProjectGuid>
+    <RootNamespace>vmxloader</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>DynamicLibrary</ConfigurationType>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+    <WholeProgramOptimization>false</WholeProgramOptimization>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <Import Project="..\common.props" />
+  <PropertyGroup>
+    <OutDir>$(RepoRoot)target\vmx-launcher\</OutDir>
+    <TargetName>vmx-loader</TargetName>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <Link>
+      <ModuleDefinitionFile>vmx-loader.def</ModuleDefinitionFile>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="loader.cpp" />
+    <ClInclude Include="..\vmx-common\entry_hook.h" />
+    <ClInclude Include="..\vmx-common\host_spawn.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="vmx-loader.def" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\vmx-common\detours.vcxproj">
+      <Project>{13660543-4CDC-48FC-897B-6B21A9F2ABA0}</Project>
+    </ProjectReference>
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>

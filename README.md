@@ -30,29 +30,47 @@ VMware 不能给客体加自定义 PCI 设备，所以设备的 BAR 放在客体
 | 路径 | 内容 |
 |---|---|
 | `host/reims-vmware-host/` | 宿主后端（进程内的 reims_vmx.dll 与独立进程的 reims-vmware-host.exe）；`host/step.ps1` 是桌面启动器"VMware-vGPU 下一步.cmd"运行的步骤 |
-| `host/vmx-launcher/`、`host/vmx-loader/`、`host/vmx-shim/`、`host/vmx-common/` | 把后端放进 vmware-vmx：映像劫持启动器（`register.ps1` 登记）、vmx 里的加载器、侧载壳，及共用的起后端、挂 vmx 入口与编 Detours 的部分 |
+| `host/vmx-launcher/`、`host/vmx-loader/`、`host/vmx-shim/`、`host/vmx-common/` | 把后端放进 vmware-vmx：映像劫持启动器（`register.ps1` 登记）、vmx 里的加载器、侧载壳，及共用的起后端、挂 vmx 入口与 Detours 静态库工程（各目录的 vcxproj 在 VMware-vGPU.slnx 里） |
 | `guest/vmware-pci/` | 客体 nub kext |
 | `guest/voodoohda/` | 客体声卡驱动 VoodooHDA 的构建（fork 在根目录 `VoodooHDA/` 的 `vmware-port` 分支） |
 | `guest/tools/` | 客体上的验收与测量工具（metal_check、metal_latency、main_display 等） |
-| `scripts/` | 拉取并锁定上游（bootstrap.ps1）、编宿主库（build-reims.ps1）、建测试机与免密 ssh、trace 统计 |
+| `scripts/` | 一键构建与打包（build.ps1）、拉取并锁定上游与 fork（bootstrap.ps1）、编上游宿主库（build-reims.ps1）与跑它的测试（test-reims.ps1）、建测试机与免密 ssh、trace 统计 |
 | `experiments/` | 方案验证时的一次性实验（客体 RAM 复制、Vulkan 导入等），结果在 evidence/ |
 | `offline-media/` | 离线组装测试机安装介质 |
 | `evidence/` | 每次实测的原始记录 |
 
-上游仓库（reims-vgpu、metal2vulkan、reims-util、OC4VM、open-vm-tools、VoodooHDA）由 `scripts/bootstrap.ps1` 克隆到根目录下，
-不进本仓库；它同时稀疏检出两份只读参考：Mesa 的 svga 驱动（含 VMware SVGA 设备头文件）和 Linux 的 vmwgfx，
-供查 SVGA 设备协议。Codex 时期自研的 Metal 设备、wire 与 JK* kext 已在本分支退役，需要时看 main 分支。
+构建依赖由 `scripts/bootstrap.ps1` 克隆到根目录下，不进本仓库：有我方改动的 reims-vgpu、metal2vulkan、VoodooHDA
+从我们的 fork（[reims-vgpu](https://github.com/sonyps5201314/reims-vgpu/tree/vmware-port-master)、
+[metal2vulkan](https://github.com/sonyps5201314/metal2vulkan/tree/vmware-port)、
+[VoodooHDA](https://github.com/sonyps5201314/VoodooHDA/tree/vmware-port)）克隆，原样使用的 reims-util 与
+[Detours](https://github.com/microsoft/Detours) 从上游克隆，版本都锁在脚本里。
+
+只读参考（不克隆，按需自取）：
+- [OC4VM](https://github.com/DrDonk/OC4VM)：VMware 上引导 macOS 的 OpenCore 配置。
+- [open-vm-tools](https://github.com/vmware/open-vm-tools)：VMware backdoor 与 RPCI 协议（仓库里的 `open-vm-tools/lib/include/backdoor_def.h`）。
+- [Mesa 的 svga 驱动](https://gitlab.freedesktop.org/mesa/mesa/-/tree/main/src/gallium/drivers/svga)（含 VMware SVGA
+  设备头文件）与 [Linux 的 vmwgfx](https://github.com/torvalds/linux/tree/master/drivers/gpu/drm/vmwgfx)：SVGA 设备协议
+  （显示单元、GMR/GMRFB、命令缓冲、IRQ 与 fence）。
+
+Codex 时期自研的 Metal 设备、wire 与 JK* kext 已在本分支退役，需要时看 main 分支。
 
 ## 构建与运行
 
+要 Visual Studio 2026（“使用 C++ 的桌面开发”，v145 工具集）、rustup 与 Git。Rust 用上游 Reims 锁定的 nightly
+（`reims-vgpu\rust-toolchain.toml`，缺了脚本会装；本仓库的 `host\reims-vmware-host` 跟它同一个）。
+
 ```powershell
-.\scripts\bootstrap.ps1        # 克隆/核对锁定的上游版本
-.\scripts\build-reims.ps1      # 编上游宿主库到 target\reims\release\reims_vgpu_c.dll
-cargo build --release --manifest-path host\reims-vmware-host\Cargo.toml --target-dir target\vmware-host
-host\vmx-launcher\build.cmd    # 启动器（首次构建时克隆并编上游 Detours，钉在 detours.cmd 里的提交）
-host\vmx-loader\build.cmd      # vmx 里的加载器
-host\vmx-launcher\register.ps1 # 以管理员登记映像劫持（-Off 撤销）
+.\scripts\build.ps1                 # 拉齐锁定的上游与 fork，用 devenv.com 编 VMware-vGPU.slnx（增量）
+.\scripts\build.ps1 -Register       # 再登记映像劫持（只这一步自动提权；撤销用 host\vmx-launcher\register.ps1 -Off）
+.\scripts\build.ps1 -Unpark         # 再关掉交流电下的核心停放（同样只这一步提权，见“声音”）
+.\scripts\build.ps1 -Test           # 再跑上游 Reims 的单元测试（cargo-nextest，一例一进程；-TestProfile ci 跳过要 GPU 的）
+.\scripts\build.ps1 -Dist           # 发布构建（上游 release 配置）并打包到 artifacts\dist\
 ```
+
+[VMware-vGPU.slnx](VMware-vGPU.slnx) 也可以直接在 VS 里打开：Detours（静态库，上游源码）、vmx-launcher、vmx-loader、
+vmx-shim 四个 C++ 工程（共用 [host/common.props](host/common.props)），reims-vgpu-c 与 reims-vmware-host 两个包 cargo 的
+Makefile 工程（本地开增量编译）。产物仍在 `target\` 下原来的位置；虚拟机开着时被 vmx 占用的 DLL 会先挪进
+`target\inuse\`，新文件写回原位，下次开机生效。
 
 客体里（用 CLT 的 clang 和 MacOSX.sdk）：上游 kext 照上游编；nub 在 `guest/vmware-pci` 下
 `make check FORK=<fork 的检出>`，再连同上游的 kext 放进 OpenCore 的 `EFI/OC/Kexts`、在 `config.plist` 的 `Kernel > Add` 里启用。

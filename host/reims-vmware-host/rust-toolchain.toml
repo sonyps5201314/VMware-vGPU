@@ -1,0 +1,6 @@
+# 与上游 Reims 用同一个 nightly（reims-vgpu\rust-toolchain.toml），宿主只装一套工具链。同步上游时跟着改，
+# scripts\build-reims.ps1 发现两处不一致会提醒。
+[toolchain]
+channel = "nightly-2026-11-03"
+profile = "minimal"
+components = ["rustfmt", "clippy"]

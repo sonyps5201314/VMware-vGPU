@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  target\vmx-launcher\vmx-launcher.exe：vmware-vmx*.exe 的映像劫持 Debugger。GUI 子系统（同 vmware-vmx.exe，不弹控制台），
+  用上游 Detours 的 DetourCreateProcessWithDllsW 在建 vmx 时把 vmx-loader.dll 加进它的导入表。
+-->
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>18.0</VCProjectVersion>
+    <ProjectGuid>{70EB9A62-1244-4F96-92CD-7B174675EFF1}</ProjectGuid>
+    <RootNamespace>vmxlauncher</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+    <WholeProgramOptimization>false</WholeProgramOptimization>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <Import Project="..\common.props" />
+  <PropertyGroup>
+    <OutDir>$(RepoRoot)target\vmx-launcher\</OutDir>
+    <TargetName>vmx-launcher</TargetName>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+      <EntryPointSymbol>wmainCRTStartup</EntryPointSymbol>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="vmx_launcher.cpp" />
+    <ClInclude Include="..\vmx-common\host_spawn.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="register.ps1" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\vmx-common\detours.vcxproj">
+      <Project>{13660543-4CDC-48FC-897B-6B21A9F2ABA0}</Project>
+    </ProjectReference>
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>

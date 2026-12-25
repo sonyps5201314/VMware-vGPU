@@ -20,17 +20,17 @@ FLAGS    = $(ARCH) -mkernel -nostdinc -isystem $(KERNEL) -I$(FORK)/guest/kext/sr
 .PHONY: all check clean
 all: $(BIN) $(OUT)/Info.plist
 
-build/ReimsVmwarePci.o: ReimsVmwarePci.cpp ReimsVmwarePci.hpp $(FORK)/guest/kext/src/RgfxRegisterMailbox.hpp Makefile
+build/ReimsVmwarePci.o: ReimsVmwarePci.cpp Makefile
 	@mkdir -p build
-	xcrun clang++ $(FLAGS) -std=c++17 -fapple-kext -fno-rtti -fno-exceptions -c $< -o $@
+	xcrun clang++ $(FLAGS) -std=c++17 -fapple-kext -fno-rtti -fno-exceptions -MMD -MP -c $< -o $@
 
-build/ReimsSvgaScanout.o: ReimsSvgaScanout.cpp ReimsSvgaScanout.hpp Makefile
+build/ReimsSvgaScanout.o: ReimsSvgaScanout.cpp Makefile
 	@mkdir -p build
-	xcrun clang++ $(FLAGS) -std=c++17 -fapple-kext -fno-rtti -fno-exceptions -c $< -o $@
+	xcrun clang++ $(FLAGS) -std=c++17 -fapple-kext -fno-rtti -fno-exceptions -MMD -MP -c $< -o $@
 
 build/kmod_info.o: kmod_info.c Makefile
 	@mkdir -p build
-	xcrun clang $(FLAGS) -std=c11 -c $< -o $@
+	xcrun clang $(FLAGS) -std=c11 -MMD -MP -c $< -o $@
 
 $(BIN): build/ReimsVmwarePci.o build/ReimsSvgaScanout.o build/kmod_info.o
 	@mkdir -p $(@D)
@@ -52,3 +52,6 @@ check: all
 
 clean:
 	rm -rf build
+
+# Header dependencies come from the compiler (-MMD -MP into build/*.d): a changed header rebuilds only its users.
+-include $(wildcard build/*.d)

@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  上游 Microsoft Detours 的静态库（源码在仓库根的 Detours\，bootstrap.ps1 克隆并钉住提交）。
+  照上游 src\Makefile 的选项，只把 /MT /Zl /Od 换成 /MD /O2；只编 x64 要的几个文件（disol*.cpp 是别的架构的离线反汇编器）。
+-->
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>18.0</VCProjectVersion>
+    <ProjectGuid>{13660543-4CDC-48FC-897B-6B21A9F2ABA0}</ProjectGuid>
+    <RootNamespace>detours</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>NotSet</CharacterSet>
+    <WholeProgramOptimization>false</WholeProgramOptimization>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <Import Project="..\common.props" />
+  <PropertyGroup>
+    <OutDir>$(RepoRoot)target\detours\</OutDir>
+    <TargetName>detours</TargetName>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <LanguageStandard>Default</LanguageStandard>
+      <ExceptionHandling>false</ExceptionHandling>
+      <MinimalRebuild>false</MinimalRebuild>
+      <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;_WIN32_WINNT=0x501;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalOptions>/we4777 /we4800 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="$(DetoursSrc)detours.cpp" />
+    <ClCompile Include="$(DetoursSrc)modules.cpp" />
+    <ClCompile Include="$(DetoursSrc)disasm.cpp" />
+    <ClCompile Include="$(DetoursSrc)image.cpp" />
+    <ClCompile Include="$(DetoursSrc)creatwth.cpp" />
+    <ClInclude Include="$(DetoursSrc)detours.h" />
+    <ClInclude Include="$(DetoursSrc)detver.h" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>

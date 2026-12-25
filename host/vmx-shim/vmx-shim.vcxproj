@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  target\vmx-shim\wtsapi32.dll：映像劫持被拦时的兜底，放进 VMware 的 vmx 目录冒用 wtsapi32.dll 侧载。
+  stubs.asm 的裸 jmp 跳板转到运行时解析的真 wtsapi32；DllMain 同样用 Detours 挂 vmx 的入口起后端。
+-->
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>18.0</VCProjectVersion>
+    <ProjectGuid>{662277D0-9C09-455A-9739-DEC38B3C316E}</ProjectGuid>
+    <RootNamespace>vmxshim</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>DynamicLibrary</ConfigurationType>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+    <WholeProgramOptimization>false</WholeProgramOptimization>
+  </PropertyGroup>
+  <ImportGroup Label="ExtensionSettings">
+    <Import Project="$(VCTargetsPath)\BuildCustomizations\masm.props" />
+  </ImportGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <Import Project="..\common.props" />
+  <PropertyGroup>
+    <OutDir>$(RepoRoot)target\vmx-shim\</OutDir>
+    <TargetName>wtsapi32</TargetName>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <Link>
+      <ModuleDefinitionFile>wtsapi32.def</ModuleDefinitionFile>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="shim.cpp" />
+    <ClInclude Include="exports.gen.h" />
+    <ClInclude Include="..\vmx-common\entry_hook.h" />
+    <ClInclude Include="..\vmx-common\host_spawn.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <MASM Include="stubs.asm" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="wtsapi32.def" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\vmx-common\detours.vcxproj">
+      <Project>{13660543-4CDC-48FC-897B-6B21A9F2ABA0}</Project>
+    </ProjectReference>
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ImportGroup Label="ExtensionTargets">
+    <Import Project="$(VCTargetsPath)\BuildCustomizations\masm.targets" />
+  </ImportGroup>
+</Project>
