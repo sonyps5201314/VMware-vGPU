@@ -1,0 +1,78 @@
+客体 Apple ID 又报"验证失败 / 发生未知错误。"（2026-12-25，macOS 26.7.5 25G450 x86_64，VMware Workstation 26.5.0）
+================================================================================================
+
+结论
+----
+已修好，现在只差用户自己用正确密码加双重认证登录。
+- 不是 12-23 那个问题复发：novmm 一直有效。用户态 kern.hv_vmm_present 为 0，
+  NVRAM 4D1FDA02-…:revpatch 仍是 sbvmm,asset,novmm，RestrictEvents 1.1.7 已加载，
+  OC config.plist 从 12-23 01:22 起没改过。
+- 这次是服务器在 SRP 第一步拒绝了这台机器的 anisette 机器 ID（MID）。
+  这一步只发用户名，不校验密码，所以和密码对错无关。
+- 修法：让客体重新做一次 anisette 配置，换一个新的 MID。
+  做法是备份并移走 /var/db/fpsd/adi/adi.pb，再重启 adid 和 akd。
+
+服务器的回复
+------------
+akd 日志里服务器的 Status 默认是 <private>。临时打开 private 日志后才看到：
+- 修复前（旧 MID）：ec = -22410，em = "无法完成此操作。请重试。"，hsc = 200，回复里没有 sp。
+  客户端报 "selected protocol key missing"（AppleIDAuthSupport Code=2），界面显示"发生未知错误。"。
+- 修复后（新 MID）：同一账号故意输错一次密码，ec = -22406，em = "输入此 Apple 账户的正确密码。"，hsc = 401。
+  界面显示"你的Apple账户或密码不正确。"，与 12-23 修好时、以及真机上输错密码时一样。
+- 两次 fetchAuthMode 都回 200，进得了密码页，说明账号本身没问题。
+
+时间线（客体时间，PST；宿主时间 = 客体 + 16 h）
+------------------------------------------------
+- 12-23 01:35  用户用真实账号登录成功，账户已保存。
+  ~/Library/Accounts/VerifiedBackup（01:51）里还能看到 AppleAccount、idms、IdentityServices 等 12 个账户。
+- 12-23 03:21  仍是已登录状态（MMAccountMgr refreshCompleted: signed in）。
+- 12-23 03:27:05  WindowServer 退出，loginwindow 强制注销并重开会话（directLogoutReason:WindowServerExited）。
+  这时客体并没有重启（last 里没有这次重启）。
+- 12-23 03:27:09  familycircled 报 "unable to retrieve primary Apple account"。
+- 12-23 03:27:12  新起的 akd 报：
+  - "ADIGetIDMSRouting failed! Error: -45061"；
+  - "Failed to read keychain value for last known MID"；
+  - "We do not have any IDMS accounts"。
+  随即重新做了 anisette 配置（midStartProvisioning / midFinishProvisioning 都回 200），adi.pb 在 03:27:19 被重写。
+  从此账户库里只剩 iTunesStore、HolidayCalendar 和 iTunesStore.sandbox。
+- 12-24 11:40 起  每次登录都在 SRP 第一步得到 -22410，客体日志里约 20 次，第一次就失败。
+  之后 18:31、22:11（用户）和 22:57、23:08（本次排查）也是一样。
+
+推测（没有直接证据）
+--------------------
+- 服务器侧是按账号和 MID 判断的：这台机器以旧的 MID 登录过这个账号，同一台机器（序列号和 UUID 不变）
+  两小时后换了个新的 MID 再来，可能被风控当成可疑设备。
+- 03:27 那次 ADI 状态为什么失效、账户为什么跟着丢，没查到。
+  这次 WindowServer 退出没留下崩溃报告：DiagnosticReports 里 mtime 为 03:27 的那份 WindowServer 报告其实是 12-21 的（macOS 26.7.3）。
+
+排除过的方向
+------------
+- 时间：客体与 time.apple.com 只差 0.6 s。
+- 设备身份：vmx 的 serialNumber、MLB、ROM、uuid.bios 和 MAC，从 12-23 到 12-25 修复前都没变过（按字段哈希比对多份 vmx 备份）。
+- 只换序列号（本次也换了 MLB 和 ROM）、不换 MID：仍是 -22410，所以光换序列号不够。
+  注意：客体 NVRAM 里看不到 4D1FDA02-…:ROM 和 :MLB，vmx 里 efi.nvram.var.ROM/MLB 的值似乎没有传进 macOS；
+  实际变化的只有序列号。
+
+本次改动
+--------
+- vmx：serialNumber、efi.nvram.var.MLB 由 OC4VM/tools/host/windows/macserial.exe -m iMac20,1 -g 新生成，
+  efi.nvram.var.ROM 改成新的 6 个随机字节。uuid.bios 和 MAC 没动，以免本地钥匙串目录和客体 IP 跟着变。
+  原 vmx 备份为 artifacts/tmp/macos.vmx.bak-12251541-before-newid。本文件不记录这些值。
+  换序列号对修复不是必需的，但新序列号加新 MID 已验证可用，就保留了。
+- 客体：旧 adi.pb 备份为 ~/m2vtools/adi-backup/adi.pb.20261225-before-reset，
+  另有一份原地改名为 /var/db/fpsd/adi/adi.pb.old-20261225。
+- 为了看服务器回复，临时在 /Library/Preferences/Logging/com.apple.system.logging.plist 顶层加了
+  Enable-Private-Data（原有的 System 字典里的同名键不起作用），HUP logd 后生效。
+  用完已删除，并验证 private 参数重新显示为 <private>。
+
+以后再遇到
+----------
+1. 先看服务器回复。
+   打开 private 日志：用 PlistBuddy 在 /Library/Preferences/Logging/com.apple.system.logging.plist 顶层加上
+   Enable-Private-Data true，然后 killall -HUP logd。
+   试一次登录，用 log show --style json 取 akd 的 "Attempting to show login error"，看 Status 里的 ec 和 em。
+   看完删掉这个键，再 HUP logd。
+2. 如果 ec 是 -22410（"无法完成此操作。请重试。"），并且 fetchAuthMode 是 200：
+   备份后移走 /var/db/fpsd/adi/adi.pb；sudo killall adid；akd 用 kill -9（SIGTERM 时有在途事务，它不退）。
+   重新打开登录页，akd 会自己重新做 anisette 配置。
+3. 测试只用用户的真实账号，只输一次错误密码。假账号在 fetchAuthMode 一步就回 403，测不出东西。
