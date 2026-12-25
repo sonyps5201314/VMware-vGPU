@@ -22,7 +22,7 @@ VMware 不能给客体加自定义 PCI 设备，所以设备的 BAR 放在客体
   `reims-vmware-host.exe` 跑：复制 vmware-vmx 的客体 RAM section，在 BAR 0 的信箱页上应答、置中断位。
 - **客体 nub** [guest/vmware-pci](guest/vmware-pci/)（kext）发布一个合成的 `IOPCIDevice`（1234:5247），BAR 指向上述 RAM；
   上游的 ReimsGraphics / RgfxAccelerator 照常按 PCI 匹配驱动它。nub 的线程把宿主置的中断位交给驱动注册的处理函数。
-- **上游的改动**在 fork 的 `vmware-port` 分支（pin 在 nightly-2026-12-17）：寄存器访问在 nub 声明信箱时改走信箱页
+- **上游的改动**在 reims-vgpu fork 的 `vmware-port-master` 分支（锁定的上游提交见 `scripts/bootstrap.ps1`）：寄存器访问在 nub 声明信箱时改走信箱页
   （`guest/kext/src/RgfxRegisterMailbox.hpp`），以及设备像拔出那样撤下时的几处修复。
 
 ## 目录

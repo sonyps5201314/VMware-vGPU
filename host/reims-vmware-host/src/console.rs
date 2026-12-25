@@ -64,7 +64,7 @@ pub fn follow(device: Device, vmx_pid: u32, first: Option<(u32, u32)>, stop: &At
     let mut same = 0;
     let mut embedded: HWND = ptr::null_mut();
     // 库按 16 / 2 取整：视图小变时显示器可能不变，只在它真变了时才说。
-    let mut shown = device.display_size();
+    let mut shown = first.map(fit).map_or((1920, 1080), |(w, h)| rvg::offered_mode(w, h));
     while !stop.load(Relaxed) {
         thread::sleep(POLL);
         let Some(now) = size_at(vmx_pid, &mut embedded) else {
@@ -80,7 +80,7 @@ pub fn follow(device: Device, vmx_pid: u32, first: Option<(u32, u32)>, stop: &At
         let (w, h) = fit(now);
         let status = device.set_headless_mode(w, h);
         if status == rvg::RVG_OK {
-            let (mw, mh) = device.display_size();
+            let (mw, mh) = rvg::offered_mode(w, h);
             if (mw, mh) != shown {
                 say!("VMware 控制台 {}x{}：显示器改为 {mw}x{mh}", now.0, now.1);
                 shown = (mw, mh);

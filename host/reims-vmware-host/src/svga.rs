@@ -188,8 +188,11 @@ fn halved(image: &[u32], width: usize, height: usize) -> (Vec<u32>, usize, usize
     (out, w, h)
 }
 
-/// RvgGraphicsCallbacks 的 cursor_glyph。
-pub unsafe extern "C" fn cursor_glyph(_: *mut c_void, glyph: *const rvg::CursorGlyph) {
+/// RvgGraphicsCallbacks 的 cursor_glyph。设备只有显示器 0，VMware 窗口也只显示它。
+pub unsafe extern "C" fn cursor_glyph(_: *mut c_void, display: u32, glyph: *const rvg::CursorGlyph) {
+    if display != 0 {
+        return;
+    }
     // SAFETY: 库给的图像在回调期间有效。
     let Some(g) = (unsafe { glyph.as_ref() }) else { return };
     let (mut w, mut h) = (g.width as usize, g.height as usize);
@@ -214,7 +217,10 @@ pub unsafe extern "C" fn cursor_glyph(_: *mut c_void, glyph: *const rvg::CursorG
 }
 
 /// RvgGraphicsCallbacks 的 cursor_show。
-pub unsafe extern "C" fn cursor_show(_: *mut c_void, show: u8) {
+pub unsafe extern "C" fn cursor_show(_: *mut c_void, display: u32, show: u8) {
+    if display != 0 {
+        return;
+    }
     let mut c = CURSOR.lock().unwrap();
     c.shown = show != 0;
     c.moved = true;
@@ -223,7 +229,10 @@ pub unsafe extern "C" fn cursor_show(_: *mut c_void, show: u8) {
 }
 
 /// RvgGraphicsCallbacks 的 cursor_move：位置由镜像线程向设备要。
-pub unsafe extern "C" fn cursor_move(_: *mut c_void) {
+pub unsafe extern "C" fn cursor_move(_: *mut c_void, display: u32) {
+    if display != 0 {
+        return;
+    }
     CURSOR.lock().unwrap().moved = true;
     wake();
 }
@@ -574,7 +583,7 @@ fn push_cursor(page: Page, mirror: Mirror, device: Device, image_no: &mut u32, m
         let shown = c.shown;
         drop(c);
         // SAFETY: 设备在镜像线程结束前不释放。
-        let at = unsafe { rvg::rvg_graphics_device_cursor_position(device.0) };
+        let at = unsafe { rvg::rvg_graphics_device_cursor_position(device.0, 0) };
         word(CURSOR_X_AT).store(at.x.into(), Relaxed);
         word(CURSOR_Y_AT).store(at.y.into(), Relaxed);
         word(CURSOR_SHOWN_AT).store(shown.into(), Relaxed);

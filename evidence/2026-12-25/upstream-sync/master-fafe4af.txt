@@ -1,0 +1,105 @@
+上游同步到 reims-vgpu master fafe4af12（metal2vulkan aabeb86c1）：两个 fork 分支变基，进程内与进程外两种模式都验过
+=================================================================================================================
+
+环境：客体 macOS 26.7.5（VMware Workstation 26.5.0，1 插槽 8 核 / 8 GiB），宿主 Windows 11 + RTX 4060 Laptop
+  （NVIDIA 581.57）+ Intel RaptorLake-S 核显。
+起因：按"定期跟上游 master"的约定。上次停在 reims 1b38f5461 / metal2vulkan 5fed5b60f（master-1b38f54.txt）。
+  这次先变基到 929da7b，用时较长，期间上游又更新了，于是再变基到 fafe4af12（第二次变基没有冲突，客体源码与 929
+  那次逐字节相同，git diff 为 0 行）。
+
+一、上游变化（只列与 VMware 移植相关的）
+---------------------------------------
+reims-vgpu：1b38f5461 → fafe4af12，first-parent 2408 个提交，1690 个文件（+203929/-172462）；最新 tag
+  nightly-2026-12-24.fbc266b 在 fafe4af12 之前。
+  - 去掉了页 slab 来源（HEAP_OVER_PAGES）和 BUFFER_MANAGED_AT_OFFSET，slab 只从池或区域里分；PAGES_BUFFER_ADDRESS
+    对任何缓冲、堆、纹理都应答；块外的 Private 对象在创建时就问地址（atHostAddress、madeOrNone）。VMware 没有池
+    （pool_physical_* = 0），所以 Shared 缓冲全部来自 1 GiB 区域。
+  - C API：去掉 DestroyFn 和 doorbell_pages；光标回调带 display 参数；去掉 read_display / read_display_at，改用
+    display_frame_at；窗口回调多了 resume。宿主 rvg.rs / serve.rs / svga.rs / console.rs 据此适配；GraphicsCallbacks
+    80 字节，WindowCallbacks 56 字节，GraphicsDeviceConfig 104 字节（loads_snapshot@92、region_memory@96）。
+  - set 多了 ReimsWlan*.kext（Reims 自己的无线设备），VMware 用 Intel82574L，不部署。
+  - wlan 的 tools/kc-signing.py 用了 `str | None`，需要 Python ≥ 3.10；客体自带 3.9.6，已装 python.org 3.14.11
+    （签名与公证已核对），PATH 写进 ~/.zshenv。
+  - e566f6fe8 "Refuse VMware SVGA for an arm64 VM in `set`" 指的是 QEMU 的 -vga vmware，与 VMware Workstation 无关。
+metal2vulkan：5fed5b60f → aabeb86c1，first-parent 1170 个提交，4442 个文件（+252042/-576939），SEMANTICS_VERSION
+  2511 → 2534，RUNTIME_VERSION 2681 → 2703，上游 runtime 守卫哈希 21a8a38c → 0fc75d5f。
+  - e077bfde5：顶点绑定偏移向下取整到分量大小（固定功能顶点输入）；README 写明在着色器里拉取时按偏移原样读。
+  - 7ee1bd526：全部拉取的形式不受固定功能限制。
+  - mesh：上游自己有 wraps(mp)，我方 wraps_body 删掉，改用上游的。
+
+二、fork 分支新旧对照
+---------------------
+reims-vgpu vmware-port-master（备份 backup/vmware-port-master-before-929da7b = f58587c01，
+backup/vmware-port-master-before-fafe4af），17 → 14 个提交：
+  4f4a31968 → 89bd7ecda  region_memory（宿主给区域内存）；删掉上游已删的 counts_rewrite.rs
+  ce683c6b5 → 2b57d725b  信箱页；RgfxDeviceBars.hpp 的 rgfxMapRegisters / rgfxFindRegion 经信箱读，
+                         start_order_test 的正则认 rgfxMailboxRead/Write
+  faa03ce41 → 4ddc13aaa  心跳控制宿主写信箱页
+  d8e2dce4b → eb8c66872  PCI 功能拔出时驱动结束
+  1f68bd8d0 → 8f690c8a8  信箱页宿主走时撤设备
+  600d2005d → ca028be95  拔出时保留进程的映射
+  bacd93069 → 7ef87df9b  宿主定中断后的自旋时长
+  43ec401e5 → ebbb7c826  WindowServer 之后来的宿主不发布设备
+  4d89f79bc → （删）     上游去掉了页 slab 来源
+  451e59bbe → （删）     同上
+  0e1d348b9 → 5fbc50fdd  C harness 配置（17 个字段，去掉 doorbell_pages）
+  5b8afc205 → cac4edfb4  set_headless_mode；entry::run 无参数；文档与测试改用 display_frame_at；C 测试计数 54
+  0b3222e47 → 3dc72c24a  GPU 名不带厂商词
+  5d4b4724d → 44eb141f2  C 测试用 MSVC 工具链
+  de1b6b0ea → （删）     上游的 PAGES_BUFFER_ADDRESS 已对所有对象应答
+  c4c755ae4 → e696534f7  重写：区域 slab 在创建时问宿主地址（createHeapOverHostMemoryAtHostAddress，
+                         拒绝或问不到就销毁并退回），加 serializer/slab 两个测试
+  f58587c01 → b23d85233  backdoor 访问寄存器
+metal2vulkan vmware-port（备份 backup/vmware-port-before-d318cfc = 1f68aa899，backup/vmware-port-before-aabeb86，
+backup/vmware-port-aabeb86-before-fixup）：
+  210f4e18a → 7981e05ef  无统一内存的设备拉取全部属性（resolve 里并入上游 item 7 之后的 item 8）
+  369b22091 → d9205123e  运行时测试与指南；本次补了上游新用例
+                         every_device_rounds_a_vertex_bind_s_offset_down_to_the_component：全拉取设备走着色器，
+                         按 README 读偏移处原样的字节，断言改为 in_shader == pulls
+  a390a174c → a065d88ae  API 签名
+  3ebb28c4a → d9bf9c657  runtime 守卫哈希 8c3285f4…（scripts/m2v-runtime-sources-hash.py 对 HEAD 重算一致，63 个输入）
+  c3517b376 → c6e016938  双平面目标的 reads_unasked
+  1f68aa899 → 30e7667d8  object/mesh 入口自己读内建输入，SEMANTICS_VERSION 2535（上游 2534 + 1）
+父项目 scripts/bootstrap.ps1：reims 锁 fafe4af12，metal2vulkan 锁 aabeb86c1。
+
+三、测试
+--------
+宿主（一例一进程，scripts/per-process-tests.sh）：reims-vgpu-graphics 362、reims-vgpu-c 51、reims-vgpu 1759，全部 ok；
+  cargo check --tests 干净；cargo xtask header --check 通过。
+metal2vulkan：check --all-features --tests 干净；lib 里 engine_mesh / vertex / link 共 235 例，单线程全过。多线程跑
+  有 9 例报 spirv-val "file does not exist"：devtools/src/spirv.rs 的 spirv_val 与 check_l3 各有一个从 0 计的计数器，
+  却共用前缀 m2v_spirv_val，同进程并发时临时文件同名、互相删掉。上游用 nextest 一例一进程，碰不到；属测试工具
+  的通用问题，不在 fork 里改。
+  设备用例（--cfg m2v_gpu，一例一进程，无验证层）：vertex_strides、two_plane_targets、render_offsets、mesh 共 40 例：
+  补测试之前 vertex_strides 新用例在 RTX 4060 上失败，补完 6/6 通过；mesh_state 和 two_plane 的 13 例只在 Intel
+  核显上跳过（没有 mesh 着色器 / attachment feedback loop），RTX 4060 上都跑了并通过。
+客体（~/reims-build，make -k test）：除 bundle 的 .metallib（客体没有 Metal 编译器，xcrun metal Error 72）外全部通过：
+  kext 各测试（start_order_test 47 项）、rgfxgate、wlan 签名测试（13 项 × 各版本）与 wlan 各单测、layouts_check。
+  bundle 测试单独跑：serializer_tests 44861 项（含新加的两个）、inherited / protocol_members、video_h264 816、
+  video_h265 9844、video_driver 1738、autorelease、copy_reserve 通过；shell_tests 中止，旧树同样中止（缺 metallib）。
+  metal_tools_tests：部署前 5 例都报 "mutex lock failed: Invalid argument"，原因是系统里装的还是旧 bundle，
+  测试又链接了新 bundle 的同名 Rgfx 类，两套类混用。部署重启后通过："the bundle's device works inside Metal's
+  validation and capture layers"。
+
+四、部署与验证
+--------------
+OC Kexts（备份在客体 ~/m2vtools/oc-backups/before-fafe-20261224-115227）：
+  ReimsGraphics 2ab2bd3a8840 → a150993b2d10
+  RgfxGate      d6b0d37c3738 → 7f99bfd9ff84
+  Graft         3059cbc4b284 → 765d54ba0837
+  ReimsVmwarePci 对着新 fork 重编，428c8884370f 不变
+  开机后 kextstat 里的 UUID 与这次构建一致。
+宿主：target/reims/release/reims_vgpu_c.dll 和 target/vmware-host/release 下的 reims_vmx.dll / reims-vmware-host.exe
+  重编（旧 reims_vmx.dll 的两个硬链接先改名为 .old-<时间>）。
+进程内（backend=inproc，默认）：backdoor 读写和 MSI 中断都在计数；SVGA 镜像每 10 s 发布约 560 帧；metal_check
+  （compute 0 of 1048576 wrong）、mps_check（0 of 5 wrong）正常；关机时库 0.408 s 静默后放行 vmx 退出，退出码 0。
+进程外（backend=remote）：launcher 起 reims-vmware-host --stay（它再起工作进程）；metal_check、mps_check 正常，
+  镜像发布帧，VMware 窗口显示桌面；vmx 退出后宿主自己退出。验完改回 inproc，重启后又走进程内后端。
+其他：客体打开了开发者模式（DevToolsSecurity -enable，jk 原本就在 _developer 组），起因是一次以错误参数运行
+  metal_tools_tests 时弹出 "Developer Tools Access" 授权框（system.privilege.taskport.debug）。
+
+五、同步后仍在的问题（已另行解决）
+----------------------------------
+  - Safari 打开 bilibili 视频报"网络状况异常，请刷新后重试 错误码:6003"，客体开机后没有声音：同步上游后
+    都还在，与 Reims 无关。根因是 Tahoe 没有 AppleHDA，系统里一个音频设备都没有，Safari 因此播不了视频。
+    装上改过匹配规则的 VoodooHDA 3.6.8 后两个问题都消失了，见 ../guest-audio/notes.txt。

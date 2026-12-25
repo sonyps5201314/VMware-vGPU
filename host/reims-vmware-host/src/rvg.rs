@@ -10,29 +10,24 @@ pub const RVG_GRAPHICS_MSIX_OFFSET: u32 = 2048;
 /// reims_graphics_wire.h 的 RGFX_REG_STATUS；写 0 复位设备，会等 GPU 上已提交的工作。
 pub const RGFX_REG_STATUS: u32 = 16;
 
-pub type DestroyFn = unsafe extern "C" fn(ctx: *mut c_void);
 pub type RaiseFn = unsafe extern "C" fn(ctx: *mut c_void, vector: u32);
 pub type WindowCloseFn = unsafe extern "C" fn(ctx: *mut c_void);
-pub type CursorGlyphFn = unsafe extern "C" fn(ctx: *mut c_void, glyph: *const CursorGlyph);
-pub type CursorShowFn = unsafe extern "C" fn(ctx: *mut c_void, show: u8);
-pub type CursorMoveFn = unsafe extern "C" fn(ctx: *mut c_void);
+pub type CursorGlyphFn = unsafe extern "C" fn(ctx: *mut c_void, display: u32, glyph: *const CursorGlyph);
+pub type CursorShowFn = unsafe extern "C" fn(ctx: *mut c_void, display: u32, show: u8);
+pub type CursorMoveFn = unsafe extern "C" fn(ctx: *mut c_void, display: u32);
 /// 本程序不提供的回调：只占位，保持结构体布局。
 pub type Unused = Option<unsafe extern "C" fn()>;
 
+/// 没有 destroy 回调：库的线程在设备释放之后仍可能回调，`ctx` 要活到进程退出。
 #[repr(C)]
 pub struct GraphicsCallbacks {
     pub struct_size: u32,
     pub ctx: *mut c_void,
-    pub destroy: Option<DestroyFn>,
     pub raise_interrupt: Option<RaiseFn>,
     pub cursor_glyph: Option<CursorGlyphFn>,
     pub cursor_show: Option<CursorShowFn>,
     pub cursor_move: Option<CursorMoveFn>,
     pub route_doorbell: Unused,
-    pub route_doorbell_page: Unused,
-    pub cursor_glyph_at: Unused,
-    pub cursor_show_at: Unused,
-    pub cursor_move_at: Unused,
     pub pool_add: Unused,
     pub pool_remove: Unused,
     pub scanout_written: Unused,
@@ -61,12 +56,11 @@ pub struct CursorGlyph {
 pub struct WindowCallbacks {
     pub struct_size: u32,
     pub ctx: *mut c_void,
-    pub destroy: Option<DestroyFn>,
     pub pointer: Unused,
-    pub wheel: Unused,
     pub key: Unused,
     pub close: Option<WindowCloseFn>,
     pub scroll: Unused,
+    pub resume: Unused,
 }
 
 #[repr(C)]
@@ -108,7 +102,6 @@ pub struct GraphicsDeviceConfig {
     pub memory_map: *const MemoryMap,
     pub memory_files: *const MemoryRangeFile,
     pub guest_arch: u32,
-    pub doorbell_pages: u32,
     pub display_count: u32,
     pub display_windows: *const *const WindowConfig,
     pub pool_physical_address: u64,
@@ -124,10 +117,12 @@ pub struct GraphicsDeviceConfig {
     pub region_memory: *mut c_void,
 }
 
-const _: () = assert!(size_of::<GraphicsDeviceConfig>() == 112);
-const _: () = assert!(std::mem::offset_of!(GraphicsDeviceConfig, loads_snapshot) == 100);
-const _: () = assert!(std::mem::offset_of!(GraphicsDeviceConfig, region_memory) == 104);
-const _: () = assert!(size_of::<GraphicsCallbacks>() == 120);
+// 库要求 struct_size 与它编出来的一致：头文件的布局。
+const _: () = assert!(size_of::<GraphicsDeviceConfig>() == 104);
+const _: () = assert!(std::mem::offset_of!(GraphicsDeviceConfig, loads_snapshot) == 92);
+const _: () = assert!(std::mem::offset_of!(GraphicsDeviceConfig, region_memory) == 96);
+const _: () = assert!(size_of::<GraphicsCallbacks>() == 80);
+const _: () = assert!(size_of::<WindowCallbacks>() == 56);
 const _: () = assert!(size_of::<CursorGlyph>() == 32);
 
 #[repr(C)]
@@ -152,14 +147,7 @@ unsafe extern "C" {
     pub fn rvg_graphics_device_region(device: *const GraphicsDevice, size: *mut u64) -> *mut c_void;
     pub fn rvg_graphics_device_mmio_read(device: *mut GraphicsDevice, offset: u64) -> u32;
     pub fn rvg_graphics_device_mmio_write_taking(device: *mut GraphicsDevice, offset: u64, value: u32);
-    pub fn rvg_graphics_device_read_display(
-        device: *mut GraphicsDevice,
-        dst: *mut u8,
-        dst_length: usize,
-        width: *mut u32,
-        height: *mut u32,
-    ) -> u32;
-    pub fn rvg_graphics_device_cursor_position(device: *const GraphicsDevice) -> DisplayCoord;
+    pub fn rvg_graphics_device_cursor_position(device: *const GraphicsDevice, display: u32) -> DisplayCoord;
     pub fn rvg_graphics_device_display_frame_at(
         device: *mut GraphicsDevice,
         display: u32,
@@ -208,12 +196,14 @@ impl Device {
         // SAFETY: 同上。
         unsafe { rvg_graphics_device_set_headless_mode(self.0, 0, width, height) }
     }
+}
 
-    /// 显示器 0 此刻的模式大小：读回不给目标缓冲，库只答大小。
-    pub fn display_size(self) -> (u32, u32) {
-        let (mut w, mut h) = (0, 0);
-        // SAFETY: 同上；目标为空，库不写像素。
-        unsafe { rvg_graphics_device_read_display(self.0, std::ptr::null_mut(), 0, &mut w, &mut h) };
-        (w, h)
+/// 无窗口显示器按 `width` x `height` 实际提供的模式，照头文件说的取法：宽向下取到 16 的倍数、
+/// 高取偶数，任一为 0 则 1920 x 1080（rvg_graphics_device_set_headless_mode）。
+pub fn offered_mode(width: u16, height: u16) -> (u32, u32) {
+    if width == 0 || height == 0 {
+        return (1920, 1080);
     }
+    let down = |v: u16, step: u16| u32::from(if v >= step { v - v % step } else { v });
+    (down(width, 16), down(height, 2))
 }

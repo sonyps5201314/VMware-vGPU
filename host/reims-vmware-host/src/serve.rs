@@ -248,17 +248,12 @@ pub fn run(a: Args) -> io::Result<bool> {
     let callbacks = rvg::GraphicsCallbacks {
         struct_size: size_of::<rvg::GraphicsCallbacks>() as u32,
         ctx: ptr::from_ref(page.pending()).cast_mut().cast(),
-        destroy: None,
         raise_interrupt: Some(raise_interrupt),
         // 光标交给 svga.rs：VMware 窗口里由客体的 SVGA 驱动显示。
         cursor_glyph: Some(svga::cursor_glyph),
         cursor_show: Some(svga::cursor_show),
         cursor_move: Some(svga::cursor_move),
         route_doorbell: None,
-        route_doorbell_page: None,
-        cursor_glyph_at: None,
-        cursor_show_at: None,
-        cursor_move_at: None,
         pool_add: None,
         pool_remove: None,
         scanout_written: None,
@@ -266,12 +261,11 @@ pub fn run(a: Args) -> io::Result<bool> {
     let window_callbacks = rvg::WindowCallbacks {
         struct_size: size_of::<rvg::WindowCallbacks>() as u32,
         ctx: ptr::null_mut(),
-        destroy: None,
         pointer: None,
-        wheel: None,
         key: None,
         close: Some(window_closed),
         scroll: None,
+        resume: None,
     };
     let window = rvg::WindowConfig {
         struct_size: size_of::<rvg::WindowConfig>() as u32,
@@ -288,7 +282,6 @@ pub fn run(a: Args) -> io::Result<bool> {
         memory_map: if a.ram_map { &map } else { ptr::null() },
         memory_files: if a.ram_map { files.as_ptr() } else { ptr::null() },
         guest_arch: rvg::RVG_GUEST_ARCH_X86_64,
-        doorbell_pages: 0,
         display_count: 1,
         display_windows: ptr::null(),
         pool_physical_address: 0,

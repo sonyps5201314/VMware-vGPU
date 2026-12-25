@@ -102,10 +102,12 @@ Reims、两块显示器与 Metal compute 照常。改前拍了冷快照 `Tahoe-2
   状态自己的内容已没有顶点输入，一个 twin 也不做（用例改为按设备 profile 断言 0 或 1 个）。第四次变基时 c_harness
   的个数又踩了一次：上游自己已把 44 改成 45，拣选我方提交就丢了我方的 +1，改为 46。
 - 父仓库 `VMware-vGPU` 只跟踪：宿主 Rust、客体胶水/脚本、evidence、文档。
-- 当前：reims-vgpu `vmware-port-master` 为变基到上游 master `1b38f5461` 的 `c4c755ae4`（我方 16 个提交：变基时 13 个
-  到 `0b3222e47`，其后 5d4b4724d（C 测试用 MSVC 工具链）、de1b6b0ea 与 c4c755ae4（区域 slab 用宿主地址，第 6 节）），
-  metal2vulkan `vmware-port` 为变基到 `5fed5b60f` 的 `1f68aa899`（SEMANTICS_VERSION 2512，上游 2511 + 1），见第 1 节。
-  metal2vulkan 上我方 6 个提交（括号里是变基前的提交号，此前的证据用它们）：210f4e18a（e3635098，非统一内存设备
+- 当前（12-25）：reims-vgpu `vmware-port-master` 为变基到上游 master `fafe4af12` 的 `b23d85233`（我方 14 个提交），
+  metal2vulkan `vmware-port` 为变基到 `aabeb86c1` 的 `30e7667d8`（SEMANTICS_VERSION 2535，上游 2534 + 1），见第 1 节；
+  新旧提交号的对照见 `evidence/2026-12-25/upstream-sync/master-fafe4af.txt`。上一次（12-23）是 reims `1b38f5461` 上的
+  `c4c755ae4`（16 个提交：变基时 13 个到 `0b3222e47`，其后 5d4b4724d（C 测试用 MSVC 工具链）、de1b6b0ea 与 c4c755ae4
+  （区域 slab 用宿主地址，第 6 节）），metal2vulkan `5fed5b60f` 上的 `1f68aa899`（SEMANTICS_VERSION 2512）。
+  metal2vulkan 上我方 6 个提交（以下是 12-23 的提交号，括号里是再之前变基前的，此前的证据用它们）：210f4e18a（e3635098，非统一内存设备
   拉取全部顶点属性）、369b22091（44d2a6e2，补上前者漏改的运行时测试与文档，含第三次合并对 vertex_strides 新用例的
   改法）、a390a174c（0287a4076，API 签名表补记两个公开项）、3ebb28c4a（a8114f512，validation 的 runtime 守卫哈希）、
   c3517b376（05ebf61b5，two_plane_targets 两例按纹理是否被拷贝判断能否不带 ShaderRead 读）、1f68aa899（b51794b9f，
