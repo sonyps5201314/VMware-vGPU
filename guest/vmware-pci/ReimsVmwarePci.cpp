@@ -5,9 +5,7 @@
 #include "ReimsVmwarePci.hpp"
 
 #include <IOKit/IOLib.h>
-// RootDomain.h uses IOPM.h's IOPMDriverAssertion types without including it (macOS 27 SDK).
 #include <IOKit/pwr_mgt/IOPM.h>
-#include <IOKit/pwr_mgt/RootDomain.h>
 #include <kern/clock.h>
 #include <kern/sched_prim.h>
 #include <libkern/OSByteOrder.h>
@@ -287,7 +285,10 @@ bool ReimsVmwarePciDevice::attach(IOService *provider)
 	if (!IOService::attach(provider))
 		return false;
 	PMinit();
-	getPMRootDomain()->joinPMtree(this);
+	// IOPMrootDomain is an IOService (its only base), so it is called as one: RootDomain.h, which
+	// would complete the type, does not compile in the macOS 27.2 SDK (it uses IOPMDriverAssertion
+	// types the SDK no longer defines).
+	reinterpret_cast<IOService *>(getPMRootDomain())->joinPMtree(this);
 	registerPowerDriver(this, gPowerStates, 2);
 	return true;
 }
