@@ -51,8 +51,10 @@
 1. **OpenCore**：照 reims-util 的思路，用官方 OpenCore 发布包（钉哈希）自建 VMware 版引导盘，不再依赖 OC4VM 的
    整包；虚拟机类型由 unlocker（[sonyps5201314/unlocker](https://github.com/sonyps5201314/unlocker)，DrDonk/unlocker 的 fork）在 VMware 界面里暴露 macOS。分三步，每步都在客体上验证开机、
    Apple ID、`softwareupdate -l`、Metal 检查后再走下一步：
-   1. 官方 OpenCore + ShowPicker false + 我们的 ReservedMemory/kext/ProcessorType + Intel82574L；Lilu、VirtualSMC、
-      RestrictEvents 暂用 OC4VM nextgen 里 DrDonk 改过的二进制（钉哈希），DataHub BoardProduct 保留。
+   1. 官方 OpenCore + ShowPicker false + 我们的 ReservedMemory/kext/ProcessorType；Lilu、VirtualSMC、
+      RestrictEvents 暂用 OC4VM nextgen 里 DrDonk 改过的二进制（钉哈希），board-id 由 PlatformInfo Automatic 按
+      iMac20,1 填（与原 DataHub BoardProduct 相同）。网卡改用 vmxnet3（macOS 自带驱动），不带 Intel82574L：
+      e1000e 交给 macOS 自带的 DriverKit AppleEthernetE1000 时客体内存会被写坏（evidence/2026-12-26/opencore-e1000e）。
    2. 改用 VMware 自己的 SMC（`smc.present = "TRUE"`，unlocker 补的 OSK），去掉 VirtualSMC。
    3. 在 nub 里用 Graft 替换 `kern.hv_vmm_present` 的处理函数（对普通进程答 0，对 softwareupdated、
       UpdateBrainService、AssetCache 答 1），去掉 RestrictEvents，最后去掉 Lilu。
@@ -71,17 +73,21 @@
        全量 105 s、碰一个源文件后 6.6 s、空编 4 s；vmx 占用的产物先挪进 target\inuse\；测试改用 nextest）
 - [x] 3. 一键脚本（scripts\build.ps1，12-26）：照 msvcr14x 的做法查环境（vswhere、v145、SDK、rustup、git，缺什么提示安装）、bootstrap、
        devenv.com 编译、打包；只有登记映像劫持、unlocker、核心停放这几步带标记参数以管理员重启自己。（unlocker 归第 7 步）
-- [ ] 4. CI：windows-2025-vs2026 编宿主并跑测试；xcode-27（Metal bundle 要 macOS 27 SDK，同上游）编 x86_64 kext；
-       打 tag 时打包并 `gh release create`。已写 .github/workflows/ci.yml，待在 GitHub 上跑通。
+- [x] 4. CI：windows-2025-vs2026 编宿主并跑测试；xcode-27（Metal bundle 要 macOS 27 SDK，同上游）编 x86_64 kext；
+       打 tag 时打包并 `gh release create`。（12-26 跑通：私有仓库的 push 不触发，用 `gh workflow run`；上游三个
+       settle 测试假定宿主可用内存够开两个编译进程，16 GB 的 runner 上会超时，ci 配置里跳过）
 - [ ] 5. 下载器（Rust）：从 sucatalog 取 InstallAssistant.pkg 与 IntegrityData、从 osrecovery 取 BaseSystem 与签名的
        chunklist；多连接分段下载，空闲连接拆分剩余最多的区段接着下；断点续传；也可列出直链让用户用 IDM/迅雷下到
        指定目录，再按同一份哈希校验。
        进展（12-26）：不另写，直接在 reims-util 的 fork（vmware-port 分支）上加通用功能，以后提 PR：
        `--connections N` 多连接（默认 4，逐 10 MiB 块按 Apple chunklist 的 SHA-256 校验，坏块重取，
        空闲连接偷最长剩余区段的后一半）；`offline-installer --print-urls` 给下载工具的直链，
-       `--package FILE` 导入外部下好的 pkg 并逐块校验，任何一块不符即拒。剩：父仓库这边按 VMware 生成
-       vmdk 描述符并接进一键部署。
-- [ ] 6. 引导盘构建器：第二节第 1 条的第 1 步。
+       `--package FILE` 导入外部下好的 pkg 并逐块校验，任何一块不符即拒；`.vmdk` 输出（monolithicFlat 描述符 +
+       `-flat.vmdk`，vmware-vdiskmanager 认）、`offline-installer --vmdk`、`opencore --merge-config`；Windows 上缓存放
+       %LOCALAPPDATA%\reims-util。剩：接进一键部署（第 7 步）。
+- [x] 6. 引导盘构建器：第二节第 1 条的第 1 步。（12-26：scripts\make-opencore.ps1 + guest\opencore\vmware.plist；
+       测试客体换上后开机、Metal 3、SVGA 镜像、身份四项、Apple ID 账户、VoodooHDA 声音都正常；SIP 默认关成 0x67，
+       VoodooHDA 才能留在 AuxKC。`softwareupdate -l` 因本机到 Apple 的网络断流没测成，待补）
 - [ ] 7. 建虚拟机与安装：生成 vmx（含声卡、优先级、SATA 两口等已验证的设置）、挂引导盘与安装盘；恢复环境里那一步
        改成自动（候选：安装期间打开 vmx 自带的 VNC，只监听本机，由安装器发按键打开终端运行脚本），装完自动部署 kext、
        建用户、跳过设置助理（待实测可行性）。

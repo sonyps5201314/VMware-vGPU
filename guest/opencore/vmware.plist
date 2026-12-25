@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  What a VMware Workstation VM needs over the config.plist reims-util makes for q35 on KVM,
+  given to reims-util opencore as its merge-config plist (scripts/make-opencore.ps1). A dictionary here
+  merges key by key; an array or a value replaces reims-util's.
+
+  The settings are the ones the test guest has booted with since 12-24 (OC4VM 3.0.1 plus ours),
+  minus OC4VM's debug options, its own NVRAM variables and its Intel82574L.kext: the VM's network
+  adapter is vmxnet3, which macOS drives itself (with e1000e, macOS's DriverKit AppleEthernetE1000
+  corrupts guest memory, evidence/2026-12-26/opencore-e1000e). This is step 1 of RELEASE-PLAN.md's
+  OpenCore plan: Lilu, VirtualSMC and RestrictEvents still load (their keys below), and go in
+  steps 2 and 3.
+-->
+<plist version="1.0">
+<dict>
+	<key>Booter</key>
+	<dict>
+		<key>Quirks</key>
+		<dict>
+			<!-- VMware's firmware, as OC4VM sets it up; reims-util turns the first off for OVMF. -->
+			<key>FixupAppleEfiImages</key>
+			<true/>
+			<key>ProtectUefiServices</key>
+			<true/>
+		</dict>
+	</dict>
+	<key>Kernel</key>
+	<dict>
+		<key>Quirks</key>
+		<dict>
+			<key>PanicNoKextDump</key>
+			<true/>
+			<!-- macOS's own TRIM timeout: VMware reclaims a growable disk's trimmed blocks. -->
+			<key>SetApfsTrimTimeout</key>
+			<integer>-1</integer>
+		</dict>
+	</dict>
+	<key>NVRAM</key>
+	<dict>
+		<key>Add</key>
+		<dict>
+			<!-- RestrictEvents (step 1 only): updates see a VMM model (sbvmm), the asset cache
+			     works (asset), apps do not see a VM (novmm, which Apple ID sign-in needs); no PCI
+			     expansion-slot notice (revblock pci). -->
+			<key>4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102</key>
+			<dict>
+				<key>revblock</key>
+				<string>pci</string>
+				<key>revpatch</key>
+				<string>sbvmm,asset,novmm</string>
+				<key>rtc-blacklist</key>
+				<data></data>
+			</dict>
+		</dict>
+		<key>Delete</key>
+		<dict>
+			<!-- Deleted before they are added, so the image's values win over what NVRAM holds. -->
+			<key>4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102</key>
+			<array>
+				<string>rtc-blacklist</string>
+				<string>revblock</string>
+				<string>revpatch</string>
+			</array>
+		</dict>
+	</dict>
+	<key>PlatformInfo</key>
+	<dict>
+		<key>Generic</key>
+		<dict>
+			<!-- No firmware update is offered to a VM. -->
+			<key>MaxBIOSVersion</key>
+			<true/>
+			<!-- 0x1009, Core i9: About This Mac names the CPU by this type and the cores per
+			     socket, which Apple's table has for i9 at 6, 8 and 10 cores (the VM is 1 socket
+			     of 8). Any other count shows an unknown CPU. -->
+			<key>ProcessorType</key>
+			<integer>4105</integer>
+		</dict>
+	</dict>
+	<key>UEFI</key>
+	<dict>
+		<key>Output</key>
+		<dict>
+			<!-- The picker and the Apple logo at the size the SVGA console mirror is laid out
+			     for (host/reims-vmware-host/src/svga.rs). -->
+			<key>Resolution</key>
+			<string>1440x900@32</string>
+		</dict>
+		<!-- Guest RAM kept from macOS for the Reims device, at the addresses the host
+		     (host/reims-vmware-host/src/serve.rs, svga.rs) and the nub
+		     (guest/vmware-pci/Info.plist) fix: the VM needs 8 GiB of RAM or more, so they are
+		     RAM. -->
+		<key>ReservedMemory</key>
+		<array>
+			<dict>
+				<key>Address</key>
+				<integer>8455716864</integer>
+				<key>Comment</key>
+				<string>Reims display mirror for the SVGA console (VMware): 0x1F8000000, 126 MiB</string>
+				<key>Enabled</key>
+				<true/>
+				<key>Size</key>
+				<integer>132120576</integer>
+				<key>Type</key>
+				<string>Reserved</string>
+			</dict>
+			<dict>
+				<key>Address</key>
+				<integer>8587837440</integer>
+				<key>Comment</key>
+				<string>reims-graphics BAR 0 page and BAR 2 region (VMware): 0x1FFE00000, 1 GiB + 2 MiB</string>
+				<key>Enabled</key>
+				<true/>
+				<key>Size</key>
+				<integer>1075838976</integer>
+				<key>Type</key>
+				<string>Reserved</string>
+			</dict>
+		</array>
+	</dict>
+</dict>
+</plist>
