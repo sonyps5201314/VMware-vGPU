@@ -5,6 +5,8 @@
 #include "ReimsVmwarePci.hpp"
 
 #include <IOKit/IOLib.h>
+// RootDomain.h uses IOPM.h's IOPMDriverAssertion types without including it (macOS 27 SDK).
+#include <IOKit/pwr_mgt/IOPM.h>
 #include <IOKit/pwr_mgt/RootDomain.h>
 #include <kern/clock.h>
 #include <kern/sched_prim.h>

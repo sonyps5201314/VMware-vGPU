@@ -75,6 +75,12 @@ Push-Location $root
 try {
     $vs = Find-VisualStudio
     if (-not $NoBootstrap) { & "$PSScriptRoot\bootstrap.ps1" }
+    # 上游锁定的 nightly 先装好：解决方案里两个 cargo 工程并行构建，各自让 rustup 现装会撞车。
+    $channel = (Select-String -LiteralPath 'reims-vgpu\rust-toolchain.toml' -Pattern '^\s*channel\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+    if (-not ((rustup toolchain list) -match "^$([regex]::Escape($channel))-")) {
+        rustup toolchain install $channel --profile minimal --component rustfmt,clippy
+        if ($LASTEXITCODE) { throw "装 Rust $channel 失败" }
+    }
     $devenv = Join-Path $vs 'Common7\IDE\devenv.com'
     New-Item -ItemType Directory -Force 'artifacts\tmp' | Out-Null
 

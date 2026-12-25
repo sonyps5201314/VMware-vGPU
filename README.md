@@ -39,10 +39,11 @@ VMware 不能给客体加自定义 PCI 设备，所以设备的 BAR 放在客体
 | `offline-media/` | 离线组装测试机安装介质 |
 | `evidence/` | 每次实测的原始记录 |
 
-构建依赖由 `scripts/bootstrap.ps1` 克隆到根目录下，不进本仓库：有我方改动的 reims-vgpu、metal2vulkan、VoodooHDA
-从我们的 fork（[reims-vgpu](https://github.com/sonyps5201314/reims-vgpu/tree/vmware-port-master)、
+构建依赖由 `scripts/bootstrap.ps1` 克隆到根目录下，不进本仓库：有我方改动的 reims-vgpu、metal2vulkan、VoodooHDA、
+reims-util 从我们的 fork（[reims-vgpu](https://github.com/sonyps5201314/reims-vgpu/tree/vmware-port-master)、
 [metal2vulkan](https://github.com/sonyps5201314/metal2vulkan/tree/vmware-port)、
-[VoodooHDA](https://github.com/sonyps5201314/VoodooHDA/tree/vmware-port)）克隆，原样使用的 reims-util 与
+[VoodooHDA](https://github.com/sonyps5201314/VoodooHDA/tree/vmware-port)、
+[reims-util](https://github.com/sonyps5201314/reims-util/tree/vmware-port)）克隆，原样使用的
 [Detours](https://github.com/microsoft/Detours) 从上游克隆，版本都锁在脚本里。
 
 只读参考（不克隆，按需自取）：
