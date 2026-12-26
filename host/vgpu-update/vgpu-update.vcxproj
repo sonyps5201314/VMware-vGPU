@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  target\vmx-launcher\vgpu-update.exe：VMware-vGPU 的更新。开始菜单的「VMware-vGPU 更新」是设置窗口；启动器在 macOS
+  虚拟机开机时用它的后台模式（参数 background 加 .vmx 路径）拉起它检查新版本。与启动器放在一起，发布包里平铺在同一目录。
+-->
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>18.0</VCProjectVersion>
+    <ProjectGuid>{E6E2046F-2CC3-4D39-86F6-A08FC676F276}</ProjectGuid>
+    <RootNamespace>vgpuupdate</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+    <WholeProgramOptimization>false</WholeProgramOptimization>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <Import Project="..\common.props" />
+  <PropertyGroup>
+    <OutDir>$(RepoRoot)target\vmx-launcher\</OutDir>
+    <TargetName>vgpu-update</TargetName>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+    </Link>
+    <Manifest>
+      <AdditionalManifestFiles>vgpu-update.manifest</AdditionalManifestFiles>
+    </Manifest>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="vgpu_update.cpp" />
+    <ClCompile Include="update_core.cpp" />
+    <ClCompile Include="toast.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="json.h" />
+    <ClInclude Include="update_core.h" />
+    <ClInclude Include="toast.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="vgpu-update.manifest" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>

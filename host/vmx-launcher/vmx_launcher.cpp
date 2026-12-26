@@ -17,6 +17,8 @@
 //    库加载进 vmx 进程内起服务。注入不成（Detours 会结束那个 vmx）就不注入重建一次，退回独立进程宿主。
 //  - 独立进程（backend=remote）：解除调试后起一个只服务这个 vmx 的 reims-vmware-host.exe（host_spawn.h）。
 // 两种都随 vmx 退出（虚拟机关机）而收尾；别的虚拟机只原样启动 vmx。
+// macOS 客体开机时另有两件事：建 vmx 之前，发布包更新过而这台虚拟机的引导盘还是旧包做的，就按本包重做
+// （RefreshBootDisk，客体驱动跟上宿主）；vmx 起来之后在后台拉起 vgpu-update.exe 检查新版本（SpawnUpdater）。
 #include <windows.h>
 #include <winternl.h>
 
@@ -96,6 +98,156 @@ bool FirstArg(const wchar_t *p, wchar_t *out, size_t n) {
 }
 
 using NtQueryInformationProcessFn = NTSTATUS(NTAPI *)(HANDLE, PROCESSINFOCLASS, PVOID, ULONG, PULONG);
+
+// 本程序旁 VERSION 的内容（发布包才有，如 v0.3.0）；构建树里没有，返回 false。
+bool PackageVersion(const wchar_t *self_dir, wchar_t *out, size_t n) {
+	wchar_t path[MAX_PATH];
+	vmxhost::Resolve(path, MAX_PATH, self_dir, L"VERSION");
+	FILE *f = nullptr;
+	if (!path[0] || _wfopen_s(&f, path, L"r, ccs=UTF-8") != 0 || !f) {
+		return false;
+	}
+	wchar_t line[64] = L"";
+	const bool read = fgetws(line, _countof(line), f) != nullptr;
+	fclose(f);
+	wchar_t *s = line;
+	vmxhost::Trim(s);
+	if (!read || s[0] != L'v' || wcslen(s) >= n) {
+		return false;
+	}
+	wcscpy_s(out, n, s);
+	return true;
+}
+
+// 不带窗口地跑一个程序，等它结束（最多 timeout_ms），返回退出码；起不来返回 -1。
+long RunHidden(const wchar_t *exe, wchar_t *cmd, const wchar_t *dir, DWORD timeout_ms) {
+	STARTUPINFOW si{};
+	si.cb = sizeof(si);
+	PROCESS_INFORMATION pi{};
+	if (!CreateProcessW(exe, cmd, nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, dir, &si, &pi)) {
+		return -1;
+	}
+	CloseHandle(pi.hThread);
+	DWORD code = static_cast<DWORD>(-1);
+	if (WaitForSingleObject(pi.hProcess, timeout_ms) == WAIT_OBJECT_0) {
+		GetExitCodeProcess(pi.hProcess, &code);
+	} else {
+		TerminateProcess(pi.hProcess, 1);
+	}
+	CloseHandle(pi.hProcess);
+	return static_cast<long>(code);
+}
+
+// 客体驱动跟着发布包走：更新程序换了新包后，本项目装的虚拟机的引导盘（OpenCore.vmdk，里面是客体 kext）还是
+// 旧包做的。开机前（vmx 还没起、盘没锁）看 OpenCore.stamp 记的包版本，与本包的 VERSION 不同就用
+// scripts\refresh-bootdisk.ps1 按本包重做（身份取自 identity.json 不变，约 1 秒）。只管本项目装好的虚拟机：
+// 目录里有 identity.json 与 OpenCore.vmdk，且安装盘（usb_xhci:1）已卸下（装机途中由安装脚本自己管引导盘）。
+// 做不成照常开机（旧驱动与新后端的版本对不上时客体不用加速，不会出错）。
+void RefreshBootDisk(const wchar_t *self_dir, const wchar_t *vmx) {
+	wchar_t version[64];
+	if (!PackageVersion(self_dir, version, _countof(version))) {
+		return;
+	}
+	wchar_t dir[MAX_PATH];
+	wcscpy_s(dir, vmx);
+	wchar_t *slash = wcsrchr(dir, L'\\');
+	if (!slash) {
+		return;
+	}
+	*slash = 0;
+	wchar_t identity[MAX_PATH], disk[MAX_PATH], stamp[MAX_PATH];
+	vmxhost::Resolve(identity, MAX_PATH, dir, L"identity.json");
+	vmxhost::Resolve(disk, MAX_PATH, dir, L"OpenCore.vmdk");
+	vmxhost::Resolve(stamp, MAX_PATH, dir, L"OpenCore.stamp");
+	if (!vmxhost::Exists(identity) || !vmxhost::Exists(disk)) {
+		return;
+	}
+	// 安装盘还挂着：装机途中。
+	FILE *f = nullptr;
+	if (_wfopen_s(&f, vmx, L"r") == 0 && f) {
+		char line[1024];
+		bool installing = false;
+		while (fgets(line, sizeof line, f)) {
+			const char *p = line;
+			while (*p == ' ' || *p == '\t') {
+				++p;
+			}
+			if (_strnicmp(p, "usb_xhci:1.", 11) == 0) {
+				installing = true;
+				break;
+			}
+		}
+		fclose(f);
+		if (installing) {
+			return;
+		}
+	}
+	wchar_t built[64] = L"";
+	if (_wfopen_s(&f, stamp, L"r, ccs=UTF-8") == 0 && f) {
+		wchar_t line[256];
+		while (fgetws(line, _countof(line), f)) {
+			wchar_t *s = line;
+			vmxhost::Trim(s);
+			if (wcsncmp(s, L"version=", 8) == 0) {
+				wcscpy_s(built, s + 8);
+			}
+		}
+		fclose(f);
+	}
+	if (_wcsicmp(built, version) == 0) {
+		return;
+	}
+	wchar_t script[MAX_PATH], pwsh[MAX_PATH] = L"";
+	vmxhost::Resolve(script, MAX_PATH, self_dir, L"scripts\\refresh-bootdisk.ps1");
+	if (!vmxhost::Exists(script)) {
+		Log(L"引导盘：本包没有 %s，不重做", script);
+		return;
+	}
+	wchar_t pf[MAX_PATH];
+	if (GetEnvironmentVariableW(L"ProgramFiles", pf, MAX_PATH)) {
+		swprintf_s(pwsh, L"%s\\PowerShell\\7\\pwsh.exe", pf);
+	}
+	if (!vmxhost::Exists(pwsh) && !SearchPathW(nullptr, L"pwsh.exe", nullptr, MAX_PATH, pwsh, nullptr)) {
+		Log(L"引导盘：%s 由 %s 做、本包是 %s，但没有 PowerShell 7（pwsh.exe），不重做", disk, built[0] ? built : L"更早的版本",
+		    version);
+		return;
+	}
+	wchar_t cmd[MAX_PATH * 4];
+	swprintf_s(cmd, L"\"%s\" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"%s\" -VmDir \"%s\"", pwsh,
+	           script, dir);
+	const DWORD t0 = GetTickCount();
+	const long code = RunHidden(pwsh, cmd, self_dir, 120000);
+	Log(L"引导盘：%s 由 %s 做，本包是 %s：重做%s（退出码 %ld，%lu ms）", disk, built[0] ? built : L"更早的版本", version,
+	    code == 0 ? L"完成" : L"失败，照常开机", code, GetTickCount() - t0);
+}
+
+// macOS 虚拟机开机时在后台检查更新：拉起本程序旁的 vgpu-update.exe（发布包才真的去查），不等它。
+void SpawnUpdater(const wchar_t *self_dir, const wchar_t *vmx) {
+	wchar_t exe[MAX_PATH];
+	vmxhost::Resolve(exe, MAX_PATH, self_dir, L"vgpu-update.exe");
+	if (!exe[0] || !vmxhost::Exists(exe)) {
+		return;
+	}
+	wchar_t cmd[MAX_PATH * 3];
+	swprintf_s(cmd, L"\"%s\" --background \"%s\"", exe, vmx);
+	STARTUPINFOW si{};
+	si.cb = sizeof(si);
+	PROCESS_INFORMATION pi{};
+	// 脱离启动方可能设的 Job：虚拟机关机时更新程序可能还在装。
+	DWORD flags = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB;
+	BOOL ok = CreateProcessW(exe, cmd, nullptr, nullptr, FALSE, flags, nullptr, self_dir, &si, &pi);
+	if (!ok && GetLastError() == ERROR_ACCESS_DENIED) {
+		flags &= ~static_cast<DWORD>(CREATE_BREAKAWAY_FROM_JOB);
+		ok = CreateProcessW(exe, cmd, nullptr, nullptr, FALSE, flags, nullptr, self_dir, &si, &pi);
+	}
+	if (ok) {
+		Log(L"已在后台拉起更新检查（pid %lu）", pi.dwProcessId);
+		CloseHandle(pi.hThread);
+		CloseHandle(pi.hProcess);
+	} else {
+		Log(L"拉不起 %s：%lu", exe, GetLastError());
+	}
+}
 
 // 脱离调试后 PEB.BeingDebugged 应已清零；还在就清掉，免得 ntdll 初始化时按被调试给它开调试堆。
 void ClearBeingDebugged(HANDLE process) {
@@ -202,6 +354,9 @@ int wmain() {
 	vmxhost::LoadConfig(self_dir, &cfg);
 	wchar_t vmx[MAX_PATH] = L"";
 	bool isMac = vmxhost::VmxPath(rest, vmx, MAX_PATH) && vmxhost::IsMacGuest(vmx);
+	if (isMac) {
+		RefreshBootDisk(self_dir, vmx);
+	}
 	bool wantInproc = isMac && cfg.start && cfg.backend == vmxhost::Backend::InProcess;
 	char loaderA[MAX_PATH * 2] = "";
 	if (wantInproc) {
@@ -288,6 +443,9 @@ int wmain() {
 			}
 			host = vmxhost::StartHost(cfg, pi.dwProcessId, vmx, Log);
 		}
+	}
+	if (started && isMac) {
+		SpawnUpdater(self_dir, vmx);
 	}
 
 	WaitForSingleObject(pi.hProcess, INFINITE);

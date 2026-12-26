@@ -84,13 +84,17 @@ try {
     $devenv = Join-Path $vs 'Common7\IDE\devenv.com'
     New-Item -ItemType Directory -Force 'artifacts\tmp' | Out-Null
 
-    # 解决方案：Detours、vmx-launcher、gpu-select、vmx-loader、vmx-shim（MSBuild 增量），reims-vgpu-c 与 reims-vmware-host（cargo 增量）。
+    # 解决方案：Detours、vmx-launcher、gpu-select、vgpu-update、vmx-loader、vmx-shim（MSBuild 增量），reims-vgpu-c 与 reims-vmware-host（cargo 增量）。
     $buildLog = 'artifacts\tmp\build-slnx.log'
     & $devenv 'VMware-vGPU.slnx' /Build 'Release|x64' /Out $buildLog | Out-Host
     if ($LASTEXITCODE) { throw "VMware-vGPU.slnx 构建失败，见 $buildLog" }
 
     if ($Test) {
         & "$PSScriptRoot\test-reims.ps1" -Profile $TestProfile
+        # 更新程序自测（版本比较、发布信息与清单解析、就地替换与失败倒回）。它是窗口程序，经管道才会等它退出并拿到输出。
+        $selfTest = & "$root\target\vmx-launcher\vgpu-update.exe" --self-test 2>&1 | Out-String
+        Write-Host $selfTest.Trim()
+        if ($LASTEXITCODE) { throw 'vgpu-update --self-test 失败' }
     }
 
     $launcher = "$root\target\vmx-launcher\vmx-launcher.exe"
@@ -113,6 +117,7 @@ try {
             'target\vmx-launcher\vmx-launcher.exe'              = '.'
             'target\vmx-launcher\vmx-loader.dll'                = '.'
             'target\vmx-launcher\gpu-select.exe'                = '.'
+            'target\vmx-launcher\vgpu-update.exe'               = '.'
             'target\vmware-host-dist\release\reims_vmx.dll'     = '.'
             'target\vmware-host-dist\release\reims-vmware-host.exe' = '.'
             'target\reims-dist\release\reims_vgpu_c.dll'        = '.'
@@ -127,7 +132,7 @@ try {
         # 建虚拟机与无人值守安装：脚本、reims-util、unlocker、OpenCore 的合并配置、恢复环境与首次开机的脚本。
         # 布局同源码树（脚本按 scripts\ 的上一级找 guest\），客体包 guest-x86_64 解压到同一目录即成 guest\ 下的 kext。
         New-Item -ItemType Directory -Force "$out\scripts\unlocker", "$out\guest\opencore", "$out\guest\vmware-setup" | Out-Null
-        foreach ($f in 'new-vm.ps1', 'install-macos-vm.ps1', 'make-opencore.ps1', 'unlocker.ps1', 'vnc.psm1', 'reims-util.psm1', 'kext-approval.psm1', 'ocr.ps1') {
+        foreach ($f in 'new-vm.ps1', 'install-macos-vm.ps1', 'make-opencore.ps1', 'refresh-bootdisk.ps1', 'unlocker.ps1', 'vnc.psm1', 'reims-util.psm1', 'kext-approval.psm1', 'ocr.ps1') {
             Copy-Item -LiteralPath "scripts\$f" -Destination "$out\scripts\"
         }
         Import-Module "$PSScriptRoot\reims-util.psm1" -Force
@@ -149,6 +154,9 @@ try {
         }
         Copy-Item "$unlocker\LICENSE" "$out\third-party-licenses\unlocker-LICENSE"
         Copy-Item -Recurse reims-util\LICENSES "$out\third-party-licenses\reims-util-LICENSES"
+        # 版本：标签构建是 vX.Y.Z，vgpu-update 只认这种包为发布包、才更新它；别的（git describe 带提交号）不更新。
+        # 也是启动器判断虚拟机引导盘是否该按本包重做的依据（OpenCore.stamp）。
+        [IO.File]::WriteAllText("$out\VERSION", "$version`r`n", [Text.UTF8Encoding]::new($false))
         $sums = Get-ChildItem -Recurse -File $out | Sort-Object FullName | ForEach-Object {
             '{0}  {1}' -f (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower(),
                 $_.FullName.Substring($out.Length + 1).Replace('\', '/')

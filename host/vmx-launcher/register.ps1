@@ -1,8 +1,10 @@
-# 登记 / 撤销 vmx-launcher 为 vmware-vmx*.exe 的映像劫持 Debugger（写 HKLM，要管理员），连同开始菜单的显卡切换。
+# 登记 / 撤销 vmx-launcher 为 vmware-vmx*.exe 的映像劫持 Debugger（写 HKLM，要管理员），连同开始菜单的快捷方式。
 #   register.ps1            登记本脚本旁的 vmx-launcher.exe（发布包），没有则构建树的 target\vmx-launcher\（或 -Launcher 给的路径）
 #   register.ps1 -Off       撤销：只删指向 vmx-launcher 的 Debugger 值，键里没别的值和子键才删键；删开始菜单的快捷方式
 # 登记后所有 vmware-vmx 都经启动器起；启动器只对 macOS 客体起宿主，其余原样启动 vmx。
-# 开始菜单（所有用户）的「VMware-vGPU 显卡切换」指向启动器旁的 gpu-select.exe：选 macOS 虚拟机用哪块 GPU。
+# 开始菜单（所有用户）的 VMware-vGPU 文件夹里放启动器旁的这几个程序：
+#   「VMware-vGPU 显卡切换」gpu-select.exe：选 macOS 虚拟机用哪块 GPU；
+#   「VMware-vGPU 更新」vgpu-update.exe：选更新方式、检查与安装新版本（启动器在 macOS 虚拟机开机时也在后台拉起它）。
 param(
     [switch]$Off,
     [string]$Launcher
@@ -35,27 +37,34 @@ foreach ($name in 'vmware-vmx.exe', 'vmware-vmx-debug.exe', 'vmware-vmx-stats.ex
     }
 }
 
-# 开始菜单：快捷方式按登记时的界面语言命名，重新登记先删旧的（换了语言或位置不留两个）。
+# 开始菜单：快捷方式按登记时的界面语言命名，重新登记先删旧的（换了语言或位置不留两个；这个文件夹是本项目的）。
 $menu = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'VMware-vGPU'
-if (Test-Path $menu) { Get-ChildItem $menu -Filter 'VMware-vGPU*.lnk' | Remove-Item }
+if (Test-Path $menu) { Get-ChildItem $menu -Filter '*.lnk' | Remove-Item }
 if ($Off) {
     if ((Test-Path $menu) -and -not (Get-ChildItem $menu -Force)) { Remove-Item $menu }
-    '已删开始菜单的显卡切换'
+    '已删开始菜单的快捷方式'
 } else {
-    $exe = Join-Path (Split-Path (Resolve-Path $Launcher).Path) 'gpu-select.exe'
-    if (Test-Path $exe) {
-        $zh = (Get-UICulture).Name -like 'zh*'
-        $lnkPath = Join-Path $menu $(if ($zh) { 'VMware-vGPU 显卡切换.lnk' } else { 'VMware-vGPU GPU Selection.lnk' })
+    $zh = (Get-UICulture).Name -like 'zh*'
+    $dir = Split-Path (Resolve-Path $Launcher).Path
+    # 设备管理器里「显示适配器」的图标（各程序的窗口也用它）。
+    $icon = "$env:SystemRoot\System32\setupapi.dll,-1"
+    $entries = @(
+        @{ Exe = 'gpu-select.exe'; Zh = 'VMware-vGPU 显卡切换'; En = 'VMware-vGPU GPU Selection'
+           ZhTip = '选 macOS 虚拟机用哪块显卡加速'; EnTip = 'Choose the GPU that accelerates macOS virtual machines' },
+        @{ Exe = 'vgpu-update.exe'; Zh = 'VMware-vGPU 更新'; En = 'VMware-vGPU Updates'
+           ZhTip = '选更新方式，检查并安装 VMware-vGPU 的新版本'; EnTip = 'Choose how VMware-vGPU updates, and check for a new version' }
+    )
+    foreach ($e in $entries) {
+        $exe = Join-Path $dir $e.Exe
+        if (-not (Test-Path $exe)) { "没有 ${exe}：跳过它的开始菜单项"; continue }
+        $lnkPath = Join-Path $menu "$(if ($zh) { $e.Zh } else { $e.En }).lnk"
         New-Item -ItemType Directory -Force $menu | Out-Null
         $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut($lnkPath)
         $lnk.TargetPath = $exe
-        $lnk.WorkingDirectory = Split-Path $exe
-        # 设备管理器里「显示适配器」的图标（界面窗口也用它）。
-        $lnk.IconLocation = "$env:SystemRoot\System32\setupapi.dll,-1"
-        $lnk.Description = if ($zh) { '选 macOS 虚拟机用哪块显卡加速' } else { 'Choose the GPU that accelerates macOS virtual machines' }
+        $lnk.WorkingDirectory = $dir
+        $lnk.IconLocation = $icon
+        $lnk.Description = if ($zh) { $e.ZhTip } else { $e.EnTip }
         $lnk.Save()
         "开始菜单：$lnkPath → $exe"
-    } else {
-        "没有 ${exe}：跳过开始菜单的显卡切换"
     }
 }

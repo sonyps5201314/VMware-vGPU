@@ -418,6 +418,11 @@ function Complete-Vm([string]$ip) {
 
     if (Test-Path $identity) {
         New-Boot -Serial:$KeepSerial
+        # 记下做盘的包版本与参数：发布包更新后，启动器据此在开机前按新包重做（scripts\refresh-bootdisk.ps1）。
+        $versionFile = Join-Path $root 'VERSION'
+        $built = if (Test-Path $versionFile) { (Get-Content -Raw $versionFile).Trim() } else { 'dev' }
+        Set-Content -Encoding utf8 -LiteralPath (Join-Path $dir 'OpenCore.stamp') -Value @(
+            "version=$built", "language=$Language", "serial=$(if ($KeepSerial) { 1 } else { 0 })")
         Write-Host '已重做引导盘（不带安装配置）'
     } else {
         Write-Warning "$dir 里没有 identity.json（引导盘不是 new-vm.ps1 做的），引导盘不动"
