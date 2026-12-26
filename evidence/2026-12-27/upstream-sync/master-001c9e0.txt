@@ -88,7 +88,7 @@ metal2vulkan（cargo test -p metal2vulkan --lib --all-features，一个进程，
 reims-util（Git Bash 里 cargo test，install_script_is_valid_sh 要 sh）：80 例全过。
 客体（主测试机 ~/reims-build-001c9e，make -k test）：只有 bundle 的 18 个 .metallib 目标失败（客体没有 Metal
   编译器，上游比上次多 3 个），其余全过；make set 成功；nub 对着新 fork `make check` 通过。
-CI（51976326709，父仓库 8be5eb5 上手动触发，仍是旧钉点）：Windows 宿主与 macOS 客体两个任务都通过。
+CI（51976326709，父仓库 2c79c51 上手动触发，仍是旧钉点；12-27 清理历史前这个提交号是 8be5eb5）：Windows 宿主与 macOS 客体两个任务都通过。
 
 四、部署与验证（主测试机）
 --------------------------
