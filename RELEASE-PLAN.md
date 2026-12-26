@@ -38,12 +38,13 @@
   `rustup update` 都会全量重编 reims（约 5 GB）。release 档默认不开增量。
 
 **上游兼容性**（reims-vgpu 14 个提交、metal2vulkan 6 个提交逐个审过）
-- 可单独提给上游的通用修复：m2v 双平面测试修正（c6e016938）、m2v object/mesh 内建输入（30e7667d8）、reims 区域 slab
-  用宿主地址（e696534f7）、reims 拔出时驱动正常结束 + 保留进程映射（eb8c66872 + ca028be95）、reims
-  set_headless_mode（cac4edfb4，需带 QEMU 侧用法）、reims GPU 名去厂商词（3dc72c24a，属行为变更）。
+- 可单独提给上游的通用修复（提交号是 12-27 变基到 reims 001c9e074 / m2v c9470c0c7 之后的）：m2v 双平面测试修正
+  （c6230fea0）、m2v object/mesh 内建输入（d099a212d）、reims 区域 slab 用宿主地址（343d235f6）、reims 拔出时驱动
+  正常结束 + 保留进程映射（fddc8bda1 + 5b1a3101f）、reims set_headless_mode（3d12e528d，需带 QEMU 侧用法）、reims
+  GPU 名去厂商词（cc1a8aa0f，属行为变更）。
 - 留在 fork：邮箱页与 backdoor 一组、region_memory、自旋时长、SERVED_LATE（VMware 专用，上游没有用户，且违反
   "C API 只有 QEMU 一个宿主""不加调优开关"）；C 测试 MSVC 工具链（本机专用）；m2v 独显拉取全部顶点属性（要多卡数据）。
-- 上游已比我们的基点又走了 reims +668、m2v +229 个提交，提 PR 前要先变基、重测。上游规矩：gitmoji 标题 ≤72 字符；
+- 12-25 时上游已比我们的基点又走了 reims +668、m2v +229 个提交，提 PR 前要先变基、重测（12-27 已做，见第 9 步）。上游规矩：gitmoji 标题 ≤72 字符；
   动了 guest/ 要连同 guest/prebuilt 与 prebuilt-arm64e 一起提交；m2v 改 src/ 要带 `Conformance:` 行。
 
 ## 二、决定
@@ -113,9 +114,13 @@
 - [x] 8a. （12-26 用户报告，发布前必修）VMware 窗口里 macOS 左右有黑边。分辨率本来就跟随控制台视图
        （console.rs），黑边来自库把宽度向下取到 16 的倍数（视图 2059 → 模式 2048，VMware 居中，两边各 5 px）。
        这一取整只为统一内存设备上就地绘制客体表面；独显上表面本来就是拷贝。改为：我方钩子 set_headless_mode 只在
-       就地绘制的设备上取 16，否则宽高都只取偶数（reims-vgpu e582ab8ce）；视图是奇数时宿主 svga.rs 把帧补一列 / 一行
+       就地绘制的设备上取 16，否则宽高都只取偶数（reims-vgpu cdaacec6a；变基前是 e582ab8ce）；视图是奇数时宿主 svga.rs 把帧补一列 / 一行
        （重复最后一列 / 一行）到视图大小再发布，VMware 屏幕定义成和视图一样大。实测 2059x1372 视图：模式 2058x1372、
        SVGA 屏幕 2059x1372，视图第 0 到 2058 列都是桌面（evidence/2026-12-26/black-bars）。核显（统一内存）宿主上仍按
        16 取整，最多留 15 列黑边，换来就地绘制省下的每帧 2.5–3.9 ms GPU（上游在 Iris Xe 上量的）。
 - [ ] 9. 变基到上游最新、重测；按"小而通用先提"的顺序提 PR。
+       12-27 变基完成：reims 001c9e074、m2v c9470c0c7、reims-util 03cc8f5，三个 fork 已推，宿主、客体、m2v 的测试都已归因
+       （evidence/2026-12-27/upstream-sync/master-001c9e0.txt）。下一步提 PR。
 - [ ] 10. 发布页 README（含捐赠二维码）、宿主核心停放等注意事项；公开前做一次隐私检查（evidence 里的路径、标识）。
+       （12-27 用户要求）README 中英双语可切换、默认英文：README.md 为英文（仓库首页默认显示），README.zh-CN.md
+       为中文，两份顶部互链「English | 简体中文」，内容逐节对应，改一份必须同步另一份。

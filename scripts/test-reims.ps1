@@ -40,7 +40,9 @@ metal2vulkan-runtime = { path = "$m2v/metal2vulkan-runtime" }
     # 在 reims-vgpu 里跑：rust-toolchain.toml、.cargo\config.toml 与 .config\nextest.toml 都按当前目录找。
     Push-Location 'reims-vgpu'
     try {
-        $common = @('--locked', '-p', $Package, '--features', 'testkit', '--lib', '--target-dir', "$root\target\reims")
+        $common = @('--locked', '-p', $Package, '--target-dir', "$root\target\reims")
+        # testkit 特性只有主包有，它的测试也都在 lib 里；reims-vgpu-c、reims-vgpu-graphics 的在 tests\ 下，全跑。
+        if ($Package -eq 'reims-vgpu') { $common += @('--features', 'testkit', '--lib') }
         # 上游 settle 的这三个测试扣住一个 compute create 再等下一个，而编译池只在宿主可用内存够两个
         # （各 768 MiB，compile.rs 的 COMPUTE_MOST，按空闲内存减客体未驻留 RAM、且不超过可提交量算）时
         # 才放下一个：GitHub 的 16 GB Windows 机器上不够，就一直等到超时。本机把这个阈值调大能复现

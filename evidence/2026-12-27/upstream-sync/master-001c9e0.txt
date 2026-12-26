@@ -1,0 +1,103 @@
+上游同步到 reims-vgpu master 001c9e074（metal2vulkan c9470c0c7、reims-util master 03cc8f5）：三个 fork 分支变基
+================================================================================================================
+
+环境：客体 macOS 26.7.5（VMware Workstation 26.5.0，1 插槽 8 核 / 8 GiB），宿主 Windows 11 + RTX 4060 Laptop
+  + Intel RaptorLake-S 核显。
+起因：RELEASE-PLAN 第 9 步（变基到上游最新、重测，再按"小而通用先提"的顺序提 PR）。上次停在 reims fafe4af12 /
+  metal2vulkan aabeb86c1 / reims-util 056f53c（../../2026-12-25/upstream-sync/master-fafe4af.txt）。
+
+一、上游变化（只列与 VMware 移植相关的）
+---------------------------------------
+reims-vgpu：fafe4af12 → 001c9e074（12-26），first-parent 1257 个提交，898 个文件（+146523/-11679）；最新 tag
+  nightly-2026-12-26.90f8976 在 001c9e074 之前。
+  - 客体 205 个文件（+15695/-1543），主要是 bundle、kext、wlan：长命令缓冲边编码边发、Managed 目标的 ID 用视图的、
+    写合并块有自己的特性位、HEVC 编码、显示模式的刷新率取整等。都在 PCI 层之上，我方 nub 不用改。
+  - bundle 多了 3 个 .metallib 目标（客体没有 Metal 编译器，make -k test 里失败的由 15 个变成 18 个）。
+  - C API（reims_vgpu.h）只有 AWDL 的变化（rvg_awdl_send 返回 bool、wake 也报"有空位了"），VMware 宿主不用
+    AWDL，宿主后端源码不用改。
+  - RgfxGate 照旧对更新进程改道 _sysctl_handle_int；ReimsVmPresent（我方 nub）按上游的 rgfx_vm_present.h 名单
+    判断，名单没变。
+metal2vulkan：aabeb86c1 → c9470c0c7（上游 reims master 指定的 rev），first-parent 622 个提交，SEMANTICS_VERSION
+  2534 → 2620，RUNTIME_VERSION 2703 → 2714。
+  - vertex.rs：上游把顶点格式改成 Option（vk_format 取不到时为 None），与我方"拉取全部属性"的注释合并。
+reims-util：056f53c → 03cc8f5，1 个提交（2 个文件，+33/-8），我方提交无冲突。
+
+二、fork 分支新旧对照
+---------------------
+reims-vgpu vmware-port-master（备份 backup/vmware-port-master-before-001c9e074），15 个提交，一处冲突：
+  89bd7ecda → 043df1716  region_memory（宿主给区域内存）
+  2b57d725b → 6300fc7f2  信箱页
+  4ddc13aaa → e82b7fbc5  心跳控制宿主写信箱页
+  eb8c66872 → fddc8bda1  PCI 功能拔出时驱动结束
+  8f690c8a8 → 0a20c77b9  信箱页宿主走时撤设备
+  ca028be95 → 5b1a3101f  拔出时保留进程的映射
+  7ef87df9b → 1cfb9c983  宿主定中断后的自旋时长
+  ebbb7c826 → b50da22e8  WindowServer 之后来的宿主不发布设备
+  5fbc50fdd → be304185a  C harness 配置的 region_memory 字段
+  cac4edfb4 → 3d12e528d  set_headless_mode；冲突在 C 测试计数：上游已从 54 改到 55，我方 +1，改为 56
+  3dc72c24a → cc1a8aa0f  GPU 名不带厂商词
+  44eb141f2 → c51e04a4c  C 测试用 MSVC 工具链
+  e696534f7 → 343d235f6  区域 slab 在创建时问宿主地址
+  b23d85233 → 7da039ee3  backdoor 访问寄存器
+  e582ab8ce → cdaacec6a  非就地绘制的设备上 headless 模式按像素给（黑边修复）；变基后的 dccee9696 补上漏改的
+                         C harness 断言（见三），改为 cdaacec6a
+metal2vulkan vmware-port（备份 backup/vmware-port-before-c9470c0），6 个提交：
+  7981e05ef → c5fb0cf64  无统一内存的设备拉取全部属性（vertex.rs 与上游的 Option 格式合并）
+  d9205123e → 8e79d9d04  运行时测试与指南
+  a065d88ae → f56cee29a  API 签名（提交说明里引用的旧号 210f4e18 改为 c5fb0cf6）
+  d9bf9c657 → 1dbba6e90  runtime 守卫哈希 58510f71…（scripts/m2v-runtime-sources-hash.py 对最终 HEAD 重算一致）；
+                         说明里的 210f4e18 / 369b2209 改为 c5fb0cf6 / 8e79d9d0
+  c6e016938 → c6230fea0  双平面目标的 reads_unasked
+  30e7667d8 → d099a212d  object/mesh 入口自己读内建输入，SEMANTICS_VERSION 2621（上游 2620 + 1）
+reims-util vmware-port（备份 backup/vmware-port-before-03cc8f5），8 个提交，无冲突：
+  f9048ff → 3e6ee33  Windows 上编译并跑测试
+  1ba8a44 → b0ad1d5  多连接分段下载，逐块校验
+  353e470 → 720ef35  clippy 1.100 的 is_multiple_of
+  b4ae197 → 692f555  offline-installer --print-urls / --package
+  8f87f58 → 1716aa1  .vmdk 镜像与描述文件、--merge-config
+  5842459 → 1f6db8e  Windows 上缓存放 %LOCALAPPDATA%
+  a84323c → acf380e  opencore --add-dir
+  d3fe4fd → f7ce0a3  重做镜像时保留磁盘与分区 GUID
+父项目 scripts/bootstrap.ps1：reims 锁 001c9e074、metal2vulkan 锁 c9470c0c7、reims-util 锁 03cc8f5，Head 改为上面
+  三个新提交。
+
+三、测试
+--------
+宿主 reims-vgpu（scripts/test-reims.ps1，nextest 一例一进程）：
+  - reims-vgpu（testkit）：1860 例，1859 过、1 败：graphics::gpu_check::tests::
+    on_rt_every_check_is_right_and_one_altered_word_shows（driver-reload 检查不对、视频第 1 帧全 0）。纯上游 001c9e074
+    （独立 worktree、独立 target）同样失败，是本机驱动的问题，与我方提交无关。
+  - reims-vgpu-c：62 例全过。第一次跑 c_harness_passes 失败在 harness.c 的
+    `width == 1360`：这条是我方 3d12e528d（set_headless_mode）写的，按 16 取整；黑边修复（变基前 e582ab8ce）改成
+    只在就地绘制的设备上按 16 取整、其余只取偶数后，RTX 4060 上 1366 保持 1366，断言当时漏改（12-26 只跑了主包）。
+    C API 看不出设备是否就地绘制，于是改为传奇数宽 1367、断言 1360 或 1366（两种取整都覆盖），并入黑边修复提交。
+  - reims-vgpu-graphics：374 例全过（2 例按设计跳过）；wire 头文件与固件模式的 5 例要 PATH 上有 cc
+    （artifacts/tmp/ccshim）。
+  - test-reims.ps1 原先对任何包都加 --features testkit --lib，只有主包能跑；改为只对主包加。
+  - 宿主 crate（reims-vmware-host）重编，3 个 lib 测试通过。
+metal2vulkan（cargo test -p metal2vulkan --lib --all-features，一个进程，45 分钟）：2991 例，2967 过、6 败、18 忽略。
+  - 5 例是负载下的 Budget(Time)（engine_converter_module_flags、engine_dead_reads、engine_link、engine_opencl_mode、
+    engine_uniform_varyings 各 1 例），单线程重跑全过。
+  - golden_hashes_match_the_table：570 格变了（SEMANTICS_VERSION 2621，表是上游的 2620）。把 SHOWN 临时调大列出全部，
+    570 格全在 object/mesh 的 fixture 上（engine/mesh_*.ll 24 个、icb_mesh_template、icb_object_threadgroup、
+    rt6_provoking_mesh、unspecialized_stage_functions 里的 *_mesh / *_object），正是 d099a212d 要改的字；上游的表在
+    2620 本身是干净的（上次那 15 格 uh_sampler 上游已 bless）。bless 要 macOS 的 metal-as，本机拒绝 bless，表留给上游，
+    与 d099a212d 的说明一致。
+  - 守卫哈希：scripts/m2v-runtime-sources-hash.py 对最终 HEAD 重算为 58510f71…，与 runtime-sources.sha256 一致。
+reims-util（Git Bash 里 cargo test，install_script_is_valid_sh 要 sh）：80 例全过。
+客体（主测试机 ~/reims-build-001c9e，make -k test）：只有 bundle 的 18 个 .metallib 目标失败（客体没有 Metal
+  编译器，上游比上次多 3 个），其余全过；make set 成功；nub 对着新 fork `make check` 通过。
+CI（51976326709，父仓库 8be5eb5 上手动触发，仍是旧钉点）：Windows 宿主与 macOS 客体两个任务都通过。
+
+四、部署与验证（主测试机）
+--------------------------
+OC Kexts（备份在客体 ~/m2vtools/oc-backups/before-001c9e-20261226-084029）：
+  ReimsGraphics 1f78d5a3 → 0bf5b2fc
+  RgfxGate      374cd770 → 322f9001
+  Graft 与 ReimsVmwarePci 的二进制不变（nub 对着新 fork 重编，make check 通过）。
+宿主：build-reims.ps1 -NoBootstrap 重编 reims_vgpu_c.dll（1 分 32 秒），宿主 crate 重编、3 个 lib 测试通过；旧 DLL
+  的两个硬链接先改名。
+断电重开后（进程内后端）：Metal 3，2058x1372，WindowServer 正常；kern.hv_vmm_present：sysctl 读到 0、
+  softwareupdated 1、akd 0；默认音频输出在；串口日志正常，后端日志没有新的错误；vmware.log 里 SWBScreen 2059x1372
+  （黑边修复仍有效）。开机头几秒控制台尺寸两次闪成 1264x1436 又回来，是 VMware 窗口开机时的布局，之前也有，
+  与变基无关。
