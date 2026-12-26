@@ -1,0 +1,50 @@
+v0.1.0 发布包测试（12-27）
+宿主同前：Windows 11 Pro 23H2、i9-13900HX、RTX 4060 Laptop（驱动 581.57）、VMware Workstation 26.5.0。
+
+一、产物
+- CI：run 51997406774（workflow_dispatch，标签 v0.1.0 = a89c954）。Windows 宿主、macOS 客体 kext、
+  GitHub Release 三个作业都成功，生成 v0.1.0 草稿。
+- 草稿附件：VMware-vGPU-v0.1.0-windows-x64.zip（35,982,337 字节）、SHA256SUMS（101 字节）。
+- 下载到 artifacts\release-test\v0.1.0\：
+  - 外层 sha256sum -c 通过；
+  - 解压（zip 带顶层目录 VMware-vGPU-v0.1.0-windows-x64\）后跑 Unblock-File；
+  - 包内 SHA256SUMS 列的 46 个宿主文件 0 个不符，guest\SHA256SUMS 列的 50 个全对，两份合起来覆盖包里全部文件。
+- 外观问题：上游许可证放在 licenses\，与本项目的 LICENSES\ 在 Windows 上只差大小写，解压后合成一个目录。
+  没有同名文件互相覆盖，上面的校验全过。026b54a 起改放 third-party-licenses\，下个版本生效。
+
+二、按 README 装
+- 管理员 PowerShell 7 里，在包目录跑：
+  - register.ps1（IFEO 指向包里的 vmx-launcher.exe）；
+  - host-core-parking.ps1 -Unpark（32 个核心，0 个停放）。
+- 普通 PowerShell 7 里跑：
+    scripts\install-macos-vm.ps1 -Path D:\VMware-vGPU-test\autoinstall1 -Installer <Tahoe 26.7.3 离线安装镜像>
+      -UserName vgpu -Password <测试账户密码> -AutoLogin -NoGui
+- 03:58 开始，04:23 结束，约 25 分钟（安装镜像是现成的，不含下载）。退出码 0，中途没有手动点任何东西。
+- 过程：
+  1. 解锁检查，做 OpenCore 1.0.8 引导盘；
+  2. 在恢复环境里抹盘、安装，首次开机后断电，放首次开机配置；
+  3. 首次开机配置：建账户、开远程登录、放 VoodooHDA；
+  4. 收尾：卸下安装盘与串口；
+  5. 开机，经 VNC 批准 VoodooHDA（第 1 次就成功）；
+  6. 开自动登录，去掉 VNC 后再开机，自动登录到桌面。
+- 安装日志在 artifacts\release-test\v0.1.0\install.log（未提交，内容同上）。
+
+三、装好后的验证（新虚拟机，用安装脚本生成的密钥 ssh 登录）
+- 系统：macOS 26.7.3（25G342），i9-13900HX，8 GB；kern.hv_vmm_present 为 0。
+- 显卡：SPDisplays 显示 Chipset Model GeForce RTX 4060 Laptop GPU，Metal Support Metal 3，1920x1080。
+- kext：graft、ReimsVmwarePci、RgfxGate、ReimsGraphics、VoodooHDA 3.6.8 都已加载。
+- 声音：SPAudio 里有 Headphones（缺省输出）等设备；afplay 播 Ping.aiff 返回 0。
+- 自动登录：who 显示 vgpu 在 console。
+- 宿主：
+  - 后端是包里的 reims_vmx.dll（进程内，由 vmx-loader 注入），日志里没有错误；
+  - 客体两次重启都是"设备已释放 → 设备已创建"；
+  - SVGA 镜像在以 1920x1080 发布。
+- 测试程序（从主测试机 ~/m2vtools 拷来）：
+  - metal_check：1048576 个 0 错；
+  - gl_check：ok；
+  - mps_check：5 项 0 错；
+  - metal_gpu_address：9 项全对（private、heap-private、managed、encoder-private、nocopy、shared、
+    shared-offset、shared-large、encoder-shared）。
+
+结论：CI 产物可用。按 README 一条命令装好的 macOS 有 Metal 3 加速、声音和自动登录，可以公开 v0.1.0。
+测完把 IFEO 登记改回构建树（host\vmx-launcher\register.ps1）。

@@ -137,12 +137,18 @@
        local-only/before-purge 不推送）。截图里的“关于本机”序列号一栏为空或已打码。
        （12-27 用户要求）README 中英双语可切换、默认英文：README.md 为英文（仓库首页默认显示），README.zh-CN.md
        为中文，两份顶部互链「English | 简体中文」，内容逐节对应，改一份必须同步另一份。
-- [ ] 11. （12-27 用户要求）公开与发版：默认分支改为 main——旧 main（Codex 时期的提交）先改名归档为英文名
+- [x] 11. （12-27 用户要求）公开与发版：默认分支改为 main——旧 main（Codex 时期的提交）先改名归档为英文名
        （意为"Codex 未完成、最终偏离方向的尝试"），新 main 取 reims-upstream-port；以后仍在 reims-upstream-port
        开发，功能做完再推 main。隐私检查覆盖所有分支与全部历史（公开后每个分支的历史都看得到）。公开后打 tag，
        由 CI 编出 release 包（先出草稿），下载这个包从零装一台测好再发布。
        用户 12-27 补充：GitHub 上不留旧私有仓库作备份（占坑位）。做法：用原名新建公开仓库，只推 main、
        reims-upstream-port 与归档的旧 main；旧仓库删掉（本地有全部分支与改写前的历史）。
+       （12-27 完成）公开仓库 sonyps5201314/VMware-vGPU 只有三个分支：main（缺省）、reims-upstream-port、
+       archive/codex-unfinished-diverged-attempt；旧私有仓库已删。新仓库上 push 不触发 CI（原因未明），要用
+       `gh workflow run ci.yml --ref <分支或标签>` 手动跑。v0.1.0（a89c954）由 CI run 51997406774 编出草稿，下载
+       后校验全过；从零无人值守装出一台 macOS 26.7.3（约 25 分钟，不用点），Metal 3、声音、自动登录正常，
+       metal_check / gl_check / mps_check / metal_gpu_address 全对，随后公开
+       （evidence/2026-12-27/release-v0.1.0/发布包测试.txt）。
 - [x] 12. （12-27 用户要求，发版后做）显卡切换：让 CPU 核显也能用于加速，界面优先放开始菜单；能即时生效最好，
        不能就先做重启后生效。
        调研（12-27）：上游库按 `MESA_VK_DEVICE_SELECT` 等变量（`vendor:device`）挑 GPU，每次建 rt 设备都重读，
@@ -160,7 +166,7 @@
        记到 HKCU\Software\VMware-vGPU\Running 下（vmx 路径 → pid|选择），退出时删；开始菜单的「VMware-vGPU 显卡
        切换」（host/gpu-select，C++ Win32，MSVC）用 Vulkan 列出 1.2 以上的 GPU 供选择，写 HKCU，列出在跑的 macOS
        虚拟机、标出要重启 macOS 才生效的；register.ps1 建 / -Off 删开始菜单快捷方式，打包与 CI 带上它。
-       进度（12-27）：后端 gpu.rs（解析、读 HKCU、设 / 恢复变量、易失 Running 记录，单元测试 2 个）接进 serve.rs；
+       进度（12-27）：后端 gpu.rs（解析、读 HKCU、设 / 恢复变量、易失 Running 记录，单元测试 3 个）接进 serve.rs；
        host/gpu-select（每显示器 DPI v2、中英按界面语言、单实例、`--list` / `--set` 命令行）在本机列出 Intel 与
        NVIDIA 两块、「自动」落到 NVIDIA，点选核显并应用后注册表为 8086:a788；register.ps1 建开始菜单快捷方式（图标
        用 setupapi.dll 的「显示适配器」），build.ps1 打包它，README 中英加「切换显卡」一节。顺手修了 vmx 开着时
@@ -173,3 +179,6 @@
        核显上的已知问题（上游统一内存路径，未修）：metal_gpu_address 的 managed 一例读到 NaN（NVIDIA 上对）；上游
        on_vulkan_a_managed_texture_lies_over_its_cpu_copy_only_where_in_place 在 Intel 的 Windows 驱动上 "none in
        place"（全走两份拷贝，数据对）。
+       自查后修（404ebb3）：RegCreateKeyEx 带易失选项时，路上缺的中间键也会建成易失的。用户从没打开过切换界面就
+       开虚拟机时，HKCU\Software\VMware-vGPU 会被建成易失的，之后存的 Gpu 选择注销后就丢。改为父键按持久建、只有
+       Running 是易失的，退出时只打开不新建。加了单元测试，改回旧写法时它会失败。
