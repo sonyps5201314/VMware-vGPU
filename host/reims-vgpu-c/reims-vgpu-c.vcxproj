@@ -32,6 +32,8 @@
   <ItemGroup>
     <None Include="..\..\scripts\build-reims.ps1" />
     <InUseCandidate Include="$(RepoRoot)target\reims\release\reims_vgpu_c.dll;$(RepoRoot)target\reims\release\deps\reims_vgpu_c.dll" />
+    <!-- 新版 cargo 的 build-dir 布局：链接产物在 build\<包>\<哈希>\out\，release\ 下是它的硬链接，两处都要挪。 -->
+    <InUseCandidate Include="$(RepoRoot)target\reims\release\build\reims-vgpu-c\*\out\reims_vgpu_c.dll" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

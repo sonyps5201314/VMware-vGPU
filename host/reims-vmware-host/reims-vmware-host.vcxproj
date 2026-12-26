@@ -33,6 +33,8 @@
     <None Include="Cargo.toml" />
     <None Include="rust-toolchain.toml" />
     <InUseCandidate Include="$(RepoRoot)target\vmware-host\release\reims_vmx.dll;$(RepoRoot)target\vmware-host\release\deps\reims_vmx.dll" />
+    <!-- 新版 cargo 的 build-dir 布局：链接产物在 build\<包>\<哈希>\out\，release\ 下是它的硬链接，两处都要挪。 -->
+    <InUseCandidate Include="$(RepoRoot)target\vmware-host\release\build\reims-vmware-host\*\out\reims_vmx.dll" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>
