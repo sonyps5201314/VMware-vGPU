@@ -125,8 +125,10 @@
        地址，于是没有 pool 时 Shared 缓冲的 gpuAddress 一读就挂 GPU、设备丢失；改为有 asker 就问宿主地址（67ed478bc，
        vmware-port-master 5fb144e57），主测试机 metal_gpu_address 九种全 0 错（同一 evidence 第五节）。以后每次变基
        后都在主测试机跑一遍 metal_gpu_address。
-       已提 PR（12-27，都还没有评论）：steelbrain/metal2vulkan#146（双平面测试修正）、#147（object/mesh 内建输入）；
+       已提 PR（12-27）：steelbrain/metal2vulkan#146（双平面测试修正）、#147（object/mesh 内建输入）；
        steelbrain/reims-vgpu#375（GPU 名去厂商词）、#376（拔出时驱动正常结束 + 保留进程映射）、#377（区域 slab 用宿主地址，c95c94d3c，基于上游 master cb1d6f497）。
+       12-27 上游已合并 #146（ee9c47bfd）、#147（6e71539b9）、#375（04cd27665），都没有评论；#376、#377 还开着。
+       下次变基时这三个提交应被上游的同一改动吸收（变基后核对 fork 分支上不再有重复的提交）。
        set_headless_mode 要带 QEMU 侧用法，暂留 fork。
 - [x] 10. 发布页 README（含捐赠二维码）、宿主核心停放等注意事项；公开前做一次隐私检查（evidence 里的路径、标识）。
        （12-27）README.md（英文）+ README.zh-CN.md，LICENSE 与上游相同（GPL-2.0-or-later OR LGPL-3.0-or-later）。
