@@ -126,3 +126,67 @@ firstboot.sh 把 VoodooHDA 放进 /Library/Extensions 后 `kmutil load -p` 报
 或 MDM 策略——但 MDM 的 kernel-extension-policy 按 team id 批准，未签名 kext 没有 team id），没有纯命令行的
 无人值守办法。GPU 的 kext（ReimsVmwarePci、Graft、ReimsGraphics、RgfxGate）在 BootKC，经 OpenCore 注入，不受此限；
 只有走 AuxKC 的 VoodooHDA（因为依赖 System KC 里的 IOAudioFamily，不能 OC 注入）受影响。
+
+注：上面"未批准的会被排除"只对从没批准过的 kext 成立。批准过一次后，删掉 kext_policy 行与 UAKL.plist 再重启，
+已建好的 AuxKC 里的 VoodooHDA 照样加载；要从 AuxKC 里去掉它（`kmutil rebuild`）又要用户批准，命令行等不到。
+所以重测"从没批准过"的流程只能重装。
+
+## 之后：经 VNC 自动点"允许"
+
+既然只能点，就由宿主经 vmx 自带的 VNC 去点（VNC 的指针与键盘在客体里是真实的 USB 输入，系统设置照单全收）：
+
+- SIP 要回到 0x67。0x267 时 syspolicyd 直接把 kext_policy 记成 allowed=1，系统设置里不出现待批准项，
+  kernelmanagerd 却仍说没批准，两头卡死；0x67 时 `kmutil load -p` 被拒后弹"系统扩展已被阻止/已更新"
+  （"打开系统设置"/"好"），"隐私与安全性 > 安全性"里出现"来自开发者"Unidentified - VoodooHDA"的系统软件
+  已经更新。"与[允许]。点允许 → 鉴权框（账户名已填、密码框有焦点，"取消"/"修改设置"）→ 输密码回车 →
+  "需要重新启动才能使用新的系统扩展。"，同时 syspolicyd 写出含该 cdhash 的 UAKL.plist。待批准项在
+  `kmutil load` 后约 30 分钟内有效。
+- 按钮位置用 Windows 自带的 OCR（Windows.Media.Ocr，Windows PowerShell 5.1 经 WinRT 调用）从 VNC 截图里找，
+  不用固定坐标。截图放大 2 倍再认准得多；中文引擎也认拉丁字母。截图前把指针挪开，否则挡字。
+- 锁屏上的字（"输入密码"）太淡，OCR 认不出；锁没锁改问客体（`ioreg -n Root -d1 -a` 的
+  CGSSessionScreenIsLocked），锁屏的密码框本来就有焦点，唤醒后直接输。开机后没有输入时屏幕很快熄灭并锁上
+  （pmset 日志里开机 40 秒就 "Display is turned off"），所以批准期间在客体里挂一个 `caffeinate -d`。
+- 点之前账户要已登录。Tahoe 上 `sysadminctl -autologin set` 报
+  "SACSetAutoLoginPassword error:22"（autoLoginUser 写进去了，kcpassword 没有），改为自己写 /etc/kcpassword
+  （密码 + NUL，补 NUL 到 12 的倍数，与 7D 89 52 23 D2 BC DD EA A3 B9 1F 循环异或，root:wheel 600）
+  和 loginwindow 的 autoLoginUser。起初在 firstboot.sh 里写，完整重装一次后发现最后一次开机停在登录窗口：
+  firstboot 那次开机 loginwindow 起来时还没有用户，设置助理（mbsystemadministration）"Setting one-time
+  autologin user _mbsetupuser"，登录后 loginwindow "oneTimeAutoLogin == YES, clear auto login user and
+  oneTimeAutoLogin pref"，连我们写的 kcpassword 一起清掉。改为收尾时宿主经 ssh 写（`sudo -S` 只读标准输入的
+  第一行作密码，后面的行留给命令：kcpassword 经 base64 从第二行进去，写完读回比对），首次登录则经 VNC 在
+  登录窗口输密码（单个账户时密码框本来就有焦点）。
+- VNC：客体登录后换成该账户的显示设置（1920x1080 → 2048x1372），vmx 的 VNC 服务端在客户端没声明
+  DesktopSize 伪编码（-223）时之后不再回应请求，要在 SetEncodings 里带上它并处理尺寸变化；它还可能只回变了的
+  矩形，截图要按连接保留整帧、累计覆盖面积到整屏为止。
+- 头几版每次要重试两三次才成，留下每一步截图（-KeepShots -Verbose）查出三处：PowerShell 把中文弯引号
+  “ ” 当成双引号，`"……点“允许”($c)"` 在运行时截断成多个参数，找到"允许"的那次被当成出错；往下滚的点按 OCR
+  认出的侧栏"隐私与安全性"往下推 350 px，落到了屏幕外；`kmutil load -p` 弹的"系统扩展已更新"提示框挡在系统
+  设置上面，它的"好"是蓝底白字、OCR 认不出。改为：提示框属 UserNotificationCenter，经 ssh `killall` 它即关掉，
+  待批准项不受影响；滚动点取系统设置窗口内容区的中间，窗口位置在客体里用 `osascript -l JavaScript` 调
+  CGWindowListCopyWindowInfo 按 PID 取（只要边界，不用屏幕录制权限；ssh 会话里直接跑可以，`launchctl asuser`
+  反而报 Operation not permitted），按屏幕点数与 VNC 像素换算。之后新 kext 两次都第一次就成：滚 3 次、点
+  允许、鉴权框输密码，约 50 秒。重测"没批准过"不必重装：复制 kext、改 CFBundleIdentifier、`codesign -f -s -`
+  就是新的 cdhash。
+- 12-26 夜里完整重装那次三次都没成：点了"允许"、鉴权框也出来了，却没认出鉴权框，一直点被它挡住的"允许"。
+  那次 OCR 把正文断成"……正在尝试修改你的系 / 统设置。"两行，"输入密码"认成"输入巒码"，蓝底的"修改设置"
+  照旧认不出，三个关键词一个都没对上。鉴权框其实是系统设置进程自己的第二个窗口（260x345 点，在主窗口
+  723x625 里面；不是 SecurityAgent，CGWindowList 里的进程名还是本地化的"系统设置"），改为每一步先用同一段
+  JXA 看系统设置的主窗口里有没有另一个窗口，有就输密码，OCR 的关键词换成不怕断行的短片段只作兜底。重跑收尾
+  （-Finish）第一次就批准成，重启后 VoodooHDA 已加载。
+- 同一次重装第 1 段也误报超时：install-macos.sh 以 startosinstall 结束，以前它打出 "Restarting..." 后先退出、
+  系统十几秒后才重启，recovery.sh 来得及报 "install-macos.sh exit 0"；这次 "Preparing: 100% / Restarting... /
+  System going down for install..." 后系统当即关机，没等到退出码，宿主等满 3600 秒报超时，其实安装一路正常、
+  已停在设置助理。宿主改为把关机的 "System going down for install" 也当作准备好了；从 -Stage 接着做完了。
+- 只放 .AppleSetupDone 在 Tahoe 还会在登录窗口前出系统的"条款与条件"（_mbsetupuser 跑设置助理）：首次开机
+  开始时系统建了 /var/db/.AppleSetupTermsOfService。firstboot.sh 删掉它，.AppleSetupDone 与
+  .AppleDiagnosticsSetupDone 都放上（0400），并写 com.apple.SetupAssistant 的 PostMacBuddyCleanupCompleted。
+
+整套在 scripts\kext-approval.psm1（Invoke-KextApproval），install-macos-vm.ps1 收尾时调用；重试几次都不成就
+弹置顶、闪烁、响铃的提醒窗，请用户在虚拟机里手动点一次，并可到仓库报告问题。
+
+## 之后：客体关机时偶发 panic
+
+autoinstall1 的一次 `shutdown -r` 卡在 siriactionsd 上，launchd 的关机卡顿诊断去跑 `heap`，内核在
+`mach_vm_page_range_query` → `phys_attribute_test` 里空指针（CR2=0，"System shutdown begun: YES"，panicked
+task heap）。关机卡住七次只 panic 过这一次，像是 xnu 的竞态，与本项目的 kext 无关。install-macos-vm.ps1
+让客体自己关机后若 vmware.log 出现 DarwinPanic 或超时，就直接断电继续（此时已在关机、数据已落盘）。

@@ -58,10 +58,11 @@ function Connect-Vnc {
     $init = Read-VncBytes $s 24
     $w = [int](ConvertFrom-BE $init 0 2); $h = [int](ConvertFrom-BE $init 2 2)
     $null = Read-VncBytes $s ([int](ConvertFrom-BE $init 20 4))
-    # 32 位、深度 24、小端、真彩色，内存里是 B G R X；只要原始编码。
+    # 32 位、深度 24、小端、真彩色，内存里是 B G R X；只要原始编码，外加 DesktopSize 伪编码（-223）：客体换分辨率
+    # （如登录后换成该账户的显示设置）时服务器先告诉新尺寸，不然它不回按旧尺寸发的请求。
     [byte[]]$pf = 0, 0, 0, 0, 32, 24, 0, 1, 0, 255, 0, 255, 0, 255, 16, 8, 0, 0, 0, 0
     $s.Write($pf, 0, $pf.Length)
-    [byte[]]$enc = 2, 0, 0, 1, 0, 0, 0, 0
+    [byte[]]$enc = 2, 0, 0, 2, 0, 0, 0, 0, 0xff, 0xff, 0xff, 0x21
     $s.Write($enc, 0, $enc.Length)
     [pscustomobject]@{ Client = $c; Stream = $s; Width = $w; Height = $h }
 }
@@ -103,36 +104,90 @@ function Send-VncText($Vnc, [string]$Text) {
     }
 }
 
+# 鼠标：VMware 的 VNC 用绝对坐标（帧缓冲的像素），客体里就是 USB 指点设备的真实事件。
+# 按钮掩码：1 左键，4 右键，8 滚轮上，16 滚轮下。
+function Send-VncPointer($Vnc, [int]$X, [int]$Y, [int]$Buttons = 0) {
+    [byte[]]$m = 5, $Buttons, ($X -shr 8), ($X -band 255), ($Y -shr 8), ($Y -band 255)
+    $Vnc.Stream.Write($m, 0, 6)
+}
+
+# 移过去、停一下、左键按下 $HoldMs 毫秒再松开
+function Send-VncClick($Vnc, [int]$X, [int]$Y, [int]$HoldMs = 120) {
+    Send-VncPointer $Vnc $X $Y 0
+    Start-Sleep -Milliseconds 250
+    Send-VncPointer $Vnc $X $Y 1
+    Start-Sleep -Milliseconds $HoldMs
+    Send-VncPointer $Vnc $X $Y 0
+    Start-Sleep -Milliseconds 150
+}
+
+# 在 ($X,$Y) 处滚轮滚 $Clicks 格（正数向下）
+function Send-VncScroll($Vnc, [int]$X, [int]$Y, [int]$Clicks) {
+    $mask = if ($Clicks -gt 0) { 16 } else { 8 }
+    Send-VncPointer $Vnc $X $Y 0
+    for ($i = 0; $i -lt [math]::Abs($Clicks); $i++) {
+        Send-VncPointer $Vnc $X $Y $mask; Start-Sleep -Milliseconds 30
+        Send-VncPointer $Vnc $X $Y 0; Start-Sleep -Milliseconds 30
+    }
+}
+
 # 取一帧整屏，存成 24 位 BMP（出错时留给用户看）
 function Save-VncScreen($Vnc, [string]$Path) {
     $s = $Vnc.Stream; $w = $Vnc.Width; $h = $Vnc.Height
-    [byte[]]$req = 3, 0, 0, 0, 0, 0, ($w -shr 8), ($w -band 255), ($h -shr 8), ($h -band 255)
-    $s.Write($req, 0, $req.Length)
-    $fb = $null
-    while (-not $fb) {
+    # 帧缓冲跟着连接走、累积每次的更新：VMware 对整屏请求也可能分几批、只发一部分矩形
+    if (-not $Vnc.PSObject.Properties['Fb'] -or $Vnc.Fb.Length -ne $w * $h * 4) {
+        $Vnc | Add-Member -Force -NotePropertyName Fb -NotePropertyValue ([byte[]]::new($w * $h * 4))
+    }
+    $request = {
+        [byte[]]$req = 3, 0, 0, 0, 0, 0, ($w -shr 8), ($w -band 255), ($h -shr 8), ($h -band 255)
+        $s.Write($req, 0, $req.Length)
+    }
+    & $request
+    # 收到的矩形面积够一整屏就停；不够时等到 2 秒内没有新数据（再总共不超过 15 秒）
+    $got = 0L
+    $quiet = [DateTime]::UtcNow.AddSeconds(2); $deadline = [DateTime]::UtcNow.AddSeconds(15)
+    while ($got -lt [long]$w * $h) {
+        if (-not $s.DataAvailable) {
+            $now = [DateTime]::UtcNow
+            if ($now -gt $quiet -or $now -gt $deadline) { break }
+            Start-Sleep -Milliseconds 20
+            continue
+        }
         $t = (Read-VncBytes $s 1)[0]
         switch ($t) {
             0 {
                 $hdr = Read-VncBytes $s 3
                 $nr = [int](ConvertFrom-BE $hdr 1 2)
+                $resized = $false
                 for ($r = 0; $r -lt $nr; $r++) {
                     $rh = Read-VncBytes $s 12
                     $x = [int](ConvertFrom-BE $rh 0 2); $y = [int](ConvertFrom-BE $rh 2 2)
                     $rw = [int](ConvertFrom-BE $rh 4 2); $rr = [int](ConvertFrom-BE $rh 6 2)
-                    $e = [int32](ConvertFrom-BE $rh 8 4)
-                    if ($e -ne 0) { throw "VNC 编码 $e" }
-                    if (-not $fb) { $fb = [byte[]]::new($w * $h * 4) }
-                    $data = Read-VncBytes $s ($rw * $rr * 4)
-                    for ($row = 0; $row -lt $rr; $row++) {
-                        [Array]::Copy($data, $row * $rw * 4, $fb, (($y + $row) * $w + $x) * 4, $rw * 4)
+                    $e = [int64](ConvertFrom-BE $rh 8 4); if ($e -ge 2147483648) { $e -= 4294967296 }
+                    if ($e -eq -223) {
+                        # 换了分辨率：之后的矩形按新尺寸
+                        $w = $rw; $h = $rr; $Vnc.Width = $w; $Vnc.Height = $h
+                        $Vnc.Fb = [byte[]]::new($w * $h * 4); $got = 0L; $resized = $true
+                    } elseif ($e -ne 0) {
+                        throw "VNC 编码 $e"
+                    } else {
+                        $data = Read-VncBytes $s ($rw * $rr * 4)
+                        for ($row = 0; $row -lt $rr; $row++) {
+                            [Array]::Copy($data, $row * $rw * 4, $Vnc.Fb, (($y + $row) * $w + $x) * 4, $rw * 4)
+                        }
+                        $got += [long]$rw * $rr
                     }
                 }
+                if ($resized) { & $request }
             }
             2 { }
             3 { $null = Read-VncBytes $s 3; $len = ConvertFrom-BE (Read-VncBytes $s 4) 0 4; $null = Read-VncBytes $s $len }
             default { throw "VNC 消息 $t" }
         }
+        $quiet = [DateTime]::UtcNow.AddSeconds(2)
     }
+    $Vnc | Add-Member -Force -NotePropertyName LastCoverage -NotePropertyValue ([math]::Round($got / ([double]$w * $h), 3))
+    $fb = $Vnc.Fb
     $stride = (($w * 3 + 3) -band -4)
     $bmp = [byte[]]::new(54 + $stride * $h)
     $bw = [IO.BinaryWriter]::new([IO.MemoryStream]::new($bmp))
@@ -150,4 +205,4 @@ function Save-VncScreen($Vnc, [string]$Path) {
     [IO.File]::WriteAllBytes($Path, $bmp)
 }
 
-Export-ModuleMember -Function Connect-Vnc, Close-Vnc, Send-VncChord, Send-VncText, Save-VncScreen
+Export-ModuleMember -Function Connect-Vnc, Close-Vnc, Send-VncChord, Send-VncText, Save-VncScreen, Send-VncPointer, Send-VncClick, Send-VncScroll

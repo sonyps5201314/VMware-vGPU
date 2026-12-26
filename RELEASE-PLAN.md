@@ -98,6 +98,19 @@
        建账户、跳过设置助理、开远程登录、装 VoodooHDA 后关机；收尾卸安装盘、关 VNC 与串口、重做引导盘、ssh 验证。
        途中查明固件两种绕过 OpenCore 的路径（LauncherOption、重做盘换 GUID），用 `LauncherOption = Full`、
        reims-util 沿用 GUID 与 vmx `bios.bootDeviceClasses = "allow:usb"` 堵上（evidence/2026-12-26/opencore-e1000e）。
+       VoodooHDA 进 AuxKC 在 Tahoe 必须在系统设置里点"允许"（没有命令行办法），改为收尾时开 VNC、在登录窗口经 VNC
+       输密码登录，由 scripts\kext-approval.psm1 经 VNC + Windows OCR 自动点（SIP 要 0x67 才有待批准项；挡在上面的
+       "系统扩展已更新"提示框杀 UserNotificationCenter 关掉，滚动点经 CGWindowList 取系统设置窗口，鉴权框也按它
+       认——主窗口里的第二个窗口，OCR 会把字认歪；新 kext 实测都第一次就成、约 50 s），重试都不成就弹置顶、闪烁、
+       响铃的提醒窗请用户手动批准并可报 issue；之后关机去掉 VNC。
+       `-AutoLogin` 由收尾时经 ssh 写 /etc/kcpassword（首次开机时写会被设置助理 _mbsetupuser 的一次性自动登录清掉）。
 - [ ] 8. 第二节第 1 条的第 2、3 步：去掉 VirtualSMC、RestrictEvents、Lilu。
+- [x] 8a. （12-26 用户报告，发布前必修）VMware 窗口里 macOS 左右有黑边。分辨率本来就跟随控制台视图
+       （console.rs），黑边来自库把宽度向下取到 16 的倍数（视图 2059 → 模式 2048，VMware 居中，两边各 5 px）。
+       这一取整只为统一内存设备上就地绘制客体表面；独显上表面本来就是拷贝。改为：我方钩子 set_headless_mode 只在
+       就地绘制的设备上取 16，否则宽高都只取偶数（reims-vgpu e582ab8ce）；视图是奇数时宿主 svga.rs 把帧补一列 / 一行
+       （重复最后一列 / 一行）到视图大小再发布，VMware 屏幕定义成和视图一样大。实测 2059x1372 视图：模式 2058x1372、
+       SVGA 屏幕 2059x1372，视图第 0 到 2058 列都是桌面（evidence/2026-12-26/black-bars）。核显（统一内存）宿主上仍按
+       16 取整，最多留 15 列黑边，换来就地绘制省下的每帧 2.5–3.9 ms GPU（上游在 Iris Xe 上量的）。
 - [ ] 9. 变基到上游最新、重测；按"小而通用先提"的顺序提 PR。
 - [ ] 10. 发布页 README（含捐赠二维码）、宿主核心停放等注意事项；公开前做一次隐私检查（evidence 里的路径、标识）。

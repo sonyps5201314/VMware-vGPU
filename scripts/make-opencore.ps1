@@ -15,10 +15,10 @@
 #   -Language  安装器的语言与键盘（prev-lang:kbd，如 zh-Hans:252、en-US:0），恢复环境就不先问语言；
 #              不给则照旧先问
 #   -AddDir    把宿主的目录放进 OPENCORE 卷（reims-util --add-dir），恢复环境里 diskutil mount 后可用
-#   -KeepSip   SIP 保持开启；默认关成 0x267：reims-util --disable-sip 的 0x67（上游实测的值）再加
-#              CSR_ALLOW_UNAPPROVED_KEXTS（guest\opencore\sip-off.plist）。ad-hoc 签名的 VoodooHDA 要靠前者才能进
-#              AuxKC，靠后者才不用在系统设置里批准（无人值守安装没人点）；Tahoe 没有 AppleHDA，不装它虚拟机里
-#              一个音频设备都没有
+#   -KeepSip   SIP 保持开启；默认由 reims-util --disable-sip 关成 0x67（上游实测的值）。ad-hoc 签名的 VoodooHDA
+#              要 SIP 关着才能进 AuxKC（Tahoe 没有 AppleHDA，不装它虚拟机里一个音频设备都没有），仍要在系统设置里
+#              批准一次（install-macos-vm.ps1 经 VNC 自动点）。加 CSR_ALLOW_UNAPPROVED_KEXTS（0x200）也免不了这次
+#              批准，反倒让 syspolicyd 不生成待批准项，所以不加
 #
 # 虚拟机的网卡要用 vmxnet3（macOS 自带 AppleVmxnet3Ethernet）：e1000e 由 macOS 自带的 DriverKit
 # AppleEthernetE1000 驱动时客体内存会被写坏，开机 30～110 秒内 pmap/APFS panic（evidence/2026-12-26/
@@ -144,7 +144,7 @@ if ($Uuid) { $ocArgs += @('--uuid', $Uuid) }
 if ($Rom) { $ocArgs += @('--rom', $Rom) }
 if ($SerialLog) { $ocArgs[$ocArgs.IndexOf('--boot-args') + 1] = "$BootArgs serial=1 debug=0x8" }
 if ($VerboseBoot) { $ocArgs += '--verbose-boot' }
-if (-not $KeepSip) { $ocArgs += @('--disable-sip', '--merge-config', (Join-Path $root 'guest\opencore\sip-off.plist')) }
+if (-not $KeepSip) { $ocArgs += '--disable-sip' }
 if ($Language) { $ocArgs += @('--prev-lang', $Language) }
 foreach ($d in $AddDir) { $ocArgs += @('--add-dir', $d) }
 if ($ShowPicker) { $ocArgs += '--show-picker' }

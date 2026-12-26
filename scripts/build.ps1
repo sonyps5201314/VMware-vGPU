@@ -124,7 +124,7 @@ try {
         # 建虚拟机与无人值守安装：脚本、reims-util、unlocker、OpenCore 的合并配置、恢复环境与首次开机的脚本。
         # 布局同源码树（脚本按 scripts\ 的上一级找 guest\），客体包 guest-x86_64 解压到同一目录即成 guest\ 下的 kext。
         New-Item -ItemType Directory -Force "$out\scripts\unlocker", "$out\guest\opencore", "$out\guest\vmware-setup" | Out-Null
-        foreach ($f in 'new-vm.ps1', 'install-macos-vm.ps1', 'make-opencore.ps1', 'unlocker.ps1', 'vnc.psm1', 'reims-util.psm1') {
+        foreach ($f in 'new-vm.ps1', 'install-macos-vm.ps1', 'make-opencore.ps1', 'unlocker.ps1', 'vnc.psm1', 'reims-util.psm1', 'kext-approval.psm1', 'ocr.ps1') {
             Copy-Item -LiteralPath "scripts\$f" -Destination "$out\scripts\"
         }
         Import-Module "$PSScriptRoot\reims-util.psm1" -Force

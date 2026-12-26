@@ -6,17 +6,20 @@
 #   2 放配置 安装器会把卷上原有的东西挪进 "Previous Content"、新建数据卷，所以首次开机配置只能装完再放：
 #            等系统第一次开机（数据卷挂上）后关机，重做带启动选单的引导盘，选系统的恢复环境，在终端里运行
 #            stage.sh，把 firstboot.sh、它的 LaunchDaemon、账户信息与 VoodooHDA 放进数据卷，关机。
-#   3 首次开机 用不带选单的引导盘开机，firstboot.sh 建管理员账户、跳过设置助理、打开远程登录、装 VoodooHDA，
-#            报告 IP 后关机。
-#   4 收尾   卸下安装盘、关掉 VNC 与串口（-KeepSerial 留着串口与 serial=1）、用 identity.json 里的同一身份
-#            重做不带安装配置的引导盘，开机等到能 ssh 登录。vmx 先备份成 .vmx.before-finish
+#   3 首次开机 用不带选单的引导盘开机，firstboot.sh 建管理员账户、跳过设置助理、打开远程登录、
+#            放好 VoodooHDA，报告 IP 后关机。
+#   4 收尾   卸下安装盘与串口（-KeepSerial 留着串口与 serial=1）、用 identity.json 里的同一身份重做不带安装配置
+#            的引导盘，开机；能 ssh 后经 VNC 在登录窗口输密码登录、在“系统设置 > 隐私与安全性”里批准 VoodooHDA
+#            （scripts\kext-approval.psm1，Tahoe 下没有命令行的办法），按 -AutoLogin 写自动登录，再关机去掉 VNC、
+#            开机核对 GPU 与声卡。vmx 先备份成 .vmx.before-finish。
+#            自动批准重试几次都不成时，弹出置顶、闪烁、响铃的提醒窗，请用户在虚拟机里手动点一次“允许”
 #
 # 用法：scripts\install-macos-vm.ps1 -Path <虚拟机目录> (-Installer <离线安装盘 .img> | -Version <版本> [-Package <pkg>])
 #                                    [-UserName 账户名 [-FullName 全名] [-Password <SecureString>]]
 #                                    [-Name 显示名] [-Language zh-Hans:252] [-Guest <客体包的 guest 目录>]
-#                                    [-NoGui] [-VncPort 5971] [-Resume] [-KeepSerial]
+#                                    [-AutoLogin] [-NoGui] [-VncPort 5971] [-Resume] [-KeepSerial]
 #        scripts\install-macos-vm.ps1 -Path <虚拟机目录> -Stage -UserName 账户名 [-FullName 全名] [-Password ...]
-#        scripts\install-macos-vm.ps1 -Path <虚拟机目录> -Finish [-UserName 账户名]
+#        scripts\install-macos-vm.ps1 -Path <虚拟机目录> -Finish [-UserName 账户名 [-Password ...]] [-AutoLogin]
 #        scripts\install-macos-vm.ps1 -Version <版本> -PrintUrls
 #   -Version   没有 -Installer 时由 reims-util 做离线安装盘（放 -InstallerDir，默认 %LOCALAPPDATA%\VMware-vGPU\installers；
 #              已有的盘逐块校验后复用，下了一半的接着下）：版本号（26.7.5，或 26 取最新的 26）、build（25G450）、
@@ -29,8 +32,10 @@
 #              虚拟机目录里会生成 ssh\id_ed25519，首次开机把它的公钥加进该账户，宿主可免密 ssh 登录
 #   -Resume    虚拟机已建好（同一目录），从第 1 段的开机进恢复环境做起
 #   -Stage     系统已装好（停在设置助理或已开过机），从第 2 段做起；虚拟机开着就直接断电
-#   -Finish    只做收尾（虚拟机已关机，或正在关机）
-# 账户名、全名、密码只能用 ASCII（经 VNC 按美式键盘输入）。密码只经 VNC 输入到客体，首次开机用完即删。
+#   -Finish    只做收尾（虚拟机已关机，或正在关机）；给了 -UserName 也问密码（批准 VoodooHDA、关机都要 sudo）
+#   -AutoLogin 装好后开机自动登录该账户（收尾时经 ssh 写 /etc/kcpassword）
+# 账户名、全名、密码只能用 ASCII（经 VNC 按美式键盘输入）。密码经 VNC 输入到客体、经 ssh 的标准输入给 sudo，
+# 首次开机用完即删（-AutoLogin 时以 /etc/kcpassword 的形式留在客体里，这是 macOS 自动登录本来的做法）。
 #Requires -Version 7.2
 [CmdletBinding(PositionalBinding = $false)]
 param(
@@ -53,6 +58,7 @@ param(
     [switch]$Stage,
     [switch]$Finish,
     [switch]$KeepSerial,
+    [switch]$AutoLogin,
     [int]$MemoryMB = 8192,
     [int]$Cores = 8,
     [int]$DiskGB = 128
@@ -60,6 +66,7 @@ param(
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'vnc.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'reims-util.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'kext-approval.psm1') -Force
 $root = Split-Path -Parent $PSScriptRoot
 
 if ($PrintUrls) {
@@ -88,12 +95,10 @@ $plain = $null
 if ($UserName) {
     if ($UserName -cnotmatch '^[a-z_][a-z0-9_.-]{0,31}$') { throw "账户名只能是小写字母、数字、_ . -，以字母或 _ 开头：$UserName" }
     if (-not $FullName) { $FullName = $UserName }
-    if (-not $Finish) {
-        if (-not $Password) { $Password = Read-Host -AsSecureString "客体账户 $UserName 的密码" }
-        $plain = [Net.NetworkCredential]::new('', $Password).Password
-        foreach ($v in $FullName, $plain) {
-            if ($v -notmatch '^[\x20-\x7e]+$') { throw '全名与密码只能用可打印的 ASCII 字符（经 VNC 输入）' }
-        }
+    if (-not $Password) { $Password = Read-Host -AsSecureString "客体账户 $UserName 的密码" }
+    $plain = [Net.NetworkCredential]::new('', $Password).Password
+    foreach ($v in $FullName, $plain) {
+        if ($v -notmatch '^[\x20-\x7e]+$') { throw '全名与密码只能用可打印的 ASCII 字符（经 VNC 输入）' }
     }
 }
 
@@ -155,8 +160,8 @@ function Save-Shot([string]$tag) {
 
 function Test-Running { @(& $vmrun list | Select-Object -Skip 1) -contains $vmx }
 
-function Start-Vm {
-    & $vmrun -T ws start $vmx $(if ($NoGui) { 'nogui' } else { 'gui' }) | Out-Host
+function Start-Vm([switch]$Gui) {
+    & $vmrun -T ws start $vmx $(if ($NoGui -and -not $Gui) { 'nogui' } else { 'gui' }) | Out-Host
     if ($LASTEXITCODE) { throw "vmrun start 失败（$LASTEXITCODE）" }
 }
 
@@ -263,9 +268,11 @@ function Install-System {
     } finally { Close-Vnc $v }
     $m = Wait-Console $at 'VGPU-AUTO erase (\S+)' 60 '开始抹盘'
     Write-Host "抹盘：$($m.Groups[1].Value)"
-    # install-macos.sh 以 startosinstall 结束：它准备好安装后退出（退出码 0），十几秒后系统重启进安装器。
-    $m = Wait-Console $at 'VGPU-AUTO install-macos.sh exit (\d+)' 3600 '运行完 install-macos.sh'
-    if ($m.Groups[1].Value -ne '0') { Save-Shot 'install'; throw "install-macos.sh 失败（退出码 $($m.Groups[1].Value)），见 $console" }
+    # install-macos.sh 以 startosinstall 结束：它准备好安装后多半先退出（退出码 0），十几秒后系统重启进安装器；
+    # 也有它打出 Restarting... 后系统当即关机、recovery.sh 来不及报退出码的时候，这时控制台上有关机的
+    # “System going down for install”，同样是准备好了。
+    $m = Wait-Console $at 'VGPU-AUTO install-macos.sh exit (\d+)', 'System going down for install' 3600 '运行完 install-macos.sh'
+    if ($m.Groups[1].Success -and $m.Groups[1].Value -ne '0') { Save-Shot 'install'; throw "install-macos.sh 失败（退出码 $($m.Groups[1].Value)），见 $console" }
     Write-Host '安装器已准备好，虚拟机将重启进安装器（之后还会自己重启几次）'
     Get-Size $console
 }
@@ -327,27 +334,15 @@ function Invoke-FirstBoot {
     $ip
 }
 
-# 第 4 段：等客体关机 → 改 vmx → 重做引导盘 → 开机，等到能 ssh 登录（给了 -UserName 且知道 IP 时）。
-function Complete-Vm([string]$ip) {
-    Wait-PowerOff 600
-    $drop = if ($KeepSerial) { '^\s*(RemoteDisplay\.vnc|usb_xhci:1)\.' } else { '^\s*(RemoteDisplay\.vnc|usb_xhci:1|serial0)\.' }
-    Copy-Item -LiteralPath $vmx "$vmx.before-finish" -Force
-    $lines = [IO.File]::ReadAllLines($vmx) | Where-Object { $_ -notmatch $drop }
+# vmx 里去掉匹配 $drop 的行、加上 $add 的行（虚拟机关着时）。
+function Edit-Vmx([string]$drop, [string[]]$add = @()) {
+    $lines = @([IO.File]::ReadAllLines($vmx) | Where-Object { $_ -notmatch $drop }) + $add
     [IO.File]::WriteAllText($vmx, (($lines -join "`r`n") + "`r`n"))
-    Write-Host "已卸下安装盘、关掉 VNC$(if (-not $KeepSerial) { '与串口' })（原 vmx 备份为 $vmx.before-finish）"
+}
 
-    if (Test-Path $identity) {
-        New-Boot -Serial:$KeepSerial
-        Write-Host '已重做引导盘（不带安装配置）'
-    } else {
-        Write-Warning "$dir 里没有 identity.json（引导盘不是 new-vm.ps1 做的），引导盘不动"
-    }
-
-    Start-Vm
-    if (-not $UserName -or -not $ip) { Write-Host '已开机'; return }
-    # 登录这台虚拟机的 ssh 配置：用它自己的密钥，主机密钥记在它自己的 known_hosts 里，不碰用户的。
-    # 路径用正斜杠并加引号（ssh_config 里反斜杠是转义符，空格分隔多个文件）。
-    $cfg = Join-Path $keyDir 'config'
+# 登录这台虚拟机的 ssh 配置：用它自己的密钥，主机密钥记在它自己的 known_hosts 里，不碰用户的。
+# 路径用正斜杠并加引号（ssh_config 里反斜杠是转义符，空格分隔多个文件）。
+function Set-SshConfig([string]$ip) {
     $fw = { param($p) '"' + $p.Replace('\', '/') + '"' }
     Set-Content -Encoding ascii -Path $cfg -Value @(
         'Host vm',
@@ -357,20 +352,140 @@ function Complete-Vm([string]$ip) {
         '    IdentitiesOnly yes',
         "    UserKnownHostsFile $(& $fw (Join-Path $keyDir 'known_hosts'))",
         '    StrictHostKeyChecking accept-new',
-        '    ConnectTimeout 5')
-    Write-Host "已开机，等 $ip 上的 ssh……"
-    $deadline = [DateTime]::UtcNow.AddSeconds(600)
+        '    ConnectTimeout 5',
+        '    ServerAliveInterval 5',
+        '    ServerAliveCountMax 3')
+}
+
+# 在客体里运行命令，返回输出的各行（退出码在 $LASTEXITCODE）。-Sudo：命令里的 sudo -S 从标准输入读密码。
+# -Data：跟在密码那一行后面的标准输入（sudo 读密码只读到换行，其余留给命令）。
+function Invoke-Guest([string]$command, [switch]$Sudo, [string]$Data) {
+    if ($Sudo) { @($plain) + @($Data | Where-Object { $_ }) | & ssh -F $cfg -o BatchMode=yes vm $command 2>$null }
+    else { & ssh -F $cfg -o BatchMode=yes vm $command 2>$null }
+}
+
+# /etc/kcpassword：密码加一个 NUL、补 NUL 到 12 的倍数，与苹果固定的 11 字节循环异或（macOS 自动登录的格式；
+# Tahoe 上 sysadminctl -autologin set 报 SACSetAutoLoginPassword error:22，只能自己写）。返回 base64。
+function ConvertTo-KcPassword([string]$p) {
+    $key = 0x7D, 0x89, 0x52, 0x23, 0xD2, 0xBC, 0xDD, 0xEA, 0xA3, 0xB9, 0x1F
+    $b = [Text.Encoding]::UTF8.GetBytes($p)
+    $out = [byte[]]::new([math]::Ceiling(($b.Length + 1) / 12) * 12)
+    for ($i = 0; $i -lt $out.Length; $i++) { $out[$i] = $(if ($i -lt $b.Length) { $b[$i] } else { 0 }) -bxor $key[$i % 11] }
+    [Convert]::ToBase64String($out)
+}
+
+# 等到能 ssh 登录，返回 macOS 版本。
+function Wait-Ssh([int]$seconds) {
+    $deadline = [DateTime]::UtcNow.AddSeconds($seconds)
     while ($true) {
-        $out = & ssh -F $cfg -o BatchMode=yes vm 'sw_vers -productVersion; system_profiler SPDisplaysDataType | grep -E "Chipset Model|Metal"; kextstat 2>/dev/null | grep -c org.voodoo.driver.VoodooHDA' 2>$null
-        # 连不上时 ssh 返回 255；连上了，最后的 grep -c 数到 0 时返回 1。
-        if ($LASTEXITCODE -ne 255 -and $out) { break }
-        if ([DateTime]::UtcNow -gt $deadline) { throw "等了 600 秒还是 ssh 不上 $UserName@$ip" }
+        $out = Invoke-Guest 'sw_vers -productVersion'
+        if ($LASTEXITCODE -eq 0 -and $out) { return "$out".Trim() }
+        if ([DateTime]::UtcNow -gt $deadline) { throw "等了 $seconds 秒还是 ssh 不上 $UserName@$ip" }
         Start-Sleep -Seconds 5
     }
-    $voodoo = [int]($out | Select-Object -Last 1)
-    $gpu = ($out | Select-Object -Skip 1 | Select-Object -SkipLast 1 | ForEach-Object { $_.Trim() }) -join '；'
-    Write-Host "macOS $($out[0])：$gpu；VoodooHDA $(if ($voodoo) { '已加载' } else { '未加载（没有声音设备）' })"
+}
+
+# 让客体自己关机。关机卡住时 launchd 的诊断偶尔把内核弄 panic（evidence/2026-12-26/opencore-e1000e），
+# panic 或超时就断电，此时系统已在关机、数据都已落盘。
+function Stop-Guest([int]$seconds) {
+    $from = Get-Size $vmwareLog
+    $null = Invoke-Guest -Sudo "sudo -S -p '' shutdown -h now"
+    $deadline = [DateTime]::UtcNow.AddSeconds($seconds)
+    while (Test-Running) {
+        if ((Get-Tail $vmwareLog $from) -match 'DarwinPanic: ([^\r\n]*)') { Write-Warning "客体关机时 panic（$($Matches[1])），断电"; break }
+        if ([DateTime]::UtcNow -gt $deadline) { Write-Warning "等了 $seconds 秒客体还没关机，断电"; break }
+        Start-Sleep -Seconds 2
+    }
+    Stop-Vm
+}
+
+# 第 4 段：等客体关机 → 卸下安装盘、重做引导盘 → 开机；给了 -UserName 且知道 IP 时 ssh 登录，经 VNC 批准 VoodooHDA，
+# 再关机去掉 VNC、开机核对 GPU 与声卡。
+function Complete-Vm([string]$ip) {
+    Wait-PowerOff 600
+    $vnc = '^\s*RemoteDisplay\.vnc\.'
+    $drop = if ($KeepSerial) { '^\s*usb_xhci:1\.' } else { '^\s*(usb_xhci:1|serial0)\.' }
+    $login = $UserName -and $ip
+    Copy-Item -LiteralPath $vmx "$vmx.before-finish" -Force
+    if ($login) {
+        # 批准要用 VNC：先留着（-Finish 重跑时可能已去掉，补上）
+        Edit-Vmx "$drop|$vnc" @('RemoteDisplay.vnc.enabled = "TRUE"', "RemoteDisplay.vnc.port = `"$VncPort`"", 'RemoteDisplay.vnc.ip = "127.0.0.1"')
+        Write-Host "已卸下安装盘$(if (-not $KeepSerial) { '与串口' })（原 vmx 备份为 $vmx.before-finish）"
+    } else {
+        Edit-Vmx "$drop|$vnc"
+        Write-Host "已卸下安装盘、关掉 VNC$(if (-not $KeepSerial) { '与串口' })（原 vmx 备份为 $vmx.before-finish）"
+    }
+
+    if (Test-Path $identity) {
+        New-Boot -Serial:$KeepSerial
+        Write-Host '已重做引导盘（不带安装配置）'
+    } else {
+        Write-Warning "$dir 里没有 identity.json（引导盘不是 new-vm.ps1 做的），引导盘不动"
+    }
+
+    Start-Vm
+    if (-not $login) { Write-Host '已开机'; return }
+    Set-SshConfig $ip
+    Write-Host "已开机，等 $ip 上的 ssh……"
+    $mac = Wait-Ssh 600
+
+    # 批准 VoodooHDA（Tahoe 下要在系统设置里点"允许"，见 scripts\kext-approval.psm1）
+    $voodoo = '/Library/Extensions/VoodooHDA.kext'
+    $st = @(Invoke-Guest "test -d $voodoo && echo present; kextstat 2>/dev/null | grep -q org.voodoo.driver.VoodooHDA && echo loaded")
+    $approved = $true
+    $shots = Join-Path $dir 'approve'
+    if ($st -contains 'present' -and $st -notcontains 'loaded') {
+        $ocr = switch -Wildcard ($Language) { 'zh-Hans*' { 'zh-Hans-CN' } 'zh-Hant*' { 'zh-Hant-TW' } default { ($Language -split ':')[0] } }
+        try {
+            $approved = Invoke-KextApproval -SshConfig $cfg -VncPort $VncPort -Password $Password -Kext $voodoo -OcrLanguage $ocr -ShotDir $shots
+        } catch {
+            Write-Warning "自动批准出错：$($_.Exception.Message)"
+            $approved = $false
+        }
+        Write-Host $(if ($approved) { 'VoodooHDA 已批准，重启后加载' } else { 'VoodooHDA 自动批准没成，装完后请手动批准' })
+    }
+    if ($AutoLogin) {
+        # 首次开机时写不成（设置助理的一次性自动登录事后会清掉），在这里写
+        $kc = ConvertTo-KcPassword $plain
+        $out = Invoke-Guest -Sudo -Data $kc ("sudo -S -p '' sh -c 'umask 077; /usr/bin/base64 -D > /etc/kcpassword && chown root:wheel /etc/kcpassword && " +
+            "defaults write /Library/Preferences/com.apple.loginwindow autoLoginUser -string $UserName && /usr/bin/base64 < /etc/kcpassword'")
+        $kc = $null
+        if ("$out".Trim() -eq (ConvertTo-KcPassword $plain)) { Write-Host "已开自动登录（$UserName）" }
+        else { Write-Warning '写自动登录没成，装完后可在"系统设置 > 用户与群组"里自己打开' }
+    }
+
+    Write-Host '客体关机，去掉 VNC 后再开机'
+    Stop-Guest 300
+    Edit-Vmx $vnc
+    # 要用户手动批准时开窗口
+    Start-Vm -Gui:(-not $approved -and -not $env:CI)
+    $null = Wait-Ssh 600
+
+    # 核对：开机后 WindowServer 起来前 system_profiler 报不出 Metal，等一会儿
+    $deadline = [DateTime]::UtcNow.AddSeconds(180)
+    while ($true) {
+        $gpu = @(Invoke-Guest 'system_profiler SPDisplaysDataType 2>/dev/null | grep -E "Chipset Model|Metal"' | ForEach-Object { $_.Trim() })
+        if (($gpu -match 'Metal') -or [DateTime]::UtcNow -gt $deadline) { break }
+        Start-Sleep -Seconds 10
+    }
+    $loaded = @(Invoke-Guest 'kextstat 2>/dev/null | grep -c org.voodoo.driver.VoodooHDA') -match '^[1-9]'
+    Write-Host "macOS $mac：$(if ($gpu) { $gpu -join '；' } else { '（没报出显卡）' })；VoodooHDA $(if ($loaded) { '已加载' } else { '未加载（没有声音设备）' })"
+    if ($AutoLogin) {
+        $deadline = [DateTime]::UtcNow.AddSeconds(90)
+        do {
+            $who = "$(Invoke-Guest 'stat -f %Su /dev/console')".Trim()
+            if ($who -eq $UserName) { break }
+            Start-Sleep -Seconds 5
+        } while ([DateTime]::UtcNow -lt $deadline)
+        Write-Host $(if ($who -eq $UserName) { "已自动登录到 $UserName 的桌面" } else { "开机后没有自动登录（控制台用户 $who）" })
+    }
     Write-Host "安装完成。宿主登录：ssh -F `"$cfg`" vm"
+
+    if (-not $approved) {
+        # 重新加载一次，让系统设置里出现待批准项（加载被拒后约 30 分钟内有效）
+        $null = Invoke-Guest -Sudo "sudo -S -p '' kmutil load -p $voodoo"
+        Show-KextApprovalAlert -Name VoodooHDA -VmName (Split-Path -Leaf $dir) -ShotDir $shots -MacVersion $mac
+    }
 }
 
 # 宿主登录用的密钥：只给这台虚拟机用，放在它的目录里。
@@ -378,6 +493,7 @@ $sshPub = ''
 if ($UserName) {
     $keyDir = Join-Path $dir 'ssh'
     $key = Join-Path $keyDir 'id_ed25519'
+    $cfg = Join-Path $keyDir 'config'
     if ($Finish -and -not (Test-Path $key)) { throw "$key 不在：这台虚拟机不是本脚本装的，-Finish 时别给 -UserName" }
     if (-not (Test-Path $key)) {
         New-Item -ItemType Directory -Force $keyDir | Out-Null
@@ -391,7 +507,7 @@ if ($Finish) {
     $ip = [regex]::Matches((Get-Tail $console 0), 'VGPU-SETUP ip (\d+\.\d+\.\d+\.\d+)') |
         Select-Object -Last 1 | ForEach-Object { $_.Groups[1].Value }
     Complete-Vm $ip
-    return
+    exit 0
 }
 
 if ($Stage) {
@@ -409,6 +525,7 @@ if ($Stage) {
     Stop-Vm
 }
 Set-FirstBoot
-$plain = $null
 $ip = Invoke-FirstBoot
 Complete-Vm $ip
+$plain = $null
+exit 0
