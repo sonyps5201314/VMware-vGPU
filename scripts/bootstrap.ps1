@@ -15,7 +15,7 @@ $ErrorActionPreference = 'Stop'
 $repos = [ordered]@{
     'reims-vgpu'   = @{ Upstream = 'steelbrain/reims-vgpu'; Fork = 'sonyps5201314/reims-vgpu'
                         Branch = 'vmware-port-master'; Pin = 'fafe4af1268db0893e2537eb93d6d3cc0fe4dc10'
-                        Head = 'b23d85233aeb2dd480f494d574310bf3fc0164bd' }
+                        Head = 'e582ab8ced821e7758019b0fb9abdafa63855844' }
     'metal2vulkan' = @{ Upstream = 'steelbrain/metal2vulkan'; Fork = 'sonyps5201314/metal2vulkan'
                         Branch = 'vmware-port'; Pin = 'aabeb86c1ad6c94748afa1a4e8e187afa7e1bb64'
                         Head = '30e7667d8b16485dda5396e99b585394ca5d5fee' }

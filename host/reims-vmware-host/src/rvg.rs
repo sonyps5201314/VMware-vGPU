@@ -197,13 +197,3 @@ impl Device {
         unsafe { rvg_graphics_device_set_headless_mode(self.0, 0, width, height) }
     }
 }
-
-/// 无窗口显示器按 `width` x `height` 实际提供的模式，照头文件说的取法：宽向下取到 16 的倍数、
-/// 高取偶数，任一为 0 则 1920 x 1080（rvg_graphics_device_set_headless_mode）。
-pub fn offered_mode(width: u16, height: u16) -> (u32, u32) {
-    if width == 0 || height == 0 {
-        return (1920, 1080);
-    }
-    let down = |v: u16, step: u16| u32::from(if v >= step { v - v % step } else { v });
-    (down(width, 16), down(height, 2))
-}

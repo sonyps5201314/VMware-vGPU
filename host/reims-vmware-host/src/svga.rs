@@ -16,7 +16,8 @@
 //!   4  客体心跳：每 tick 加一
 //!   8  客体已送完的帧号（它的栅栏过了）
 //!   16 宿主帧号：帧和下面各字都写完后才加一；帧 g 在缓冲 g & 1
-//!   20 宽，24 高，28 行跨度（字节）：缓冲 i 在镜像区 i * align(跨度 * 高, 4096) 处
+//!   20 宽，24 高，28 行跨度（字节）：缓冲 i 在镜像区 i * align(跨度 * 高, 4096) 处。宽高是显示器的，
+//!      或比它多一列 / 一行、补齐到 VMware 控制台视图的（padded）
 //!   32 / 36 这一帧相对上一帧变了的行 [y0, y1)
 //!   40 光标图像号：图像与下面四个字写完后才加一
 //!   44 宽，48 高，52 / 56 热点
@@ -241,12 +242,37 @@ fn buffer_bytes(stride: usize, height: usize) -> usize {
     (stride * height).next_multiple_of(4096)
 }
 
-/// 帧 `frame` 与缓冲 `buf` 里一帧（同尺寸、行跨度 `stride`）不同的行 [y0, y1)；相同则 None。
-fn changed_rows(frame: &[u8], buf: &[u8], stride: usize, height: usize) -> Option<(usize, usize)> {
-    let differs = |y: usize| frame[y * stride..(y + 1) * stride] != buf[y * stride..(y + 1) * stride];
+/// 发布的帧的尺寸：显示器的 `frame` 宽高中比请求的模式（console::asked，VMware 控制台视图的大小）
+/// 正好少一个像素的那边补一个。库在独显上把宽高取到偶数，视图是奇数时少的就是这一个；客体按发布的
+/// 尺寸定义 SVGA 屏幕，VMware 屏幕就和视图一样大，不在两边留黑。补的那列 / 那行重复最后一列 / 一行。
+/// 差得更多（统一内存设备上宽取 16 的倍数、或视图超出 console 的上下限）时不补，照旧居中。
+fn padded((width, height): (usize, usize), asked: Option<(u32, u32)>) -> (usize, usize) {
+    let Some((aw, ah)) = asked else { return (width, height) };
+    let side = |have: usize, want: u32| if want as usize == have + 1 { have + 1 } else { have };
+    (side(width, aw), side(height, ah))
+}
+
+/// 帧 `frame`（行跨度 `frame_stride`）的前 `height` 行与缓冲 `buf`（行跨度 `stride`，每行开头
+/// `frame_stride` 字节是帧的那一行）里一帧不同的行 [y0, y1)；相同则 None。
+fn changed_rows(frame: &[u8], frame_stride: usize, buf: &[u8], stride: usize, height: usize) -> Option<(usize, usize)> {
+    let differs = |y: usize| frame[y * frame_stride..(y + 1) * frame_stride] != buf[y * stride..y * stride + frame_stride];
     let top = (0..height).find(|&y| differs(y))?;
     let bottom = (top..height).rev().find(|&y| differs(y)).map_or(top + 1, |y| y + 1);
     Some((top, bottom))
+}
+
+/// 把帧 `frame`（`width` x `height`）的 [rows.0, rows.1) 行（发布的尺寸里的行号）写进缓冲 `buf`
+/// （每行 `stride` 字节、`out_width` 像素）：超出帧的那一行取帧的最后一行，超出帧的那一列取该行最后一个像素。
+fn write_rows(frame: &[u8], (width, height): (usize, usize), buf: &mut [u8], stride: usize, out_width: usize, rows: (usize, usize)) {
+    let frame_stride = width * 4;
+    for y in rows.0..rows.1 {
+        let src = &frame[y.min(height - 1) * frame_stride..][..frame_stride];
+        let row = &mut buf[y * stride..][..out_width * 4];
+        row[..frame_stride].copy_from_slice(src);
+        for extra in row[frame_stride..].as_chunks_mut::<4>().0 {
+            extra.copy_from_slice(&src[frame_stride - 4..]);
+        }
+    }
 }
 
 struct Stats {
@@ -323,6 +349,8 @@ struct Frames {
     done_noted: bool,
     /// 当前尺寸 (宽, 高)。
     size: (usize, usize),
+    /// 发布的尺寸（padded：补齐到控制台视图）。
+    out: (usize, usize),
     /// 各缓冲是否已有本进程按当前尺寸写的帧。
     written: [bool; 2],
     /// 上次发布的变动行。
@@ -348,6 +376,7 @@ pub fn mirror(page: Page, mirror: Mirror, device: Device, stop: &AtomicBool) {
         published_at: Instant::now(),
         done_noted: true,
         size: (0, 0),
+        out: (0, 0),
         written: [false; 2],
         last_dirty: (0, 0),
         whole: true,
@@ -494,8 +523,9 @@ fn publish_frame(page: Page, mirror: Mirror, device: Device, f: &mut Frames, sta
     }
     let Some(held) = &f.held else { return fresh };
     let (width, height) = (held.width as usize, held.height as usize);
-    let stride = width * 4;
-    let bytes = buffer_bytes(stride, height);
+    let (out_width, out_height) = padded((width, height), crate::console::asked());
+    let stride = out_width * 4;
+    let bytes = buffer_bytes(stride, out_height);
     if width == 0 || height == 0 || 2 * bytes as u64 > FRAMES_LENGTH {
         if f.size != (width, height) {
             say!("SVGA：{width}x{height} 的帧放不进镜像区的两个缓冲（{FRAMES_LENGTH:#x} 字节）");
@@ -503,9 +533,14 @@ fn publish_frame(page: Page, mirror: Mirror, device: Device, f: &mut Frames, sta
         }
         return fresh;
     }
-    if f.size != (width, height) {
-        say!("SVGA：显示器 {width}x{height}");
+    if f.size != (width, height) || f.out != (out_width, out_height) {
+        if (out_width, out_height) == (width, height) {
+            say!("SVGA：显示器 {width}x{height}");
+        } else {
+            say!("SVGA：显示器 {width}x{height}，补齐到 VMware 控制台的 {out_width}x{out_height}");
+        }
         f.size = (width, height);
+        f.out = (out_width, out_height);
         f.written = [false; 2];
     }
     let frame = held.pixels();
@@ -520,26 +555,27 @@ fn publish_frame(page: Page, mirror: Mirror, device: Device, f: &mut Frames, sta
     let latest = (f.generation & 1) as usize;
     let target = latest ^ 1;
     // SAFETY: 两个缓冲都在镜像区的帧部分内（上面查过），彼此不重叠；客体只读不写。
-    let buf = |i: usize| unsafe { mirror.bytes(i * bytes, stride * height) };
+    let buf = |i: usize| unsafe { mirror.bytes(i * bytes, stride * out_height) };
     let write_started = Instant::now();
     let dirty = if f.written[latest] {
-        match changed_rows(frame, buf(latest), stride, height) {
-            Some(d) => d,
-            None if f.whole => (0, height),
+        match changed_rows(frame, width * 4, buf(latest), stride, height) {
+            // 补的那一行跟着帧的最后一行变。
+            Some((top, bottom)) => (top, if bottom == height { out_height } else { bottom }),
+            None if f.whole => (0, out_height),
             None => return fresh,
         }
     } else {
-        (0, height)
+        (0, out_height)
     };
     // 目标缓冲里是上上帧：与本帧不同的行只在上次与这次的变动行里。
-    let copy = if f.written[target] { (dirty.0.min(f.last_dirty.0), dirty.1.max(f.last_dirty.1)) } else { (0, height) };
-    buf(target)[copy.0 * stride..copy.1 * stride].copy_from_slice(&frame[copy.0 * stride..copy.1 * stride]);
+    let copy = if f.written[target] { (dirty.0.min(f.last_dirty.0), dirty.1.max(f.last_dirty.1)) } else { (0, out_height) };
+    write_rows(frame, (width, height), buf(target), stride, out_width, copy);
     stats.write_time += write_started.elapsed();
     f.written[target] = true;
     f.last_dirty = dirty;
-    let blit = if f.whole { (0, height) } else { dirty };
-    word(WIDTH_AT).store(w, Relaxed);
-    word(HEIGHT_AT).store(h, Relaxed);
+    let blit = if f.whole { (0, out_height) } else { dirty };
+    word(WIDTH_AT).store(out_width as u32, Relaxed);
+    word(HEIGHT_AT).store(out_height as u32, Relaxed);
     word(STRIDE_AT).store(stride as u32, Relaxed);
     word(TOP_AT).store(blit.0 as u32, Relaxed);
     word(BOTTOM_AT).store(blit.1 as u32, Relaxed);
@@ -590,5 +626,44 @@ fn push_cursor(page: Page, mirror: Mirror, device: Device, image_no: &mut u32, m
         *move_no = move_no.wrapping_add(1);
         word(CURSOR_MOVE_AT).store(*move_no, Release);
         stats.cursor_moves += 1;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pads_only_the_one_pixel_an_odd_view_lacks() {
+        assert_eq!(padded((2058, 1372), Some((2059, 1373))), (2059, 1373));
+        assert_eq!(padded((2058, 1372), Some((2058, 1373))), (2058, 1373));
+        assert_eq!(padded((2058, 1372), Some((2058, 1372))), (2058, 1372));
+        // 统一内存设备上宽取 16 的倍数：差得多时不补。
+        assert_eq!(padded((2048, 1372), Some((2059, 1372))), (2048, 1372));
+        assert_eq!(padded((2058, 1372), None), (2058, 1372));
+    }
+
+    #[test]
+    fn writes_the_last_column_and_row_again_into_the_padding() {
+        // 2 x 2 的帧补成 3 x 3：每个像素的四个字节都是它的编号。
+        let px = |n: u8| [n; 4];
+        let frame: Vec<u8> = [1, 2, 3, 4].into_iter().flat_map(px).collect();
+        let stride = 3 * 4;
+        let mut buf = vec![0u8; stride * 3];
+        write_rows(&frame, (2, 2), &mut buf, stride, 3, (0, 3));
+        let want: Vec<u8> = [1, 2, 2, 3, 4, 4, 3, 4, 4].into_iter().flat_map(px).collect();
+        assert_eq!(buf, want);
+        assert_eq!(changed_rows(&frame, 8, &buf, stride, 2), None);
+        let mut moved = frame.clone();
+        moved[8..12].copy_from_slice(&px(9));
+        assert_eq!(changed_rows(&moved, 8, &buf, stride, 2), Some((1, 2)));
+    }
+
+    #[test]
+    fn writes_a_frame_of_the_published_size_as_it_is() {
+        let frame: Vec<u8> = (0..16 * 3 * 4).map(|i| i as u8).collect();
+        let mut buf = vec![0u8; frame.len()];
+        write_rows(&frame, (16, 3), &mut buf, 16 * 4, 16, (0, 3));
+        assert_eq!(buf, frame);
     }
 }

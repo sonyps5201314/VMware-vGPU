@@ -384,9 +384,17 @@ pub fn run(a: Args) -> io::Result<bool> {
                 unsafe { rvg::rvg_graphics_device_release(handle) };
                 return Err(io::Error::other("region 不在 BAR2 中"));
             }
+            let device = rvg::Device(handle);
+            // 配置里的起步模式按上游的取法（宽取 16 的倍数）；开放信箱页、客体问模式之前按钩子的取法
+            // （独显上只取偶数）再设一次，开机就和视图一样宽。
+            if let Some(view) = first {
+                let status = console::apply(device, view);
+                if status != rvg::RVG_OK {
+                    say!("警告：按 VMware 控制台 {}x{} 设显示器模式失败：{}", view.0, view.1, rvg::status_message(status));
+                }
+            }
             let epoch = page.open();
             say!("信箱页已开放（纪元 {epoch}）：等客体 nub 发布设备；Ctrl+C 或关窗口停止");
-            let device = rvg::Device(handle);
             // 进程内：把这台设备登记到 backdoor 快路径（客体 doorbell 同步进来），并让 raise_interrupt
             // 借 SVGA 中断线真发 MSI。服务结束前撤销。Remote 下均为 no-op。
             let backdoor = (a.backend == Backend::InProcess).then(|| vmx::install(device, page));
