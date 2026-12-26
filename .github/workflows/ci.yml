@@ -5,7 +5,8 @@
 # - macos-guest：客体 kext。上游的 kext 集（Graft、ReimsGraphics、RgfxGate、ReimsWlan）里的 Metal bundle 要 macOS 27
 #   的 SDK，与上游 CI 一样跑在 xcode-27 镜像上；我们的 fork 改过客体代码，所以这里现编（上游只在实验室重编 prebuilt）。
 #   再编本仓库的 ReimsVmwarePci（nub）与 VoodooHDA（fork），都是 x86_64。
-# - release：标签触发，取上面两份产物附哈希发到 Release。
+# - release：标签触发，取上面两份产物附哈希建一个 Release 草稿；下载草稿里的包测好后再手动发布
+#   （gh release edit <标签> --draft=false）。
 #
 # Action 按提交钉住（与上游 reims-vgpu 的 CI 用同一批）。
 # 仓库私有期间普通 push 不跑（私有仓库的 Actions 计费，macOS 按 10 倍算）：手动触发、PR、打标签照跑；公开后 push 也跑。
@@ -13,7 +14,7 @@ name: CI
 
 on:
   push:
-    branches: [reims-upstream-port]
+    branches: [main, reims-upstream-port]
     tags: ['v*']
   pull_request:
   workflow_dispatch:
@@ -85,6 +86,9 @@ jobs:
         run: |
           make -C guest/voodoohda SRC="$PWD/VoodooHDA/tranc"
           cp -R guest/voodoohda/build/VoodooHDA.kext out/guest/
+          # BSD-2-Clause：二进制分发要带上它的版权声明。
+          mkdir -p out/guest/licenses
+          cp VoodooHDA/LICENSE out/guest/licenses/VoodooHDA-LICENSE
       - name: Package
         run: |
           set -eu
@@ -124,5 +128,6 @@ jobs:
           (cd pkg && zip -qr "../out/$name.zip" "$name")
           cd out
           sha256sum *.zip > SHA256SUMS
+          # 草稿：测好再发布（gh release edit "$GITHUB_REF_NAME" --draft=false）。
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" \
-            --generate-notes --verify-tag *.zip SHA256SUMS
+            --draft --generate-notes --verify-tag *.zip SHA256SUMS

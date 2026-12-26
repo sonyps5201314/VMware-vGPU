@@ -128,12 +128,20 @@
        已提 PR（12-27，都还没有评论）：steelbrain/metal2vulkan#146（双平面测试修正）、#147（object/mesh 内建输入）；
        steelbrain/reims-vgpu#375（GPU 名去厂商词）、#376（拔出时驱动正常结束 + 保留进程映射）、#377（区域 slab 用宿主地址，c95c94d3c，基于上游 master cb1d6f497）。
        set_headless_mode 要带 QEMU 侧用法，暂留 fork。
-- [ ] 10. 发布页 README（含捐赠二维码）、宿主核心停放等注意事项；公开前做一次隐私检查（evidence 里的路径、标识）。
+- [x] 10. 发布页 README（含捐赠二维码）、宿主核心停放等注意事项；公开前做一次隐私检查（evidence 里的路径、标识）。
+       （12-27）README.md（英文）+ README.zh-CN.md，LICENSE 与上游相同（GPL-2.0-or-later OR LGPL-3.0-or-later）。
+       隐私检查扫了所有分支的全部 blob 与提交说明（artifacts/tmp/privacy-scan.py，身份值运行时从 vmx、客体
+       ioreg、identity.json 读、只打码输出）：唯一真问题是 evidence/2026-12-24/in-process-transport/ 下 3 份
+       vmware.log 原样副本（一套旧客体身份、宿主机名、虚拟机 UUID、MAC、Windows 用户目录），已用 filter-branch
+       从 3997c56 起的 21 个提交里删掉（新旧号对照 artifacts/tmp/purge-map.txt，改写前的本地备份分支
+       local-only/before-purge 不推送）。截图里的“关于本机”序列号一栏为空或已打码。
        （12-27 用户要求）README 中英双语可切换、默认英文：README.md 为英文（仓库首页默认显示），README.zh-CN.md
        为中文，两份顶部互链「English | 简体中文」，内容逐节对应，改一份必须同步另一份。
 - [ ] 11. （12-27 用户要求）公开与发版：默认分支改为 main——旧 main（Codex 时期的提交）先改名归档为英文名
        （意为"Codex 未完成、最终偏离方向的尝试"），新 main 取 reims-upstream-port；以后仍在 reims-upstream-port
        开发，功能做完再推 main。隐私检查覆盖所有分支与全部历史（公开后每个分支的历史都看得到）。公开后打 tag，
        由 CI 编出 release 包（先出草稿），下载这个包从零装一台测好再发布。
+       用户 12-27 补充：GitHub 上不留旧私有仓库作备份（占坑位）。做法：用原名新建公开仓库，只推 main、
+       reims-upstream-port 与归档的旧 main；旧仓库删掉（本地有全部分支与改写前的历史）。
 - [ ] 12. （12-27 用户要求，发版后做）显卡切换：让 CPU 核显也能用于加速，界面优先放开始菜单；能即时生效最好，
        不能就先做重启后生效。

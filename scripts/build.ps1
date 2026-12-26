@@ -120,7 +120,9 @@ try {
             'target\vmx-shim\wtsapi32.dll'                      = 'shim'
         }
         foreach ($f in $files.Keys) { Copy-Item -LiteralPath $f -Destination (Join-Path $out $files[$f]) }
-        Copy-Item README.md $out
+        # 说明与本项目的许可证（README 中英两份；许可证文本在 LICENSES\）。
+        Copy-Item README.md, README.zh-CN.md, LICENSE $out
+        Copy-Item -Recurse LICENSES "$out\LICENSES"
         # 建虚拟机与无人值守安装：脚本、reims-util、unlocker、OpenCore 的合并配置、恢复环境与首次开机的脚本。
         # 布局同源码树（脚本按 scripts\ 的上一级找 guest\），客体包 guest-x86_64 解压到同一目录即成 guest\ 下的 kext。
         New-Item -ItemType Directory -Force "$out\scripts\unlocker", "$out\guest\opencore", "$out\guest\vmware-setup" | Out-Null
