@@ -24,7 +24,7 @@ use windows_sys::core::BOOL;
 
 use crate::guest_ram::GIB;
 use crate::mailbox::{IRQS, PAGE, Page, READS, WRITES};
-use crate::{console, guest_ram, mailbox, rvg, say, svga, throttle, vmx};
+use crate::{console, gpu, guest_ram, mailbox, rvg, say, svga, throttle, vmx};
 
 const DEFAULT_VMX: &str = r"F:\Virtual Machines\VMware-vGPU-Tahoe26\macos.vmx";
 /// guest/vmware-pci/Info.plist 的 ReimsBar0、ReimsBar2、ReimsBar2Length，两边须一致；OpenCore
@@ -340,6 +340,8 @@ pub fn run(a: Args) -> io::Result<bool> {
         (false, Some((w, h))) => say!("无窗口：显示器固定 {w}x{h}（--mode）"),
         (false, None) => say!("无窗口：显示器跟着 VMware 控制台视图的大小"),
     }
+    // 用户在「显卡切换」里选的 GPU：每次建设备前读一次（gpu.rs），服务结束时删掉本虚拟机的记录。
+    let mut gpu = gpu::Running::new(&a.vmx, pid);
     thread::scope(|s| {
         s.spawn(|| watch(&process, vmx_proc.as_ref(), a.timers));
         // 每次启动一台设备：BAR 所在的 RAM 由客体固件在该次启动预留之后才是设备的，此前只读
@@ -368,6 +370,7 @@ pub fn run(a: Args) -> io::Result<bool> {
                     None => say!("没找到 VMware 控制台视图（不可见或最小化）：显示器从缺省模式起步"),
                 }
             }
+            gpu.apply();
             let started = Instant::now();
             let mut handle = ptr::null_mut();
             // SAFETY: config 及其指向的表在调用期间有效（且活到设备释放之后）。

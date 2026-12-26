@@ -21,6 +21,8 @@ VMware Workstation 26.5.0, and macOS Tahoe 26.7 for Intel Macs.
   follows the window's size.
 - Metal, SceneKit and Core Animation apps, Blender, and Safari's WebGL and WebGPU draw correctly.
 - Sound through VMware's HD Audio, Apple ID sign-in, and Software Update work.
+- On a PC with two GPUs, the Start menu's GPU Selection switches macOS between them when it restarts:
+  tested with the CPU's Intel graphics (Core i9-13900HX) as well as the NVIDIA GPU.
 - One command creates the VM, downloads macOS from Apple, installs it and sets up your account, with
   nothing to click.
 
@@ -32,7 +34,8 @@ hosts and macOS versions have not been tested.
 - 64-bit Windows 11. Windows 10 has not been tested.
 - VMware Workstation Pro, tested with 26.5.0. The installer unlocks macOS guests in it with
   [unlocker](https://github.com/sonyps5201314/unlocker).
-- A GPU whose Vulkan driver Reims supports. On a PC with two GPUs, the discrete one is used.
+- A GPU whose Vulkan driver Reims supports. On a PC with two GPUs, the discrete one is used unless you
+  [choose another](#choosing-the-gpu).
 - [PowerShell 7.2](https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows)
   or later.
 - About 60 GB of free disk space for the VM (its disk can grow to 128 GB), and about 20 GB for the
@@ -54,7 +57,7 @@ hosts and macOS versions have not been tested.
 
    `register.ps1` makes Windows start `vmware-vmx.exe` through the launcher beside it (an Image File
    Execution Options entry). The launcher starts the GPU backend for macOS VMs only, and starts every other
-   VM as before.
+   VM as before. It also adds **VMware-vGPU GPU Selection** to the Start menu.
 3. Open PowerShell 7, not as administrator, in the same folder and run:
 
    ```powershell
@@ -85,6 +88,24 @@ If approving the sound driver fails after several tries, a window comes up and a
 **Allow** under System Settings > Privacy & Security in the VM yourself. Please
 [open an issue](https://github.com/sonyps5201314/VMware-vGPU/issues) when that happens.
 
+## Choosing the GPU
+
+On a PC with more than one GPU, such as a laptop with an NVIDIA GPU beside the CPU's Intel graphics, macOS
+uses the discrete GPU by default. To use another one, open **VMware-vGPU GPU Selection** in the Start
+menu, pick the GPU and click **Apply**. The choice takes effect the next time macOS starts: restart macOS
+(Apple menu > Restart), with no need to power off the VM. A running macOS cannot change GPUs, because
+every Metal object it has lives on the GPU it started with. The window lists the running macOS VMs and
+marks those still on another GPU.
+
+The list holds the GPUs upstream Reims can use: Vulkan 1.2 or later, graphics and compute on one queue,
+and able to present to a window. `gpu-select.exe --list` prints the same list, and `gpu-select.exe --set
+auto` or `--set <vendor>:<device>` (the hex PCI IDs the list shows) makes the choice from a script. The
+choice is kept for each Windows user, in the `Gpu` value of `HKCU\Software\VMware-vGPU`.
+
+An integrated GPU, whose memory is the PC's own, is slower than a discrete one. On it, upstream draws the
+guest's surfaces in place, so the screen's width is a multiple of 16 pixels: when the VMware window is a
+few pixels wider than that, black bands of up to 15 pixels in all stay beside the picture.
+
 ## Notes
 
 - **Don't suspend the VM**: macOS loses the GPU when it resumes. Shut macOS down instead.
@@ -93,7 +114,8 @@ If approving the sound driver fails after several tries, a window comes up and a
   the VM's idle vCPUs crowd onto the few cores left and the sound tears. `host-core-parking.ps1 -Unpark`
   keeps every core unparked while the PC is on AC power, and `-Restore` undoes it.
 - **Keep the folder.** The registration points at the folder you extracted. After moving it, run
-  `register.ps1` again in the new place. `register.ps1 -Off` removes the registration.
+  `register.ps1` again in the new place. `register.ps1 -Off` removes the registration and the Start menu
+  entry.
 - **VMware updates** overwrite the files unlocker patched: run `scripts\unlocker.ps1` again after one.
 - **Logs** go to `reims-vmware-host.log` beside the launcher, or to `%TEMP%\reims-vmware-host.log` where
   that folder is not writable.
@@ -135,7 +157,8 @@ VMware cannot add a custom PCI device to a VM, so the device's BARs live in the 
   with [Detours](https://github.com/microsoft/Detours), and the loader starts the backend before vmx's
   entry point. The guest's register accesses go through VMware's backdoor (command 0x2A, answered on the
   vCPU's thread), and the host wakes the guest through the SVGA device's MSI. It can also run as a
-  separate process, `reims-vmware-host.exe`.
+  separate process, `reims-vmware-host.exe`. Each time macOS starts, it reads the GPU chosen in GPU
+  Selection ([host/gpu-select](host/gpu-select/)) and names it to the library (`MESA_VK_DEVICE_SELECT`).
 - The **guest nub** ([guest/vmware-pci](guest/vmware-pci/), a kext) publishes a synthetic `IOPCIDevice`
   (1234:5247) whose BARs point at that RAM, and upstream's ReimsGraphics and RgfxAccelerator drive it as
   they do on QEMU. It also answers `kern.hv_vmm_present` for each process as Apple ID and Software Update
@@ -149,6 +172,7 @@ VMware cannot add a custom PCI device to a VM, so the device's BARs live in the 
 |---|---|
 | `host/reims-vmware-host/` | The host backend: `reims_vmx.dll` inside vmx, and the standalone `reims-vmware-host.exe` |
 | `host/vmx-launcher/`, `host/vmx-loader/`, `host/vmx-shim/`, `host/vmx-common/` | Putting the backend into vmware-vmx: the launcher, the loader inside vmx, a side-loading shim for machines that block Image File Execution Options, and their shared code |
+| `host/gpu-select/` | GPU Selection in the Start menu (`gpu-select.exe`) |
 | `guest/vmware-pci/` | The guest nub kext |
 | `guest/opencore/`, `guest/vmware-setup/` | The OpenCore settings merged into the boot disk, and the scripts the unattended install runs in the guest |
 | `guest/voodoohda/` | The sound driver's build |
@@ -185,8 +209,8 @@ drivers in [Mesa](https://gitlab.freedesktop.org/mesa/mesa/-/tree/main/src/galli
 ## License
 
 `GPL-2.0-or-later OR LGPL-3.0-or-later`, at your choice, as upstream Reims: see [LICENSE](LICENSE). The
-projects above keep their own licenses, and a release package carries them (in `licenses` and
-`guest\licenses`).
+projects above keep their own licenses, and a release package carries them (in `third-party-licenses`
+and `guest\licenses`).
 
 macOS and Metal are trademarks of Apple Inc. VMware and VMware Workstation are trademarks of Broadcom Inc.
 or its subsidiaries. VMware-vGPU is an independent project, not affiliated with, sponsored by, or endorsed

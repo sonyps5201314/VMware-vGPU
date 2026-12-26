@@ -14,6 +14,7 @@
 //! svga.rs 把显示器逐帧写进去，客体的 ReimsSvgaScanout 把它送上 VMware 自己的窗口。
 
 mod console;
+mod gpu;
 mod guest_ram;
 pub mod inproc;
 pub mod log;

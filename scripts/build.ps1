@@ -84,7 +84,7 @@ try {
     $devenv = Join-Path $vs 'Common7\IDE\devenv.com'
     New-Item -ItemType Directory -Force 'artifacts\tmp' | Out-Null
 
-    # 解决方案：Detours、vmx-launcher、vmx-loader、vmx-shim（MSBuild 增量），reims-vgpu-c 与 reims-vmware-host（cargo 增量）。
+    # 解决方案：Detours、vmx-launcher、gpu-select、vmx-loader、vmx-shim（MSBuild 增量），reims-vgpu-c 与 reims-vmware-host（cargo 增量）。
     $buildLog = 'artifacts\tmp\build-slnx.log'
     & $devenv 'VMware-vGPU.slnx' /Build 'Release|x64' /Out $buildLog | Out-Host
     if ($LASTEXITCODE) { throw "VMware-vGPU.slnx 构建失败，见 $buildLog" }
@@ -112,6 +112,7 @@ try {
         $files = [ordered]@{
             'target\vmx-launcher\vmx-launcher.exe'              = '.'
             'target\vmx-launcher\vmx-loader.dll'                = '.'
+            'target\vmx-launcher\gpu-select.exe'                = '.'
             'target\vmware-host-dist\release\reims_vmx.dll'     = '.'
             'target\vmware-host-dist\release\reims-vmware-host.exe' = '.'
             'target\reims-dist\release\reims_vgpu_c.dll'        = '.'
@@ -139,15 +140,15 @@ try {
         Get-ChildItem -Path $out -Recurse -File -Include *.ps1, *.psm1 | ForEach-Object {
             [IO.File]::WriteAllText($_.FullName, [IO.File]::ReadAllText($_.FullName), [Text.UTF8Encoding]::new($true))
         }
-        # 随包附上被链接进来的上游的许可证。
-        New-Item -ItemType Directory -Force "$out\licenses" | Out-Null
+        # 随包附上被链接进来的上游的许可证。不叫 licenses：Windows 不分大小写，会与本项目的 LICENSES\ 合成一个目录。
+        New-Item -ItemType Directory -Force "$out\third-party-licenses" | Out-Null
         foreach ($l in @(
                 @('reims-vgpu', 'LICENSE*'), @('metal2vulkan', 'LICENSE*'), @('Detours', 'LICENSE*'), @('reims-util', 'LICENSE*'))) {
             Get-ChildItem -Path $l[0] -Filter $l[1] -File -ErrorAction SilentlyContinue |
-                ForEach-Object { Copy-Item $_.FullName "$out\licenses\$($l[0])-$($_.Name)" }
+                ForEach-Object { Copy-Item $_.FullName "$out\third-party-licenses\$($l[0])-$($_.Name)" }
         }
-        Copy-Item "$unlocker\LICENSE" "$out\licenses\unlocker-LICENSE"
-        Copy-Item -Recurse reims-util\LICENSES "$out\licenses\reims-util-LICENSES"
+        Copy-Item "$unlocker\LICENSE" "$out\third-party-licenses\unlocker-LICENSE"
+        Copy-Item -Recurse reims-util\LICENSES "$out\third-party-licenses\reims-util-LICENSES"
         $sums = Get-ChildItem -Recurse -File $out | Sort-Object FullName | ForEach-Object {
             '{0}  {1}' -f (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower(),
                 $_.FullName.Substring($out.Length + 1).Replace('\', '/')

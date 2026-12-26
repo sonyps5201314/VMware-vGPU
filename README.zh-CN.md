@@ -18,6 +18,8 @@ Intel 版 macOS Tahoe 26.7。
 - VMware 窗口直接显示加速后的桌面，约 60 帧/秒，分辨率跟随窗口大小。
 - Metal、SceneKit、Core Animation 应用、Blender，以及 Safari 的 WebGL 和 WebGPU 都正确绘制。
 - 经 VMware 的 HD Audio 出声、Apple ID 登录、软件更新都可用。
+- 有两块显卡的电脑上，开始菜单的“显卡切换”让 macOS 重启后换用另一块：除 NVIDIA 独显外，CPU 的 Intel 核显
+  （Core i9-13900HX）也测过。
 - 一条命令建好虚拟机、从 Apple 下载 macOS、安装并建好账户，全程不用点。
 
 上游 Reims 仍是测试版，应用跑得怎样还取决于你的显卡和驱动。其他显卡、宿主和 macOS 版本没有测过。
@@ -27,7 +29,7 @@ Intel 版 macOS Tahoe 26.7。
 - 64 位 Windows 11。Windows 10 没有测过。
 - VMware Workstation Pro，测试用的是 26.5.0。安装器会用 [unlocker](https://github.com/sonyps5201314/unlocker) 在其中
   解锁 macOS 客体。
-- Reims 支持其 Vulkan 驱动的显卡。有两块显卡的电脑用独立显卡。
+- Reims 支持其 Vulkan 驱动的显卡。有两块显卡的电脑默认用独立显卡，也可以[换成另一块](#切换显卡)。
 - [PowerShell 7.2](https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows) 或更新版本。
 - 约 60 GB 空闲磁盘空间给虚拟机（虚拟磁盘最大可涨到 128 GB），另约 20 GB 给它做的安装盘镜像。
 - 16 GB 或更多内存：虚拟机占 8 GB。
@@ -45,7 +47,7 @@ Intel 版 macOS Tahoe 26.7。
    ```
 
    `register.ps1` 让 Windows 经旁边的启动器启动 `vmware-vmx.exe`（一项“映像劫持”设置）。启动器只给 macOS 虚拟机
-   起 GPU 后端，其他虚拟机照原样启动。
+   起 GPU 后端，其他虚拟机照原样启动。它还会在开始菜单里添加 **VMware-vGPU 显卡切换**。
 3. 在同一目录以普通身份打开 PowerShell 7，运行：
 
    ```powershell
@@ -68,6 +70,20 @@ Intel 版 macOS Tahoe 26.7。
 如果几次重试后仍没能自动批准声卡驱动，会弹出窗口请你到虚拟机里“系统设置 > 隐私与安全性”下手动点**允许**。遇到这种
 情况请[提交 issue](https://github.com/sonyps5201314/VMware-vGPU/issues)。
 
+## 切换显卡
+
+有不止一块 GPU 的电脑（比如 CPU 带 Intel 核显、另有 NVIDIA 独显的笔记本）上，macOS 默认用独显。要换一块，从开始菜单
+打开 **VMware-vGPU 显卡切换**，选好显卡后点“应用”。选择在 macOS 下次启动时生效：重启 macOS（苹果菜单 > 重新启动）
+即可，不必关闭虚拟机电源。正在运行的 macOS 不能当场换卡，因为它的 Metal 对象都在启动时那块 GPU 上。窗口里列出正在
+运行的 macOS 虚拟机，并标出还在用另一块卡的。
+
+列出的是上游 Reims 能用的 GPU：Vulkan 1.2 及以上、有同时做图形和计算的队列、能显示到窗口。`gpu-select.exe --list`
+输出同样的列表；脚本里可以用 `gpu-select.exe --set auto` 或 `--set <vendor>:<device>`（列表里的十六进制 PCI ID）
+设定选择。选择按 Windows 用户保存在 `HKCU\Software\VMware-vGPU` 的 `Gpu` 值里。
+
+核显用电脑自己的内存，比独显慢。上游在核显上就地绘制客体的表面，屏幕宽度因此是 16 像素的倍数：VMware 窗口比这宽
+几个像素时，画面两边会留下合计最多 15 像素的黑边。
+
 ## 注意事项
 
 - **不要挂起虚拟机**：恢复后 macOS 会失去 GPU。要暂停就关掉 macOS。
@@ -75,7 +91,8 @@ Intel 版 macOS Tahoe 26.7。
   [VoodooHDA](https://github.com/sonyps5201314/VoodooHDA/tree/vmware-port)。Windows 停放 CPU 核心时，虚拟机空转的 vCPU
   挤在剩下的少数核心上，声音会撕裂。`host-core-parking.ps1 -Unpark` 让电脑插着电源时所有核心都不停放，`-Restore`
   恢复原样。
-- **保留解压目录。** 登记指向你解压的目录，挪了位置要在新位置再运行一次 `register.ps1`。`register.ps1 -Off` 撤销登记。
+- **保留解压目录。** 登记指向你解压的目录，挪了位置要在新位置再运行一次 `register.ps1`。`register.ps1 -Off` 撤销登记
+  并删掉开始菜单里的项。
 - **VMware 升级**会覆盖 unlocker 打过补丁的文件，升级后再运行一次 `scripts\unlocker.ps1`。
 - **日志**写在启动器旁边的 `reims-vmware-host.log`，该目录不可写时写 `%TEMP%\reims-vmware-host.log`。
 - Metal 里显卡名为 `AMD - <你的显卡名>`，这是上游 Reims 给 Intel 版 macOS 的名字；“关于本机”里显示显卡自己的名字。
@@ -110,7 +127,8 @@ VMware 不能给虚拟机加自定义 PCI 设备，所以设备的 BAR 放在客
   （[host/vmx-launcher](host/vmx-launcher/)）用 [Detours](https://github.com/microsoft/Detours) 把
   [host/vmx-loader](host/vmx-loader/) 加进 vmx 的导入表，加载器在 vmx 入口之前起后端。客体的寄存器访问走 VMware
   backdoor（命令 0x2A，在 vCPU 线程上应答），宿主借 SVGA 设备的 MSI 叫醒客体。它也能作独立进程
-  `reims-vmware-host.exe` 运行。
+  `reims-vmware-host.exe` 运行。每次 macOS 启动时，它读取“显卡切换”（[host/gpu-select](host/gpu-select/)）里选的
+  GPU，告诉上游库（`MESA_VK_DEVICE_SELECT`）。
 - **客体 nub**（[guest/vmware-pci](guest/vmware-pci/)，一个 kext）发布一个合成的 `IOPCIDevice`（1234:5247），BAR 指向
   上述内存，上游的 ReimsGraphics 与 RgfxAccelerator 像在 QEMU 上那样驱动它。它还按进程回答 `kern.hv_vmm_present`，
   满足 Apple ID 和软件更新的需要。
@@ -122,6 +140,7 @@ VMware 不能给虚拟机加自定义 PCI 设备，所以设备的 BAR 放在客
 |---|---|
 | `host/reims-vmware-host/` | 宿主后端：vmx 里的 `reims_vmx.dll` 与独立进程的 `reims-vmware-host.exe` |
 | `host/vmx-launcher/`、`host/vmx-loader/`、`host/vmx-shim/`、`host/vmx-common/` | 把后端放进 vmware-vmx：启动器、vmx 里的加载器、拦截映像劫持的机器上用的侧载壳，及共用代码 |
+| `host/gpu-select/` | 开始菜单里的“显卡切换”（`gpu-select.exe`） |
 | `guest/vmware-pci/` | 客体 nub kext |
 | `guest/opencore/`、`guest/vmware-setup/` | 合进引导盘的 OpenCore 设置，以及无人值守安装在客体里运行的脚本 |
 | `guest/voodoohda/` | 声卡驱动的构建 |
@@ -156,7 +175,7 @@ pull request 提交给上游。
 ## 许可证
 
 与上游 Reims 相同，`GPL-2.0-or-later OR LGPL-3.0-or-later` 任选其一，见 [LICENSE](LICENSE)。上面列出的项目各自保留
-自己的许可证，发布包里附有它们（在 `licenses` 和 `guest\licenses` 下）。
+自己的许可证，发布包里附有它们（在 `third-party-licenses` 和 `guest\licenses` 下）。
 
 macOS 和 Metal 是 Apple Inc. 的商标。VMware 和 VMware Workstation 是 Broadcom Inc. 或其子公司的商标。VMware-vGPU 是
 独立项目，与 Apple、Broadcom 没有隶属、赞助或认可关系。Apple 的 macOS 许可协议规定了 macOS 可以在哪里运行，是否遵守

@@ -143,5 +143,33 @@
        由 CI 编出 release 包（先出草稿），下载这个包从零装一台测好再发布。
        用户 12-27 补充：GitHub 上不留旧私有仓库作备份（占坑位）。做法：用原名新建公开仓库，只推 main、
        reims-upstream-port 与归档的旧 main；旧仓库删掉（本地有全部分支与改写前的历史）。
-- [ ] 12. （12-27 用户要求，发版后做）显卡切换：让 CPU 核显也能用于加速，界面优先放开始菜单；能即时生效最好，
+- [x] 12. （12-27 用户要求，发版后做）显卡切换：让 CPU 核显也能用于加速，界面优先放开始菜单；能即时生效最好，
        不能就先做重启后生效。
+       调研（12-27）：上游库按 `MESA_VK_DEVICE_SELECT` 等变量（`vendor:device`）挑 GPU，每次建 rt 设备都重读，
+       没有缓存（reims-vgpu-vulkan device_choice.rs）；后端每次客体启动建一台设备、客体重启时释放（serve.rs），
+       最后一台释放后 rt 设备也放掉。所以**重启 macOS 即可换卡，不必关虚拟机电源，上游不用改**。即时生效做不到：
+       客体的 Metal 对象都在 rt 设备上，换卡等于设备拔出再插入，而 macOS 的 WindowServer 运行中来了 GPU 会断言退出。
+       宿主是 NVIDIA 10de:28e0 + Intel 核显 8086:a788（Vulkan 名 RaptorLake-S Mobile Graphics Controller）。
+       可行性：指定 8086:a788 跑上游三个 rt 测试（含 gpu_check 自检：纹理、绘制、显示各项）全过，日志写明 GPU 是
+       0x8086（12-27）。核显是统一内存，上游就地绘制客体表面（`shapes_in_place`），模式宽向下取 16 的倍数，最多比
+       视图窄 15 列。**不补列**：补出的列 VMware 也当客体屏幕，按发布的宽度换算绝对指针坐标，客体却按真实宽度，
+       差 15 列时屏幕右侧点击会偏十几像素（菜单栏右边的图标会点错）；差 1 列（独显）时误差 1 像素才补。核显上
+       照旧居中，两边各最多约 7 像素黑边，写进 README。
+       设计：选择存 HKCU\Software\VMware-vGPU 的 Gpu（空或 auto = 库的缺省、先独显；否则 vendor:device）；后端每次
+       建设备前读它、设或清本进程的 MESA_VK_DEVICE_SELECT（用户自己环境里设了且选 auto 时不动），并把本次用的选择
+       记到 HKCU\Software\VMware-vGPU\Running 下（vmx 路径 → pid|选择），退出时删；开始菜单的「VMware-vGPU 显卡
+       切换」（host/gpu-select，C++ Win32，MSVC）用 Vulkan 列出 1.2 以上的 GPU 供选择，写 HKCU，列出在跑的 macOS
+       虚拟机、标出要重启 macOS 才生效的；register.ps1 建 / -Off 删开始菜单快捷方式，打包与 CI 带上它。
+       进度（12-27）：后端 gpu.rs（解析、读 HKCU、设 / 恢复变量、易失 Running 记录，单元测试 2 个）接进 serve.rs；
+       host/gpu-select（每显示器 DPI v2、中英按界面语言、单实例、`--list` / `--set` 命令行）在本机列出 Intel 与
+       NVIDIA 两块、「自动」落到 NVIDIA，点选核显并应用后注册表为 8086:a788；register.ps1 建开始菜单快捷方式（图标
+       用 setupapi.dll 的「显示适配器」），build.ps1 打包它，README 中英加「切换显卡」一节。顺手修了 vmx 开着时
+       构建失败：新版 cargo 的产物在 build\<包>\<哈希>\out\，release\ 下是硬链接，两个 vcxproj 的 InUseCandidate
+       补上这一处（以前要手动改名）。另：上游许可证在包里改放 third-party-licenses\（原来的 licenses\ 在 Windows
+       上与本项目的 LICENSES\ 合成了一个目录，v0.1.0 包里如此）。
+       主测试机实测（12-27，evidence/2026-12-27/gpu-select/显卡切换.txt）：选核显开机，客体 Chipset Model 为
+       RaptorLake-S Mobile Graphics Controller、Metal 3、2048x1372，metal_check / gl_check / mps_check 全对；界面列出
+       在跑的虚拟机及其用的卡，改选自动后标出「重启 macOS 后换成 NVIDIA」；只重启 macOS（vmx 不动）即回到 NVIDIA。
+       核显上的已知问题（上游统一内存路径，未修）：metal_gpu_address 的 managed 一例读到 NaN（NVIDIA 上对）；上游
+       on_vulkan_a_managed_texture_lies_over_its_cpu_copy_only_where_in_place 在 Intel 的 Windows 驱动上 "none in
+       place"（全走两份拷贝，数据对）。

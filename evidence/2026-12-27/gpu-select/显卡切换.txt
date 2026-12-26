@@ -1,0 +1,78 @@
+显卡切换（RELEASE-PLAN 第 12 步）：开始菜单选 GPU，重启 macOS 生效
+=================================================================
+
+环境：宿主 Windows 11 23H2，i9-13900HX，NVIDIA GeForce RTX 4060 Laptop GPU（10de:28e0，驱动 581.57）+ CPU 核显
+  （8086:a788，Vulkan 名 Intel(R) RaptorLake-S Mobile Graphics Controller）；客体 macOS 26.7.5（主测试机，进程内后端）。
+起因：12-27 用户要求让 CPU 核显也能用于加速，界面优先放开始菜单，能即时生效最好，不能就先做重启后生效。
+
+一、为什么是"重启 macOS 生效"、不是即时
+--------------------------------------
+- 上游库按 MESA_VK_DEVICE_SELECT 等变量（vendor:device）挑 GPU，每次建 rt 设备都重读，不缓存
+  （reims-vgpu-vulkan 的 device_choice.rs）；后端每次客体启动建一台设备、客体重启时释放（serve.rs）。所以后端在
+  建设备前设好变量，重启 macOS 就换卡，vmx 进程不动，上游不用改。
+- 即时做不到：客体的 Metal 对象都在 rt 设备上，换卡等于 GPU 拔出再插入，WindowServer 运行中来了 GPU 会断言退出。
+
+二、实现
+--------
+- 后端 host/reims-vmware-host/src/gpu.rs：建设备前读 HKCU\Software\VMware-vGPU 的 Gpu（auto 或 vendor:device），
+  设 / 恢复本进程的 MESA_VK_DEVICE_SELECT；本次用的选择记在易失键 HKCU\Software\VMware-vGPU\Running（值名 .vmx 路径，
+  数据 pid|选择），服务结束时删。vmware-vmx 以登录用户自己的身份在会话 1 运行（Get-Process -IncludeUserName），
+  所以 HKCU 就是用户自己的。
+- 界面 host/gpu-select（C++ Win32，MSVC）：vulkan-1.dll 运行时加载，列出与上游候选同样条件的 GPU（Vulkan ≥ 1.2、
+  图形+计算队列族、VK_KHR_swapchain，同 ID 去重），「自动」按上游的缺省（只有一块 GPU 用它，否则独显、核显、虚拟、
+  CPU）标出此刻落到哪块；应用即写 HKCU；每 2 s 读 Running，标出要重启 macOS 才换卡的虚拟机（按 .vmx 的 displayName）。
+  每显示器 DPI v2，中英按界面语言，单实例；`--list` / `--set` 命令行。
+- register.ps1 在所有用户的开始菜单建「VMware-vGPU 显卡切换」（-Off 删），图标用 setupapi.dll,-1（设备管理器里
+  「显示适配器」那个）；build.ps1 打包 gpu-select.exe。
+
+三、本机结果
+------------
+gpu-select --list（Gpu 未设时）：
+  gpu 8086:a788 integrated Intel(R) RaptorLake-S Mobile Graphics Controller
+  gpu 10de:28e0 discrete NVIDIA GeForce RTX 4060 Laptop GPU
+  auto 10de:28e0
+  choice auto
+  （加载器顺序里核显在前；探测 0.7 s。--set 8086:Z12 → 退出码 2。）
+界面：点核显、应用 → 注册表 Gpu = 8086:a788，状态行「已保存：以后启动 macOS 都用 Intel(R) RaptorLake-S …」。
+
+宿主上先验证核显能跑上游的 rt（MESA_VK_DEVICE_SELECT=8086:a788，scripts\test-reims.ps1）：
+  on_rt_every_check_is_right_and_one_altered_word_shows、on_rt_a_run_writes_a_line_a_check、
+  on_rt_a_queue_of_a_count_of_100_begins_100_buffers_with_none_completed：3 个全过；gpu_check 的纹理（bc3、bc7、
+  astc4x4）、绘制、display 各项 right，视频项写 "the GPU (0x8086) is not NVIDIA's"（确认跑在核显上）。
+
+主测试机（构建树的新后端；发布测试期间映像劫持指向 v0.1.0 包，只在主测试机开机那 2 s 临时指回构建树）：
+  1. Gpu = 8086:a788 开机：后端日志「显卡：按用户的选择用 8086:a788」，设备 0.909 s 建好，显示器 2048x1372
+     （控制台视图 2058/2059 宽，核显上宽向下取 16 的倍数）。客体 system_profiler：Chipset Model RaptorLake-S Mobile
+     Graphics Controller，Metal 3，VRAM 5.2 GB。
+     metal_check：compute 0 of 1048576 wrong；gl_check ok（GL_RENDERER AMD - RaptorLake-S Mobile Graphics Controller）；
+     mps_check 0 of 5 wrong；metal_gpu_address：9 种里 8 种 wrong 0 of 4096，managed 一种 wrong 4096 of 4096
+     （out[0..2] nan nan nan，见四）。
+     界面列出「VMware-vGPU-Tahoe26：在用 Intel(R) RaptorLake-S Mobile Graphics Controller」。
+  2. 界面点自动、应用：该行变成「…在用 Intel…，重启 macOS 后换成 NVIDIA GeForce RTX 4060 Laptop GPU」，状态行提示
+     重启 macOS 后换卡。
+  3. 只重启 macOS（vmx 进程不变，vmrun list 里一直是同一台）：后端日志「显卡：自动（库的缺省：先独显，再核显）」，
+     设备 0.724 s，显示器 2058x1372 补齐到 2059。客体 Chipset Model GeForce RTX 4060 Laptop GPU，metal_check 0 错，
+     metal_gpu_address 的 managed / shared / private 都 wrong 0 of 4096。
+
+四、核显上的已知问题（上游路径，未修）
+--------------------------------------
+- metal_gpu_address 的 managed（storageModeManaged 缓冲，CPU 写后 didModifyRange，kernel 经参数缓冲里的 gpuAddress
+  读）在核显上读到 NaN；同一测试在 NVIDIA 上全对。核显上 managed 的 gpuAddress 落在 private 那段
+  （0xffffb802…），NVIDIA 上是低地址。warn 级日志里没有"平台没建在钉住地址"之类的警告。属上游的统一内存路径
+  （decode/managed.rs 的 region_stretch、pins），与 VMware 层无关的可能性大；要定位得开 info 日志重开虚拟机，
+  先记下。
+- 上游 managed 相关的 Vulkan 测试在核显上（MESA_VK_DEVICE_SELECT=8086:a788）：5 个过 4 个
+  （managed_at_copy_is_offered_only_on_a_unified_gpu_of_rt_with_the_pool、
+  on_vulkan_rt_s_tiled_texture_over_a_managed_buffer_is_made_where_memory_is_unified、
+  on_vulkan_a_managed_2d_array_shows_its_cpu_copy、
+  on_vulkan_rt_s_managed_buffer_at_its_copy_is_the_copy_s_bytes_where_memory_is_shared）；
+  on_vulkan_a_managed_texture_lies_over_its_cpu_copy_only_where_in_place 失败于 "none in place"：Intel 的 Windows
+  驱动上没有一张 managed 纹理能就地放在 CPU 副本上，全是两份拷贝（数据对，wrong 为空），是优化没用上，不是错。
+- 黑边：核显上模式宽取 16 的倍数，最多比视图窄 15 列。不补列：补出的列 VMware 也当客体屏幕、按发布的宽度换算
+  绝对指针坐标，客体按真实宽度，差 15 列时右侧点击偏十几像素；照旧居中，两边各最多约 7 像素黑边（README 已写）。
+
+五、顺带修的构建问题
+--------------------
+虚拟机开着时编解决方案失败（LNK1104 打不开 target\reims\release\build\reims-vgpu-c\<哈希>\out\reims_vgpu_c.dll）：
+新版 cargo 的产物在 build\<包>\<哈希>\out\，release\ 下是它的硬链接，vcxproj 的 InUseCandidate 只挪了 release\ 与
+release\deps\。两个 cargo 工程都补上 build\…\out\ 这一处后，同样的情况下构建通过（日志里两处都 "in use, moved aside"）。
