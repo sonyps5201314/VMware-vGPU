@@ -41,6 +41,10 @@ jobs:
       - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
           tool: cargo-nextest@${{ env.NEXTEST_VERSION }}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable # unlocker（scripts/unlocker.ps1 -Build）进发布包
+          cache: false
       - name: Bootstrap (pinned upstreams and forks)
         shell: pwsh
         run: ./scripts/bootstrap.ps1
@@ -112,7 +116,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          cd dist
+          # 宿主包与客体包合成一个：客体包的 guest/ 落在宿主包的 guest/ 里（脚本按这个布局找 kext）。
+          name="VMware-vGPU-$GITHUB_REF_NAME-windows-x64"
+          mkdir -p "pkg/$name" out
+          unzip -q dist/*-windows-x64.zip -d "pkg/$name"
+          unzip -q dist/*-guest-x86_64.zip -d "pkg/$name"
+          (cd pkg && zip -qr "../out/$name.zip" "$name")
+          cd out
           sha256sum *.zip > SHA256SUMS
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" \
             --generate-notes --verify-tag *.zip SHA256SUMS

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Merged over the config.plist after guest/opencore/vmware.plist unless scripts/make-opencore.ps1 is
+  given -KeepSip. reims-util's disable-sip writes csr-active-config 0x67 (untrusted kexts,
+  unrestricted filesystem, task_for_pid, dtrace, NVRAM); this adds CSR_ALLOW_UNAPPROVED_KEXTS
+  (0x200), so the ad-hoc-signed VoodooHDA goes into the auxiliary kext collection without an
+  approval in System Settings, which an unattended install has nobody to give.
+-->
+<plist version="1.0">
+<dict>
+	<key>NVRAM</key>
+	<dict>
+		<key>Add</key>
+		<dict>
+			<key>7C436110-AB2A-4BBB-A880-FE41995C9F82</key>
+			<dict>
+				<key>csr-active-config</key>
+				<data>ZwIAAA==</data>
+			</dict>
+		</dict>
+	</dict>
+</dict>
+</plist>

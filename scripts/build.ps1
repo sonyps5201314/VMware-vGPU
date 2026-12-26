@@ -121,17 +121,31 @@ try {
         }
         foreach ($f in $files.Keys) { Copy-Item -LiteralPath $f -Destination (Join-Path $out $files[$f]) }
         Copy-Item README.md $out
-        # 包里的 .ps1 存成带 BOM 的 UTF-8：Windows PowerShell 5.1 不认无 BOM 的 UTF-8，中文会乱。
-        Get-ChildItem -Path $out -Filter *.ps1 -File | ForEach-Object {
+        # 建虚拟机与无人值守安装：脚本、reims-util、unlocker、OpenCore 的合并配置、恢复环境与首次开机的脚本。
+        # 布局同源码树（脚本按 scripts\ 的上一级找 guest\），客体包 guest-x86_64 解压到同一目录即成 guest\ 下的 kext。
+        New-Item -ItemType Directory -Force "$out\scripts\unlocker", "$out\guest\opencore", "$out\guest\vmware-setup" | Out-Null
+        foreach ($f in 'new-vm.ps1', 'install-macos-vm.ps1', 'make-opencore.ps1', 'unlocker.ps1', 'vnc.psm1', 'reims-util.psm1') {
+            Copy-Item -LiteralPath "scripts\$f" -Destination "$out\scripts\"
+        }
+        Import-Module "$PSScriptRoot\reims-util.psm1" -Force
+        Copy-Item -LiteralPath (Get-ReimsUtil) -Destination "$out\scripts\reims-util.exe"
+        $unlocker = & "$PSScriptRoot\unlocker.ps1" -Build
+        Copy-Item -Recurse "$unlocker\windows", "$unlocker\iso" "$out\scripts\unlocker\"
+        Copy-Item guest\opencore\*.plist "$out\guest\opencore\"
+        Copy-Item guest\vmware-setup\* "$out\guest\vmware-setup\"
+        # 包里的 .ps1/.psm1 存成带 BOM 的 UTF-8：Windows PowerShell 5.1 不认无 BOM 的 UTF-8，中文会乱。
+        Get-ChildItem -Path $out -Recurse -File -Include *.ps1, *.psm1 | ForEach-Object {
             [IO.File]::WriteAllText($_.FullName, [IO.File]::ReadAllText($_.FullName), [Text.UTF8Encoding]::new($true))
         }
         # 随包附上被链接进来的上游的许可证。
         New-Item -ItemType Directory -Force "$out\licenses" | Out-Null
         foreach ($l in @(
-                @('reims-vgpu', 'LICENSE*'), @('metal2vulkan', 'LICENSE*'), @('Detours', 'LICENSE*'))) {
+                @('reims-vgpu', 'LICENSE*'), @('metal2vulkan', 'LICENSE*'), @('Detours', 'LICENSE*'), @('reims-util', 'LICENSE*'))) {
             Get-ChildItem -Path $l[0] -Filter $l[1] -File -ErrorAction SilentlyContinue |
                 ForEach-Object { Copy-Item $_.FullName "$out\licenses\$($l[0])-$($_.Name)" }
         }
+        Copy-Item "$unlocker\LICENSE" "$out\licenses\unlocker-LICENSE"
+        Copy-Item -Recurse reims-util\LICENSES "$out\licenses\reims-util-LICENSES"
         $sums = Get-ChildItem -Recurse -File $out | Sort-Object FullName | ForEach-Object {
             '{0}  {1}' -f (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower(),
                 $_.FullName.Substring($out.Length + 1).Replace('\', '/')

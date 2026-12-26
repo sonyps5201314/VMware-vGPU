@@ -1,0 +1,414 @@
+# 无人值守安装 macOS 到一台新的 VMware 虚拟机。客体的进度都写 /dev/console（串口接到虚拟机目录的
+# console.log），宿主据此跟踪；要按键时经 vmx 自带的 VNC（只监听本机）发。分几段：
+#   1 安装   建虚拟机（scripts\new-vm.ps1），从 reims-util 的离线安装盘进恢复环境，打开终端运行 OPENCORE 卷上的
+#            VMware-vGPU/recovery.sh：抹掉系统盘、运行安装盘上的 install-macos.sh。安装器自己重启几次装完，
+#            停在设置助理。
+#   2 放配置 安装器会把卷上原有的东西挪进 "Previous Content"、新建数据卷，所以首次开机配置只能装完再放：
+#            等系统第一次开机（数据卷挂上）后关机，重做带启动选单的引导盘，选系统的恢复环境，在终端里运行
+#            stage.sh，把 firstboot.sh、它的 LaunchDaemon、账户信息与 VoodooHDA 放进数据卷，关机。
+#   3 首次开机 用不带选单的引导盘开机，firstboot.sh 建管理员账户、跳过设置助理、打开远程登录、装 VoodooHDA，
+#            报告 IP 后关机。
+#   4 收尾   卸下安装盘、关掉 VNC 与串口（-KeepSerial 留着串口与 serial=1）、用 identity.json 里的同一身份
+#            重做不带安装配置的引导盘，开机等到能 ssh 登录。vmx 先备份成 .vmx.before-finish
+#
+# 用法：scripts\install-macos-vm.ps1 -Path <虚拟机目录> (-Installer <离线安装盘 .img> | -Version <版本> [-Package <pkg>])
+#                                    [-UserName 账户名 [-FullName 全名] [-Password <SecureString>]]
+#                                    [-Name 显示名] [-Language zh-Hans:252] [-Guest <客体包的 guest 目录>]
+#                                    [-NoGui] [-VncPort 5971] [-Resume] [-KeepSerial]
+#        scripts\install-macos-vm.ps1 -Path <虚拟机目录> -Stage -UserName 账户名 [-FullName 全名] [-Password ...]
+#        scripts\install-macos-vm.ps1 -Path <虚拟机目录> -Finish [-UserName 账户名]
+#        scripts\install-macos-vm.ps1 -Version <版本> -PrintUrls
+#   -Version   没有 -Installer 时由 reims-util 做离线安装盘（放 -InstallerDir，默认 %LOCALAPPDATA%\VMware-vGPU\installers；
+#              已有的盘逐块校验后复用，下了一半的接着下）：版本号（26.7.5，或 26 取最新的 26）、build（25G450）、
+#              名字（tahoe）或 latest。InstallAssistant.pkg 多连接分段下载（-Connections，默认 4），每块按
+#              Apple 的 chunklist 校验 SHA-256，坏块重下
+#   -PrintUrls 只列出 InstallAssistant.pkg 与 chunklist 的直链，给迅雷、IDM 等下载工具用，什么也不做
+#   -Package   用下载工具下好的 InstallAssistant.pkg：复制进安装盘时逐块按 chunklist 校验，任何一块不符即拒
+#              （恢复镜像仍由 reims-util 下载，它小）
+#   -UserName  不给就只做第 1 段，停在设置助理由人来点；给了没给 -Password 就当场问。
+#              虚拟机目录里会生成 ssh\id_ed25519，首次开机把它的公钥加进该账户，宿主可免密 ssh 登录
+#   -Resume    虚拟机已建好（同一目录），从第 1 段的开机进恢复环境做起
+#   -Stage     系统已装好（停在设置助理或已开过机），从第 2 段做起；虚拟机开着就直接断电
+#   -Finish    只做收尾（虚拟机已关机，或正在关机）
+# 账户名、全名、密码只能用 ASCII（经 VNC 按美式键盘输入）。密码只经 VNC 输入到客体，首次开机用完即删。
+#Requires -Version 7.2
+[CmdletBinding(PositionalBinding = $false)]
+param(
+    [string]$Path,
+    [string]$Installer,
+    [string]$Version,
+    [string]$Package,
+    [switch]$PrintUrls,
+    [string]$InstallerDir = (Join-Path $env:LOCALAPPDATA 'VMware-vGPU\installers'),
+    [ValidateRange(1, 16)] [int]$Connections = 4,
+    [string]$UserName,
+    [string]$FullName,
+    [securestring]$Password,
+    [string]$Name,
+    [string]$Language,
+    [string]$Guest,
+    [int]$VncPort = 5971,
+    [switch]$NoGui,
+    [switch]$Resume,
+    [switch]$Stage,
+    [switch]$Finish,
+    [switch]$KeepSerial,
+    [int]$MemoryMB = 8192,
+    [int]$Cores = 8,
+    [int]$DiskGB = 128
+)
+$ErrorActionPreference = 'Stop'
+Import-Module (Join-Path $PSScriptRoot 'vnc.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'reims-util.psm1') -Force
+$root = Split-Path -Parent $PSScriptRoot
+
+if ($PrintUrls) {
+    if (-not $Version) { throw '-PrintUrls 要和 -Version 一起给' }
+    & (Get-ReimsUtil) offline-installer $Version --print-urls
+    if ($LASTEXITCODE) { exit $LASTEXITCODE }
+    Write-Host "`n用本脚本安装时：scripts\install-macos-vm.ps1 -Path <虚拟机目录> -Version $Version -Package <下好的 InstallAssistant.pkg> ..."
+    exit 0
+}
+if (-not $Path) { throw '要给 -Path（虚拟机目录）' }
+if (@($Resume, $Stage, $Finish | Where-Object { $_ }).Count -gt 1) { throw '-Resume、-Stage、-Finish 只给一个' }
+if ($Stage -and -not $UserName) { throw '-Stage 要给 -UserName（要建的账户）' }
+
+$vmware = (Get-ItemProperty 'HKLM:\SOFTWARE\VMware, Inc.\VMware Workstation' -ErrorAction SilentlyContinue).InstallPath
+if (-not $vmware) { $vmware = 'C:\Program Files\VMware\VMware Workstation\' }
+$vmrun = Join-Path $vmware 'vmrun.exe'
+if (-not $Language) {
+    $Language = if ((Get-Culture).Name -like 'zh-*') { 'zh-Hans:252' } else { 'en-US:0' }
+}
+# 客体包：发布包里解压在 guest\，源码树里是 out\guest\（与 new-vm.ps1、make-opencore.ps1 相同）。
+if (-not $Guest) {
+    $Guest = if (Test-Path (Join-Path $root 'guest\ReimsVmwarePci.kext')) { Join-Path $root 'guest' } else { Join-Path $root 'out\guest' }
+}
+
+$plain = $null
+if ($UserName) {
+    if ($UserName -cnotmatch '^[a-z_][a-z0-9_.-]{0,31}$') { throw "账户名只能是小写字母、数字、_ . -，以字母或 _ 开头：$UserName" }
+    if (-not $FullName) { $FullName = $UserName }
+    if (-not $Finish) {
+        if (-not $Password) { $Password = Read-Host -AsSecureString "客体账户 $UserName 的密码" }
+        $plain = [Net.NetworkCredential]::new('', $Password).Password
+        foreach ($v in $FullName, $plain) {
+            if ($v -notmatch '^[\x20-\x7e]+$') { throw '全名与密码只能用可打印的 ASCII 字符（经 VNC 输入）' }
+        }
+    }
+}
+
+if ($Resume -or $Stage -or $Finish) {
+    $vmx = (Get-ChildItem -Path $Path -Filter *.vmx | Select-Object -First 1).FullName
+    if (-not $vmx) { throw "$Path 里没有 vmx" }
+} else {
+    if (-not $Installer) {
+        if (-not $Version) { throw '要给 -Installer（已有的离线安装盘 .img）或 -Version（如 26.7.5、tahoe）' }
+        New-Item -ItemType Directory -Force $InstallerDir | Out-Null
+        $ruArgs = @('--connections', $Connections, 'offline-installer', $Version, '-o', $InstallerDir)
+        if ($Package) { $ruArgs += @('--package', (Resolve-Path $Package).Path) }
+        Write-Host "做 macOS $Version 的离线安装盘（$InstallerDir）……"
+        # 进度在标准错误上直接显示；标准输出是做好的盘的路径。
+        $made = & (Get-ReimsUtil) @ruArgs
+        if ($LASTEXITCODE) { throw "reims-util offline-installer 失败（$LASTEXITCODE）" }
+        $Installer = @($made | Where-Object { $_ -like '*.img' })[0]
+        if (-not $Installer -or -not (Test-Path $Installer)) { throw "reims-util 没有报告做好的安装盘：$made" }
+    } elseif ($Version -or $Package) {
+        throw '-Installer 与 -Version/-Package 只给一种'
+    }
+    $nv = @{ Path = $Path; Installer = $Installer; Language = $Language; SerialLog = $true; VncPort = $VncPort
+             MemoryMB = $MemoryMB; Cores = $Cores; DiskGB = $DiskGB; Guest = $Guest }
+    if ($Name) { $nv.Name = $Name }
+    $vmx = & (Join-Path $PSScriptRoot 'new-vm.ps1') @nv | Select-Object -Last 1
+}
+$dir = Split-Path -Parent $vmx
+$console = Join-Path $dir 'console.log'
+$vmwareLog = Join-Path $dir 'vmware.log'
+$identity = Join-Path $dir 'identity.json'
+
+function Get-Tail([string]$file, [long]$from) {
+    if (-not (Test-Path $file)) { return '' }
+    $fs = [IO.File]::Open($file, 'Open', 'Read', 'ReadWrite')
+    try {
+        if ($fs.Length -le $from) { return '' }
+        $fs.Position = $from
+        $buf = [byte[]]::new($fs.Length - $from)
+        $n = $fs.Read($buf, 0, $buf.Length)
+        [Text.Encoding]::UTF8.GetString($buf, 0, $n)
+    } finally { $fs.Dispose() }
+}
+function Get-Size([string]$file) { if (Test-Path $file) { (Get-Item $file).Length } else { 0 } }
+# vmware.log 每次开机换新文件（旧的改名成 vmware-0.log），客体重启时不换；用开头一行认是哪一次开机的。
+function Get-LogId {
+    if (-not (Test-Path $vmwareLog)) { return '' }
+    $r = [IO.StreamReader]::new([IO.File]::Open($vmwareLog, 'Open', 'Read', 'ReadWrite'))
+    try { $r.ReadLine() } finally { $r.Dispose() }
+}
+
+function Save-Shot([string]$tag) {
+    try {
+        $v = Connect-Vnc -Port $VncPort -TimeoutSeconds 5
+        $p = Join-Path $dir "install-$tag-$(Get-Date -Format 'HHmmss').bmp"
+        Save-VncScreen $v $p; Close-Vnc $v
+        Write-Host "截图：$p"
+    } catch { Write-Warning "截图失败：$($_.Exception.Message)" }
+}
+
+function Test-Running { @(& $vmrun list | Select-Object -Skip 1) -contains $vmx }
+
+function Start-Vm {
+    & $vmrun -T ws start $vmx $(if ($NoGui) { 'nogui' } else { 'gui' }) | Out-Host
+    if ($LASTEXITCODE) { throw "vmrun start 失败（$LASTEXITCODE）" }
+}
+
+# 断电：客体没有 VMware Tools，软关机不了；只在系统空闲（设置助理、启动选单）时用。
+function Stop-Vm {
+    if (-not (Test-Running)) { return }
+    & $vmrun -T ws stop $vmx hard | Out-Host
+    if ($LASTEXITCODE) { throw "vmrun stop 失败（$LASTEXITCODE）" }
+    Wait-PowerOff 60
+}
+
+function Wait-PowerOff([int]$seconds) {
+    $deadline = [DateTime]::UtcNow.AddSeconds($seconds)
+    while (Test-Running) {
+        if ([DateTime]::UtcNow -gt $deadline) { throw "等了 $seconds 秒虚拟机还没关机" }
+        Start-Sleep -Seconds 2
+    }
+}
+
+# 等串口日志（自 $from 起）匹配 $pattern 之一，返回匹配；客体写了 VGPU-* FAIL、panic、虚拟机关了或超时就抛错
+# （并留一张截图）。panic 看本次开机的整个 vmware.log。
+function Wait-Console([long]$from, [string[]]$pattern, [int]$seconds, [string]$what) {
+    $deadline = [DateTime]::UtcNow.AddSeconds($seconds)
+    $check = [DateTime]::UtcNow.AddSeconds(10)
+    while ($true) {
+        $t = Get-Tail $console $from
+        foreach ($p in $pattern) {
+            $m = [regex]::Match($t, $p)
+            if ($m.Success) { return $m }
+        }
+        if ($t -match 'VGPU-(AUTO|SETUP) FAIL[^\r\n]*') { Save-Shot 'fail'; throw $Matches[0] }
+        if ((Get-Tail $vmwareLog 0) -match 'DarwinPanic: ([^\r\n]*)') { Save-Shot 'panic'; throw "客体 panic：$($Matches[1])" }
+        if ([DateTime]::UtcNow -gt $deadline) { Save-Shot 'timeout'; throw "等了 $seconds 秒还没有$what" }
+        if ([DateTime]::UtcNow -gt $check) {
+            if (-not (Test-Running)) { throw "虚拟机关机了，没等到$what（见 $console）" }
+            $check = [DateTime]::UtcNow.AddSeconds(10)
+        }
+        Start-Sleep -Seconds 2
+    }
+}
+
+# sh 的单引号字面量
+function ConvertTo-ShQuoted([string]$s) { "'" + $s.Replace("'", "'\''") + "'" }
+
+# 重做引导盘（身份取自 identity.json，不变）。-Payload 带上 guest\vmware-setup 与客体包里的 VoodooHDA；
+# -Picker 显示启动选单并一直等；-Serial 内核日志走串口。
+function New-Boot([switch]$Picker, [switch]$Payload, [switch]$Serial) {
+    if (-not (Test-Path $identity)) { throw "$identity 不在：引导盘不是 new-vm.ps1 做的，重做会换掉虚拟机的身份" }
+    $oc = @{ Output = (Join-Path $dir 'OpenCore.vmdk'); IdentityFile = $identity; Guest = $Guest; Language = $Language }
+    if ($Payload) {
+        $oc.AddDir = @("$(Join-Path $root 'guest\vmware-setup'),VMware-vGPU")
+        $voodoo = Join-Path $Guest 'VoodooHDA.kext'
+        if (Test-Path (Join-Path $voodoo 'Contents\Info.plist')) { $oc.AddDir += "$voodoo,VMware-vGPU/VoodooHDA.kext" }
+        else { Write-Warning "客体包里没有 VoodooHDA.kext（$voodoo），装好的虚拟机没有声音设备" }
+    }
+    if ($Picker) { $oc.ShowPicker = $true; $oc.Timeout = 0 }
+    if ($Serial) { $oc.SerialLog = $true }
+    & (Join-Path $PSScriptRoot 'make-opencore.ps1') @oc | Out-Null
+}
+
+# 恢复环境里打开终端（"实用工具 > 终端"是 ⇧⌘T），回一个标记确认它在接收输入；不成就关掉菜单再试。
+# 返回连着的 VNC。
+function Open-RecoveryTerminal {
+    $v = Connect-Vnc -Port $VncPort
+    for ($try = 1; $try -le 5; $try++) {
+        $mark = "VGPU-TERM-$try-$(Get-Random)"
+        $at = Get-Size $console
+        Send-VncChord $v 'Escape'
+        Send-VncChord $v 'shift+cmd+t'
+        Start-Sleep -Seconds 4
+        Send-VncText $v "echo $mark > /dev/console`n"
+        $deadline = [DateTime]::UtcNow.AddSeconds(15)
+        while ([DateTime]::UtcNow -lt $deadline) {
+            if ((Get-Tail $console $at).Contains($mark)) { return $v }
+            Start-Sleep -Milliseconds 500
+        }
+        Write-Host "终端第 $try 次没有回应，重试"
+        Start-Sleep -Seconds 10
+    }
+    Close-Vnc $v
+    Save-Shot 'terminal'
+    throw '恢复环境里打不开终端'
+}
+
+# 恢复环境的界面进程起来后 launchd 会在控制台报它们的查找失败；见到其中一个就说明界面已在。
+$recoveryUp = 'requestor = (RecoveryOS Agen|Recovery Spring|Language Choose)'
+# 正常开机（不是安装器、不是恢复环境）时 APFS 挂上数据卷（role 40）。
+$systemUp = 'found volume \S+ with role = 40 in APFS container'
+# 挂上 OPENCORE 卷（外置盘上名为 OPENCORE 的 EFI 分区）
+$mountOc = 'diskutil mount $(diskutil list external physical | awk ''$2 == "EFI" && $3 == "OPENCORE" { print $NF }'') > /dev/null && '
+
+# 第 1 段：从安装盘进恢复环境，抹盘、运行 install-macos.sh；返回安装器接手时的串口日志位置。
+function Install-System {
+    $from = Get-Size $console
+    Start-Vm
+    Write-Host '已开机，等恢复环境……'
+    $null = Wait-Console $from $recoveryUp 600 '进入恢复环境'
+    Start-Sleep -Seconds 8
+    $v = Open-RecoveryTerminal
+    try {
+        Write-Host '终端已就绪，运行 recovery.sh（抹盘、安装）'
+        $at = Get-Size $console
+        Send-VncText $v ($mountOc + "sh /Volumes/OPENCORE/VMware-vGPU/recovery.sh; printf '\033c'`n")
+    } finally { Close-Vnc $v }
+    $m = Wait-Console $at 'VGPU-AUTO erase (\S+)' 60 '开始抹盘'
+    Write-Host "抹盘：$($m.Groups[1].Value)"
+    # install-macos.sh 以 startosinstall 结束：它准备好安装后退出（退出码 0），十几秒后系统重启进安装器。
+    $m = Wait-Console $at 'VGPU-AUTO install-macos.sh exit (\d+)' 3600 '运行完 install-macos.sh'
+    if ($m.Groups[1].Value -ne '0') { Save-Shot 'install'; throw "install-macos.sh 失败（退出码 $($m.Groups[1].Value)），见 $console" }
+    Write-Host '安装器已准备好，虚拟机将重启进安装器（之后还会自己重启几次）'
+    Get-Size $console
+}
+
+# 第 2 段：从启动选单进系统的恢复环境，运行 stage.sh 后关机。
+function Set-FirstBoot {
+    Write-Host '重做带启动选单的引导盘（带首次开机配置）'
+    New-Boot -Picker -Payload -Serial
+    for ($try = 1; ; $try++) {
+        $from = Get-Size $console
+        $logId = Get-LogId
+        Start-Vm
+        # 固件转交 OpenCore 后几秒出选单；选单一直等，按晚了不要紧，按早了收不到。
+        $deadline = [DateTime]::UtcNow.AddSeconds(90)
+        while ([DateTime]::UtcNow -lt $deadline) {
+            if ((Get-LogId) -ne $logId -and (Get-Tail $vmwareLog 0) -match 'About to do EFI boot') { break }
+            Start-Sleep -Seconds 1
+        }
+        Start-Sleep -Seconds 10
+        # 选单的顺序：系统、系统的恢复环境、安装盘的恢复环境、重置 NVRAM。固件轮询键盘，键要按住约 300 ms。
+        $v = Connect-Vnc -Port $VncPort
+        try {
+            Send-VncChord $v 'Right' -HoldMs 300
+            Start-Sleep -Milliseconds 500
+            Send-VncChord $v 'Return' -HoldMs 300
+        } finally { Close-Vnc $v }
+        Write-Host "已在启动选单选恢复环境（第 $try 次），等它起来……"
+        $m = Wait-Console $from $recoveryUp, $systemUp 600 '进入恢复环境'
+        if ($m.Value -match 'requestor') { break }
+        if ($try -ge 3) { throw '三次都没从启动选单进到恢复环境' }
+        Write-Host '进的是系统，断电重来'
+        Stop-Vm
+    }
+    Start-Sleep -Seconds 8
+    $v = Open-RecoveryTerminal
+    try {
+        Write-Host '终端已就绪，运行 stage.sh（放首次开机配置）'
+        $at = Get-Size $console
+        $envs = "NAME=$(ConvertTo-ShQuoted $UserName) FULLNAME=$(ConvertTo-ShQuoted $FullName) PASSWORD=$(ConvertTo-ShQuoted $plain) " +
+                "SSHKEY=$(ConvertTo-ShQuoted $sshPub) "
+        Send-VncText $v ($mountOc + $envs + "sh /Volumes/OPENCORE/VMware-vGPU/stage.sh && shutdown -h now`n")
+    } finally { Close-Vnc $v }
+    $null = Wait-Console $at 'VGPU-AUTO staged' 120 '放好首次开机配置'
+    Write-Host '首次开机配置已放进数据卷，恢复环境关机'
+    Wait-PowerOff 300
+}
+
+# 第 3 段：开机让 firstboot.sh 做完；返回客体报告的 IP。
+function Invoke-FirstBoot {
+    Write-Host '重做引导盘（不带选单），开机做首次开机配置'
+    New-Boot -Serial
+    $from = Get-Size $console
+    Start-Vm
+    $null = Wait-Console $from 'VGPU-SETUP done' 1800 '完成首次开机配置'
+    $t = Get-Tail $console $from
+    foreach ($l in [regex]::Matches($t, 'VGPU-SETUP ([^\r\n]*)')) { Write-Host "  客体：$($l.Groups[1].Value)" }
+    $ip = [regex]::Match($t, 'VGPU-SETUP ip (\d+\.\d+\.\d+\.\d+)').Groups[1].Value
+    Write-Host "首次开机配置完成（账户 $UserName$(if ($ip) { "，IP $ip" })），客体关机后收尾"
+    $ip
+}
+
+# 第 4 段：等客体关机 → 改 vmx → 重做引导盘 → 开机，等到能 ssh 登录（给了 -UserName 且知道 IP 时）。
+function Complete-Vm([string]$ip) {
+    Wait-PowerOff 600
+    $drop = if ($KeepSerial) { '^\s*(RemoteDisplay\.vnc|usb_xhci:1)\.' } else { '^\s*(RemoteDisplay\.vnc|usb_xhci:1|serial0)\.' }
+    Copy-Item -LiteralPath $vmx "$vmx.before-finish" -Force
+    $lines = [IO.File]::ReadAllLines($vmx) | Where-Object { $_ -notmatch $drop }
+    [IO.File]::WriteAllText($vmx, (($lines -join "`r`n") + "`r`n"))
+    Write-Host "已卸下安装盘、关掉 VNC$(if (-not $KeepSerial) { '与串口' })（原 vmx 备份为 $vmx.before-finish）"
+
+    if (Test-Path $identity) {
+        New-Boot -Serial:$KeepSerial
+        Write-Host '已重做引导盘（不带安装配置）'
+    } else {
+        Write-Warning "$dir 里没有 identity.json（引导盘不是 new-vm.ps1 做的），引导盘不动"
+    }
+
+    Start-Vm
+    if (-not $UserName -or -not $ip) { Write-Host '已开机'; return }
+    # 登录这台虚拟机的 ssh 配置：用它自己的密钥，主机密钥记在它自己的 known_hosts 里，不碰用户的。
+    # 路径用正斜杠并加引号（ssh_config 里反斜杠是转义符，空格分隔多个文件）。
+    $cfg = Join-Path $keyDir 'config'
+    $fw = { param($p) '"' + $p.Replace('\', '/') + '"' }
+    Set-Content -Encoding ascii -Path $cfg -Value @(
+        'Host vm',
+        "    HostName $ip",
+        "    User $UserName",
+        "    IdentityFile $(& $fw $key)",
+        '    IdentitiesOnly yes',
+        "    UserKnownHostsFile $(& $fw (Join-Path $keyDir 'known_hosts'))",
+        '    StrictHostKeyChecking accept-new',
+        '    ConnectTimeout 5')
+    Write-Host "已开机，等 $ip 上的 ssh……"
+    $deadline = [DateTime]::UtcNow.AddSeconds(600)
+    while ($true) {
+        $out = & ssh -F $cfg -o BatchMode=yes vm 'sw_vers -productVersion; system_profiler SPDisplaysDataType | grep -E "Chipset Model|Metal"; kextstat 2>/dev/null | grep -c org.voodoo.driver.VoodooHDA' 2>$null
+        # 连不上时 ssh 返回 255；连上了，最后的 grep -c 数到 0 时返回 1。
+        if ($LASTEXITCODE -ne 255 -and $out) { break }
+        if ([DateTime]::UtcNow -gt $deadline) { throw "等了 600 秒还是 ssh 不上 $UserName@$ip" }
+        Start-Sleep -Seconds 5
+    }
+    $voodoo = [int]($out | Select-Object -Last 1)
+    $gpu = ($out | Select-Object -Skip 1 | Select-Object -SkipLast 1 | ForEach-Object { $_.Trim() }) -join '；'
+    Write-Host "macOS $($out[0])：$gpu；VoodooHDA $(if ($voodoo) { '已加载' } else { '未加载（没有声音设备）' })"
+    Write-Host "安装完成。宿主登录：ssh -F `"$cfg`" vm"
+}
+
+# 宿主登录用的密钥：只给这台虚拟机用，放在它的目录里。
+$sshPub = ''
+if ($UserName) {
+    $keyDir = Join-Path $dir 'ssh'
+    $key = Join-Path $keyDir 'id_ed25519'
+    if ($Finish -and -not (Test-Path $key)) { throw "$key 不在：这台虚拟机不是本脚本装的，-Finish 时别给 -UserName" }
+    if (-not (Test-Path $key)) {
+        New-Item -ItemType Directory -Force $keyDir | Out-Null
+        & ssh-keygen -q -t ed25519 -N '' -C "vmware-vgpu@$((Split-Path -Leaf $dir) -replace '[^\w.-]', '_')" -f $key
+        if ($LASTEXITCODE) { throw "ssh-keygen 失败（$LASTEXITCODE）" }
+    }
+    $sshPub = (Get-Content -Raw "$key.pub").Trim()
+}
+
+if ($Finish) {
+    $ip = [regex]::Matches((Get-Tail $console 0), 'VGPU-SETUP ip (\d+\.\d+\.\d+\.\d+)') |
+        Select-Object -Last 1 | ForEach-Object { $_.Groups[1].Value }
+    Complete-Vm $ip
+    return
+}
+
+if ($Stage) {
+    if (Test-Running) { Write-Host '虚拟机开着，断电'; Stop-Vm }
+} else {
+    $at = Install-System
+    if (-not $UserName) {
+        Write-Host '没给 -UserName：装完会停在设置助理，请在虚拟机窗口里完成'
+        return
+    }
+    $null = Wait-Console $at $systemUp 7200 '装完并第一次开机'
+    # 第一次开机停在设置助理；等它起来、开机时的活忙完再断电。
+    Write-Host '系统已装好并第一次开机，稍等后断电去放首次开机配置'
+    Start-Sleep -Seconds 60
+    Stop-Vm
+}
+Set-FirstBoot
+$plain = $null
+$ip = Invoke-FirstBoot
+Complete-Vm $ip

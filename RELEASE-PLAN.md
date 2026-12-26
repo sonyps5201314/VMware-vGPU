@@ -91,6 +91,13 @@
 - [ ] 7. 建虚拟机与安装：生成 vmx（含声卡、优先级、SATA 两口等已验证的设置）、挂引导盘与安装盘；恢复环境里那一步
        改成自动（候选：安装期间打开 vmx 自带的 VNC，只监听本机，由安装器发按键打开终端运行脚本），装完自动部署 kext、
        建用户、跳过设置助理（待实测可行性）。
+       进展（12-26）：scripts\new-vm.ps1（vmx 模板、建盘、挂盘，先检查并按需运行 scripts\unlocker.ps1 解锁 VMware）；
+       scripts\install-macos-vm.ps1（`-Version` 由 reims-util 做离线安装盘，`-PrintUrls`/`-Package` 接外部下载工具）
+       经 VNC 在恢复环境运行 guest\vmware-setup\recovery.sh 抹盘安装；装完第一次开机后断电，用带选单的引导盘进
+       系统的恢复环境运行 stage.sh 放首次开机配置（安装器会把预先放的东西挪进 "Previous Content"），firstboot.sh
+       建账户、跳过设置助理、开远程登录、装 VoodooHDA 后关机；收尾卸安装盘、关 VNC 与串口、重做引导盘、ssh 验证。
+       途中查明固件两种绕过 OpenCore 的路径（LauncherOption、重做盘换 GUID），用 `LauncherOption = Full`、
+       reims-util 沿用 GUID 与 vmx `bios.bootDeviceClasses = "allow:usb"` 堵上（evidence/2026-12-26/opencore-e1000e）。
 - [ ] 8. 第二节第 1 条的第 2、3 步：去掉 VirtualSMC、RestrictEvents、Lilu。
 - [ ] 9. 变基到上游最新、重测；按"小而通用先提"的顺序提 PR。
 - [ ] 10. 发布页 README（含捐赠二维码）、宿主核心停放等注意事项；公开前做一次隐私检查（evidence 里的路径、标识）。

@@ -36,6 +36,20 @@
 			<integer>-1</integer>
 		</dict>
 	</dict>
+	<key>Misc</key>
+	<dict>
+		<key>Boot</key>
+		<dict>
+			<!-- OpenCore puts itself first in the firmware's boot order at every start. VMware's
+			     firmware for a macOS guest boots APFS by itself, so once the system disk can boot
+			     (macOS installed, or startosinstall's installer staged on it) it would otherwise be
+			     booted without OpenCore: no ReservedMemory, kexts or SMBIOS, and the installer
+			     panics (evidence/2026-12-26/opencore-e1000e). OVMF boots no APFS, so reims-util
+			     needs none of this for QEMU. -->
+			<key>LauncherOption</key>
+			<string>Full</string>
+		</dict>
+	</dict>
 	<key>NVRAM</key>
 	<dict>
 		<key>Add</key>
