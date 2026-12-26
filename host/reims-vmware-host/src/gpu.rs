@@ -22,8 +22,9 @@ use std::ptr;
 
 use windows_sys::Win32::Foundation::ERROR_SUCCESS;
 use windows_sys::Win32::System::Registry::{
-    HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE, REG_OPTION_VOLATILE, REG_SZ, RRF_RT_REG_SZ, RegCloseKey,
-    RegCreateKeyExW, RegDeleteValueW, RegGetValueW, RegSetValueExW,
+    HKEY, HKEY_CURRENT_USER, KEY_CREATE_SUB_KEY, KEY_SET_VALUE, REG_OPEN_CREATE_OPTIONS, REG_OPTION_NON_VOLATILE,
+    REG_OPTION_VOLATILE, REG_SAM_FLAGS, REG_SZ, RRF_RT_REG_SZ, RegCloseKey, RegCreateKeyExW, RegDeleteValueW,
+    RegGetValueW, RegOpenKeyExW, RegSetValueExW,
 };
 
 use crate::say;
@@ -31,8 +32,8 @@ use crate::say;
 /// 选择所在的键（HKCU 下）与值名。
 pub const KEY: &str = r"Software\VMware-vGPU";
 pub const VALUE: &str = "Gpu";
-/// 在跑的虚拟机各自用的选择（HKCU 下的易失键）。
-pub const RUNNING_KEY: &str = r"Software\VMware-vGPU\Running";
+/// KEY 下的易失子键：在跑的虚拟机各自用的选择。
+const RUNNING: &str = "Running";
 /// 上游库读的选择变量之首（device_choice.rs 的 `SELECTION_VARIABLES[0]`）。
 const VAR: &str = "MESA_VK_DEVICE_SELECT";
 
@@ -150,7 +151,7 @@ impl Running {
             (Choice::Auto, Some(v)) => say!("显卡：用户选自动，环境里原有的 {VAR}={} 照旧", v.to_string_lossy()),
             (Choice::Auto, None) => say!("显卡：自动（库的缺省：先独显，再核显）"),
         }
-        self.recorded = record(&self.name, &format!("{}|{}", self.pid, choice.as_str()));
+        self.recorded = record_in(KEY, &self.name, &format!("{}|{}", self.pid, choice.as_str()));
         choice
     }
 }
@@ -158,59 +159,52 @@ impl Running {
 impl Drop for Running {
     fn drop(&mut self) {
         if self.recorded {
-            forget(&self.name);
+            forget_in(KEY, &self.name);
         }
     }
 }
 
-/// 在 Running 下写 `name` = `data`；写不进返回 false（界面只是少一条，不影响服务）。
-fn record(name: &[u16], data: &str) -> bool {
-    let key = wide(RUNNING_KEY);
+/// 在 `parent` 下建（已有就打开）`sub`：`options` 只用于新建的键。
+fn create(parent: HKEY, sub: &str, options: REG_OPEN_CREATE_OPTIONS, access: REG_SAM_FLAGS) -> Option<HKEY> {
+    let sub = wide(sub);
     let mut h: HKEY = ptr::null_mut();
-    // SAFETY: 键名以 0 结尾；h 接收打开的键，用完关闭。
+    // SAFETY: 键名以 0 结尾；h 接收打开的键，调用者用完关闭。
     let st = unsafe {
-        RegCreateKeyExW(
-            HKEY_CURRENT_USER,
-            key.as_ptr(),
-            0,
-            ptr::null(),
-            REG_OPTION_VOLATILE,
-            KEY_SET_VALUE,
-            ptr::null(),
-            &mut h,
-            ptr::null_mut(),
-        )
+        RegCreateKeyExW(parent, sub.as_ptr(), 0, ptr::null(), options, access, ptr::null(), &mut h, ptr::null_mut())
     };
-    if st != ERROR_SUCCESS {
+    (st == ERROR_SUCCESS).then_some(h)
+}
+
+/// `base`（HKCU 下）的 Running 子键，没有就建：`base` 建成持久的，Running 易失。RegCreateKeyEx 把路径上
+/// 新建的键都建成同一种，`base` 还没有时直接以易失选项建 `base\Running`，`base` 也成了易失的，显卡切换
+/// 存进去的 Gpu 注销或重启 Windows 就丢了。
+fn open_running(base: &str) -> Option<HKEY> {
+    let parent = create(HKEY_CURRENT_USER, base, REG_OPTION_NON_VOLATILE, KEY_CREATE_SUB_KEY)?;
+    let running = create(parent, RUNNING, REG_OPTION_VOLATILE, KEY_SET_VALUE);
+    // SAFETY: parent 有效。
+    unsafe { RegCloseKey(parent) };
+    running
+}
+
+/// 在 `base` 的 Running 下写 `name` = `data`；写不进返回 false（界面只是少一条，不影响服务）。
+fn record_in(base: &str, name: &[u16], data: &str) -> bool {
+    let Some(h) = open_running(base) else {
         return false;
-    }
+    };
     let data = wide(data);
-    // SAFETY: h 有效；data 以 0 结尾，字节数含结尾的 0。
+    // SAFETY: h 有效；name、data 以 0 结尾，字节数含结尾的 0。
     let st = unsafe { RegSetValueExW(h, name.as_ptr(), 0, REG_SZ, data.as_ptr().cast(), (data.len() * 2) as u32) };
     // SAFETY: h 有效。
     unsafe { RegCloseKey(h) };
     st == ERROR_SUCCESS
 }
 
-/// 删掉 Running 下的 `name`。
-fn forget(name: &[u16]) {
-    let key = wide(RUNNING_KEY);
+/// 删掉 `base` 的 Running 下的 `name`；只打开已有的键，不新建。
+fn forget_in(base: &str, name: &[u16]) {
+    let key = wide(&format!(r"{base}\{RUNNING}"));
     let mut h: HKEY = ptr::null_mut();
-    // SAFETY: 同 record；键已在（易失键，不会被这里新建成持久的：已有的键保持原来的选项）。
-    let st = unsafe {
-        RegCreateKeyExW(
-            HKEY_CURRENT_USER,
-            key.as_ptr(),
-            0,
-            ptr::null(),
-            REG_OPTION_VOLATILE,
-            KEY_SET_VALUE,
-            ptr::null(),
-            &mut h,
-            ptr::null_mut(),
-        )
-    };
-    if st == ERROR_SUCCESS {
+    // SAFETY: 键名以 0 结尾；h 接收打开的键。
+    if unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, key.as_ptr(), 0, KEY_SET_VALUE, &mut h) } == ERROR_SUCCESS {
         // SAFETY: h 有效，name 以 0 结尾。
         unsafe {
             RegDeleteValueW(h, name.as_ptr());
@@ -221,7 +215,69 @@ fn forget(name: &[u16]) {
 
 #[cfg(test)]
 mod tests {
-    use super::Choice;
+    use std::ptr;
+
+    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+    use windows_sys::Win32::System::Registry::{
+        HKEY_CURRENT_USER, KEY_READ, REG_OPTION_NON_VOLATILE, RRF_RT_REG_SZ, RegCloseKey, RegDeleteKeyW, RegDeleteTreeW,
+        RegGetValueW,
+    };
+
+    use super::{Choice, RUNNING, create, forget_in, record_in, wide};
+
+    /// `base` 的 Running 下 `name` 的值。
+    fn recorded(base: &str, name: &[u16]) -> Option<String> {
+        let key = wide(&format!(r"{base}\{RUNNING}"));
+        let mut buf = [0u16; 64];
+        let mut bytes = std::mem::size_of_val(&buf) as u32;
+        // SAFETY: 键名、值名以 0 结尾；buf 与 bytes 给出可写的缓冲及其字节数。
+        let st = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                key.as_ptr(),
+                name.as_ptr(),
+                RRF_RT_REG_SZ,
+                ptr::null_mut(),
+                buf.as_mut_ptr().cast(),
+                &mut bytes,
+            )
+        };
+        let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        (st == ERROR_SUCCESS).then(|| String::from_utf16_lossy(&buf[..end]))
+    }
+
+    /// 能在 `path` 建持久的键：父键是持久的（易失的键下只能建易失的，ERROR_CHILD_MUST_BE_VOLATILE）。
+    fn lasting_child(path: &str) -> bool {
+        match create(HKEY_CURRENT_USER, path, REG_OPTION_NON_VOLATILE, KEY_READ) {
+            Some(h) => {
+                // SAFETY: h 有效。
+                unsafe { RegCloseKey(h) };
+                true
+            }
+            None => false,
+        }
+    }
+
+    #[test]
+    fn the_record_leaves_the_choice_s_key_lasting_and_running_volatile() {
+        let base = format!(r"Software\VMware-vGPU-test-{}", std::process::id());
+        let name = wide(r"C:\vms\test.vmx");
+        assert!(record_in(&base, &name, "4242|auto"));
+        assert_eq!(recorded(&base, &name).as_deref(), Some("4242|auto"));
+        let lasting_base = lasting_child(&format!(r"{base}\probe"));
+        let lasting_running = lasting_child(&format!(r"{base}\{RUNNING}\probe"));
+        forget_in(&base, &name);
+        let after = recorded(&base, &name);
+        let key = wide(&base);
+        // SAFETY: 键名以 0 结尾；删的是本测试自己建的键。
+        unsafe {
+            RegDeleteTreeW(HKEY_CURRENT_USER, key.as_ptr());
+            RegDeleteKeyW(HKEY_CURRENT_USER, key.as_ptr());
+        }
+        assert!(lasting_base, "选择所在的键是持久的");
+        assert!(!lasting_running, "Running 是易失的");
+        assert_eq!(after, None);
+    }
 
     #[test]
     fn parses_auto_and_ids() {
