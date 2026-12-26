@@ -141,8 +141,8 @@ $vmx = [ordered]@{
     'vvtd.enable' = 'FALSE'
     'hpet0.present' = 'TRUE'
     'ich7m.present' = 'TRUE'
-    # SMC 由 OpenCore 的 VirtualSMC 提供（OpenCore 计划第 2 步改用 VMware 自己的）。
-    'smc.present' = 'FALSE'
+    # SMC 用 VMware 自己的：unlocker 解锁后 vmware-vmx 回答 OSK（OpenCore 不带 VirtualSMC）。
+    'smc.present' = 'TRUE'
     'svga.vramSize' = '268435456'
     'powerType.powerOff' = 'soft'
     'powerType.powerOn' = 'soft'

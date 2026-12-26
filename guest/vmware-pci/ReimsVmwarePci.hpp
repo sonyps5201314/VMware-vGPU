@@ -195,4 +195,9 @@ bool hostServed();
 // device's borrowed line (the in-process backend's pulse); a no-op where the thread is not waiting.
 void reimsHostKick();
 
+// Has kern.hv_vmm_present answer 1 to macOS's updaters and 0 to every other process, through Graft
+// (ReimsVmPresent.cpp); nothing in the installer or recovery. ReimsVmwareBridge calls it once as it
+// starts, before BSD, while Graft still routes kernel functions.
+void reimsInstallVmPresent();
+
 #endif /* REIMS_VMWARE_PCI_HPP */

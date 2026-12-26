@@ -56,8 +56,8 @@
       iMac20,1 填（与原 DataHub BoardProduct 相同）。网卡改用 vmxnet3（macOS 自带驱动），不带 Intel82574L：
       e1000e 交给 macOS 自带的 DriverKit AppleEthernetE1000 时客体内存会被写坏（evidence/2026-12-26/opencore-e1000e）。
    2. 改用 VMware 自己的 SMC（`smc.present = "TRUE"`，unlocker 补的 OSK），去掉 VirtualSMC。
-   3. 在 nub 里用 Graft 替换 `kern.hv_vmm_present` 的处理函数（对普通进程答 0，对 softwareupdated、
-      UpdateBrainService、AssetCache 答 1），去掉 RestrictEvents，最后去掉 Lilu。
+   3. 在 nub 里用 Graft 替换 `kern.hv_vmm_present` 的回答（对 softwareupdated、UpdateBrainService 答 1；对其余进程
+      答 0，AssetCache 的内容缓存要的正是 0），去掉 RestrictEvents，最后去掉 Lilu。
 2. **第三方参考源码**（open-vm-tools、mesa、linux）：不再由 bootstrap 克隆，README 里给链接。
 3. **仓库**：reims-vgpu、metal2vulkan、VoodooHDA 用 gh fork（公开仓库的 fork 只能公开；里面只有上游代码和我们的
    英文提交，以后提 PR 也用它们），父仓库先建私有，发布前做完隐私检查再公开。bootstrap 改从 fork 拉。
@@ -104,7 +104,12 @@
        认——主窗口里的第二个窗口，OCR 会把字认歪；新 kext 实测都第一次就成、约 50 s），重试都不成就弹置顶、闪烁、
        响铃的提醒窗请用户手动批准并可报 issue；之后关机去掉 VNC。
        `-AutoLogin` 由收尾时经 ssh 写 /etc/kcpassword（首次开机时写会被设置助理 _mbsetupuser 的一次性自动登录清掉）。
-- [ ] 8. 第二节第 1 条的第 2、3 步：去掉 VirtualSMC、RestrictEvents、Lilu。
+- [x] 8. 第二节第 1 条的第 2、3 步：去掉 VirtualSMC、RestrictEvents、Lilu。SMC 用 VMware 自己的
+       （`smc.present = "TRUE"`）；`kern.hv_vmm_present` 由 nub 经 Graft 回答（guest/vmware-pci/ReimsVmPresent.cpp：
+       处理函数没有符号，改道它调用的 `_cpuid_features`，按返回地址认出那次调用，对上游 rgfx_vm_present.h 名单里的
+       两个更新进程保留 hypervisor 位、对其余进程清掉；安装器与恢复环境里不改道）；Lilu 没了插件，连同 `-lilubetaall`
+       一起去掉。引导盘里不再有第三方 kext。主测试机实测开机、重启、akd 读到 0、`softwareupdate -l` 有应答、内容缓存
+       可开、Metal 3（evidence/2026-12-26/no-lilu）。
 - [x] 8a. （12-26 用户报告，发布前必修）VMware 窗口里 macOS 左右有黑边。分辨率本来就跟随控制台视图
        （console.rs），黑边来自库把宽度向下取到 16 的倍数（视图 2059 → 模式 2048，VMware 居中，两边各 5 px）。
        这一取整只为统一内存设备上就地绘制客体表面；独显上表面本来就是拷贝。改为：我方钩子 set_headless_mode 只在

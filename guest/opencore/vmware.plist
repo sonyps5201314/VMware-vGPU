@@ -8,9 +8,9 @@
   The settings are the ones the test guest has booted with since 12-24 (OC4VM 3.0.1 plus ours),
   minus OC4VM's debug options, its own NVRAM variables and its Intel82574L.kext: the VM's network
   adapter is vmxnet3, which macOS drives itself (with e1000e, macOS's DriverKit AppleEthernetE1000
-  corrupts guest memory, evidence/2026-12-26/opencore-e1000e). This is step 1 of RELEASE-PLAN.md's
-  OpenCore plan: Lilu, VirtualSMC and RestrictEvents still load (their keys below), and go in
-  steps 2 and 3.
+  corrupts guest memory, evidence/2026-12-26/opencore-e1000e). Lilu, VirtualSMC and RestrictEvents
+  are gone too (RELEASE-PLAN.md's OpenCore plan, steps 2 and 3; evidence/2026-12-26/no-lilu): the
+  VM's SMC is VMware's own (smc.present), and the nub answers kern.hv_vmm_present through Graft.
 -->
 <plist version="1.0">
 <dict>
@@ -48,34 +48,6 @@
 			     needs none of this for QEMU. -->
 			<key>LauncherOption</key>
 			<string>Full</string>
-		</dict>
-	</dict>
-	<key>NVRAM</key>
-	<dict>
-		<key>Add</key>
-		<dict>
-			<!-- RestrictEvents (step 1 only): updates see a VMM model (sbvmm), the asset cache
-			     works (asset), apps do not see a VM (novmm, which Apple ID sign-in needs); no PCI
-			     expansion-slot notice (revblock pci). -->
-			<key>4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102</key>
-			<dict>
-				<key>revblock</key>
-				<string>pci</string>
-				<key>revpatch</key>
-				<string>sbvmm,asset,novmm</string>
-				<key>rtc-blacklist</key>
-				<data></data>
-			</dict>
-		</dict>
-		<key>Delete</key>
-		<dict>
-			<!-- Deleted before they are added, so the image's values win over what NVRAM holds. -->
-			<key>4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102</key>
-			<array>
-				<string>rtc-blacklist</string>
-				<string>revblock</string>
-				<string>revpatch</string>
-			</array>
 		</dict>
 	</dict>
 	<key>PlatformInfo</key>

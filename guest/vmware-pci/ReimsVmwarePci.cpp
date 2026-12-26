@@ -720,6 +720,8 @@ bool ReimsVmwareBridge::start(IOService *provider)
 {
 	if (!IOService::start(provider))
 		return false;
+	// Apart from the device: whether or not a host serves it, apps don't see the VM.
+	reimsInstallVmPresent();
 	if (!number("ReimsBar0", &bar0) || !number("ReimsBar2", &bar2) ||
 	    !number("ReimsBar2Length", &bar2Length)) {
 		IOLog("ReimsVmware: no ReimsBar0, ReimsBar2 or ReimsBar2Length: not starting\n");
