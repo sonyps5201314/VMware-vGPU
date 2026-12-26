@@ -10,6 +10,12 @@ upstream runs in QEMU, to VMware Workstation. Reims' guest drivers, its Metal pl
 which carries Metal calls out over Vulkan, are used as they are. Only the layer tied to QEMU (the PCI
 device's registers, shared memory and interrupts) is replaced with one that works inside VMware.
 
+![macOS Tahoe in a VMware Workstation window: Chrome runs the WebGL Aquarium with 20,000 fish at 60 fps, and About This Mac shows the GeForce RTX 4060 Laptop GPU](docs/images/macos-tahoe-in-vmware.jpg)
+
+*macOS Tahoe 26.7 in a VMware Workstation 26.5 window, drawing with the host's GeForce RTX 4060 Laptop GPU:
+Chrome runs the [WebGL Aquarium](https://webglsamples.org/aquarium/aquarium.html) with 20,000 fish at 60
+frames per second.*
+
 ## What works
 
 Tested on one machine: Windows 11 Pro 23H2, an NVIDIA GeForce RTX 4060 Laptop GPU (driver 581.57),

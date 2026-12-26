@@ -1,0 +1,47 @@
+v0.2.0 发布包测试（12-27）
+宿主同前：Windows 11 Pro 23H2、i9-13900HX、RTX 4060 Laptop（驱动 581.57，10de:28e0）+ Intel 核显（8086:a788）、
+VMware Workstation 26.5.0。
+
+一、产物
+- CI：run 52011588534（workflow_dispatch，标签 v0.2.0 = cf25a07）。Windows 宿主、macOS 客体 kext、
+  GitHub Release 三个作业都成功，生成 v0.2.0 草稿。
+- 草稿附件：VMware-vGPU-v0.2.0-windows-x64.zip（36,038,661 字节，
+  sha256 4c747522c3ecb3397184eb59a3092eb8ffae75ca0bac1e52ff36322d2a516673）、SHA256SUMS（101 字节）。
+- 下载到 artifacts\release-test\v0.2.0\：
+  - 外层 sha256sum -c 通过；
+  - 解压（顶层目录 VMware-vGPU-v0.2.0-windows-x64\）后跑 Unblock-File；
+  - 包内 SHA256SUMS 列的 47 个宿主文件 0 个不符，guest\SHA256SUMS 列的 50 个全对，两份合起来覆盖包里全部 97 个
+    文件（guest\SHA256SUMS 的路径带 "./" 前缀，比对时去掉）。
+- 新增的 gpu-select.exe 在包里；上游许可证改放 third-party-licenses\，不再和 LICENSES\ 撞名。
+
+二、登记
+- 管理员 PowerShell 7 里在包目录跑 register.ps1：
+  - vmware-vmx / vmware-vmx-debug / vmware-vmx-stats 三个 IFEO 指向包里的 vmx-launcher.exe；
+  - 开始菜单 VMware-vGPU\VMware-vGPU 显卡切换.lnk 指向包里的 gpu-select.exe。
+- gpu-select.exe --list：列出 RTX 4060（10de:28e0）与核显（8086:a788），「自动」落到 10de:28e0，当前选择 auto。
+
+三、显卡切换（v0.1.0 测试时装出的虚拟机，经包里的启动器开机，整个过程 vmx 进程不变）
+1. 自动：SPDisplays 的 Chipset Model 为 GeForce RTX 4060 Laptop GPU，Metal 3；metal_check 1048576 个 0 错。
+2. gpu-select.exe --set 8086:a788（退出码 0），只重启 macOS：
+   - 宿主日志："显卡：按用户的选择用 8086:a788（MESA_VK_DEVICE_SELECT；库找不到它时退回缺省）"；
+   - Chipset Model 为 RaptorLake-S Mobile Graphics Controller，Metal 3；
+   - metal_check 0 错，gl_check ok，mps_check 5 项 0 错；
+   - metal_gpu_address 9 项里 8 项对，managed 一项 4096 个里错 4095 个，是核显上已知的上游问题（见发布计划第 12 步），
+     NVIDIA 上对；
+   - --list 显示这台虚拟机在跑、用的是 8086:a788。
+3. gpu-select.exe --set auto，只重启 macOS：
+   - 宿主日志："显卡：自动（库的缺省：先独显，再核显）"；
+   - Chipset Model 回到 GeForce RTX 4060 Laptop GPU，Metal 3；metal_check 0 错；metal_gpu_address 9 项全对。
+- 两次重启宿主日志都是"客体重启：设备已释放 → 设备已创建"，没有错误；关机时"信箱页已撤下；设备已释放"。
+- 观察：客体重启时 VMware 的控制台先随固件变成 1024x768、再变成 1440x900，macOS 便从 1440x900 起步，没有回到
+  重启前拉大的 1696x970。显示器跟随控制台是原有行为，与本版改动无关。
+
+四、撤销与恢复
+- 包里的 register.ps1 -Off：三个 IFEO 都撤掉（键也删了），开始菜单的显卡切换快捷方式删掉。
+- 之后跑构建树的 host\vmx-launcher\register.ps1，把 IFEO 和快捷方式改回构建树；显卡选择留在 auto。
+
+另：README 用的截图（docs\images\macos-tahoe-in-vmware.jpg）也在这台虚拟机上截：VMware 窗口里的 Chrome
+159 跑 WebGL Aquarium 两万条鱼，fps 稳定 60；「关于本机」显示 GeForce RTX 4060 Laptop GPU，序列号一行已抹掉。
+同样两万条鱼，Safari 约 49 fps。
+
+结论：CI 产物可用，显卡切换在发布包上按预期工作，可以公开 v0.2.0。

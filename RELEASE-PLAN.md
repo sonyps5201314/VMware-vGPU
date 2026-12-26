@@ -127,8 +127,8 @@
        后都在主测试机跑一遍 metal_gpu_address。
        已提 PR（12-27）：steelbrain/metal2vulkan#146（双平面测试修正）、#147（object/mesh 内建输入）；
        steelbrain/reims-vgpu#375（GPU 名去厂商词）、#376（拔出时驱动正常结束 + 保留进程映射）、#377（区域 slab 用宿主地址，c95c94d3c，基于上游 master cb1d6f497）。
-       12-27 上游已合并 #146（ee9c47bfd）、#147（6e71539b9）、#375（04cd27665），都没有评论；#376、#377 还开着。
-       下次变基时这三个提交应被上游的同一改动吸收（变基后核对 fork 分支上不再有重复的提交）。
+       12-27 上游已合并 #146（ee9c47bfd）、#147（6e71539b9）、#375（04cd27665），#376（e4f4d9648）、#377（64f64f957）随后也合并，五个都没有评论。
+       下次变基时这五个提交应被上游的同一改动吸收（变基后核对 fork 分支上不再有重复的提交）。
        set_headless_mode 要带 QEMU 侧用法，暂留 fork。
 - [x] 10. 发布页 README（含捐赠二维码）、宿主核心停放等注意事项；公开前做一次隐私检查（evidence 里的路径、标识）。
        （12-27）README.md（英文）+ README.zh-CN.md，LICENSE 与上游相同（GPL-2.0-or-later OR LGPL-3.0-or-later）。
@@ -184,3 +184,6 @@
        自查后修（404ebb3）：RegCreateKeyEx 带易失选项时，路上缺的中间键也会建成易失的。用户从没打开过切换界面就
        开虚拟机时，HKCU\Software\VMware-vGPU 会被建成易失的，之后存的 Gpu 选择注销后就丢。改为父键按持久建、只有
        Running 是易失的，退出时只打开不新建。加了单元测试，改回旧写法时它会失败。
+       v0.2.0 已公开（12-27）：标签 v0.2.0 = cf25a07，CI run 52011588534 出包；下载后在 v0.1.0 装出的虚拟机上测了
+       显卡切换（自动 → 核显 → 自动，都只重启 macOS）和 register.ps1 -Off 再公开（evidence/2026-12-27/release-v0.2.0）。
+       客体 kext 与 v0.1.0 逐字节相同，旧虚拟机不用重做 OpenCore 盘。README 加了 VMware 窗口里跑 macOS 的截图。
