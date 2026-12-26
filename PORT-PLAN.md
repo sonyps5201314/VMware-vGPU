@@ -102,7 +102,7 @@ Reims、两块显示器与 Metal compute 照常。改前拍了冷快照 `Tahoe-2
   状态自己的内容已没有顶点输入，一个 twin 也不做（用例改为按设备 profile 断言 0 或 1 个）。第四次变基时 c_harness
   的个数又踩了一次：上游自己已把 44 改成 45，拣选我方提交就丢了我方的 +1，改为 46。
 - 父仓库 `VMware-vGPU` 只跟踪：宿主 Rust、客体胶水/脚本、evidence、文档。
-- 当前（12-27）：reims-vgpu `vmware-port-master` 为变基到上游 master `001c9e074` 的 `cdaacec6a`（我方 15 个提交），
+- 当前（12-27）：reims-vgpu `vmware-port-master` 为变基到上游 master `001c9e074` 的 `5fb144e57`（我方 15 个提交；变基后修了区域 slab 的回归，原为 `cdaacec6a`），
   metal2vulkan `vmware-port` 为变基到 `c9470c0c7` 的 `d099a212d`（SEMANTICS_VERSION 2621，上游 2620 + 1），reims-util
   `vmware-port` 为变基到 `03cc8f5` 的 `f7ce0a3`，见第 1 节；新旧提交号的对照见
   `evidence/2026-12-27/upstream-sync/master-001c9e0.txt`。12-25 那次是 reims `fafe4af12` 上的 `b23d85233`（14 个提交）、

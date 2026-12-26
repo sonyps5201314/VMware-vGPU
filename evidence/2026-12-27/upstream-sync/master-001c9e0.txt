@@ -37,10 +37,11 @@ reims-vgpu vmware-port-master（备份 backup/vmware-port-master-before-001c9e07
   cac4edfb4 → 3d12e528d  set_headless_mode；冲突在 C 测试计数：上游已从 54 改到 55，我方 +1，改为 56
   3dc72c24a → cc1a8aa0f  GPU 名不带厂商词
   44eb141f2 → c51e04a4c  C 测试用 MSVC 工具链
-  e696534f7 → 343d235f6  区域 slab 在创建时问宿主地址
-  b23d85233 → 7da039ee3  backdoor 访问寄存器
+  e696534f7 → 343d235f6  区域 slab 在创建时问宿主地址；变基后发现它在 Windows 宿主上不再生效，修正并入后为
+                         67ed478bc（见五）
+  b23d85233 → 7da039ee3  backdoor 访问寄存器（随上一条换号为 652c794a9）
   e582ab8ce → cdaacec6a  非就地绘制的设备上 headless 模式按像素给（黑边修复）；变基后的 dccee9696 补上漏改的
-                         C harness 断言（见三），改为 cdaacec6a
+                         C harness 断言（见三），改为 cdaacec6a（随区域 slab 的修正换号为 5fb144e57）
 metal2vulkan vmware-port（备份 backup/vmware-port-before-c9470c0），6 个提交：
   7981e05ef → c5fb0cf64  无统一内存的设备拉取全部属性（vertex.rs 与上游的 Option 格式合并）
   d9205123e → 8e79d9d04  运行时测试与指南
@@ -101,3 +102,36 @@ OC Kexts（备份在客体 ~/m2vtools/oc-backups/before-001c9e-20261226-084029�
   softwareupdated 1、akd 0；默认音频输出在；串口日志正常，后端日志没有新的错误；vmware.log 里 SWBScreen 2059x1372
   （黑边修复仍有效）。开机头几秒控制台尺寸两次闪成 1264x1436 又回来，是 VMware 窗口开机时的布局，之前也有，
   与变基无关。
+
+五、变基后发现的回归：区域 slab 里 Shared 缓冲的 gpuAddress（已修）
+--------------------------------------------------------------------
+发现：提区域 slab 的 PR 前，在主测试机上跑 guest/tools/metal_gpu_address.swift（客体 ~/m2vtools/gpuaddr）：
+  private、heap-private、managed、encoder-private、nocopy 五种 0 错；shared、shared-offset、shared-large、
+  encoder-shared 四种 4096 个字全错（status 5，GPU Hang 后 InnocentVictim），之后设备丢失（metal_check
+  compute 1048576 全错，宿主日志「SVGA：取显示器的帧失败：GPU error」）。`where` 模式看到这些 Shared 缓冲在
+  区域块里（128 KiB / 3072 KiB 的映射），gpuAddress 是进程自选的 0x4260… / 0x4270…。
+根因：上游 6b815907b（12-22，":bug: Answer a pages block after its import on Windows"）让 Windows 上的
+  ApiPlatform::imports_write_pages() 为真，Windows 宿主于是不再提供 IMPORT_ADDRESSES_LATER（graphics.rs
+  `when(view_imports.is_some() && !platform.imports_write_pages(), IMPORT_ADDRESSES_LATER)`；客体 ioreg 的特性位也
+  证实：LATER 未提供、未采用，IMPORT_ADDRESSES 提供并采用）。我方 343d235f6 只在 pagesLater() 时才把区域 slab
+  的堆建在宿主地址上，于是在 Windows 上整段不执行。上游同时去掉了 pages slab 来源，没有 pool 时所有 Shared 缓冲
+  都在区域 slab 里，gpuAddress 是 rt 不保留的进程自选地址，GPU 一读就挂。变基前（e696534f7，那时 Windows 宿主
+  还提供 LATER）在主测试机上是好的。单元测试看不出：slab 测试的假 asker 都走的是 LATER 那条路。
+修复（并进区域 slab 那个提交：343d235f6 → 67ed478bc，其后两个提交随之换号，vmware-port-master
+  cdaacec6a → 5fb144e57；改写前的备份分支 backup/vmware-port-master-before-slabfix）：
+  - 设了 asker（能问宿主）就把区域 slab 的堆建在 0、问回宿主地址，与是否采用 LATER 无关；
+  - 宿主答 REFUSED（建堆失败）就不建 slab，同 Metal newHeap 返回 nil；
+  - 问不到地址（没有 asker，或宿主答 NOT_FOUND）才退回进程自选地址；采用了 LATER 时仍是不建 slab；
+  - RgfxCreated::status 带回宿主的回答（REFUSED / kRgfxNoAnswer），RgfxSerializer::asks() 说有没有 asker；
+  - 新 slab 测试 test_region_slab_source_at_the_host_s_address：不采用 LATER 时在宿主地址、无回答时退回自选、
+    REFUSED 时不建。
+验证：
+  - 客体 serializer_tests（含 slab 测试）：OK，126715 项检查（修正前的 PR 分支是 126661），0 警告；make -k test
+    与变基后那次相同：只有 18 个 .metallib 目标失败，OK 行同为 435 条。
+  - OC 里只换 RgfxGate（备份 ~/m2vtools/oc-backups/before-slabfix-20261226-103317）：322f9001 → 21d6d02b。
+    断电重开后 metal_gpu_address 九种全部 0 of 4096 错（shared 的 gpuAddress 0x1f8a9000，是宿主地址）；
+    metal_check compute 0 of 1048576 错；mps_check 0 of 5 错；gl_check ok；宿主日志无错误。
+  - PR 分支（上游 master cb1d6f497 + 修正后的提交 c95c94d3c，已提为 steelbrain/reims-vgpu#377）：客体 serializer_tests OK（126715 项）；
+    RgfxSlabs.cpp 换回上游的写法时在已有的 LATER 用例第一处检查失败；换回只在 LATER 时问地址的写法（即本回归）
+    时在新用例第一处检查（slab_tests.cpp:1098，堆的地址不是 0）失败。
+以后：每次变基后在主测试机上跑一遍 metal_gpu_address（九种都要 0 错），不只看单元测试。
