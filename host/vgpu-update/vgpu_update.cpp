@@ -136,7 +136,7 @@ const Text kChinese = {
     L"更新失败：{}",
     L"本程序装在需要管理员权限的位置，已用管理员身份开始更新，完成后会有通知。",
     L"macOS 的驱动也更新了：每台用本项目装的虚拟机下次开机前会自动重做引导盘。",
-    L"新版的开始菜单等登记项有变化，要以管理员身份重新运行 register.ps1。现在登记吗？",
+    L"新版要更新登记的内容（映像劫持、开始菜单等），要以管理员身份重新登记。现在登记吗？",
     L"已重新登记。",
     L"重新登记失败：{}",
     L"",
@@ -193,8 +193,8 @@ const Text kEnglish = {
     L"follows when it is done.",
     L"The macOS drivers changed too: each virtual machine installed by this project gets a new boot disk before it next "
     L"starts.",
-    L"The new version changes what register.ps1 sets up (such as Start menu entries), which needs administrator rights. "
-    L"Register again now?",
+    L"The new version changes what VMware-vGPU registers (the launcher, Start menu entries); registering again needs "
+    L"administrator rights. Register again now?",
     L"Registered again.",
     L"Registering again failed: {}",
     L"",
@@ -347,34 +347,55 @@ bool Elevate(const std::wstring& args) {
     return ShellExecuteExW(&sei) != FALSE;
 }
 
-// 重新运行本包的 register.ps1（Windows PowerShell 5.1 也能跑；包里的脚本带 BOM）。已是管理员就直接跑，否则请求管理员。
+// 新版的 vgpu-setup --register 重新登记映像劫持、开始菜单等（要管理员：不是就请求提权）。
 bool Reregister(std::wstring& err) {
-    wchar_t sys[MAX_PATH];
-    GetSystemDirectoryW(sys, MAX_PATH);
-    const std::wstring ps = std::wstring(sys) + L"\\WindowsPowerShell\\v1.0\\powershell.exe";
-    const std::wstring script = upd::SelfDir() + L"\\register.ps1";
-    std::wstring args = L"-NoLogo -NoProfile -ExecutionPolicy Bypass -File \"" + script + L"\"";
+    const std::wstring setup = upd::SelfDir() + L"\\vgpu-setup.exe";
+    const std::wstring args = L"--register";
     SHELLEXECUTEINFOW sei{};
     sei.cbSize = sizeof sei;
     sei.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
     sei.lpVerb = upd::IsElevated() ? L"open" : L"runas";
-    sei.lpFile = ps.c_str();
+    sei.lpFile = setup.c_str();
     sei.lpParameters = args.c_str();
     sei.nShow = SW_HIDE;
     if (!ShellExecuteExW(&sei) || !sei.hProcess) {
-        err = L"powershell.exe：" + std::to_wstring(GetLastError());
+        err = L"vgpu-setup.exe：" + upd::ErrorText(GetLastError());
         return false;
     }
     WaitForSingleObject(sei.hProcess, 5 * 60 * 1000);
     DWORD code = 1;
     GetExitCodeProcess(sei.hProcess, &code);
     CloseHandle(sei.hProcess);
-    upd::Log(L"重新登记：register.ps1 退出码 %lu", code);
+    upd::Log(L"重新登记：vgpu-setup --register 退出码 %lu", code);
     if (code != 0) {
-        err = L"register.ps1 " + std::to_wstring(code);
+        err = L"vgpu-setup --register " + std::to_wstring(code);
         return false;
     }
     return true;
+}
+
+// 本包是不是登记着的那份：vmware-vmx.exe 的映像劫持指向本包的启动器。别的副本登记着时，更新本包不去抢登记。
+bool RegisteredHere(const std::wstring& dir) {
+    wchar_t buf[1024];
+    DWORD cb = sizeof buf;
+    if (RegGetValueW(HKEY_LOCAL_MACHINE,
+                     L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\vmware-vmx.exe", L"Debugger",
+                     RRF_RT_REG_SZ, nullptr, buf, &cb) != ERROR_SUCCESS) {
+        return false;
+    }
+    std::wstring v = upd::Trimmed(buf);
+    if (v.size() >= 2 && v.front() == L'"') v = v.substr(1, v.find(L'"', 1) - 1);
+    return upd::Lower(v) == upd::Lower(dir + L"\\vmx-launcher.exe");
+}
+
+// 装完新版后要不要重新登记：本包登记着，而新版的 vgpu-setup --status 说登记与本包应有的不一致
+// （退出码 3：映像劫持、开始菜单、开机项，或安装版卸载项里的版本）。
+bool NeedsRegister(const std::wstring& dir) {
+    const std::wstring setup = dir + L"\\vgpu-setup.exe";
+    if (!RegisteredHere(dir) || !upd::Exists(setup)) return false;
+    const DWORD code = upd::RunHidden(setup, L"--status", 60 * 1000);
+    upd::Log(L"vgpu-setup --status 退出码 %lu", code);
+    return code == 3;
 }
 
 // 下载、核对、换进本包；同一时间只一个。
@@ -391,8 +412,8 @@ bool DoInstall(const upd::Release& r, const upd::Progress* p, upd::ApplyResult& 
     const bool ok = upd::Stage(r, staged, p, err) && upd::Apply(staged, dir, res, p, err);
     upd::RemoveTree(upd::WorkDir(r.tag));
     if (ok) {
-        upd::Log(L"已更新到 %s：替换 %d、新增 %d、移除 %d、未变 %d%s%s", r.tag.c_str(), res.replaced, res.added, res.removed,
-                 res.unchanged, res.registerChanged ? L"，register.ps1 变了" : L"", res.guestChanged ? L"，客体驱动变了" : L"");
+        upd::Log(L"已更新到 %s：替换 %d、新增 %d、移除 %d、未变 %d%s", r.tag.c_str(), res.replaced, res.added, res.removed,
+                 res.unchanged, res.guestChanged ? L"，客体驱动变了" : L"");
         upd::WriteString(L"UpdateLastResult", L"installed " + r.tag);
     } else {
         upd::Log(L"更新失败：%s", err.c_str());
@@ -497,7 +518,7 @@ bool InstallWithToast(toast::Toaster& t, const upd::Release& r) {
     if (res.guestChanged) done.body += std::wstring(L"\n") + T->guestChanged;
     std::wstring regErr;
     bool needRegister = false;
-    if (res.registerChanged) {
+    if (NeedsRegister(upd::SelfDir())) {
         if (upd::IsElevated()) {
             if (!Reregister(regErr)) done.body += L"\n" + Fill(T->registerFailed, {regErr});
         } else {
@@ -679,9 +700,9 @@ int SelfTest() {
     write(next + L"\\same.txt", "unchanged");
     write(next + L"\\lib.dll", "new lib");
     write(next + L"\\sub\\added.txt", "added");
-    write(next + L"\\register.ps1", "# changed");
+    write(next + L"\\vgpu-setup.exe", "changed registrar");
     write(next + L"\\guest\\k.kext\\Info.plist", "new kext");
-    write(next + L"\\SHA256SUMS", sumsOf(next, {L"VERSION", L"a.txt", L"same.txt", L"lib.dll", L"sub\\added.txt", L"register.ps1"}));
+    write(next + L"\\SHA256SUMS", sumsOf(next, {L"VERSION", L"a.txt", L"same.txt", L"lib.dll", L"sub\\added.txt", L"vgpu-setup.exe"}));
     write(next + L"\\guest\\SHA256SUMS", upd::Sha256File(next + L"\\guest\\k.kext\\Info.plist") + "  ./k.kext/Info.plist\n");
     check(upd::VerifyTree(next, err), L"verify next");
 
@@ -708,7 +729,7 @@ int SelfTest() {
               read(pkg + L"\\keep.log") == "log is not in the manifest" && read(pkg + L"\\guest\\k.kext\\Info.plist") == "new kext",
           L"applied");
     check(res.replaced == 3 && res.added == 2 && res.removed == 1 && res.unchanged == 1, L"counts");
-    check(res.registerChanged && res.guestChanged, L"flags");
+    check(res.guestChanged, L"flags");
     check(upd::InstalledVersion(pkg) == L"v0.0.2" && upd::IsReleasePackage(pkg), L"installed version");
     // 映射着的旧 lib.dll 还在（改名挪开了），放掉后清理即删。
     h = FindFirstFileW((pkg + L"\\lib.dll.vgpu-old-*").c_str(), &fd);
@@ -800,8 +821,17 @@ int Cli(int argc, wchar_t** argv) {
             return 1;
         }
         Out(L"installed " + r.tag + L" replaced " + std::to_wstring(res.replaced) + L" added " + std::to_wstring(res.added) +
-            L" removed " + std::to_wstring(res.removed) + (res.registerChanged ? L" register-changed" : L"") +
-            (res.guestChanged ? L" guest-changed" : L""));
+            L" removed " + std::to_wstring(res.removed) + (res.guestChanged ? L" guest-changed" : L""));
+        if (NeedsRegister(dir)) {
+            if (!upd::IsElevated()) {
+                Out(L"register needed: run vgpu-setup --register");
+            } else if (Reregister(err)) {
+                Out(L"registered");
+            } else {
+                Out(L"error registering: " + err);
+                return 1;
+            }
+        }
         return 0;
     }
     if (cmd == L"--apply" && argc >= 3) {
@@ -819,7 +849,7 @@ int Cli(int argc, wchar_t** argv) {
         }
         Out(L"applied " + upd::InstalledVersion(to) + L" replaced " + std::to_wstring(res.replaced) + L" added " +
             std::to_wstring(res.added) + L" removed " + std::to_wstring(res.removed) + L" unchanged " + std::to_wstring(res.unchanged) +
-            (res.registerChanged ? L" register-changed" : L"") + (res.guestChanged ? L" guest-changed" : L""));
+            (res.guestChanged ? L" guest-changed" : L""));
         return 0;
     }
     Out(L"usage: vgpu-update [--background <vmx> | --check | --install [tag] | --policy prompt|auto|off | --apply <dir> [--to <dir>] | --self-test]");
@@ -1149,7 +1179,8 @@ void OnInstalled() {
     std::wstring s = Fill(T->installed, {tag});
     if (res.guestChanged) s += std::wstring(L"\n") + T->guestChanged;
     SetStatus(s);
-    if (res.registerChanged && MessageBoxW(g.wnd, T->registerAsk, T->title, MB_YESNO | MB_ICONQUESTION) == IDYES) {
+    if (NeedsRegister(g.dir) &&
+        (upd::IsElevated() || MessageBoxW(g.wnd, T->registerAsk, T->title, MB_YESNO | MB_ICONQUESTION) == IDYES)) {
         std::wstring regErr;
         SetStatus(s + L"\n" + (Reregister(regErr) ? std::wstring(T->registered) : Fill(T->registerFailed, {regErr})));
     }

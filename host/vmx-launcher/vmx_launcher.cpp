@@ -197,26 +197,27 @@ void RefreshBootDisk(const wchar_t *self_dir, const wchar_t *vmx) {
 	if (_wcsicmp(built, version) == 0) {
 		return;
 	}
-	wchar_t script[MAX_PATH], pwsh[MAX_PATH] = L"";
+	wchar_t script[MAX_PATH], shell[MAX_PATH] = L"";
 	vmxhost::Resolve(script, MAX_PATH, self_dir, L"scripts\\refresh-bootdisk.ps1");
 	if (!vmxhost::Exists(script)) {
 		Log(L"引导盘：本包没有 %s，不重做", script);
 		return;
 	}
-	wchar_t pf[MAX_PATH];
-	if (GetEnvironmentVariableW(L"ProgramFiles", pf, MAX_PATH)) {
-		swprintf_s(pwsh, L"%s\\PowerShell\\7\\pwsh.exe", pf);
+	// 系统自带的 Windows PowerShell 5.1（包里给用户的脚本都按 5.1 写，不要求装 PowerShell 7）。
+	const UINT n = GetSystemDirectoryW(shell, MAX_PATH);
+	if (!n || n >= MAX_PATH - 48) {
+		return;
 	}
-	if (!vmxhost::Exists(pwsh) && !SearchPathW(nullptr, L"pwsh.exe", nullptr, MAX_PATH, pwsh, nullptr)) {
-		Log(L"引导盘：%s 由 %s 做、本包是 %s，但没有 PowerShell 7（pwsh.exe），不重做", disk, built[0] ? built : L"更早的版本",
-		    version);
+	wcscat_s(shell, L"\\WindowsPowerShell\\v1.0\\powershell.exe");
+	if (!vmxhost::Exists(shell)) {
+		Log(L"引导盘：%s 由 %s 做、本包是 %s，但没有 %s，不重做", disk, built[0] ? built : L"更早的版本", version, shell);
 		return;
 	}
 	wchar_t cmd[MAX_PATH * 4];
-	swprintf_s(cmd, L"\"%s\" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"%s\" -VmDir \"%s\"", pwsh,
+	swprintf_s(cmd, L"\"%s\" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"%s\" -VmDir \"%s\"", shell,
 	           script, dir);
 	const DWORD t0 = GetTickCount();
-	const long code = RunHidden(pwsh, cmd, self_dir, 120000);
+	const long code = RunHidden(shell, cmd, self_dir, 120000);
 	Log(L"引导盘：%s 由 %s 做，本包是 %s：重做%s（退出码 %ld，%lu ms）", disk, built[0] ? built : L"更早的版本", version,
 	    code == 0 ? L"完成" : L"失败，照常开机", code, GetTickCount() - t0);
 }
@@ -339,6 +340,21 @@ int wmain() {
 			wcscpy_s(slash + 1, MAX_PATH - (slash + 1 - g_log), L"vmx-launcher.log");
 		} else {
 			g_log[0] = 0;
+		}
+	}
+	// 装在 Program Files 时普通用户的 vmx 写不进本目录：日志改放 %TEMP%（vmx-loader、宿主的日志也是这样）。
+	if (g_log[0]) {
+		FILE *probe = nullptr;
+		if (_wfopen_s(&probe, g_log, L"a") == 0 && probe) {
+			fclose(probe);
+		} else {
+			wchar_t tmp[MAX_PATH];
+			const DWORD n = GetTempPathW(MAX_PATH, tmp);
+			if (n && n < MAX_PATH - 24) {
+				swprintf_s(g_log, L"%svmx-launcher.log", tmp);
+			} else {
+				g_log[0] = 0;
+			}
 		}
 	}
 	const wchar_t *rest = SkipFirstArg(GetCommandLineW());

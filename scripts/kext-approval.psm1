@@ -1,4 +1,4 @@
-# 在虚拟机里批准一个第三方 kext（Tahoe 下进 AuxKC 的 kext 必须在"系统设置 > 隐私与安全性"里点一次"允许"，
+﻿# 在虚拟机里批准一个第三方 kext（Tahoe 下进 AuxKC 的 kext 必须在"系统设置 > 隐私与安全性"里点一次"允许"，
 # csr-active-config、手写 UAKL 都绕不过，见 evidence/2026-12-26/opencore-e1000e）。宿主经 vmx 自带的 VNC 操作：
 # VNC 的键盘鼠标在客体里就是 USB 设备的真实输入。按钮的位置靠 Windows 自带的 OCR 从截图里找（scripts\ocr.ps1），
 # 不靠固定坐标；成没成以客体的 /var/db/SystemPolicyConfiguration/UAKL.plist 里有没有该 kext 的 cdhash 为准
@@ -12,6 +12,10 @@
 #   Show-KextApprovalAlert -Name VoodooHDA [-VmName 名字] [-ShotDir 目录]      → 置顶、闪烁、响铃的提醒窗
 
 Import-Module (Join-Path $PSScriptRoot 'vnc.psm1')
+Import-Module (Join-Path $PSScriptRoot 'common.psm1')
+
+# OCR 由 Windows PowerShell 5.1 运行（WinRT 只有它能直接调；开发时本模块可能跑在 PowerShell 7 里）
+$script:WinPS = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 
 $script:IssuesUrl = 'https://github.com/sonyps5201314/VMware-vGPU/issues'
 $script:Words = @{
@@ -25,9 +29,11 @@ $script:Words = @{
 
 function ConvertTo-Norm([string]$t) { ($t -replace '[\s\p{P}\p{S}]', '').ToLowerInvariant() }
 
+# 命令整个作为一个参数交给 ssh（Invoke-Native 按 Windows 的规则转义其中的双引号）；-Stdin 加一个换行写进标准输入。
 function Invoke-VmSsh([string]$SshConfig, [string]$Command, [string]$Stdin) {
-    if ($PSBoundParameters.ContainsKey('Stdin')) { $out = $Stdin | & ssh -F $SshConfig -o BatchMode=yes vm $Command 2>$null }
-    else { $out = & ssh -F $SshConfig -o BatchMode=yes vm $Command 2>$null }
+    $io = @{ StdErr = 'Hide' }
+    if ($PSBoundParameters.ContainsKey('Stdin')) { $io.InputText = "$Stdin`n" }
+    $out = Invoke-Native ssh @('-F', $SshConfig, '-o', 'BatchMode=yes', 'vm', $Command) @io
     [pscustomobject]@{ Code = $LASTEXITCODE; Out = @($out) }
 }
 
@@ -38,7 +44,8 @@ function Get-ScreenText($Vnc, [string]$Dir, [int]$Step, [string]$OcrLanguage) {
     $bmp = Join-Path $Dir ("step{0:d2}.bmp" -f $Step)
     $json = [IO.Path]::ChangeExtension($bmp, '.json')
     Save-VncScreen $Vnc $bmp
-    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'ocr.ps1') -Image $bmp -Out $json -Language $OcrLanguage
+    $null = Invoke-Native $script:WinPS @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'ocr.ps1'),
+        '-Image', $bmp, '-Out', $json, '-Language', $OcrLanguage)
     if ($LASTEXITCODE -or -not (Test-Path $json)) { throw "OCR 失败（$LASTEXITCODE）" }
     $d = Get-Content -Raw -Encoding utf8 $json | ConvertFrom-Json
     foreach ($l in $d.lines) { $l | Add-Member -NotePropertyName n -NotePropertyValue (ConvertTo-Norm $l.text) -PassThru }
@@ -56,7 +63,8 @@ function Get-RegionText([string]$Bmp, [int]$X, [int]$Y, [int]$W, [int]$H, [strin
         try { $c.Save($crop, [Drawing.Imaging.ImageFormat]::Bmp) } finally { $c.Dispose() }
     } finally { $img.Dispose() }
     $json = [IO.Path]::ChangeExtension($crop, '.json')
-    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'ocr.ps1') -Image $crop -Out $json -Language $OcrLanguage -Scale 4
+    $null = Invoke-Native $script:WinPS @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'ocr.ps1'),
+        '-Image', $crop, '-Out', $json, '-Language', $OcrLanguage, '-Scale', '4') -StdErr Hide
     if ($LASTEXITCODE -or -not (Test-Path $json)) { return }
     $d = Get-Content -Raw -Encoding utf8 $json | ConvertFrom-Json
     foreach ($l in $d.lines) {

@@ -24,8 +24,10 @@
 namespace upd {
 
 namespace {
-
 std::wstring g_log;
+}  // namespace
+
+// ---- 文件小工具（安装程序也用） ----------------------------------------------------------------
 
 std::wstring Lower(std::wstring s) {
     for (wchar_t& c : s) c = static_cast<wchar_t>(towlower(c));
@@ -95,8 +97,6 @@ std::wstring ErrorText(DWORD e) {
 }
 
 // SHA256SUMS 的一行："<64 位十六进制>  <路径>"（路径前可带 * 或 ./）。
-}  // namespace
-
 bool ParseSums(const std::string& text, const std::wstring& prefix, std::map<std::wstring, Entry>& out) {
     size_t pos = 0;
     bool any = false;
@@ -129,8 +129,6 @@ bool ParseSums(const std::string& text, const std::wstring& prefix, std::map<std
     return any;
 }
 
-namespace {
-
 DWORD RunHidden(const std::wstring& exe, const std::wstring& args, DWORD timeoutMs) {
     std::wstring cmd = L"\"" + exe + L"\" " + args;
     STARTUPINFOW si{};
@@ -150,6 +148,8 @@ DWORD RunHidden(const std::wstring& exe, const std::wstring& args, DWORD timeout
     CloseHandle(pi.hProcess);
     return code;
 }
+
+namespace {
 
 bool CopyInto(const std::wstring& from, const std::wstring& to, std::wstring& err) {
     if (!MakeDirs(Parent(to))) {
@@ -679,27 +679,9 @@ bool Stage(const Release& r, std::wstring& staged, const Progress* p, std::wstri
         return false;
     }
     if (p && p->report) p->report(L"extract", 0, 0);
-    const std::wstring x = Join(work, L"x");
-    MakeDirs(x);
-    wchar_t sys[MAX_PATH];
-    GetSystemDirectoryW(sys, MAX_PATH);
-    const std::wstring tar = Join(sys, L"tar.exe");
-    if (!Exists(tar)) {
-        err = L"系统里没有 tar.exe（Windows 10 1803 起自带）";
-        return false;
-    }
-    const DWORD code = RunHidden(tar, L"-xf \"" + zip + L"\" -C \"" + x + L"\"", 10 * 60 * 1000);
-    if (code != 0) {
-        wchar_t b[32];
-        swprintf_s(b, L"0x%lx", code);
-        err = std::wstring(L"tar.exe 解包失败（") + b + L"）";
-        return false;
-    }
+    std::wstring top;
+    if (!Extract(zip, Join(work, L"x"), top, err)) return false;
     DeleteFileW(zip.c_str());
-    // 包里有一层顶层目录（VMware-vGPU-<标签>-windows-x64\）；没有就是 x 本身。
-    std::wstring top = x;
-    const std::wstring named = Join(x, r.zipName.substr(0, r.zipName.size() - 4));
-    if (IsDir(named)) top = named;
     if (p && p->report) p->report(L"verify", 0, 0);
     if (!VerifyTree(top, err)) return false;
     if (_wcsicmp(InstalledVersion(top).c_str(), r.tag.c_str()) != 0) {
@@ -707,6 +689,49 @@ bool Stage(const Release& r, std::wstring& staged, const Progress* p, std::wstri
         return false;
     }
     staged = top;
+    return true;
+}
+
+bool Extract(const std::wstring& zip, const std::wstring& into, std::wstring& top, std::wstring& err) {
+    RemoveTree(into);
+    if (!MakeDirs(into)) {
+        err = L"建不了 " + into + L"：" + ErrorText(GetLastError());
+        return false;
+    }
+    wchar_t sys[MAX_PATH];
+    GetSystemDirectoryW(sys, MAX_PATH);
+    const std::wstring tar = Join(sys, L"tar.exe");
+    if (!Exists(tar)) {
+        err = L"系统里没有 tar.exe（Windows 10 1803 起自带）";
+        return false;
+    }
+    const DWORD code = RunHidden(tar, L"-xf \"" + zip + L"\" -C \"" + into + L"\"", 10 * 60 * 1000);
+    if (code != 0) {
+        wchar_t b[32];
+        swprintf_s(b, L"0x%lx", code);
+        err = std::wstring(L"tar.exe 解包失败（") + b + L"）";
+        return false;
+    }
+    // 包里有一层顶层目录（VMware-vGPU-<标签>-windows-x64\）：解开后只有它一个目录时就取它。
+    top = into;
+    WIN32_FIND_DATAW fd;
+    const HANDLE h = FindFirstFileW(Join(into, L"*").c_str(), &fd);
+    int dirs = 0, files = 0;
+    std::wstring only;
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            const std::wstring name = fd.cFileName;
+            if (name == L"." || name == L"..") continue;
+            if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+                ++dirs;
+                only = name;
+            } else {
+                ++files;
+            }
+        } while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+    if (dirs == 1 && files == 0) top = Join(into, only);
     return true;
 }
 
@@ -727,19 +752,18 @@ bool Apply(const std::wstring& staged, const std::wstring& dir, ApplyResult& res
     std::vector<Item> items;
     const auto same = [&](const std::wstring& rel, const std::string& sha) { return Sha256File(Join(dir, rel)) == sha; };
     for (const auto& [key, e] : next) {
-        if (key == L"version") continue;
+        // 清单文件与 VERSION 在下面单独排（VERSION 最后换）；清单里万一列了它们也不重复。
+        if (key == L"version" || key == L"sha256sums" || key == L"guest\\sha256sums") continue;
         if (same(e.rel, e.sha)) {
             ++res.unchanged;
             continue;
         }
         items.push_back({e.rel, !Exists(Join(dir, e.rel))});
-        if (key == L"register.ps1") res.registerChanged = true;
         if (key.rfind(L"guest\\", 0) == 0 && key.rfind(L"guest\\vmware-setup\\", 0) != 0) res.guestChanged = true;
     }
     for (const auto& [key, e] : prev) {
         if (next.count(key)) continue;
         if (key.rfind(L"guest\\", 0) == 0 && key.rfind(L"guest\\vmware-setup\\", 0) != 0) res.guestChanged = true;
-        if (key == L"register.ps1") res.registerChanged = true;
     }
     items.push_back({L"SHA256SUMS", false});
     items.push_back({L"guest\\SHA256SUMS", !Exists(Join(dir, L"guest\\SHA256SUMS"))});

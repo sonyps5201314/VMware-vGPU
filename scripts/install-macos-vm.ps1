@@ -1,4 +1,4 @@
-# 无人值守安装 macOS 到一台新的 VMware 虚拟机。客体的进度都写 /dev/console（串口接到虚拟机目录的
+﻿# 无人值守安装 macOS 到一台新的 VMware 虚拟机。客体的进度都写 /dev/console（串口接到虚拟机目录的
 # console.log），宿主据此跟踪；要按键时经 vmx 自带的 VNC（只监听本机）发。分几段：
 #   1 安装   建虚拟机（scripts\new-vm.ps1），从 reims-util 的离线安装盘进恢复环境，打开终端运行 OPENCORE 卷上的
 #            VMware-vGPU/recovery.sh：抹掉系统盘、运行安装盘上的 install-macos.sh。安装器自己重启几次装完，
@@ -34,9 +34,12 @@
 #   -Stage     系统已装好（停在设置助理或已开过机），从第 2 段做起；虚拟机开着就直接断电
 #   -Finish    只做收尾（虚拟机已关机，或正在关机）；给了 -UserName 也问密码（批准 VoodooHDA、关机都要 sudo）
 #   -AutoLogin 装好后开机自动登录该账户（收尾时经 ssh 写 /etc/kcpassword）
+#   -PasswordStdin 密码从标准输入的第一行读（新建虚拟机向导这样传，密码不上命令行）
+# 环境变量 VGPU_PROGRESS=1 时（向导）另打 "##vgpu stage <段>"、"##vgpu percent <百分比> <说明>" 的标记行，
+# 段依次是 download、create、install、stage、firstboot、finish、done。
 # 账户名、全名、密码只能用 ASCII（经 VNC 按美式键盘输入）。密码经 VNC 输入到客体、经 ssh 的标准输入给 sudo，
 # 首次开机用完即删（-AutoLogin 时以 /etc/kcpassword 的形式留在客体里，这是 macOS 自动登录本来的做法）。
-#Requires -Version 7.2
+#Requires -Version 5.1
 [CmdletBinding(PositionalBinding = $false)]
 param(
     [string]$Path,
@@ -49,6 +52,7 @@ param(
     [string]$UserName,
     [string]$FullName,
     [securestring]$Password,
+    [switch]$PasswordStdin,
     [string]$Name,
     [string]$Language,
     [string]$Guest,
@@ -64,6 +68,8 @@ param(
     [int]$DiskGB = 128
 )
 $ErrorActionPreference = 'Stop'
+Import-Module (Join-Path $PSScriptRoot 'common.psm1') -Force
+Initialize-Script
 Import-Module (Join-Path $PSScriptRoot 'vnc.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'reims-util.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'kext-approval.psm1') -Force
@@ -71,7 +77,7 @@ $root = Split-Path -Parent $PSScriptRoot
 
 if ($PrintUrls) {
     if (-not $Version) { throw '-PrintUrls 要和 -Version 一起给' }
-    & (Get-ReimsUtil) offline-installer $Version --print-urls
+    Invoke-Native (Get-ReimsUtil) @('offline-installer', $Version, '--print-urls') -OnLine { param($l) Write-Host $l }
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
     Write-Host "`n用本脚本安装时：scripts\install-macos-vm.ps1 -Path <虚拟机目录> -Version $Version -Package <下好的 InstallAssistant.pkg> ..."
     exit 0
@@ -95,6 +101,12 @@ $plain = $null
 if ($UserName) {
     if ($UserName -cnotmatch '^[a-z_][a-z0-9_.-]{0,31}$') { throw "账户名只能是小写字母、数字、_ . -，以字母或 _ 开头：$UserName" }
     if (-not $FullName) { $FullName = $UserName }
+    if ($PasswordStdin) {
+        $line = [Console]::In.ReadLine()
+        if (-not $line) { throw '-PasswordStdin：标准输入里没有密码' }
+        $Password = ConvertTo-SecureString -String $line -AsPlainText -Force
+        $line = $null
+    }
     if (-not $Password) { $Password = Read-Host -AsSecureString "客体账户 $UserName 的密码" }
     $plain = [Net.NetworkCredential]::new('', $Password).Password
     foreach ($v in $FullName, $plain) {
@@ -109,20 +121,43 @@ if ($Resume -or $Stage -or $Finish) {
     if (-not $Installer) {
         if (-not $Version) { throw '要给 -Installer（已有的离线安装盘 .img）或 -Version（如 26.7.5、tahoe）' }
         New-Item -ItemType Directory -Force $InstallerDir | Out-Null
-        $ruArgs = @('--connections', $Connections, 'offline-installer', $Version, '-o', $InstallerDir)
+        $ruArgs = @('--json', '--connections', "$Connections", 'offline-installer', $Version, '-o', $InstallerDir)
         if ($Package) { $ruArgs += @('--package', (Resolve-Path $Package).Path) }
-        Write-Host "做 macOS $Version 的离线安装盘（$InstallerDir）……"
-        # 进度在标准错误上直接显示；标准输出是做好的盘的路径。
-        $made = & (Get-ReimsUtil) @ruArgs
-        if ($LASTEXITCODE) { throw "reims-util offline-installer 失败（$LASTEXITCODE）" }
-        $Installer = @($made | Where-Object { $_ -like '*.img' })[0]
-        if (-not $Installer -or -not (Test-Path $Installer)) { throw "reims-util 没有报告做好的安装盘：$made" }
+        Write-Stage download "做 macOS $Version 的离线安装盘（$InstallerDir）……"
+        # --json：进度是 JSON 行（step、note、progress），最后一行是结果（做好的盘）或错误。
+        $ru = @{ result = $null; failure = $null; step = ''; shown = [DateTime]::MinValue }
+        Invoke-Native (Get-ReimsUtil) $ruArgs -OnLine {
+            param($line)
+            $e = $line | ConvertFrom-Json
+            switch ($e.event) {
+                'step' { $ru.step = $e.message; Write-Host $e.message }
+                'note' { Write-Host $e.message }
+                'progress' {
+                    $now = [DateTime]::UtcNow
+                    if ($e.total) {
+                        $pct = 100.0 * $e.done / $e.total
+                        Write-Percent $pct $ru.step
+                        # 控制台上每 10 秒报一次
+                        if (($now - $ru.shown).TotalSeconds -ge 10 -or $e.done -eq $e.total) {
+                            Write-Host ('  {0:0.0}%（{1:0.0} / {2:0.0} GiB）' -f $pct, ($e.done / 1GB), ($e.total / 1GB))
+                            $ru.shown = $now
+                        }
+                    }
+                }
+                'done' { $ru.result = $e.result }
+                'error' { $ru.failure = $e.message }
+            }
+        }
+        if ($LASTEXITCODE -or -not $ru.result) { throw "reims-util offline-installer 失败（$LASTEXITCODE）：$($ru.failure)" }
+        $Installer = $ru.result.image
+        if (-not $Installer -or -not (Test-Path $Installer)) { throw "reims-util 没有报告做好的安装盘：$($ru.result | ConvertTo-Json -Compress)" }
     } elseif ($Version -or $Package) {
         throw '-Installer 与 -Version/-Package 只给一种'
     }
     $nv = @{ Path = $Path; Installer = $Installer; Language = $Language; SerialLog = $true; VncPort = $VncPort
              MemoryMB = $MemoryMB; Cores = $Cores; DiskGB = $DiskGB; Guest = $Guest }
     if ($Name) { $nv.Name = $Name }
+    Write-Stage create '建虚拟机……'
     $vmx = & (Join-Path $PSScriptRoot 'new-vm.ps1') @nv | Select-Object -Last 1
 }
 $dir = Split-Path -Parent $vmx
@@ -158,18 +193,17 @@ function Save-Shot([string]$tag) {
     } catch { Write-Warning "截图失败：$($_.Exception.Message)" }
 }
 
-function Test-Running { @(& $vmrun list | Select-Object -Skip 1) -contains $vmx }
+function Test-Running { @(Invoke-Native $vmrun @('list') -StdErr Hide | Select-Object -Skip 1) -contains $vmx }
 
 function Start-Vm([switch]$Gui) {
-    & $vmrun -T ws start $vmx $(if ($NoGui -and -not $Gui) { 'nogui' } else { 'gui' }) | Out-Host
-    if ($LASTEXITCODE) { throw "vmrun start 失败（$LASTEXITCODE）" }
+    Invoke-Native $vmrun @('-T', 'ws', 'start', $vmx, $(if ($NoGui -and -not $Gui) { 'nogui' } else { 'gui' })) -Check |
+        ForEach-Object { Write-Host $_ }
 }
 
 # 断电：客体没有 VMware Tools，软关机不了；只在系统空闲（设置助理、启动选单）时用。
 function Stop-Vm {
     if (-not (Test-Running)) { return }
-    & $vmrun -T ws stop $vmx hard | Out-Host
-    if ($LASTEXITCODE) { throw "vmrun stop 失败（$LASTEXITCODE）" }
+    Invoke-Native $vmrun @('-T', 'ws', 'stop', $vmx, 'hard') -Check | ForEach-Object { Write-Host $_ }
     Wait-PowerOff 60
 }
 
@@ -255,6 +289,7 @@ $mountOc = 'diskutil mount $(diskutil list external physical | awk ''$2 == "EFI"
 
 # 第 1 段：从安装盘进恢复环境，抹盘、运行 install-macos.sh；返回安装器接手时的串口日志位置。
 function Install-System {
+    Write-Stage install '开机，从安装盘进恢复环境安装 macOS（约半小时到一小时）'
     $from = Get-Size $console
     Start-Vm
     Write-Host '已开机，等恢复环境……'
@@ -279,7 +314,7 @@ function Install-System {
 
 # 第 2 段：从启动选单进系统的恢复环境，运行 stage.sh 后关机。
 function Set-FirstBoot {
-    Write-Host '重做带启动选单的引导盘（带首次开机配置）'
+    Write-Stage stage '重做带启动选单的引导盘（带首次开机配置）'
     New-Boot -Picker -Payload -Serial
     for ($try = 1; ; $try++) {
         $from = Get-Size $console
@@ -322,7 +357,7 @@ function Set-FirstBoot {
 
 # 第 3 段：开机让 firstboot.sh 做完；返回客体报告的 IP。
 function Invoke-FirstBoot {
-    Write-Host '重做引导盘（不带选单），开机做首次开机配置'
+    Write-Stage firstboot '重做引导盘（不带选单），开机做首次开机配置'
     New-Boot -Serial
     $from = Get-Size $console
     Start-Vm
@@ -360,8 +395,9 @@ function Set-SshConfig([string]$ip) {
 # 在客体里运行命令，返回输出的各行（退出码在 $LASTEXITCODE）。-Sudo：命令里的 sudo -S 从标准输入读密码。
 # -Data：跟在密码那一行后面的标准输入（sudo 读密码只读到换行，其余留给命令）。
 function Invoke-Guest([string]$command, [switch]$Sudo, [string]$Data) {
-    if ($Sudo) { @($plain) + @($Data | Where-Object { $_ }) | & ssh -F $cfg -o BatchMode=yes vm $command 2>$null }
-    else { & ssh -F $cfg -o BatchMode=yes vm $command 2>$null }
+    $io = @{ StdErr = 'Hide' }
+    if ($Sudo) { $io.InputText = (@($plain) + @($Data | Where-Object { $_ }) | ForEach-Object { "$_`n" }) -join '' }
+    Invoke-Native ssh @('-F', $cfg, '-o', 'BatchMode=yes', 'vm', $command) @io
 }
 
 # /etc/kcpassword：密码加一个 NUL、补 NUL 到 12 的倍数，与苹果固定的 11 字节循环异或（macOS 自动登录的格式；
@@ -402,6 +438,7 @@ function Stop-Guest([int]$seconds) {
 # 第 4 段：等客体关机 → 卸下安装盘、重做引导盘 → 开机；给了 -UserName 且知道 IP 时 ssh 登录，经 VNC 批准 VoodooHDA，
 # 再关机去掉 VNC、开机核对 GPU 与声卡。
 function Complete-Vm([string]$ip) {
+    Write-Stage finish '收尾：卸下安装盘、重做引导盘、开机'
     Wait-PowerOff 600
     $vnc = '^\s*RemoteDisplay\.vnc\.'
     $drop = if ($KeepSerial) { '^\s*usb_xhci:1\.' } else { '^\s*(usb_xhci:1|serial0)\.' }
@@ -421,15 +458,15 @@ function Complete-Vm([string]$ip) {
         # 记下做盘的包版本与参数：发布包更新后，启动器据此在开机前按新包重做（scripts\refresh-bootdisk.ps1）。
         $versionFile = Join-Path $root 'VERSION'
         $built = if (Test-Path $versionFile) { (Get-Content -Raw $versionFile).Trim() } else { 'dev' }
-        Set-Content -Encoding utf8 -LiteralPath (Join-Path $dir 'OpenCore.stamp') -Value @(
-            "version=$built", "language=$Language", "serial=$(if ($KeepSerial) { 1 } else { 0 })")
+        Write-Utf8File (Join-Path $dir 'OpenCore.stamp') ((@("version=$built", "language=$Language",
+            "serial=$(if ($KeepSerial) { 1 } else { 0 })") -join "`r`n") + "`r`n")
         Write-Host '已重做引导盘（不带安装配置）'
     } else {
         Write-Warning "$dir 里没有 identity.json（引导盘不是 new-vm.ps1 做的），引导盘不动"
     }
 
     Start-Vm
-    if (-not $login) { Write-Host '已开机'; return }
+    if (-not $login) { Write-Stage done '已开机'; return }
     Set-SshConfig $ip
     Write-Host "已开机，等 $ip 上的 ssh……"
     $mac = Wait-Ssh 600
@@ -484,7 +521,7 @@ function Complete-Vm([string]$ip) {
         } while ([DateTime]::UtcNow -lt $deadline)
         Write-Host $(if ($who -eq $UserName) { "已自动登录到 $UserName 的桌面" } else { "开机后没有自动登录（控制台用户 $who）" })
     }
-    Write-Host "安装完成。宿主登录：ssh -F `"$cfg`" vm"
+    Write-Stage done "安装完成。宿主登录：ssh -F `"$cfg`" vm"
 
     if (-not $approved) {
         # 重新加载一次，让系统设置里出现待批准项（加载被拒后约 30 分钟内有效）
@@ -502,8 +539,7 @@ if ($UserName) {
     if ($Finish -and -not (Test-Path $key)) { throw "$key 不在：这台虚拟机不是本脚本装的，-Finish 时别给 -UserName" }
     if (-not (Test-Path $key)) {
         New-Item -ItemType Directory -Force $keyDir | Out-Null
-        & ssh-keygen -q -t ed25519 -N '' -C "vmware-vgpu@$((Split-Path -Leaf $dir) -replace '[^\w.-]', '_')" -f $key
-        if ($LASTEXITCODE) { throw "ssh-keygen 失败（$LASTEXITCODE）" }
+        $null = Invoke-Native ssh-keygen @('-q', '-t', 'ed25519', '-N', '', '-C', "vmware-vgpu@$((Split-Path -Leaf $dir) -replace '[^\w.-]', '_')", '-f', $key) -Check
     }
     $sshPub = (Get-Content -Raw "$key.pub").Trim()
 }

@@ -1,4 +1,4 @@
-# 找 reims-util（引导盘与离线安装盘都由它做）：发布包里它与脚本在同一目录；源码树里用 cargo 编
+﻿# 找 reims-util（引导盘与离线安装盘都由它做）：发布包里它与脚本在同一目录；源码树里用 cargo 编
 # reims-util 子模块（增量，没变就是空编），没有 cargo 时用已编好的。
 function Get-ReimsUtil {
     $packaged = Join-Path $PSScriptRoot 'reims-util.exe'

@@ -1,51 +1,34 @@
 # 一键构建宿主部分：拉齐锁定的上游与 fork → 用 devenv.com 编 VMware-vGPU.slnx（增量）→ 按需测试、打包、登记。
 #
 #   scripts\build.ps1                 本地构建（产物在 target\ 下，映像劫持指向构建树）
-#   scripts\build.ps1 -Test           再跑上游 Reims 的单元测试（nextest，-TestProfile ci 跳过要 GPU 的）
+#   scripts\build.ps1 -Test           再跑上游 Reims 的单元测试（nextest，-TestProfile ci 跳过要 GPU 的）与安装、更新程序的自测
 #   scripts\build.ps1 -Dist           发布构建（上游 release 配置：thin LTO、不增量）并打包到 artifacts\dist\
+#   scripts\build.ps1 -Dist -Guest <客体包.zip 或目录>
+#                                     再并入客体 kext（CI 的 guest-x86_64 产物），出完整的包与安装程序
+#                                     VMware-vGPU-<版本>-setup.exe（与 CI 发布的一样）
 #   scripts\build.ps1 -Register       登记映像劫持，指向构建树（或 -Dist 时指向打好的包）
 #   scripts\build.ps1 -Unpark         交流电下关掉核心停放（客体声音不撕裂，见 README“声音”）
 #
-# 要管理员的只有 -Register 与 -Unpark：脚本本身不必以管理员运行，到这两步时以 runas 只把这两步提权执行
-# （弹一次 UAC）；已经是管理员就直接做。虚拟机开着也能编：被 vmx 占用的产物会先挪进 target\inuse\。
+# -Register 与 -Unpark 经 vgpu-setup.exe 做：它要管理员时自己弹 UAC，提权的那份把结果转回来。
+# 虚拟机开着也能编：被 vmx 占用的产物会先挪进 target\inuse\。
 [CmdletBinding(PositionalBinding = $false)]
 param(
     [switch]$Dist,
     [switch]$Test,
     [string]$TestProfile = 'default',
+    [string]$Guest,
     [switch]$Register,
     [switch]$Unpark,
-    [switch]$NoBootstrap,
-    # 内部用：提权后的子进程只执行这里列的步骤（逗号分隔），参数同上。
-    [string]$AdminSteps,
-    [string]$LauncherPath
+    [switch]$NoBootstrap
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 
-function Test-Admin {
-    ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
-        [Security.Principal.WindowsBuiltInRole]::Administrator)
-}
-
-function Invoke-AdminStep([string]$step, [string]$launcher) {
-    switch ($step) {
-        'register' { & "$root\host\vmx-launcher\register.ps1" -Launcher $launcher }
-        'unpark'   { & "$root\scripts\host-core-parking.ps1" -Unpark }
-        default    { throw "未知的管理员步骤：$step" }
-    }
-}
-
-# 提权子进程：只做指定的步骤，结果写日志让父进程转述（UAC 起的窗口一闪而过）。
-if ($AdminSteps) {
-    $log = Join-Path $root 'artifacts\tmp\build-admin.log'
-    try {
-        foreach ($s in $AdminSteps -split ',') { Invoke-AdminStep $s $LauncherPath *>&1 | Out-File -Append -Encoding utf8 $log }
-        exit 0
-    } catch {
-        "失败：$_" | Out-File -Append -Encoding utf8 $log
-        exit 1
-    }
+# vgpu-setup / vgpu-update 是窗口程序：经管道才会等它退出、拿到它的输出与退出码。
+function Invoke-Tool([string]$exe, [string[]]$toolArgs) {
+    $text = & $exe @toolArgs 2>&1 | Out-String
+    if ($text.Trim()) { Write-Host $text.Trim() }
+    if ($LASTEXITCODE) { throw "$(Split-Path -Leaf $exe) $($toolArgs -join ' ') 失败（$LASTEXITCODE）" }
 }
 
 function Find-VisualStudio {
@@ -84,20 +67,21 @@ try {
     $devenv = Join-Path $vs 'Common7\IDE\devenv.com'
     New-Item -ItemType Directory -Force 'artifacts\tmp' | Out-Null
 
-    # 解决方案：Detours、vmx-launcher、gpu-select、vgpu-update、vmx-loader、vmx-shim（MSBuild 增量），reims-vgpu-c 与 reims-vmware-host（cargo 增量）。
+    # 解决方案：Detours、vmx-launcher、gpu-select、vgpu-update、vgpu-setup、vmx-loader、vmx-shim（MSBuild 增量），
+    # reims-vgpu-c 与 reims-vmware-host（cargo 增量）。
     $buildLog = 'artifacts\tmp\build-slnx.log'
     & $devenv 'VMware-vGPU.slnx' /Build 'Release|x64' /Out $buildLog | Out-Host
     if ($LASTEXITCODE) { throw "VMware-vGPU.slnx 构建失败，见 $buildLog" }
 
     if ($Test) {
         & "$PSScriptRoot\test-reims.ps1" -Profile $TestProfile
-        # 更新程序自测（版本比较、发布信息与清单解析、就地替换与失败倒回）。它是窗口程序，经管道才会等它退出并拿到输出。
-        $selfTest = & "$root\target\vmx-launcher\vgpu-update.exe" --self-test 2>&1 | Out-String
-        Write-Host $selfTest.Trim()
-        if ($LASTEXITCODE) { throw 'vgpu-update --self-test 失败' }
+        # 更新程序自测（版本比较、发布信息与清单解析、就地替换与失败倒回）；
+        # 安装程序自测（参数转义、记录协议、安装包的打包与解包核对）。
+        Invoke-Tool "$root\target\vmx-launcher\vgpu-update.exe" @('--self-test')
+        Invoke-Tool "$root\target\vmx-launcher\vgpu-setup.exe" @('--self-test')
     }
 
-    $launcher = "$root\target\vmx-launcher\vmx-launcher.exe"
+    $setupExe = "$root\target\vmx-launcher\vgpu-setup.exe"
     if ($Dist) {
         # 发布构建的 Rust 部分另放 target\*-dist，不打乱本地增量的缓存。
         & "$PSScriptRoot\build-reims.ps1" -Dist -NoBootstrap
@@ -118,11 +102,10 @@ try {
             'target\vmx-launcher\vmx-loader.dll'                = '.'
             'target\vmx-launcher\gpu-select.exe'                = '.'
             'target\vmx-launcher\vgpu-update.exe'               = '.'
+            'target\vmx-launcher\vgpu-setup.exe'                = '.'
             'target\vmware-host-dist\release\reims_vmx.dll'     = '.'
             'target\vmware-host-dist\release\reims-vmware-host.exe' = '.'
             'target\reims-dist\release\reims_vgpu_c.dll'        = '.'
-            'host\vmx-launcher\register.ps1'                    = '.'
-            'scripts\host-core-parking.ps1'                     = '.'
             'target\vmx-shim\wtsapi32.dll'                      = 'shim'
         }
         foreach ($f in $files.Keys) { Copy-Item -LiteralPath $f -Destination (Join-Path $out $files[$f]) }
@@ -131,8 +114,9 @@ try {
         Copy-Item -Recurse LICENSES "$out\LICENSES"
         # 建虚拟机与无人值守安装：脚本、reims-util、unlocker、OpenCore 的合并配置、恢复环境与首次开机的脚本。
         # 布局同源码树（脚本按 scripts\ 的上一级找 guest\），客体包 guest-x86_64 解压到同一目录即成 guest\ 下的 kext。
+        # 脚本都能在 Windows 自带的 PowerShell 5.1 下跑；解锁、登记与核心停放在 vgpu-setup.exe 里。
         New-Item -ItemType Directory -Force "$out\scripts\unlocker", "$out\guest\opencore", "$out\guest\vmware-setup" | Out-Null
-        foreach ($f in 'new-vm.ps1', 'install-macos-vm.ps1', 'make-opencore.ps1', 'refresh-bootdisk.ps1', 'unlocker.ps1', 'vnc.psm1', 'reims-util.psm1', 'kext-approval.psm1', 'ocr.ps1') {
+        foreach ($f in 'new-vm.ps1', 'install-macos-vm.ps1', 'make-opencore.ps1', 'refresh-bootdisk.ps1', 'common.psm1', 'vnc.psm1', 'reims-util.psm1', 'kext-approval.psm1', 'ocr.ps1') {
             Copy-Item -LiteralPath "scripts\$f" -Destination "$out\scripts\"
         }
         Import-Module "$PSScriptRoot\reims-util.psm1" -Force
@@ -164,29 +148,30 @@ try {
         Set-Content -Encoding utf8 "$out\SHA256SUMS" $sums
         $zip = "$out.zip"
         if (Test-Path $zip) { Remove-Item -Force $zip }
-        Compress-Archive -Path "$out\*" -DestinationPath $zip
-        "打包：$zip（SHA256 $((Get-FileHash -Algorithm SHA256 $zip).Hash.ToLower())）"
-        $launcher = "$out\vmx-launcher.exe"
-    }
-
-    $steps = @()
-    if ($Register) { $steps += 'register' }
-    if ($Unpark) { $steps += 'unpark' }
-    if ($steps) {
-        if (Test-Admin) {
-            foreach ($s in $steps) { Invoke-AdminStep $s $launcher }
+        $setupExe = "$out\vgpu-setup.exe"
+        if (-not $Guest) {
+            # 只有宿主部分（CI 的 host-windows-x64 产物；release 再并入客体包、加顶层目录）。
+            Compress-Archive -Path "$out\*" -DestinationPath $zip
+            "打包：$zip（SHA256 $((Get-FileHash -Algorithm SHA256 $zip).Hash.ToLower())）"
         } else {
-            $log = Join-Path $root 'artifacts\tmp\build-admin.log'
-            Remove-Item -Force $log -ErrorAction SilentlyContinue
-            $shell = (Get-Process -Id $PID).Path
-            $argv = @('-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"",
-                '-AdminSteps', ($steps -join ','), '-LauncherPath', "`"$launcher`"")
-            "以管理员执行：$($steps -join '、')（UAC）"
-            $p = Start-Process -FilePath $shell -ArgumentList $argv -Verb RunAs -Wait -PassThru
-            if (Test-Path $log) { Get-Content $log }
-            if ($p.ExitCode) { throw "管理员步骤失败（$($p.ExitCode)）" }
+            # 同 CI 的 release：客体包的 guest\（自带 guest\SHA256SUMS）落进宿主包的 guest\，连顶层目录一起打成 zip，
+            # 再接在 vgpu-setup.exe 后面成安装程序（格式见 host\setup\setup_core.cpp 的 MakeSetup）。
+            if (Test-Path -LiteralPath $Guest -PathType Container) {
+                $from = if (Test-Path -LiteralPath "$Guest\guest" -PathType Container) { "$Guest\guest" } else { $Guest }
+                Copy-Item -Recurse -Force "$from\*" "$out\guest\"
+            } else {
+                Expand-Archive -LiteralPath $Guest -DestinationPath $out -Force
+            }
+            if (-not (Test-Path "$out\guest\SHA256SUMS")) { throw "$Guest 不像客体包（没有 guest\SHA256SUMS）" }
+            Compress-Archive -Path $out -DestinationPath $zip
+            $setupOut = Join-Path $root "artifacts\dist\VMware-vGPU-$version-setup.exe"
+            Invoke-Tool $setupExe @('--make-setup', '--zip', $zip, '--out', $setupOut, '--version', $version)
+            foreach ($f in $zip, $setupOut) { "打包：$f（SHA256 $((Get-FileHash -Algorithm SHA256 $f).Hash.ToLower())）" }
         }
     }
+
+    if ($Register) { Invoke-Tool $setupExe @('--register') }
+    if ($Unpark) { Invoke-Tool $setupExe @('--unpark') }
 } finally {
     Pop-Location
 }

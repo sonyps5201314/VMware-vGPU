@@ -1,4 +1,4 @@
-# 生成 VMware 虚拟机的 OpenCore 引导盘：官方 OpenCore 1.0.8（reims-util 钉哈希下载），config 由 reims-util
+﻿# 生成 VMware 虚拟机的 OpenCore 引导盘：官方 OpenCore 1.0.8（reims-util 钉哈希下载），config 由 reims-util
 # 生成后再合并 guest\opencore\vmware.plist；写出 OpenCore.vmdk（VMware 的描述符）与 OpenCore-flat.vmdk（数据）。
 #
 # 用法：scripts\make-opencore.ps1 [-Output <...\OpenCore.vmdk>] [-Guest <客体包的 guest 目录>]
@@ -27,7 +27,7 @@
 # 引导盘里没有第三方 kext（RELEASE-PLAN.md OpenCore 计划第 2、3 步，evidence/2026-12-26/no-lilu）：SMC 用 VMware
 # 自己的（new-vm.ps1 写 smc.present = "TRUE"，unlocker 补上 OSK），kern.hv_vmm_present 由 nub 经 Graft 只对系统
 # 更新答 1（guest\vmware-pci\ReimsVmPresent.cpp），不再要 VirtualSMC、RestrictEvents 与 Lilu。
-#Requires -Version 7.2
+#Requires -Version 5.1
 [CmdletBinding(PositionalBinding = $false)]
 param(
     [string]$Output,
@@ -48,6 +48,8 @@ param(
     [string[]]$AddDir
 )
 $ErrorActionPreference = 'Stop'
+Import-Module (Join-Path $PSScriptRoot 'common.psm1') -Force
+Initialize-Script
 $root = Split-Path -Parent $PSScriptRoot
 if (-not $Output) { $Output = Join-Path $root 'artifacts\opencore\OpenCore.vmdk' }
 # 客体包：发布包里解压在 guest\，源码树里是 out\guest\。
@@ -99,22 +101,22 @@ if ($Language) { $ocArgs += @('--prev-lang', $Language) }
 foreach ($d in $AddDir) { $ocArgs += @('--add-dir', $d) }
 if ($ShowPicker) { $ocArgs += '--show-picker' }
 # --json：进度与结果是 JSON 行（结果里有这次用的身份），这里只转述步骤。
-$result = $null
-$failure = $null
-& $ReimsUtil --json @ocArgs | ForEach-Object {
-    $e = $_ | ConvertFrom-Json
+$r = @{ result = $null; failure = $null }
+Invoke-Native $ReimsUtil (@('--json') + $ocArgs) -OnLine {
+    param($line)
+    $e = $line | ConvertFrom-Json
     switch ($e.event) {
         'step' { Write-Host $e.message }
         'note' { Write-Host $e.message }
-        'done' { $result = $e.result }
-        'error' { $failure = $e.message }
+        'done' { $r.result = $e.result }
+        'error' { $r.failure = $e.message }
     }
 }
-if ($LASTEXITCODE -or -not $result) { throw "reims-util opencore 失败（$LASTEXITCODE）：$failure" }
+$result = $r.result
+if ($LASTEXITCODE -or -not $result) { throw "reims-util opencore 失败（$LASTEXITCODE）：$($r.failure)" }
 $s = $result.smbios
 if ($IdentityFile) {
-    [ordered]@{ model = $s.model; serial = $s.serial; mlb = $s.mlb; uuid = $s.uuid; rom = $s.rom } |
-        ConvertTo-Json | Set-Content -Encoding utf8 $IdentityFile
+    Write-Utf8File $IdentityFile ([ordered]@{ model = $s.model; serial = $s.serial; mlb = $s.mlb; uuid = $s.uuid; rom = $s.rom } | ConvertTo-Json)
     Write-Host "身份（$($s.model)）存在 $IdentityFile"
 } else {
     Write-Host "SMBIOS：$($s.model)，序列号 $($s.serial)，MLB $($s.mlb)，UUID $($s.uuid)，ROM $($s.rom)"

@@ -40,9 +40,6 @@
     <ClInclude Include="..\vmx-common\host_spawn.h" />
   </ItemGroup>
   <ItemGroup>
-    <None Include="register.ps1" />
-  </ItemGroup>
-  <ItemGroup>
     <ProjectReference Include="..\vmx-common\detours.vcxproj">
       <Project>{13660543-4CDC-48FC-897B-6B21A9F2ABA0}</Project>
     </ProjectReference>

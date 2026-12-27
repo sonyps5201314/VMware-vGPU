@@ -449,7 +449,7 @@ timeBeginPeriod(1)，整屏动画 52–56 帧/s，库读一帧 8.6 → 5–7 ms�
   取 System32 真身不拷文件）——在机器拦截改 Debugger 时用，代价是污染 VMware 目录、升级被覆盖。两者都看 vmx
   命令行里 .vmx 的 guestOS，macOS（darwin）才动作、其余透明放行；均已实测（GPU 端到端不受影响）。vmx 缓解策略
   全 OFF，加载未签名 DLL 放行。若某版 vmx 不再导入 wtsapi32，侧载退回改 vmx 导入表。登记/撤销映像劫持：
-  `host/vmx-launcher/register.ps1 [-Off]`（要管理员）。
+  `vgpu-setup.exe --register` / `--unregister`（host/setup，要管理员时自己提权；起初是 register.ps1）。
 - **为什么进程内：为性能**（12-24 用户更正了此前“为结构、不为快”的说法）。现在数据面已是共享客体内存、零拷贝，
   没有套接字；慢在通知两头靠轮询——客体收中断约 0.4 ms，靠自旋压到 Metal 空往返 p50 51 us，代价是客体与宿主都
   空转。原样搬进 vmx 不会更快；进程内才能用 vmx 才有的同步陷入和真中断注入替掉轮询。

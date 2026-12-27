@@ -1,4 +1,4 @@
-# VMware Workstation 自带 VNC 的最小客户端：给安装中的虚拟机发按键、存截图。只连 127.0.0.1、无密码
+﻿# VMware Workstation 自带 VNC 的最小客户端：给安装中的虚拟机发按键、存截图。只连 127.0.0.1、无密码
 # （scripts\new-vm.ps1 -VncPort 打开的那种）。
 #
 # VMware 按"不按 Shift 时的扫描码"翻译 keysym：发 'A' 得到 a、发 '_' 得到 -。所以要输入上档字符时，

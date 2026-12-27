@@ -83,6 +83,8 @@ bool ReadManifest(const std::wstring& dir, std::map<std::wstring, Entry>& out, s
 
 // ---- 下载、解开、替换 --------------------------------------------------------------------------
 std::wstring WorkDir(const std::wstring& tag);  // %LOCALAPPDATA%\VMware-vGPU\updates\<标签>
+// 用 System32 的 tar.exe 把 zip 解到 into（先清空），返回包的顶层目录（解开后只有一个目录时取它）。
+bool Extract(const std::wstring& zip, const std::wstring& into, std::wstring& top, std::wstring& err);
 // 下载并核对，解开到 WorkDir\x\，返回包的顶层目录。
 bool Stage(const Release& r, std::wstring& staged, const Progress* p, std::wstring& err);
 // 核对一个已解开的包（两份清单里的每个文件）。
@@ -90,12 +92,22 @@ bool VerifyTree(const std::wstring& dir, std::wstring& err);
 
 struct ApplyResult {
     int replaced = 0, added = 0, removed = 0, unchanged = 0;
-    bool registerChanged = false;  // register.ps1 变了：开始菜单等要重新登记（要管理员）
-    bool guestChanged = false;     // 客体 kext 或 OpenCore 配置变了：虚拟机的引导盘要重做
+    bool guestChanged = false;  // 客体 kext 或 OpenCore 配置变了：虚拟机的引导盘要重做
 };
 bool Apply(const std::wstring& staged, const std::wstring& dir, ApplyResult& res, const Progress* p, std::wstring& err);
 void CleanupOld(const std::wstring& dir);  // 删 *.vgpu-old-*、残留的 *.vgpu-new
 void RemoveTree(const std::wstring& dir);
+
+// ---- 文件小工具 ---------------------------------------------------------------------------------
+std::wstring Lower(std::wstring s);
+std::wstring Trimmed(std::wstring s);
+bool ReadFileBytes(const std::wstring& path, std::string& out);  // 至多 64 MiB
+bool Exists(const std::wstring& p);
+bool IsDir(const std::wstring& p);
+std::wstring Parent(const std::wstring& p);
+std::wstring Join(const std::wstring& a, const std::wstring& b);
+bool MakeDirs(const std::wstring& dir);
+std::wstring ErrorText(DWORD e);
 
 // ---- 杂项 -----------------------------------------------------------------------------------
 std::wstring Widen(const std::string& s);
@@ -104,5 +116,7 @@ std::wstring Now();  // 本地时间 yyyy-mm-dd hh:mm
 void Log(const wchar_t* fmt, ...);
 void SetLogFile(const std::wstring& path);
 bool IsElevated();
+// 不开窗口地运行 exe 并等它退出，返回退出码；起不来或超时（被结束）时返回值的最高位是 1。
+DWORD RunHidden(const std::wstring& exe, const std::wstring& args, DWORD timeoutMs);
 
 }  // namespace upd

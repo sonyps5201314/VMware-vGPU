@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  target\vmx-launcher\vgpu-setup.exe：VMware-vGPU 的安装程序与设置（见 vgpu_setup.cpp）。发布时它后面接上发布包就是
+  VMware-vGPU-<版本>-setup.exe（scripts\build.ps1 -Dist、CI 的发布作业）；包里的这一份是开始菜单的「VMware-vGPU 设置」与
+  卸载程序。与更新程序共用 update_core.cpp（校验与就地替换）。
+-->
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>18.0</VCProjectVersion>
+    <ProjectGuid>{20069E84-795D-48BF-98FB-F2374FF37828}</ProjectGuid>
+    <RootNamespace>vgpusetup</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+    <WholeProgramOptimization>false</WholeProgramOptimization>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <Import Project="..\common.props" />
+  <PropertyGroup>
+    <OutDir>$(RepoRoot)target\vmx-launcher\</OutDir>
+    <TargetName>vgpu-setup</TargetName>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+      <!-- 安装程序只要求「调用者的权限」：要管理员的步骤由它以 runas 再起自己的命令行去做。 -->
+      <UACExecutionLevel>AsInvoker</UACExecutionLevel>
+    </Link>
+    <Manifest>
+      <AdditionalManifestFiles>vgpu-setup.manifest</AdditionalManifestFiles>
+    </Manifest>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="vgpu_setup.cpp" />
+    <ClCompile Include="setup_core.cpp" />
+    <ClCompile Include="..\vgpu-update\update_core.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="setup_core.h" />
+    <ClInclude Include="..\vgpu-update\update_core.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="vgpu-setup.manifest" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>

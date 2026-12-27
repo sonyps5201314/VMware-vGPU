@@ -1,4 +1,4 @@
-# 新建一台 VMware Workstation 的 macOS 虚拟机：写 vmx、建系统盘、挂 OpenCore 引导盘与安装盘。
+﻿# 新建一台 VMware Workstation 的 macOS 虚拟机：写 vmx、建系统盘、挂 OpenCore 引导盘与安装盘。
 # 只创建新文件，不开机。
 #
 # 用法：scripts\new-vm.ps1 -Path <虚拟机目录> [-Name <显示名>] [-Installer <安装盘 .img 或 .vmdk>]
@@ -17,7 +17,7 @@
 # 设置取自测试客体验证过的（evidence/2026-12-26/opencore-e1000e 等）：网卡 vmxnet3（e1000e 由 macOS 的
 # DriverKit 驱动时会写坏客体内存）；HD Audio 的 maxPeriodSizeMS 5 与 dmaRateGain（声音不卡）；SATA 两口只接
 # 系统盘、无光驱（开机不慢）；内存至少 8 GiB（Reims 设备借用的客体 RAM 在 8 GiB 以内的固定地址）。
-#Requires -Version 7.2
+#Requires -Version 5.1
 [CmdletBinding(PositionalBinding = $false)]
 param(
     [Parameter(Mandatory)] [string]$Path,
@@ -33,6 +33,8 @@ param(
     [ValidateRange(0, 65535)] [int]$VncPort = 0
 )
 $ErrorActionPreference = 'Stop'
+Import-Module (Join-Path $PSScriptRoot 'common.psm1') -Force
+Initialize-Script
 $root = Split-Path -Parent $PSScriptRoot
 
 if ($MemoryMB -lt 8192) { throw "内存至少 8192 MB：Reims 设备借用的客体 RAM 在 0x1F8000000～0x240000000" }
@@ -42,8 +44,11 @@ $vmware = (Get-ItemProperty 'HKLM:\SOFTWARE\VMware, Inc.\VMware Workstation' -Er
 if (-not $vmware) { $vmware = 'C:\Program Files\VMware\VMware Workstation\' }
 $vdisk = Join-Path $vmware 'vmware-vdiskmanager.exe'
 if (-not (Test-Path $vdisk)) { throw "没找到 $vdisk：要先装 VMware Workstation" }
-# macOS 客体要 VMware 已由 unlocker 解锁（没解锁就解锁，弹一次 UAC）。
-& (Join-Path $PSScriptRoot 'unlocker.ps1')
+# macOS 客体要 VMware 已由 unlocker 解锁：vgpu-setup --unlock 查，没解锁就解锁（不是管理员时弹一次 UAC）。
+$setup = Join-Path $root 'vgpu-setup.exe'
+if (-not (Test-Path $setup)) { $setup = Join-Path $root 'target\vmx-launcher\vgpu-setup.exe' }
+if (-not (Test-Path $setup)) { throw "没有 vgpu-setup.exe（$setup）：源码树里先运行 scripts\build.ps1" }
+Invoke-Native $setup @('--unlock') -Check | ForEach-Object { Write-Host $_ }
 # 客体包：发布包里解压在 guest\，源码树里是 out\guest\（scripts\build.ps1 或 CI 的 guest-x86_64）。
 if (-not $Guest) {
     $Guest = if (Test-Path (Join-Path $root 'guest\ReimsVmwarePci.kext')) { Join-Path $root 'guest' } else { Join-Path $root 'out\guest' }
@@ -57,8 +62,7 @@ $file = ($Name -replace '[\\/:*?"<>|]', '_')
 
 # 系统盘：SATA，单文件可增长。
 $disk = "$file.vmdk"
-& $vdisk -c -s "${DiskGB}GB" -a sata -t 0 (Join-Path $Path $disk) | Out-Null
-if ($LASTEXITCODE) { throw "vmware-vdiskmanager 建盘失败（$LASTEXITCODE）" }
+$null = Invoke-Native $vdisk @('-c', '-s', "${DiskGB}GB", '-a', 'sata', '-t', '0', (Join-Path $Path $disk)) -Check
 
 # OpenCore 引导盘
 if ($OpenCore) {
@@ -110,7 +114,7 @@ if ($Installer) {
             'ddb.geometry.heads = "255"'
             'ddb.geometry.sectors = "63"'
             'ddb.virtualHWVersion = "4"'
-        ) -join "`n" | Set-Content -NoNewline -Encoding utf8NoBOM $inst
+        ) -join "`n" | ForEach-Object { Write-Utf8File $inst $_ }
     }
 }
 
@@ -217,10 +221,10 @@ if ($VncPort) {
 }
 
 $vmxPath = Join-Path $Path "$file.vmx"
-# vmx 是 CRLF 的 UTF-8；值里的双引号与竖线按 vmx 的规矩转义。
-($vmx.GetEnumerator() | ForEach-Object {
+# vmx 是 CRLF、不带 BOM 的 UTF-8；值里的双引号与竖线按 vmx 的规矩转义。
+$text = ($vmx.GetEnumerator() | ForEach-Object {
     $v = $_.Value -replace '\|', '|7C' -replace '"', '|22'
     "$($_.Key) = `"$v`""
-}) -join "`r`n" | Set-Content -NoNewline -Encoding utf8NoBOM $vmxPath
-Add-Content -NoNewline -Encoding utf8NoBOM $vmxPath "`r`n"
+}) -join "`r`n"
+Write-Utf8File $vmxPath ($text + "`r`n")
 Write-Output $vmxPath

@@ -5,8 +5,8 @@
 # - macos-guest：客体 kext。上游的 kext 集（Graft、ReimsGraphics、RgfxGate、ReimsWlan）里的 Metal bundle 要 macOS 27
 #   的 SDK，与上游 CI 一样跑在 xcode-27 镜像上；我们的 fork 改过客体代码，所以这里现编（上游只在实验室重编 prebuilt）。
 #   再编本仓库的 ReimsVmwarePci（nub）与 VoodooHDA（fork），都是 x86_64。
-# - release：标签触发，取上面两份产物附哈希建一个 Release 草稿；下载草稿里的包测好后再手动发布
-#   （gh release edit <标签> --draft=false）。
+# - release：标签触发，取上面两份产物合成完整的包（绿色版 zip）与安装程序（setup.exe），附哈希建一个 Release 草稿；
+#   下载草稿里的包测好后再手动发布（gh release edit <标签> --draft=false）。
 #
 # Action 按提交钉住（与上游 reims-vgpu 的 CI 用同一批）。
 # 仓库私有期间普通 push 不跑（私有仓库的 Actions 计费，macOS 按 10 倍算）：手动触发、PR、打标签照跑；公开后 push 也跑。
@@ -126,8 +126,22 @@ jobs:
           unzip -q dist/*-windows-x64.zip -d "pkg/$name"
           unzip -q dist/*-guest-x86_64.zip -d "pkg/$name"
           (cd pkg && zip -qr "../out/$name.zip" "$name")
+          # 安装程序：包里的 vgpu-setup.exe 后面接上整个 zip 与 56 字节的尾巴（小端：zip 的偏移与长度各 8 字节、
+          # 版本 32 字节、魔数 VGPUPAY1），与 vgpu-setup --make-setup 出的一样（host/setup/setup_core.cpp）。
+          python3 - "pkg/$name/vgpu-setup.exe" "out/$name.zip" "out/VMware-vGPU-$GITHUB_REF_NAME-setup.exe" "$GITHUB_REF_NAME" <<'EOF'
+          import shutil, struct, sys
+          stub, payload, out, version = sys.argv[1:]
+          assert 0 < len(version.encode()) < 32, version
+          with open(out, 'wb') as o:
+              with open(stub, 'rb') as f:
+                  shutil.copyfileobj(f, o)
+              offset = o.tell()
+              with open(payload, 'rb') as f:
+                  shutil.copyfileobj(f, o)
+              o.write(struct.pack('<QQ32s8s', offset, o.tell() - offset, version.encode(), b'VGPUPAY1'))
+          EOF
           cd out
-          sha256sum *.zip > SHA256SUMS
+          sha256sum *.exe *.zip > SHA256SUMS
           # 草稿：测好再发布（gh release edit "$GITHUB_REF_NAME" --draft=false）。
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" \
-            --draft --generate-notes --verify-tag *.zip SHA256SUMS
+            --draft --generate-notes --verify-tag *.exe *.zip SHA256SUMS

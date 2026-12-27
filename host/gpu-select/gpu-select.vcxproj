@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  target\vmx-launcher\gpu-select.exe：开始菜单的「VMware-vGPU 显卡切换」（register.ps1 建快捷方式）。
+  target\vmx-launcher\gpu-select.exe：开始菜单的「VMware-vGPU 显卡切换」（vgpu-setup 登记时建快捷方式）。
   与启动器放在一起，发布包里平铺在同一目录。写 HKCU\Software\VMware-vGPU 的 Gpu 值，后端每次客体启动时读。
 -->
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
