@@ -9,7 +9,7 @@ VMware-vGPU 把 [Reims vGPU](https://github.com/steelbrain/reims-vgpu)（上游�
 VMware Workstation。Reims 的客体驱动、Metal 插件和把 Metal 调用放到 Vulkan 上执行的宿主库都原样使用，只把和 QEMU
 绑定的那一层（PCI 设备的寄存器、共享内存和中断）换成能在 VMware 里工作的实现。
 
-![VMware Workstation 窗口里的 macOS Tahoe：Chrome 跑 WebGL Aquarium 两万条鱼，60 帧/秒；“关于本机”显示 GeForce RTX 4060 Laptop GPU](docs/images/macos-tahoe-in-vmware.jpg)
+![VMware Workstation 窗口里的 macOS Tahoe：Chrome 跑 WebGL Aquarium 两万条鱼，60 帧/秒；“关于本机”显示 GeForce RTX 4060 Laptop GPU](docs/images/macos-tahoe-in-vmware.webp)
 
 *VMware Workstation 26.5 窗口里的 macOS Tahoe 26.7，用宿主的 GeForce RTX 4060 Laptop GPU 绘制：Chrome 里的
 [WebGL Aquarium](https://webglsamples.org/aquarium/aquarium.html) 跑两万条鱼，60 帧/秒。*
