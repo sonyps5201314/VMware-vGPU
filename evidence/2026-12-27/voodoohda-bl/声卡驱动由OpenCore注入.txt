@@ -1,0 +1,40 @@
+声卡驱动由 OpenCore 注入（12-27）
+宿主同前：Windows 11 Pro 23H2、i9-13900HX、RTX 4060 Laptop（驱动 581.57）、VMware Workstation 26.5.0。
+
+一、改动
+- VoodooHDA fork 的 vmware-port 合并上游 main（d9e642d，v3.7.1-alpha）：merge 提交 e7eb2b4，没有冲突，我方的
+  7f5f03f（起播时间戳、引擎参数取自 personality）与 117e40f（BufferBlocks、boot-arg 覆盖）都保留。
+- 上游 3.7.x 有给引导器注入的编法（VoodooHDA_BL.xcodeproj、Info-BL.plist）：Apple 的 IOAudioFamily 740.1
+  （tranc/IOAudioFamily，APSL 1.1）编进 kext，OSBundleLibraries 只有 IOPCIFamily 与 KPI，所以 OpenCore 能像注入
+  我们的 kext 一样注入它，不进 AuxKC、不用在系统设置里批准，SIP 也不用关。
+- guest/voodoohda/Makefile 改按这种编法编 3.7.2：IOAudioFamily 的 13 个源文件编进去，<IOKit/audio/...> 取它自带
+  的头文件；personality 同前（IOPCIClassMatch、SampleOffset 512、BufferBlocks 128）；NSHumanReadableCopyright
+  写明 APSL 1.1 与源码地址。
+- make-opencore.ps1 把 VoodooHDA.kext 加进 Kernel > Add 最后一项（MinKernel 20.0.0）；SIP 缺省开，-DisableSip
+  才关成 0x67。install-macos-vm.ps1 收尾不再经 VNC 登录、批准；firstboot.sh / stage.sh 不再放 VoodooHDA。
+
+二、编译（主测试客体，macOS 26.7.5 + Command Line Tools）
+- 约 6 s，VoodooHDA.kext 678 KB。`nm -u` 里没有 IOAudio 开头的符号（family 全在 kext 里），也没有 IOGraphics、
+  HID、USB 的；CFBundleVersion 与 kmod 版本都是 3.7.2；codesign 校验通过。
+
+三、旧虚拟机升级（autoinstall1：v0.2.0 装的，AuxKC 里有 VoodooHDA 3.6.8，SIP 0x67）
+- 关机后用新的客体包重做引导盘，开机：csrutil status 为 enabled。
+- org.voodoo.driver.VoodooHDA (3.7.2) 从 BootKC 载入；系统的 IOAudioFamily 740.1 也载入了（2 个引用），没有冲突。
+  AuxKC 里的 3.6.8 没有载入（同一 bundle id 已在）；/Library/Extensions/VoodooHDA.kext 还在，无害。
+- system_profiler 列出 5 个音频设备，有默认输出；afplay 返回 0，引擎是 VoodooHDAEngine，IOAudioEngineSampleOffset
+  512；GeForce RTX 4060 Laptop GPU、Metal 3。
+
+四、从零装一台（wizard1，新建 macOS 虚拟机向导，G:\VMware-vGPU-test\wizard1）
+- 向导里选已有的离线安装盘 Tahoe-26.7.3-25G342.img，8 GB、8 核、128 GB，语言 zh-Hans:252，账户 vgpu，开机自动
+  登录，不在 VMware 窗口显示安装过程。10:03 点「开始」，10:23 完成（向导显示「已用 20:23」），退出码 0。
+- 各段：create → install（抹盘、安装器自己重启几次）→ stage（带选单的引导盘进系统的恢复环境放首次开机配置）→
+  firstboot（SIP 开着：建账户、开远程登录、报 IP 都正常）→ finish（卸下安装盘、VNC 与串口，重做引导盘，开机，
+  写 kcpassword 后关机再开）→ done。完成页列出账户、自动登录与宿主的 ssh 登录命令。
+- 收尾后核对：macOS 26.7.3，SIP enabled；非 Apple 的 kext 有 ai.aneesiqbal.graft 0.5.0、ReimsVmwarePci、RgfxGate、
+  ReimsGraphics、VoodooHDA 3.7.2；GeForce RTX 4060 Laptop GPU、Metal 3、1920x1080；5 个音频设备，耳机口为默认
+  输出，afplay 返回 0、播放时引擎处于运行态；vgpu 在 console 上自动登录。
+
+五、安装中途停止
+- 向导在安装段点「停止」：先断电正在装的虚拟机（vmrun stop hard），提示「安装已停止，虚拟机已关机。」，退出码
+  1223，vmrun list 里不再有它。不再杀启动器：它把 vmx 放在 kill-on-close 的 Job 里，杀它等于直接断电，且不经
+  我们的提示。测试用的虚拟机（stoptest）测完删了目录。

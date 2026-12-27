@@ -88,7 +88,7 @@
        %LOCALAPPDATA%\reims-util。剩：接进一键部署（第 7 步）。
 - [x] 6. 引导盘构建器：第二节第 1 条的第 1 步。（12-26：scripts\make-opencore.ps1 + guest\opencore\vmware.plist；
        测试客体换上后开机、Metal 3、SVGA 镜像、身份四项、Apple ID 账户、VoodooHDA 声音都正常；SIP 默认关成 0x67，
-       VoodooHDA 才能留在 AuxKC。`softwareupdate -l` 因本机到 Apple 的网络断流没测成，待补）
+       VoodooHDA 才能留在 AuxKC；12-27 起它改由 OpenCore 注入、SIP 缺省开，见第 13 条。`softwareupdate -l` 因本机到 Apple 的网络断流没测成，待补）
 - [ ] 7. 建虚拟机与安装：生成 vmx（含声卡、优先级、SATA 两口等已验证的设置）、挂引导盘与安装盘；恢复环境里那一步
        改成自动（候选：安装期间打开 vmx 自带的 VNC，只监听本机，由安装器发按键打开终端运行脚本），装完自动部署 kext、
        建用户、跳过设置助理（待实测可行性）。
@@ -103,7 +103,8 @@
        输密码登录，由 scripts\kext-approval.psm1 经 VNC + Windows OCR 自动点（SIP 要 0x67 才有待批准项；挡在上面的
        "系统扩展已更新"提示框杀 UserNotificationCenter 关掉，滚动点经 CGWindowList 取系统设置窗口，鉴权框也按它
        认——主窗口里的第二个窗口，OCR 会把字认歪；新 kext 实测都第一次就成、约 50 s），重试都不成就弹置顶、闪烁、
-       响铃的提醒窗请用户手动批准并可报 issue；之后关机去掉 VNC。
+       响铃的提醒窗请用户手动批准并可报 issue；之后关机去掉 VNC。（12-27 起 VoodooHDA 由 OpenCore 注入，这套批准已删，
+       见第 13 条。）
        `-AutoLogin` 由收尾时经 ssh 写 /etc/kcpassword（首次开机时写会被设置助理 _mbsetupuser 的一次性自动登录清掉）。
 - [x] 8. 第二节第 1 条的第 2、3 步：去掉 VirtualSMC、RestrictEvents、Lilu。SMC 用 VMware 自己的
        （`smc.present = "TRUE"`）；`kern.hv_vmm_present` 由 nub 经 Graft 回答（guest/vmware-pci/ReimsVmPresent.cpp：
@@ -187,3 +188,28 @@
        v0.2.0 已公开（12-27）：标签 v0.2.0 = cf25a07，CI run 52011588534 出包；下载后在 v0.1.0 装出的虚拟机上测了
        显卡切换（自动 → 核显 → 自动，都只重启 macOS）和 register.ps1 -Off 再公开（evidence/2026-12-27/release-v0.2.0）。
        客体 kext 与 v0.1.0 逐字节相同，旧虚拟机不用重做 OpenCore 盘。README 加了 VMware 窗口里跑 macOS 的截图。
+- [ ] 13. （12-27 用户要求）v0.2.0 之后的一批，做完最后一次变基到上游，之后只 merge 不改写历史：
+       - 更新（fabf3ed）：开 macOS 虚拟机时后台检查新版本，三档策略（提示、自动、不检查，缺省提示），开始菜单
+         「VMware-vGPU 更新」。
+       - 安装程序（67686a9）：vgpu-setup.exe 一个程序管安装向导、设置窗口与命令行。界面只收集选择、显示进度，
+         真正的工作交给它自己的命令行（以管理员身份再起自己，经日志文件逐行取回输出、警告与错误），两种入口走同一套
+         代码。zip 绿色版保留；包里的脚本改到 Windows 自带的 PowerShell 5.1 能跑，用户不用装 PowerShell 7。
+       - 新建虚拟机向导（host/new-vm，new-macos-vm.exe）：独立向导，不改 VMware 的简易安装。安装盘来源（从 Apple
+         下载、下载工具下好的 pkg、已有的离线安装盘、接着装）、名称与位置、内存、核数、磁盘、语言、账户与自动登录，
+         覆盖 install-macos-vm.ps1 的参数；后台跑该脚本，按 "##vgpu stage/percent/error" 显示进度。「停止」时把正在
+         装的虚拟机断电，不杀启动器（它的 Job 是 kill-on-close，杀它就连 vmx 一起杀了）。从 PowerShell 7 里起的
+         向导要给子进程去掉 PSModulePath，否则 5.1 加载 7 的模块失败（启动器起 refresh-bootdisk 也一样）。
+       - VMware 向导提醒（new-macos-vm.exe --watch，登录后常驻，安装时可选）：VMware 的「新建虚拟机向导」认出
+         macOS 安装镜像时，提示那样建的虚拟机没有显卡加速，可改用我们的向导；「不再提醒」记在 HKCU。
+       - 声卡驱动改由 OpenCore 注入（用户指出 VoodooHDA 的 README 说支持 OpenCore）：fork 的 vmware-port 原先基于
+         Release368（3.6.7），依赖系统的 IOAudioFamily，只能进 AuxKC、要批准。上游 main（3.7.x）有给引导器的编法，
+         把 Apple 的 IOAudioFamily 740.1 编进 kext，只依赖 IOPCIFamily 与 KPI。fork 合并上游 main（e7eb2b4，merge
+         不改写历史），guest/voodoohda/Makefile 改按这种编法编（3.7.2），make-opencore 把它加进 Kernel > Add。于是
+         删掉 kext-approval.psm1、ocr.ps1、guest-kext-approve.py 与收尾时的 VNC 登录；SIP 缺省改为开（-KeepSip
+         换成 -DisableSip）。IOAudioFamily 是 APSL 1.1：kext 的 NSHumanReadableCopyright、包里的 guest\licenses 与
+         README 都写明源代码在 fork 的 tranc/IOAudioFamily。
+         实测（12-27，evidence/2026-12-27/voodoohda-bl）：autoinstall1（v0.2.0 装的，AuxKC 里有 3.6.8）换新引导盘后
+         SIP 开，VoodooHDA 3.7.2 从 BootKC 载入，AuxKC 那份没载入；5 个音频设备，afplay 出声，Metal 3。用新向导从零
+         装 wizard1（已有离线安装盘）20 分钟装完、不用点：SIP 开着首次开机建账户、开远程登录都正常，收尾后 Metal 3、
+         VoodooHDA 3.7.2、有声音、自动登录。
+       - README 改成安装程序优先，绿色版与命令行折叠；各选项的说明放在安装界面里。

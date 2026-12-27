@@ -29,8 +29,8 @@ VMware Workstation 26.5.0, and macOS Tahoe 26.7 for Intel Macs.
 - Sound through VMware's HD Audio, Apple ID sign-in, and Software Update work.
 - On a PC with two GPUs, the Start menu's GPU Selection switches macOS between them when it restarts:
   tested with the CPU's Intel graphics (Core i9-13900HX) as well as the NVIDIA GPU.
-- One command creates the VM, downloads macOS from Apple, installs it and sets up your account, with
-  nothing to click.
+- A wizard creates the VM, downloads macOS from Apple, installs it and sets up your account, with
+  nothing to click along the way.
 
 Upstream Reims is in beta, so how well an app runs still depends on your GPU and its driver. Other GPUs,
 hosts and macOS versions have not been tested.
@@ -38,61 +38,72 @@ hosts and macOS versions have not been tested.
 ## Requirements
 
 - 64-bit Windows 11. Windows 10 has not been tested.
-- VMware Workstation Pro, tested with 26.5.0. The installer unlocks macOS guests in it with
+- VMware Workstation Pro, tested with 26.5.0. VMware-vGPU unlocks macOS guests in it with
   [unlocker](https://github.com/sonyps5201314/unlocker).
 - A GPU whose Vulkan driver Reims supports. On a PC with two GPUs, the discrete one is used unless you
   [choose another](#choosing-the-gpu).
-- [PowerShell 7.2](https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows)
-  or later.
 - About 60 GB of free disk space for the VM (its disk can grow to 128 GB), and about 20 GB for the
   installer image it makes.
 - 16 GB of RAM or more: the VM takes 8 GB.
 
 ## Get started
 
-1. Download `VMware-vGPU-<version>-windows-x64.zip` from
-   [Releases](https://github.com/sonyps5201314/VMware-vGPU/releases), check it against `SHA256SUMS`, and
-   extract it to a folder you will keep, such as `C:\VMware-vGPU`. Then, in PowerShell 7 in that folder,
-   run `Get-ChildItem -Recurse | Unblock-File` so that Windows lets the downloaded scripts run.
-2. Open PowerShell 7 **as administrator** in that folder and run:
-
-   ```powershell
-   .\register.ps1                    # start macOS VMs through VMware-vGPU's launcher
-   .\host-core-parking.ps1 -Unpark   # recommended: keeps the VM's sound from tearing (see Notes)
-   ```
-
-   `register.ps1` makes Windows start `vmware-vmx.exe` through the launcher beside it (an Image File
-   Execution Options entry). The launcher starts the GPU backend for macOS VMs only, and starts every other
-   VM as before. It also adds **VMware-vGPU GPU Selection** to the Start menu.
-3. Open PowerShell 7, not as administrator, in the same folder and run:
-
-   ```powershell
-   .\scripts\install-macos-vm.ps1 -Path D:\VMs\macOS -Version 26 -UserName alice -AutoLogin
-   ```
-
-   It asks for the password of the account to create, then goes on by itself:
-   - it unlocks macOS guests in VMware if they are not yet (one UAC prompt; unlocking stops VMware's
-     services, so shut down any running VM first);
-   - it creates the VM (8 GB of RAM, 8 cores, a 128 GB disk) and downloads macOS 26 from Apple, checking
-     every chunk against Apple's hashes;
-   - it installs macOS, creates the account, skips Setup Assistant, and turns on Remote Login with a key
-     for it in the VM's `ssh` folder;
-   - it approves the sound driver in System Settings through the VM's VNC server, which listens on this PC
-     only and is turned off afterwards, and starts the VM.
-
-   On the test machine this took about half an hour once the installer was downloaded. The account name
-   and password must be ASCII.
+1. Close VMware Workstation and its VMs, so that macOS guests can be unlocked in it.
+2. Download `VMware-vGPU-<version>-setup.exe` from
+   [Releases](https://github.com/sonyps5201314/VMware-vGPU/releases) and run it. The installer is not
+   signed, so Windows may say it protected your PC: click **More info**, then **Run anyway**. Each option
+   in the installer says what it does, and Windows asks once for administrator rights.
+3. On the installer's last page, keep **Create a macOS virtual machine now** checked; later, **VMware-vGPU
+   New macOS VM** in the Start menu opens the same wizard. Pick where macOS comes from (Apple's servers,
+   an `InstallAssistant.pkg` your download manager saved, or an offline installer you already have), the
+   VM's name and folder, and the account to create. The wizard then goes on by itself: it downloads macOS,
+   checking every chunk against Apple's hashes, creates the VM, installs macOS, creates the account and
+   skips Setup Assistant. On the test machine this took about half an hour once macOS was downloaded.
 4. From then on, open the VM in VMware Workstation and start it as usual.
 
-Other ways to get the installer: `-PrintUrls` lists Apple's direct links for a download manager, and
-`-Package <InstallAssistant.pkg>` then takes the file it downloaded, checking every chunk;
-`-Installer <image>` takes an offline installer image you already have. The comments at the top of
-`scripts\install-macos-vm.ps1` describe every option, such as `-Language`, `-MemoryMB`, `-Cores` and
-`-DiskGB`.
+A VM made with VMware's own New Virtual Machine Wizard does not get GPU acceleration. When that wizard
+recognizes a macOS installer, VMware-vGPU offers to open its own wizard instead.
 
-If approving the sound driver fails after several tries, a window comes up and asks you to click
-**Allow** under System Settings > Privacy & Security in the VM yourself. Please
-[open an issue](https://github.com/sonyps5201314/VMware-vGPU/issues) when that happens.
+When a macOS VM starts, VMware-vGPU checks for a new version in the background and, unless you chose
+otherwise in the installer, asks before installing it. **VMware-vGPU Updates** in the Start menu checks
+right away, and **VMware-vGPU Settings** changes the choices you made in the installer, or uninstalls.
+
+<details>
+<summary>Without the installer: the portable package and the command line</summary>
+
+`VMware-vGPU-<version>-windows-x64.zip` holds the same files as the installer.
+
+1. Check it against `SHA256SUMS`. Right-click it, choose **Properties**, check **Unblock** and click
+   **OK**, then extract it to a folder you will keep, such as `C:\VMware-vGPU`.
+2. Run `vgpu-setup.exe` in that folder. It opens VMware-vGPU Settings: click **Register**, which makes
+   macOS VMs start through the launcher in this folder, and **Unlock VMware** if it says VMware is not
+   unlocked. After moving the folder, register again from the new place.
+3. Create VMs with `new-macos-vm.exe` in the folder, the same wizard as above.
+
+`vgpu-setup.exe` does all of this from a command line as well, asking once through UAC for the commands
+that need administrator rights. It is a windowed program, so in PowerShell append `| Out-Host` to wait for
+it (in cmd, `start /wait`):
+
+```powershell
+.\vgpu-setup.exe --register --shortcuts --watcher --unpark | Out-Host  # register this folder: Start menu, reminder, core parking
+.\vgpu-setup.exe --status | Out-Host                                   # version, registration, VMware and core parking
+.\vgpu-setup.exe --help | Out-Host                                     # every command, such as --unlock and --unregister
+.\VMware-vGPU-<version>-setup.exe --install --policy prompt | Out-Host # install without the wizard
+```
+
+The wizard runs `scripts\install-macos-vm.ps1`, which also runs by itself in Windows PowerShell 5.1, the
+one built into Windows:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\install-macos-vm.ps1 -Path D:\VMs\macOS -Version 26 -UserName alice -AutoLogin
+```
+
+It asks for the account's password and does what the wizard does. `-PrintUrls` lists Apple's direct links
+for a download manager, `-Package <InstallAssistant.pkg>` takes the file it saved, and `-Installer <image>`
+takes an offline installer you already have. The comments at the top of the script describe every option,
+such as `-Language`, `-MemoryMB`, `-Cores` and `-DiskGB`. The account name and password must be ASCII.
+
+</details>
 
 ## Choosing the GPU
 
@@ -115,31 +126,31 @@ few pixels wider than that, black bands of up to 15 pixels in all stay beside th
 ## Notes
 
 - **Don't suspend the VM**: macOS loses the GPU when it resumes. Shut macOS down instead.
-- **Sound.** macOS 26 for Intel has no driver for VMware's HD Audio, so the installer adds
-  [VoodooHDA](https://github.com/sonyps5201314/VoodooHDA/tree/vmware-port). When Windows parks CPU cores,
-  the VM's idle vCPUs crowd onto the few cores left and the sound tears. `host-core-parking.ps1 -Unpark`
-  keeps every core unparked while the PC is on AC power, and `-Restore` undoes it.
-- **Keep the folder.** The registration points at the folder you extracted. After moving it, run
-  `register.ps1` again in the new place. `register.ps1 -Off` removes the registration and the Start menu
-  entry.
-- **VMware updates** overwrite the files unlocker patched: run `scripts\unlocker.ps1` again after one.
-- **Logs** go to `reims-vmware-host.log` beside the launcher, or to `%TEMP%\reims-vmware-host.log` where
-  that folder is not writable.
+- **Sound.** macOS 26 for Intel has no driver for VMware's HD Audio, so the VM's boot disk adds
+  [VoodooHDA](https://github.com/sonyps5201314/VoodooHDA/tree/vmware-port), built with Apple's IOAudioFamily
+  inside so that OpenCore loads it like VMware-vGPU's own drivers: there is nothing to approve, and System
+  Integrity Protection stays on. If the sound stutters or tears, keep CPU cores unparked on AC power in
+  **VMware-vGPU Settings**.
+- **VMware updates** overwrite the files unlocker patched. After one, click **Unlock VMware** in
+  **VMware-vGPU Settings**; creating a macOS VM also unlocks VMware when it needs to.
+- **Logs.** The launcher and the GPU backend write `vmx-launcher.log`, `vmx-loader.log` and
+  `reims-vmware-host.log` beside themselves, or in `%TEMP%` where that folder is not writable, as in an
+  installed copy. The New macOS VM wizard keeps its logs in `%LOCALAPPDATA%\VMware-vGPU\logs`.
 - In Metal the GPU is named `AMD - <your GPU's name>`, the name upstream Reims gives it for macOS for
   Intel Macs. About This Mac shows the GPU's own name.
 
 ## Building from source
 
-You need Visual Studio 2026 with "Desktop development with C++" (the v145 toolset), rustup and Git. Rust
-uses the nightly toolchain upstream Reims pins (`reims-vgpu\rust-toolchain.toml`), which the script installs
-when it is missing.
+You need Visual Studio 2026 with "Desktop development with C++" (the v145 toolset), PowerShell 7, rustup
+and Git. Rust uses the nightly toolchain upstream Reims pins (`reims-vgpu\rust-toolchain.toml`), which the
+script installs when it is missing.
 
 ```powershell
 .\scripts\build.ps1             # fetch the pinned upstreams and forks, build VMware-vGPU.slnx (incremental)
 .\scripts\build.ps1 -Register   # then register the launcher in the build tree (asks for elevation once)
-.\scripts\build.ps1 -Unpark     # then turn off core parking on AC power (asks for elevation once)
-.\scripts\build.ps1 -Test       # then run upstream Reims' unit tests
-.\scripts\build.ps1 -Dist       # release build, packed into artifacts\dist\
+.\scripts\build.ps1 -Unpark     # then keep CPU cores unparked on AC power (asks for elevation once)
+.\scripts\build.ps1 -Test       # then run upstream Reims' unit tests and the self-tests of our programs
+.\scripts\build.ps1 -Dist       # release build, packed into artifacts\dist\ (with -Guest <guest kexts>, also setup.exe)
 ```
 
 [VMware-vGPU.slnx](VMware-vGPU.slnx) opens in Visual Studio as well. The guest's kexts build on macOS, as
@@ -155,7 +166,9 @@ The design, the measurements behind it and the known limits are in [PORT-PLAN.md
 VMware cannot add a custom PCI device to a VM, so the device's BARs live in the guest's own RAM:
 
 - **OpenCore**'s `ReservedMemory` reserves a page at guest physical address 0x1FFE00000 (BAR 0, the
-  register mailbox) and 1 GiB at 0x200000000 (BAR 2, the library's region).
+  register mailbox) and 1 GiB at 0x200000000 (BAR 2, the library's region). OpenCore also injects the
+  guest's kexts (upstream's, the nub below and VoodooHDA), so they load with System Integrity Protection on
+  and nothing to approve.
 - The **host backend** ([host/reims-vmware-host](host/reims-vmware-host/), in Rust) hands the guest's RAM
   and BAR 2 to upstream's host library, `reims_vgpu_c.dll`, answers the guest's register accesses and
   interrupts the guest. It runs inside the vmware-vmx process (`reims_vmx.dll`): the launcher
@@ -178,12 +191,15 @@ VMware cannot add a custom PCI device to a VM, so the device's BARs live in the 
 |---|---|
 | `host/reims-vmware-host/` | The host backend: `reims_vmx.dll` inside vmx, and the standalone `reims-vmware-host.exe` |
 | `host/vmx-launcher/`, `host/vmx-loader/`, `host/vmx-shim/`, `host/vmx-common/` | Putting the backend into vmware-vmx: the launcher, the loader inside vmx, a side-loading shim for machines that block Image File Execution Options, and their shared code |
+| `host/setup/` | The installer and VMware-vGPU Settings (`vgpu-setup.exe`), which also does registering, unlocking and uninstalling from the command line |
+| `host/new-vm/` | The New macOS VM wizard, and the reminder in VMware's own wizard (`new-macos-vm.exe`) |
+| `host/vgpu-update/` | Updates (`vgpu-update.exe`) |
 | `host/gpu-select/` | GPU Selection in the Start menu (`gpu-select.exe`) |
 | `guest/vmware-pci/` | The guest nub kext |
 | `guest/opencore/`, `guest/vmware-setup/` | The OpenCore settings merged into the boot disk, and the scripts the unattended install runs in the guest |
 | `guest/voodoohda/` | The sound driver's build |
 | `guest/tools/` | Checks and measurements run in the guest (`metal_check`, `metal_gpu_address` and others) |
-| `scripts/` | Building and packaging, the pinned upstreams (`bootstrap.ps1`), creating and installing VMs, unlocking VMware |
+| `scripts/` | Building and packaging, the pinned upstreams (`bootstrap.ps1`), creating and installing VMs |
 | `experiments/`, `offline-media/` | One-off experiments from the design stage |
 | `evidence/` | The raw record of each measurement, in Chinese |
 
@@ -199,7 +215,8 @@ VMware cannot add a custom PCI device to a VM, so the device's BARs live in the 
   installer, from our fork's [`vmware-port`](https://github.com/sonyps5201314/reims-util/tree/vmware-port)
   branch;
 - [VoodooHDA](https://github.com/CloverHackyColor/VoodooHDA), from our fork's
-  [`vmware-port`](https://github.com/sonyps5201314/VoodooHDA/tree/vmware-port) branch;
+  [`vmware-port`](https://github.com/sonyps5201314/VoodooHDA/tree/vmware-port) branch, built as upstream
+  builds it for boot loaders: with Apple's IOAudioFamily 740.1 inside;
 - [Detours](https://github.com/microsoft/Detours), as it is.
 
 The installer also uses [unlocker](https://github.com/sonyps5201314/unlocker) (a fork of
@@ -216,7 +233,9 @@ drivers in [Mesa](https://gitlab.freedesktop.org/mesa/mesa/-/tree/main/src/galli
 
 `GPL-2.0-or-later OR LGPL-3.0-or-later`, at your choice, as upstream Reims: see [LICENSE](LICENSE). The
 projects above keep their own licenses, and a release package carries them (in `third-party-licenses`
-and `guest\licenses`).
+and `guest\licenses`). `VoodooHDA.kext` contains Apple's IOAudioFamily, whose source code is available under
+the Apple Public Source License 1.1 in our VoodooHDA fork, in
+[`tranc/IOAudioFamily`](https://github.com/sonyps5201314/VoodooHDA/tree/vmware-port/tranc/IOAudioFamily).
 
 macOS and Metal are trademarks of Apple Inc. VMware and VMware Workstation are trademarks of Broadcom Inc.
 or its subsidiaries. VMware-vGPU is an independent project, not affiliated with, sponsored by, or endorsed
