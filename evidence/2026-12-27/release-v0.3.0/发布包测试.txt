@@ -1,0 +1,91 @@
+v0.3.0 发布包测试（12-27）
+宿主同前：Windows 11 Pro 23H2、i9-13900HX、RTX 4060 Laptop（驱动 581.57，10de:28e0）+ Intel 核显（8086:a788）、
+VMware Workstation 26.5.0。
+
+一、产物
+- 标签 v0.3.0 在公开前打过三次：
+  1. 58e7051：CI run 52059465638 出了第一版草稿。用它测了安装、从零装 wizard2、提醒与更新检查。测更新检查时，本机出口
+     IP 的 GitHub API 额度（未登录每小时 60 次）用完，后台检查一直 HTTP 403，于是加了回退（dcc79b4）：API 不成时取
+     github.com/<仓库>/releases/latest 的跳转，按 CI 的固定命名拼出 zip 与 SHA256SUMS 的地址。
+  2. dcc79b4：CI run 52066115008 的 macOS 作业上传构建产物时 GitHub 那边超时（CreateArtifact: ETIMEDOUT）；重跑失败的
+     作业卡住（查询说 queued、取消说已完成），改在标签上重新触发 run 52069437157（成功）。这时测向导从 Apple 下载，发现
+     中途断开的连接让下载停在 0%，reims-util 改为在块内接着下（fork 3c87304，主仓库锁定 107a92b，见第四节第 4 条）。
+     草稿与标签删掉重打。
+  3. 107a92b：CI run 52073380867，Windows 宿主、macOS 客体 kext、GitHub Release 三个作业都成功，生成草稿。
+- 草稿附件：
+  - VMware-vGPU-v0.3.0-setup.exe（37,092,702 字节，
+    sha256 a7f402575b331fe8f4e9314148836df44ddd151a585a97e33756866299ccc64c）；
+  - VMware-vGPU-v0.3.0-windows-x64.zip（36,741,414 字节，
+    sha256 95058f5ed3e8a22baf582ae89aeb3600267dcee4a9ad7dcd4d98971efc8825de）；
+  - SHA256SUMS（196 字节）。
+- 下载到 artifacts\release-test\v0.3.0\：
+  - 外层 sha256sum -c 通过；
+  - zip 解开后跑 Unblock-File；包内 SHA256SUMS 列的 48 个宿主文件、guest\SHA256SUMS 列的 52 个都对，加上两份清单
+    覆盖包里全部 102 个文件；VERSION 为 v0.3.0；guest\sources.txt：reims-vgpu 5e142b414、VoodooHDA e7eb2b49；
+    scripts\reims-util.exe --version 为 2026-12-27.3c87304；
+  - setup.exe = 包里的 vgpu-setup.exe + zip + 56 字节的尾（VGPUPAY1、v0.3.0）：尾里的偏移与长度对得上，附带的数据与
+    发布的 zip 逐字节相同，前面的程序与包里的 vgpu-setup.exe 相同。
+- 与第一版草稿比：guest 的 52 个文件（kext、OpenCore 等）逐字节相同，脚本相同，宿主的可执行文件都重编过。所以第三节
+  用第一版草稿装的 wizard2 的客体结果对本包同样成立；宿主部分在第四节用本包重测。
+
+二、安装（第一版草稿）
+- 装前：IFEO 三项指向构建树的 vmx-launcher.exe；开始菜单有更新、设置、显卡切换（指向构建树）；没有提醒程序、没有卸载项。
+- 双击 setup.exe：第 1 页正常；选项页里解锁与核心停放已做过（灰掉），快捷方式、提醒默认勾上，更新方式「提示」，
+  位置 C:\Program Files\VMware-vGPU；点安装 2 秒装好，完成页勾着「现在新建一台 macOS 虚拟机」。
+- 装后：--status 退出码 0；IFEO 三项与 4 个快捷方式都指向 Program Files；「应用和功能」有 VMware-vGPU 0.3.0；
+  HKLM Run 有提醒程序，且在运行；装了 102 个文件。
+
+三、向导从零装 wizard2（第一版草稿；用已有的离线安装盘 Tahoe 26.7.3 25G342）
+- 完成页点完成打开向导，填名称、位置与账户后开始，20 分 19 秒做完五步，中间不用点。
+- 结果：macOS 26.7.3（25G342），SIP 开，kern.hv_vmm_present 为 0；kext：graft 0.5.0、ReimsVmwarePci、RgfxGate、
+  VoodooHDA 3.7.2、ReimsGraphics；Chipset Model 为 GeForce RTX 4060 Laptop GPU、Metal 3、1920x1080；5 个音频设备，
+  耳机为缺省输出，afplay 出声；自动登录；metal_check 1048576 个 0 错，gl_check ok，mps_check 5 项 0 错，
+  metal_gpu_address 九项全 0 错；OpenCore.stamp 为 version=v0.3.0；宿主日志没有错误。
+
+四、本包（107a92b）
+1. 覆盖安装：先前装着测试用的 v0.3.1（第 6 条那样做的），第 1 页提示「已安装 v0.3.1……比本安装程序的 v0.3.0 新：
+   继续会换成旧版」，装好 1 秒。当时第一版草稿的向导还开着，它的 exe 被改名挪开（*.vgpu-old-*）；装好的文件与包里的
+   逐一相同，挪开的那个在下一次后台检查开始时删掉了。同版本再装一次提示「将重新安装」，完成后打开了向导（父进程是
+   安装程序），提醒程序换成了新的。
+2. 引导盘刷新：autoinstall1（v0.2.0 装的）的 OpenCore 盘恢复成 dev 做的那份（stamp 为 version=dev），经本包的启动器开机。
+   启动器日志：「由 dev 做，本包是 v0.3.0：重做完成（退出码 0，750 ms）」，进程内后端经 Detours 注入、31 ms 起好。
+   开机 26 秒：SIP 开；5 个 kext 都由 OpenCore 注入（VoodooHDA 3.7.2）；GeForce RTX 4060 Laptop GPU、Metal 3；
+   5 个音频设备，afplay 出声；metal_check 0 错、gl_check ok、mps_check 0 错、metal_gpu_address 九项全对。
+   第一版草稿上测过同一项，结果相同。
+   Metal 设备名仍是 "AMD - GeForce RTX 4060 Laptop GPU"：5e142b414 只改 kext 的 model（关于本机、系统信息里的名字），
+   Metal 设备有意保留 x86-64 名（WindowServer 靠它定厂商）。
+3. 更新检查的回退：上一条开机时，后台检查的 API 回 HTTP 403（额度 0/60），日志为「API 不成（HTTP 403……），改经发布页
+   取到 v0.2.0」「已是最新（本包 v0.3.0，最新 v0.2.0）」。公开后用包里的 vgpu-update --check 再查：经发布页取到 v0.3.0，
+   已是最新。
+4. 从 Apple 下载（向导，macOS 26.7.5 25G450，安装盘目录放在测试盘上）：
+   - 直连：目录、恢复镜像的信息与 chunklist 都取到了，下恢复镜像时 4 个连接 4 分钟没有进展，报「Peer disconnected
+     (gave up after 10 tries; run again to resume)」，界面「没有装完」、给出重试。用 Windows 的 curl 直连同一地址：
+     206 的响应头回来，数据传 1 MB 以内甚至 0 字节就断（退出码 18），后来换的节点每次都是 0 字节。这是本机到 Apple
+     国内 CDN 节点的这条路的问题；但在「1 MB 以内就断」时，reims-util 丢掉半块、从块头重来，10 MiB 的块永远凑不齐，
+     所以改为块内接着下（3c87304）：新测试让每个响应都在三分之一块处断开，改前 210 秒后放弃，改后立即下完；reims-util
+     81 个测试、clippy、fmt 都过。
+   - 经本机代理（HTTPS_PROXY；这条路也偶有中途断开）：本包的向导核对已下的部分，跳过恢复镜像，安装包从 690 MiB 接着下，
+     约一分钟到 6.8%；「停止」先确认，之后 reims-util 与脚本都退出（1223），界面显示「已停止」；「重试」核对后从 1.2 GiB
+     接着下，再停止也干净。没把 17.1 GiB 的安装包下完（走的是代理流量），测试留下的半截文件已删。
+5. VMware 向导提醒：watch-test.ps1 起一个假的「新建虚拟机向导」，提示框弹出、内容正确；选「改用 VMware-vGPU 的向导」后
+   假向导被关掉、我们的向导打开，提醒程序还在；用户开着的 VMware 窗口没被碰。
+6. 更新：以本包为底做一个假的 v0.3.1（只改 VERSION 与 README），本机 http 服务给 releases/latest 形式的 JSON，UpdateFeed
+   指向它：--check 报有新版本；--install 下载、校验、复制、重新登记，2 秒完成；VERSION 为 v0.3.1，--status 正常（替换 1
+   个即 README，VERSION 与清单不计）。第一版草稿上也测过一次，结果相同。之后删掉 UpdateFeed。
+7. 卸载（都不勾「还原解锁」；核心停放装之前本来就是插电不停放，安装没改它，卸载后仍是）：
+   - 命令行 --uninstall --quiet --keep-parking（直接跑已装的 vgpu-setup.exe）：IFEO、4 个快捷方式、开机项、卸载项都撤掉，
+     提醒程序停止，删了 105 个文件；正在跑的 vgpu-setup.exe 自己挪开、重启时删，并报「1 个文件正被占用（有虚拟机开着？）」，
+     这句提示不准（被占用的是它自己），见待办。
+   - 重新装上后，像「设置 > 应用」那样运行装好的 vgpu-setup.exe --uninstall（图形界面，不勾「删除我的设置」）：
+     「卸载完成」，目录整个删掉，各项登记都没了，HKCU 的设置保留。
+8. 恢复开发环境：构建树的 vgpu-setup --register --shortcuts --no-watcher，IFEO 三项与 4 个快捷方式指回构建树，--status 正常。
+
+五、待办（不影响本版）
+- 直接从安装目录跑 --uninstall 时，自己这个 exe 被算作「正被占用（有虚拟机开着？）」。
+- 向导在下载阶段停止后说「虚拟机已关机」，那时还没建虚拟机。
+- 安装盘目录里已有 .part 时，空间检查仍按 20 GB 提示（可以点「是」继续）。
+- reims-util 只认 HTTPS_PROXY 等环境变量，不认 Windows 里设置的代理。
+- 向导停在完成页时再从开始菜单打开它，只会把那个窗口提到前面（单实例），不回到第一页。
+
+结论：CI 产物可用，安装、向导（含下载与续传）、提醒、更新、卸载在发布包上按预期工作；v0.3.0 已公开
+（2026-12-27T07:54:58Z）。
