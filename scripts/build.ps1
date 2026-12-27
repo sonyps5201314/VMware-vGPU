@@ -116,7 +116,7 @@ try {
         # 布局同源码树（脚本按 scripts\ 的上一级找 guest\），客体包 guest-x86_64 解压到同一目录即成 guest\ 下的 kext。
         # 脚本都能在 Windows 自带的 PowerShell 5.1 下跑；解锁、登记与核心停放在 vgpu-setup.exe 里。
         New-Item -ItemType Directory -Force "$out\scripts\unlocker", "$out\guest\opencore", "$out\guest\vmware-setup" | Out-Null
-        foreach ($f in 'new-vm.ps1', 'install-macos-vm.ps1', 'make-opencore.ps1', 'refresh-bootdisk.ps1', 'common.psm1', 'vnc.psm1', 'reims-util.psm1', 'kext-approval.psm1', 'ocr.ps1') {
+        foreach ($f in 'new-vm.ps1', 'install-macos-vm.ps1', 'make-opencore.ps1', 'refresh-bootdisk.ps1', 'common.psm1', 'vnc.psm1', 'reims-util.psm1') {
             Copy-Item -LiteralPath "scripts\$f" -Destination "$out\scripts\"
         }
         Import-Module "$PSScriptRoot\reims-util.psm1" -Force

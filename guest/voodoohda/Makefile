@@ -1,15 +1,20 @@
 # VoodooHDA.kext for the VMware HD Audio controller (HDEF, pci15ad,1977) in a macOS 26 guest, which
-# no longer has AppleHDA. The source is our fork in VoodooHDA/ (branch vmware-port on upstream
-# CloverHackyColor/VoodooHDA tag Release368, commit 8c7e8e2; scripts/bootstrap.ps1 has the lock).
-# This builds it with the Command Line Tools' clang and the macOS SDK's Kernel.framework, without its
-# Xcode project or MacKernelSDK. IOAudioFamily is not in the boot kernel collection, so OpenCore
-# cannot inject it: it goes in /Library/Extensions (the auxiliary collection) and has to be approved
-# once per build.
+# no longer has AppleHDA. The source is our fork in VoodooHDA/ (branch vmware-port: upstream
+# CloverHackyColor/VoodooHDA main, 3.7.x, plus our changes; scripts/bootstrap.ps1 has the lock).
+# This is upstream's build for bootloaders (VoodooHDA_BL.xcodeproj, Info-BL.plist): Apple's IOAudioFamily
+# is compiled into the kext, so it needs nothing outside the boot kernel collection and OpenCore injects it
+# (Kernel > Add) with no approval and SIP left alone. It builds with the Command Line Tools' clang and the
+# macOS SDK's Kernel.framework, without the Xcode project or MacKernelSDK; <IOKit/audio/...> comes from the
+# family's own headers in tranc/IOAudioFamily, so the driver and the family it carries agree on every class.
 #
 #   make SRC=<checkout>/tranc   build/VoodooHDA.kext, ad-hoc signed
 #
-# scripts/guest-voodoohda.sh copies the fork's tranc/ to the guest, builds and installs it; the build
-# then has to be approved (scripts/guest-kext-approve.py VoodooHDA) and the guest restarted.
+# scripts/guest-voodoohda.sh copies the fork's tranc/ to the guest and builds it there.
+#
+# The IOAudioFamily it carries is Apple's, under the Apple Public Source License 1.1 (APSL-1.1.txt
+# here): a binary has to say, in itself and in its documentation, that the source is available under
+# that license and where. The kext's NSHumanReadableCopyright says it; CI puts the license and the
+# source's address in the guest package's licenses/.
 #
 # The personality differs from upstream's in three ways:
 #   - it matches any HD Audio controller by PCI class instead of the ACPI name HDAS (VMware's is HDEF);
@@ -26,25 +31,41 @@
 SDK     ?= $(shell xcrun --sdk macosx --show-sdk-path)
 KERNEL   = $(SDK)/System/Library/Frameworks/Kernel.framework/Headers
 SRC     ?= src/tranc
-VERSION  = 3.6.8
+VERSION  = 3.7.2
 KEXT     = build/VoodooHDA.kext
 OUT      = $(KEXT)/Contents
 BIN      = $(OUT)/MacOS/VoodooHDA
 PLIST    = $(OUT)/Info.plist
+AUDIO    = build/include/IOKit/audio
 ARCH     = -arch x86_64 -isysroot $(SDK) -mmacosx-version-min=10.13
-FLAGS    = $(ARCH) -mkernel -nostdinc -isystem $(KERNEL) -I$(SRC) -DKERNEL -O3 -w
+FLAGS    = $(ARCH) -mkernel -nostdinc -Ibuild/include -isystem $(KERNEL) -I$(SRC) -DKERNEL -O3 -w
 CXXFLAGS = $(FLAGS) -std=gnu++17 -fapple-kext -fno-rtti -fno-exceptions
-SOURCES  = AppleALCPinConfigs AppleAudioClip PCMBlitterLib PCMBlitterLibX86 Parser TigerAdditionals \
-	VoodooHDADevice VoodooHDAEngine VoodooHDAFramebufferNotifier VoodooHDAUserClient
-OBJS     = $(SOURCES:%=build/%.o) build/Tables.o build/kmod_info.o
+SOURCES  = AppleALCPinConfigs AppleAudioClip NotificationExtra PCMBlitterLib PCMBlitterLibX86 Parser \
+	TigerAdditionals VoodooHDADevice VoodooHDAEngine VoodooHDAFramebufferNotifier VoodooHDAUserClient
+FAMILY   = BigNum128 IOAudioControl IOAudioControlUserClient IOAudioDevice IOAudioEngine IOAudioEngineMixer \
+	IOAudioEngineUserClient IOAudioLevelControl IOAudioPort IOAudioSelectorControl IOAudioStream \
+	IOAudioTimeIntervalFilter IOAudioToggleControl
+OBJS     = $(SOURCES:%=build/%.o) $(FAMILY:%=build/family/%.o) build/Tables.o build/kmod_info.o
 PB       = /usr/libexec/PlistBuddy
+NOTICE   = VoodooHDA (BSD-2-Clause) with Apple's IOAudioFamily 740.1, whose source code is available under the \
+	Apple Public Source License 1.1 at https://github.com/sonyps5201314/VoodooHDA (tranc/IOAudioFamily).
 PERS     = :IOKitPersonalities:VoodooHDA
 
 .PHONY: all clean
 all: $(KEXT)/Contents/_CodeSignature/CodeResources
 
-build/%.o: $(SRC)/%.cpp Makefile
+# <IOKit/audio/*.h> is the family's own copy (the SDK's may describe a different IOAudioFamily).
+$(AUDIO)/.stamp: $(wildcard $(SRC)/IOAudioFamily/*.h) Makefile
+	@mkdir -p $(@D)
+	cp $(SRC)/IOAudioFamily/*.h $(@D)/
+	@touch $@
+
+build/%.o: $(SRC)/%.cpp Makefile $(AUDIO)/.stamp
 	@mkdir -p build
+	xcrun clang++ $(CXXFLAGS) -MMD -MP -c $< -o $@
+
+build/family/%.o: $(SRC)/IOAudioFamily/%.cpp Makefile $(AUDIO)/.stamp
+	@mkdir -p $(@D)
 	xcrun clang++ $(CXXFLAGS) -MMD -MP -c $< -o $@
 
 build/Tables.o: $(SRC)/Tables.c Makefile
@@ -53,13 +74,13 @@ build/Tables.o: $(SRC)/Tables.c Makefile
 
 build/kmod_info.o: kmod_info.c Makefile
 	@mkdir -p build
-	xcrun clang $(FLAGS) -std=c11 -MMD -MP -c $< -o $@
+	xcrun clang $(FLAGS) -std=c11 -DVHDA_VERSION='"$(VERSION)"' -MMD -MP -c $< -o $@
 
 $(BIN): $(OBJS)
 	@mkdir -p $(@D)
 	xcrun clang++ $(ARCH) -nostdlib -Wl,-kext $^ -lkmodc++ -lkmod -lcc_kext -o $@
 
-$(PLIST): $(SRC)/Info.plist Makefile
+$(PLIST): $(SRC)/Info-BL.plist Makefile
 	@mkdir -p $(@D)
 	sed -e 's/$${EXECUTABLE_NAME}/VoodooHDA/' -e 's/$${PRODUCT_NAME}/VoodooHDA/' \
 	    -e 's/$$(PRODUCT_BUNDLE_IDENTIFIER)/org.voodoo.driver.VoodooHDA/' \
@@ -68,6 +89,7 @@ $(PLIST): $(SRC)/Info.plist Makefile
 	$(PB) -c 'Add $(PERS):IOPCIClassMatch string 0x04000000&0xfffc0000' $@
 	$(PB) -c 'Add $(PERS):SampleOffset integer 512' $@
 	$(PB) -c 'Add $(PERS):BufferBlocks integer 128' $@
+	plutil -insert NSHumanReadableCopyright -string "$(NOTICE)" $@
 	plutil -lint $@
 	@! grep -n '\$$[({]' $@
 
@@ -79,4 +101,4 @@ clean:
 	rm -rf build
 
 # Header dependencies come from the compiler (-MMD -MP into build/*.d): a changed header rebuilds only its users.
--include $(wildcard build/*.d)
+-include $(wildcard build/*.d build/family/*.d)

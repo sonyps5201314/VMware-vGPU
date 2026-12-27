@@ -1,8 +1,8 @@
 #!/bin/sh
 # Run from macOS Recovery's Terminal after macOS is installed and has started once, from the
 # OpenCore volume (scripts/install-macos-vm.ps1 types it): puts the first-boot setup (firstboot.sh,
-# its LaunchDaemon and the account it makes, and VoodooHDA when the volume carries it) on the
-# installed system's Data volume, which the system runs at its next start.
+# its LaunchDaemon and the account it makes) on the installed system's Data volume, which the
+# system runs at its next start.
 #
 #   NAME=... FULLNAME=... PASSWORD=... [SSHKEY=...] sh /Volumes/OPENCORE/VMware-vGPU/stage.sh [DATA]
 #
@@ -51,12 +51,6 @@ cp "$here/local.vmware-vgpu.firstboot.plist" "$t/Library/LaunchDaemons/local.vmw
 chown -R root:wheel "$t/Library/LaunchDaemons/local.vmware-vgpu.firstboot.plist" "$sup"
 chmod 755 "$sup" "$sup/firstboot.sh"
 chmod 644 "$t/Library/LaunchDaemons/local.vmware-vgpu.firstboot.plist"
-# VoodooHDA (Tahoe has no AppleHDA), if the image carries it: firstboot.sh installs it.
-if [ -d "$here/VoodooHDA.kext" ]; then
-    rm -rf "$sup/VoodooHDA.kext"
-    cp -R "$here/VoodooHDA.kext" "$sup/"
-    chown -R root:wheel "$sup/VoodooHDA.kext"
-fi
 
 # Each value in single quotes, a single quote in it as '\''.
 q() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }

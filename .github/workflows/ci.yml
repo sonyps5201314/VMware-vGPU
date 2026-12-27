@@ -86,9 +86,15 @@ jobs:
         run: |
           make -C guest/voodoohda SRC="$PWD/VoodooHDA/tranc"
           cp -R guest/voodoohda/build/VoodooHDA.kext out/guest/
-          # BSD-2-Clause：二进制分发要带上它的版权声明。
+          # BSD-2-Clause：二进制分发要带上它的版权声明。编进去的 IOAudioFamily 是苹果的 APSL 1.1：附许可证全文，
+          # 并写明源码在哪儿（APSL 1.1 第 2.2(d) 条）。
           mkdir -p out/guest/licenses
           cp VoodooHDA/LICENSE out/guest/licenses/VoodooHDA-LICENSE
+          cp guest/voodoohda/APSL-1.1.txt out/guest/licenses/IOAudioFamily-APSL-1.1.txt
+          printf '%s\n' "VoodooHDA.kext contains Apple's IOAudioFamily 740.1, licensed under the Apple Public Source License 1.1" \
+            "(IOAudioFamily-APSL-1.1.txt). Its source code is available under that license at" \
+            "https://github.com/sonyps5201314/VoodooHDA/tree/$(git -C VoodooHDA rev-parse HEAD)/tranc/IOAudioFamily" \
+            > out/guest/licenses/IOAudioFamily-NOTICE.txt
       - name: Package
         run: |
           set -eu

@@ -4,8 +4,8 @@
 # 用法：scripts\make-opencore.ps1 [-Output <...\OpenCore.vmdk>] [-Guest <客体包的 guest 目录>]
 #                                 [-Serial S -Mlb M -Uuid U -Rom R] [-IdentityFile 文件] [-BootArgs ...] [-VerboseBoot]
 #                                 [-SerialLog]
-#                                 [-ShowPicker [-Timeout 秒]] [-KeepSip] [-Language zh-Hans:252] [-AddDir 目录[,卷上目录]]
-#   -Guest   CI/发布包里的 guest 目录：ReimsVmwarePci.kext 与 reims-set\（Graft、ReimsGraphics、RgfxGate）
+#                                 [-ShowPicker [-Timeout 秒]] [-DisableSip] [-Language zh-Hans:252] [-AddDir 目录[,卷上目录]]
+#   -Guest   CI/发布包里的 guest 目录：ReimsVmwarePci.kext、reims-set\（Graft、ReimsGraphics、RgfxGate）与 VoodooHDA.kext
 #   身份     不给就由 reims-util 新生成（iMac20,1）。给一台已有的虚拟机换引导盘时，传它现在的序列号、MLB、
 #            UUID（IOPlatformUUID）与 ROM，Apple ID 等才不会把它当成另一台机器。
 #   -IdentityFile 身份存取的文件（JSON：model、serial、mlb、uuid、rom）：有就用其中没另给的几项，生成后把这次
@@ -15,18 +15,18 @@
 #   -Language  安装器的语言与键盘（prev-lang:kbd，如 zh-Hans:252、en-US:0），恢复环境就不先问语言；
 #              不给则照旧先问
 #   -AddDir    把宿主的目录放进 OPENCORE 卷（reims-util --add-dir），恢复环境里 diskutil mount 后可用
-#   -KeepSip   SIP 保持开启；默认由 reims-util --disable-sip 关成 0x67（上游实测的值）。ad-hoc 签名的 VoodooHDA
-#              要 SIP 关着才能进 AuxKC（Tahoe 没有 AppleHDA，不装它虚拟机里一个音频设备都没有），仍要在系统设置里
-#              批准一次（install-macos-vm.ps1 经 VNC 自动点）。加 CSR_ALLOW_UNAPPROVED_KEXTS（0x200）也免不了这次
-#              批准，反倒让 syspolicyd 不生成待批准项，所以不加
+#   -DisableSip 由 reims-util --disable-sip 把 SIP 关成 0x67（上游实测的值），调试用。默认开着，同真 Mac 与 reims-util
+#              的默认：引导盘里的 kext 都由 OpenCore 注入，用不着关 SIP
 #
 # 虚拟机的网卡要用 vmxnet3（macOS 自带 AppleVmxnet3Ethernet）：e1000e 由 macOS 自带的 DriverKit
 # AppleEthernetE1000 驱动时客体内存会被写坏，开机 30～110 秒内 pmap/APFS panic（evidence/2026-12-26/
 # opencore-e1000e）；OC4VM 靠它的 Intel82574L.kext 绕开，我们不带这个 kext。
 #
-# 引导盘里没有第三方 kext（RELEASE-PLAN.md OpenCore 计划第 2、3 步，evidence/2026-12-26/no-lilu）：SMC 用 VMware
-# 自己的（new-vm.ps1 写 smc.present = "TRUE"，unlocker 补上 OSK），kern.hv_vmm_present 由 nub 经 Graft 只对系统
+# 引导盘里没有 Lilu 一类的第三方 kext（RELEASE-PLAN.md OpenCore 计划第 2、3 步，evidence/2026-12-26/no-lilu）：SMC 用
+# VMware 自己的（new-vm.ps1 写 smc.present = "TRUE"，unlocker 补上 OSK），kern.hv_vmm_present 由 nub 经 Graft 只对系统
 # 更新答 1（guest\vmware-pci\ReimsVmPresent.cpp），不再要 VirtualSMC、RestrictEvents 与 Lilu。
+# 声卡驱动 VoodooHDA 用上游给引导器注入的版本（IOAudioFamily 编在 kext 里，guest\voodoohda\Makefile），与我们的
+# kext 一样由 OpenCore 注入：不进 AuxKC，不用在系统设置里批准，SIP 也不用关。
 #Requires -Version 5.1
 [CmdletBinding(PositionalBinding = $false)]
 param(
@@ -43,7 +43,7 @@ param(
     [switch]$SerialLog,
     [switch]$ShowPicker,
     [ValidateRange(0, 600)] [int]$Timeout = 5,
-    [switch]$KeepSip,
+    [switch]$DisableSip,
     [string]$Language,
     [string[]]$AddDir
 )
@@ -58,7 +58,7 @@ if (-not $Guest) {
 }
 
 # 引导盘里的 kext，按 Kernel > Add 的顺序（被依赖的在前）：nub 链接 Graft 的接口，排在它之后；
-# 上游三个的内核范围同 reims-set\set.toml。
+# 上游三个的内核范围同 reims-set\set.toml。VoodooHDA 只依赖 IOPCIFamily，放最后（上游测的是 macOS 11～26）。
 $ours = @(
     @{ Path = Join-Path $Guest 'reims-set\Graft.kext'; Min = '20.0.0' },
     @{ Path = Join-Path $Guest 'ReimsVmwarePci.kext'; Min = '20.0.0' },
@@ -70,6 +70,10 @@ foreach ($k in $ours) {
         throw "没有 $($k.Path)：-Guest 给客体包（CI 的 guest-x86_64 或发布包）里的 guest 目录"
     }
 }
+# Tahoe 没有 AppleHDA，没有 VoodooHDA 虚拟机里一个音频设备都没有（Safari 也就播不了视频）。
+$voodoo = Join-Path $Guest 'VoodooHDA.kext'
+if (Test-Path (Join-Path $voodoo 'Contents\Info.plist')) { $ours += @{ Path = $voodoo; Min = '20.0.0' } }
+else { Write-Warning "客体包里没有 VoodooHDA.kext（$voodoo）：虚拟机没有声音设备" }
 $kextArgs = @()
 foreach ($k in $ours) { $kextArgs += @('--add-kext', "$((Resolve-Path $k.Path).Path),$($k.Min)") }
 
@@ -96,7 +100,7 @@ if ($Uuid) { $ocArgs += @('--uuid', $Uuid) }
 if ($Rom) { $ocArgs += @('--rom', $Rom) }
 if ($SerialLog) { $ocArgs[$ocArgs.IndexOf('--boot-args') + 1] = "$BootArgs serial=1 debug=0x8" }
 if ($VerboseBoot) { $ocArgs += '--verbose-boot' }
-if (-not $KeepSip) { $ocArgs += '--disable-sip' }
+if ($DisableSip) { $ocArgs += '--disable-sip' }
 if ($Language) { $ocArgs += @('--prev-lang', $Language) }
 foreach ($d in $AddDir) { $ocArgs += @('--add-dir', $d) }
 if ($ShowPicker) { $ocArgs += '--show-picker' }

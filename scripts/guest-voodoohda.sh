@@ -1,14 +1,14 @@
 #!/bin/sh
-# Build VoodooHDA.kext from the fork in VoodooHDA/ on the Tahoe guest, install it into
-# /Library/Extensions and approve it. Afterwards the guest has to be restarted (shut down and start
-# it again; see guest-kext-approve.py).
+# Build VoodooHDA.kext from the fork in VoodooHDA/ on the Tahoe guest and bring it back to
+# out/guest/VoodooHDA.kext, where make-opencore.ps1 picks it up (OpenCore injects it, so there is
+# nothing to install or approve in the guest). Remake a VM's boot disk to try it:
+#   scripts\refresh-bootdisk.ps1 -VmDir <VM folder>   (the VM shut down), then start the VM.
 #
-#   P=<guest sudo password> sh scripts/guest-voodoohda.sh
+#   sh scripts/guest-voodoohda.sh
 #
-# Run from the repository root on the host. The password only goes onto the ssh command line.
-# The build runs in ~/m2vtools/voodoohda-build on the guest (guest/voodoohda/Makefile).
+# Run from the repository root on the host. The build runs in ~/m2vtools/voodoohda-build on the guest
+# (guest/voodoohda/Makefile), which needs the Command Line Tools.
 set -eu
-: "${P:?set P to the guest sudo password}"
 SSH="ssh -F artifacts/tahoe-ssh/config -o BatchMode=yes tahoe"
 DIR='~/m2vtools/voodoohda-build'
 
@@ -19,18 +19,9 @@ echo "VoodooHDA $(git -C VoodooHDA rev-parse --short HEAD) on $(git -C VoodooHDA
 $SSH "rm -rf $DIR/src $DIR/build && mkdir -p $DIR/src"
 tar -C VoodooHDA --exclude='*.xcodeproj' --exclude='English.lproj' -cf - tranc | $SSH "tar -m -C $DIR/src -xf -"
 tar -C guest/voodoohda -cf - Makefile kmod_info.c | $SSH "tar -m -C $DIR -xf -"
-$SSH "cd $DIR && make -s 2>&1 | grep -vE '^(codesign|build/)' || true; test -f build/VoodooHDA.kext/Contents/_CodeSignature/CodeResources"
+$SSH "cd $DIR && make -s 2>&1 | grep -vE '^(codesign|build/|ld: warning: object file)' || true; test -f build/VoodooHDA.kext/Contents/_CodeSignature/CodeResources"
 
-# Install, then ask kmutil to load it: that registers the new build and gives "not approved".
-$SSH "P='$P' sh -s" <<'EOF'
-S() { echo "$P" | sudo -S -p '' "$@"; }
-K=~/m2vtools/voodoohda-build/build/VoodooHDA.kext
-codesign -v --strict "$K"
-S rm -rf /Library/Extensions/VoodooHDA.kext
-S cp -R "$K" /Library/Extensions/
-S chown -R root:wheel /Library/Extensions/VoodooHDA.kext
-S chmod -R 755 /Library/Extensions/VoodooHDA.kext
-S kmutil load -p /Library/Extensions/VoodooHDA.kext 2>&1 | tail -3 || true
-EOF
-
-$SSH "P='$P' /usr/local/bin/python3 -I - VoodooHDA" < scripts/guest-kext-approve.py
+mkdir -p out/guest
+rm -rf out/guest/VoodooHDA.kext
+$SSH "tar -C $DIR/build -cf - VoodooHDA.kext" | tar -C out/guest -xf -
+echo "out/guest/VoodooHDA.kext: $(grep -A1 CFBundleVersion out/guest/VoodooHDA.kext/Contents/Info.plist | tail -1 | sed 's/<[^>]*>//g; s/[[:space:]]//g')"

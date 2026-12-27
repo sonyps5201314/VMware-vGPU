@@ -71,10 +71,6 @@ if ($OpenCore) {
     $oc = Join-Path $Path 'OpenCore.vmdk'
     $ocArgs = @{ Output = $oc; IdentityFile = (Join-Path $Path 'identity.json')
                  AddDir = @("$(Join-Path $root 'guest\vmware-setup'),VMware-vGPU") }
-    # 客体包里的 VoodooHDA 一起带上，首次开机装进 AuxKC（firstboot.sh）。
-    $voodoo = Join-Path $Guest 'VoodooHDA.kext'
-    if (Test-Path (Join-Path $voodoo 'Contents\Info.plist')) { $ocArgs.AddDir += "$voodoo,VMware-vGPU/VoodooHDA.kext" }
-    else { Write-Warning "客体包里没有 VoodooHDA.kext（$voodoo），装好的虚拟机没有声音设备" }
     $ocArgs.Guest = $Guest
     if ($Language) { $ocArgs.Language = $Language }
     if ($SerialLog) { $ocArgs.SerialLog = $true }

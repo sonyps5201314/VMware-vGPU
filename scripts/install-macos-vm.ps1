@@ -5,14 +5,11 @@
 #            停在设置助理。
 #   2 放配置 安装器会把卷上原有的东西挪进 "Previous Content"、新建数据卷，所以首次开机配置只能装完再放：
 #            等系统第一次开机（数据卷挂上）后关机，重做带启动选单的引导盘，选系统的恢复环境，在终端里运行
-#            stage.sh，把 firstboot.sh、它的 LaunchDaemon、账户信息与 VoodooHDA 放进数据卷，关机。
-#   3 首次开机 用不带选单的引导盘开机，firstboot.sh 建管理员账户、跳过设置助理、打开远程登录、
-#            放好 VoodooHDA，报告 IP 后关机。
-#   4 收尾   卸下安装盘与串口（-KeepSerial 留着串口与 serial=1）、用 identity.json 里的同一身份重做不带安装配置
-#            的引导盘，开机；能 ssh 后经 VNC 在登录窗口输密码登录、在“系统设置 > 隐私与安全性”里批准 VoodooHDA
-#            （scripts\kext-approval.psm1，Tahoe 下没有命令行的办法），按 -AutoLogin 写自动登录，再关机去掉 VNC、
-#            开机核对 GPU 与声卡。vmx 先备份成 .vmx.before-finish。
-#            自动批准重试几次都不成时，弹出置顶、闪烁、响铃的提醒窗，请用户在虚拟机里手动点一次“允许”
+#            stage.sh，把 firstboot.sh、它的 LaunchDaemon 与账户信息放进数据卷，关机。
+#   3 首次开机 用不带选单的引导盘开机，firstboot.sh 建管理员账户、跳过设置助理、打开远程登录，报告 IP 后关机。
+#   4 收尾   卸下安装盘、VNC 与串口（-KeepSerial 留着串口与 serial=1）、用 identity.json 里的同一身份重做不带安装
+#            配置的引导盘，开机；能 ssh 后按 -AutoLogin 写自动登录并重启，核对 GPU 与声卡。vmx 先备份成
+#            .vmx.before-finish。声卡驱动 VoodooHDA 与我们的 kext 一样由 OpenCore 注入，不用批准。
 #
 # 用法：scripts\install-macos-vm.ps1 -Path <虚拟机目录> (-Installer <离线安装盘 .img> | -Version <版本> [-Package <pkg>])
 #                                    [-UserName 账户名 [-FullName 全名] [-Password <SecureString>]]
@@ -32,7 +29,7 @@
 #              虚拟机目录里会生成 ssh\id_ed25519，首次开机把它的公钥加进该账户，宿主可免密 ssh 登录
 #   -Resume    虚拟机已建好（同一目录），从第 1 段的开机进恢复环境做起
 #   -Stage     系统已装好（停在设置助理或已开过机），从第 2 段做起；虚拟机开着就直接断电
-#   -Finish    只做收尾（虚拟机已关机，或正在关机）；给了 -UserName 也问密码（批准 VoodooHDA、关机都要 sudo）
+#   -Finish    只做收尾（虚拟机已关机，或正在关机）；给了 -UserName 也问密码（写自动登录、关机都要 sudo）
 #   -AutoLogin 装好后开机自动登录该账户（收尾时经 ssh 写 /etc/kcpassword）
 #   -PasswordStdin 密码从标准输入的第一行读（新建虚拟机向导这样传，密码不上命令行）
 # 环境变量 VGPU_PROGRESS=1 时（向导）另打 "##vgpu stage <段>"、"##vgpu percent <百分比> <说明>" 的标记行，
@@ -72,7 +69,6 @@ Import-Module (Join-Path $PSScriptRoot 'common.psm1') -Force
 Initialize-Script
 Import-Module (Join-Path $PSScriptRoot 'vnc.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'reims-util.psm1') -Force
-Import-Module (Join-Path $PSScriptRoot 'kext-approval.psm1') -Force
 $root = Split-Path -Parent $PSScriptRoot
 
 if ($PrintUrls) {
@@ -240,17 +236,12 @@ function Wait-Console([long]$from, [string[]]$pattern, [int]$seconds, [string]$w
 # sh 的单引号字面量
 function ConvertTo-ShQuoted([string]$s) { "'" + $s.Replace("'", "'\''") + "'" }
 
-# 重做引导盘（身份取自 identity.json，不变）。-Payload 带上 guest\vmware-setup 与客体包里的 VoodooHDA；
+# 重做引导盘（身份取自 identity.json，不变）。-Payload 带上 guest\vmware-setup；
 # -Picker 显示启动选单并一直等；-Serial 内核日志走串口。
 function New-Boot([switch]$Picker, [switch]$Payload, [switch]$Serial) {
     if (-not (Test-Path $identity)) { throw "$identity 不在：引导盘不是 new-vm.ps1 做的，重做会换掉虚拟机的身份" }
     $oc = @{ Output = (Join-Path $dir 'OpenCore.vmdk'); IdentityFile = $identity; Guest = $Guest; Language = $Language }
-    if ($Payload) {
-        $oc.AddDir = @("$(Join-Path $root 'guest\vmware-setup'),VMware-vGPU")
-        $voodoo = Join-Path $Guest 'VoodooHDA.kext'
-        if (Test-Path (Join-Path $voodoo 'Contents\Info.plist')) { $oc.AddDir += "$voodoo,VMware-vGPU/VoodooHDA.kext" }
-        else { Write-Warning "客体包里没有 VoodooHDA.kext（$voodoo），装好的虚拟机没有声音设备" }
-    }
+    if ($Payload) { $oc.AddDir = @("$(Join-Path $root 'guest\vmware-setup'),VMware-vGPU") }
     if ($Picker) { $oc.ShowPicker = $true; $oc.Timeout = 0 }
     if ($Serial) { $oc.SerialLog = $true }
     & (Join-Path $PSScriptRoot 'make-opencore.ps1') @oc | Out-Null
@@ -435,23 +426,16 @@ function Stop-Guest([int]$seconds) {
     Stop-Vm
 }
 
-# 第 4 段：等客体关机 → 卸下安装盘、重做引导盘 → 开机；给了 -UserName 且知道 IP 时 ssh 登录，经 VNC 批准 VoodooHDA，
-# 再关机去掉 VNC、开机核对 GPU 与声卡。
+# 第 4 段：等客体关机 → 卸下安装盘、VNC 与串口，重做引导盘 → 开机；给了 -UserName 且知道 IP 时 ssh 登录，
+# 按 -AutoLogin 写自动登录后重启，核对 GPU 与声卡。
 function Complete-Vm([string]$ip) {
     Write-Stage finish '收尾：卸下安装盘、重做引导盘、开机'
     Wait-PowerOff 600
-    $vnc = '^\s*RemoteDisplay\.vnc\.'
-    $drop = if ($KeepSerial) { '^\s*usb_xhci:1\.' } else { '^\s*(usb_xhci:1|serial0)\.' }
+    $drop = if ($KeepSerial) { '^\s*(usb_xhci:1|RemoteDisplay\.vnc)\.' } else { '^\s*(usb_xhci:1|serial0|RemoteDisplay\.vnc)\.' }
     $login = $UserName -and $ip
     Copy-Item -LiteralPath $vmx "$vmx.before-finish" -Force
-    if ($login) {
-        # 批准要用 VNC：先留着（-Finish 重跑时可能已去掉，补上）
-        Edit-Vmx "$drop|$vnc" @('RemoteDisplay.vnc.enabled = "TRUE"', "RemoteDisplay.vnc.port = `"$VncPort`"", 'RemoteDisplay.vnc.ip = "127.0.0.1"')
-        Write-Host "已卸下安装盘$(if (-not $KeepSerial) { '与串口' })（原 vmx 备份为 $vmx.before-finish）"
-    } else {
-        Edit-Vmx "$drop|$vnc"
-        Write-Host "已卸下安装盘、关掉 VNC$(if (-not $KeepSerial) { '与串口' })（原 vmx 备份为 $vmx.before-finish）"
-    }
+    Edit-Vmx $drop
+    Write-Host "已卸下安装盘、关掉 VNC$(if (-not $KeepSerial) { ' 与串口' })（原 vmx 备份为 $vmx.before-finish）"
 
     if (Test-Path $identity) {
         New-Boot -Serial:$KeepSerial
@@ -471,21 +455,6 @@ function Complete-Vm([string]$ip) {
     Write-Host "已开机，等 $ip 上的 ssh……"
     $mac = Wait-Ssh 600
 
-    # 批准 VoodooHDA（Tahoe 下要在系统设置里点"允许"，见 scripts\kext-approval.psm1）
-    $voodoo = '/Library/Extensions/VoodooHDA.kext'
-    $st = @(Invoke-Guest "test -d $voodoo && echo present; kextstat 2>/dev/null | grep -q org.voodoo.driver.VoodooHDA && echo loaded")
-    $approved = $true
-    $shots = Join-Path $dir 'approve'
-    if ($st -contains 'present' -and $st -notcontains 'loaded') {
-        $ocr = switch -Wildcard ($Language) { 'zh-Hans*' { 'zh-Hans-CN' } 'zh-Hant*' { 'zh-Hant-TW' } default { ($Language -split ':')[0] } }
-        try {
-            $approved = Invoke-KextApproval -SshConfig $cfg -VncPort $VncPort -Password $Password -Kext $voodoo -OcrLanguage $ocr -ShotDir $shots
-        } catch {
-            Write-Warning "自动批准出错：$($_.Exception.Message)"
-            $approved = $false
-        }
-        Write-Host $(if ($approved) { 'VoodooHDA 已批准，重启后加载' } else { 'VoodooHDA 自动批准没成，装完后请手动批准' })
-    }
     if ($AutoLogin) {
         # 首次开机时写不成（设置助理的一次性自动登录事后会清掉），在这里写
         $kc = ConvertTo-KcPassword $plain
@@ -494,14 +463,12 @@ function Complete-Vm([string]$ip) {
         $kc = $null
         if ("$out".Trim() -eq (ConvertTo-KcPassword $plain)) { Write-Host "已开自动登录（$UserName）" }
         else { Write-Warning '写自动登录没成，装完后可在"系统设置 > 用户与群组"里自己打开' }
+        # 自动登录下次开机才生效：关机再开机
+        Write-Host '客体关机后再开机，自动登录'
+        Stop-Guest 300
+        Start-Vm
+        $null = Wait-Ssh 600
     }
-
-    Write-Host '客体关机，去掉 VNC 后再开机'
-    Stop-Guest 300
-    Edit-Vmx $vnc
-    # 要用户手动批准时开窗口
-    Start-Vm -Gui:(-not $approved -and -not $env:CI)
-    $null = Wait-Ssh 600
 
     # 核对：开机后 WindowServer 起来前 system_profiler 报不出 Metal，等一会儿
     $deadline = [DateTime]::UtcNow.AddSeconds(180)
@@ -522,12 +489,6 @@ function Complete-Vm([string]$ip) {
         Write-Host $(if ($who -eq $UserName) { "已自动登录到 $UserName 的桌面" } else { "开机后没有自动登录（控制台用户 $who）" })
     }
     Write-Stage done "安装完成。宿主登录：ssh -F `"$cfg`" vm"
-
-    if (-not $approved) {
-        # 重新加载一次，让系统设置里出现待批准项（加载被拒后约 30 分钟内有效）
-        $null = Invoke-Guest -Sudo "sudo -S -p '' kmutil load -p $voodoo"
-        Show-KextApprovalAlert -Name VoodooHDA -VmName (Split-Path -Leaf $dir) -ShotDir $shots -MacVersion $mac
-    }
 }
 
 # 宿主登录用的密钥：只给这台虚拟机用，放在它的目录里。

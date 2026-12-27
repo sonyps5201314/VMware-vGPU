@@ -6,7 +6,8 @@ $ErrorActionPreference = 'Stop'
 #   已有的克隆不一致只提醒，不动检出；fork 上有了新提交并验证过，就改这里的 Head。
 #   reims-vgpu：上游 master 001c9e074（12-26；最新 tag nightly-2026-12-26.90f8976 在它之前），分支 vmware-port-master。
 #   metal2vulkan：reims-vgpu 的 Cargo.toml 指定的 rev c9470c0c7，分支 vmware-port（两者配套）。
-#   VoodooHDA：Release368（8c7e8e2，最新的正式版；main 上之后只有 alpha），客体声卡驱动，分支 vmware-port。
+#   VoodooHDA：上游 main d9e642d（v3.7.1-alpha，起有给引导器注入的版本：IOAudioFamily 编在 kext 里，OpenCore 能注入、
+#   不用批准），客体声卡驱动，分支 vmware-port（之前基于 Release368，12-27 合并上游 main）。
 #   reims-util：上游 master 03cc8f5，分支 vmware-port（多连接分段下载等；offline-media 直接引用它的源码）。
 # - 原样使用的：Detours（宿主注入，host/vmx-common/detours.vcxproj 编它）。
 #
@@ -20,8 +21,8 @@ $repos = [ordered]@{
                         Branch = 'vmware-port'; Pin = 'c9470c0c727756c03ce21fb71b82801121140001'
                         Head = 'd099a212d5f6484d465aa9bade6bd22798c2e0ac' }
     'VoodooHDA'    = @{ Upstream = 'CloverHackyColor/VoodooHDA'; Fork = 'sonyps5201314/VoodooHDA'
-                        Branch = 'vmware-port'; Pin = '8c7e8e2ce6de0a917be663a3192857955288c937'
-                        Head = '117e40fe318347e0c2fe2fa1ddb2ec40fa0cc9f0' }
+                        Branch = 'vmware-port'; Pin = 'd9e642d033812f2200050d5a67a940e3285bd415'
+                        Head = 'e7eb2b49bae1bb0068de94a97a0ffeb33e64d8f6' }
     'reims-util'   = @{ Upstream = 'steelbrain/reims-util'; Fork = 'sonyps5201314/reims-util'
                         Branch = 'vmware-port'; Pin = '03cc8f5d2b0cadef7194bbbd1834c44615fff115'
                         Head = 'f7ce0a3785a4be801daf57fab49f45aa912b7529' }
