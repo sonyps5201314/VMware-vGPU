@@ -634,6 +634,20 @@ int SelfTest() {
     check(!upd::ParseRelease("{\"tag_name\":\"v0.3.0\",\"prerelease\":true}", r, err), L"prerelease");
     check(!upd::ParseRelease("{\"tag_name\":", r, err), L"truncated json");
 
+    // API 不成时退到发布页的跳转
+    check(upd::WebLatestUrl(upd::kDefaultFeed) == L"https://github.com/sonyps5201314/VMware-vGPU/releases/latest", L"web latest url");
+    check(upd::WebLatestUrl(L"http://127.0.0.1:8771/latest.json").empty() &&
+              upd::WebLatestUrl(L"https://api.github.com/repos/x/releases/latest").empty(),
+          L"web latest url only for the api");
+    check(upd::ReleaseFromTagUrl(L"https://github.com/x/y/releases/tag/v0.3.1", r, err) && r.tag == L"v0.3.1" &&
+              r.page == L"https://github.com/x/y/releases/tag/v0.3.1" &&
+              r.zipUrl == L"https://github.com/x/y/releases/download/v0.3.1/VMware-vGPU-v0.3.1-windows-x64.zip" &&
+              r.sumsUrl == L"https://github.com/x/y/releases/download/v0.3.1/SHA256SUMS" && r.published.empty(),
+          L"release from tag url");
+    check(!upd::ReleaseFromTagUrl(L"https://github.com/x/y/releases", r, err) &&
+              !upd::ReleaseFromTagUrl(L"https://github.com/x/y/releases/tag/nightly", r, err),
+          L"tag url without a version");
+
     // 清单
     std::map<std::wstring, upd::Entry> m;
     const std::string sums =
@@ -1076,7 +1090,10 @@ void OnChecked() {
         std::lock_guard<std::mutex> l(g.m);
         if (g.haveRelease) {
             const bool newer = upd::Compare(upd::ParseVersion(g.rel.tag), upd::ParseVersion(g.version)) > 0;
-            latest = newer ? Fill(T->available, {g.rel.tag, Date(g.rel.published)}) : Fill(T->upToDate, {g.rel.tag});
+            // 经发布页的跳转取到的（API 不成时）没有发布日期。
+            latest = !newer                    ? Fill(T->upToDate, {g.rel.tag})
+                     : g.rel.published.empty() ? Fill(T->resAvailable, {g.rel.tag})
+                                               : Fill(T->available, {g.rel.tag, Date(g.rel.published)});
         } else {
             latest = Fill(T->checkFailed, {g.checkErr});
         }

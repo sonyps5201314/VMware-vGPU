@@ -373,7 +373,8 @@ bool CanWrite(const std::wstring& dir) {
 
 // ---- 网络 -----------------------------------------------------------------------------------
 
-bool HttpGet(const std::wstring& url, std::string* body, const std::wstring* file, const Progress* p, std::wstring& err) {
+bool HttpGet(const std::wstring& url, std::string* body, const std::wstring* file, const Progress* p, std::wstring& err,
+             std::wstring* location) {
     URL_COMPONENTSW uc{};
     uc.dwStructSize = sizeof uc;
     wchar_t host[256] = {}, path[4096] = {};
@@ -418,6 +419,10 @@ bool HttpGet(const std::wstring& url, std::string* body, const std::wstring* fil
             err = L"连不上 " + std::wstring(host) + L"：" + ErrorText(GetLastError());
             break;
         }
+        if (location) {
+            DWORD noRedirects = WINHTTP_DISABLE_REDIRECTS;
+            WinHttpSetOption(request, WINHTTP_OPTION_DISABLE_FEATURE, &noRedirects, sizeof noRedirects);
+        }
         const wchar_t* headers = L"Accept: application/vnd.github+json, application/octet-stream, */*\r\n";
         if (!WinHttpSendRequest(request, headers, static_cast<DWORD>(-1L), WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
             !WinHttpReceiveResponse(request, nullptr)) {
@@ -427,6 +432,27 @@ bool HttpGet(const std::wstring& url, std::string* body, const std::wstring* fil
         DWORD status = 0, len = sizeof status;
         WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status,
                             &len, WINHTTP_NO_HEADER_INDEX);
+        if (location) {
+            wchar_t b[64];
+            swprintf_s(b, L"HTTP %lu", status);
+            if (status < 300 || status >= 400) {
+                err = std::wstring(b) + L"，不是跳转（" + url + L"）";
+                break;
+            }
+            DWORD size = 0;
+            WinHttpQueryHeaders(request, WINHTTP_QUERY_LOCATION, WINHTTP_HEADER_NAME_BY_INDEX, WINHTTP_NO_OUTPUT_BUFFER, &size,
+                                WINHTTP_NO_HEADER_INDEX);
+            std::wstring to(size / sizeof(wchar_t) + 1, L'\0');
+            if (!size || !WinHttpQueryHeaders(request, WINHTTP_QUERY_LOCATION, WINHTTP_HEADER_NAME_BY_INDEX, to.data(), &size,
+                                              WINHTTP_NO_HEADER_INDEX)) {
+                err = std::wstring(b) + L"，没有跳转地址（" + url + L"）";
+                break;
+            }
+            to.resize(size / sizeof(wchar_t));
+            *location = to;
+            ok = true;
+            break;
+        }
         if (status != 200) {
             wchar_t b[64];
             swprintf_s(b, L"HTTP %lu", status);
@@ -501,8 +527,53 @@ bool HttpGet(const std::wstring& url, std::string* body, const std::wstring* fil
 
 bool FetchLatest(const std::wstring& feed, Release& out, std::wstring& err) {
     std::string body;
-    if (!HttpGet(feed, &body, nullptr, nullptr, err)) return false;
-    return ParseRelease(body, out, err);
+    if (HttpGet(feed, &body, nullptr, nullptr, err)) return ParseRelease(body, out, err);
+    // API 不成（多半是出口 IP 的额度用完了，403）：退到发布页的跳转。测试用的源（UpdateFeed）不是 API 的，不退。
+    const std::wstring web = WebLatestUrl(feed);
+    if (web.empty()) return false;
+    std::wstring location, err2;
+    if (HttpGet(web, nullptr, nullptr, nullptr, err2, &location) && ReleaseFromTagUrl(location, out, err2)) {
+        Log(L"API 不成（%s），改经发布页取到 %s", err.c_str(), out.tag.c_str());
+        return true;
+    }
+    err += L"；发布页也不成：" + err2;
+    return false;
+}
+
+std::wstring WebLatestUrl(const std::wstring& feed) {
+    const std::wstring api = L"https://api.github.com/repos/", tail = L"/releases/latest";
+    if (feed.size() <= api.size() + tail.size() || _wcsnicmp(feed.c_str(), api.c_str(), api.size()) != 0 ||
+        _wcsicmp(feed.c_str() + feed.size() - tail.size(), tail.c_str()) != 0) {
+        return {};
+    }
+    const std::wstring repo = feed.substr(api.size(), feed.size() - api.size() - tail.size());  // <主人>/<仓库>
+    if (std::count(repo.begin(), repo.end(), L'/') != 1 || repo.front() == L'/' || repo.back() == L'/') return {};
+    return L"https://github.com/" + repo + tail;
+}
+
+bool ReleaseFromTagUrl(const std::wstring& location, Release& out, std::wstring& err) {
+    // https://github.com/<主人>/<仓库>/releases/tag/<标签>；没有发布时跳到 .../releases，不是这个形状。
+    const std::wstring marker = L"/releases/tag/";
+    const size_t at = location.find(marker);
+    if (location.rfind(L"https://", 0) != 0 || at == std::wstring::npos) {
+        err = L"发布页没有跳到某个版本：" + location;
+        return false;
+    }
+    Release r;
+    r.tag = location.substr(at + marker.size());
+    if (const size_t end = r.tag.find_first_of(L"/?#"); end != std::wstring::npos) r.tag.resize(end);
+    if (!ParseVersion(r.tag).ok) {
+        err = L"发布的标签不是版本号：" + r.tag;
+        return false;
+    }
+    // 资源按 CI 的固定命名（.github/workflows/ci.yml 的 release）；发布日期、大小这里不知道，留空。
+    const std::wstring base = location.substr(0, at);
+    r.page = base + marker + r.tag;
+    r.zipName = L"VMware-vGPU-" + r.tag + L"-windows-x64.zip";
+    r.zipUrl = base + L"/releases/download/" + r.tag + L"/" + r.zipName;
+    r.sumsUrl = base + L"/releases/download/" + r.tag + L"/SHA256SUMS";
+    out = std::move(r);
+    return true;
 }
 
 bool ParseRelease(const std::string& body, Release& out, std::wstring& err) {

@@ -68,7 +68,13 @@ struct Release {
 };
 bool FetchLatest(const std::wstring& feed, Release& out, std::wstring& err);
 bool ParseRelease(const std::string& body, Release& out, std::wstring& err);  // releases/latest 的 JSON
-bool HttpGet(const std::wstring& url, std::string* body, const std::wstring* file, const Progress* p, std::wstring& err);
+// API 不成时的退路：GitHub 的 REST API 对未登录的请求按出口 IP 每小时限 60 次，同一个出口 IP 后面的人（公司、学校、
+// 运营商的 NAT）共用，用完了回 403；发布页 github.com/<仓库>/releases/latest 不算在内，它 302 到最新发布的标签页。
+std::wstring WebLatestUrl(const std::wstring& feed);  // api.github.com/repos/<仓库>/releases/latest → 发布页的；别的为空
+bool ReleaseFromTagUrl(const std::wstring& location, Release& out, std::wstring& err);  // .../releases/tag/<标签> → 发布信息
+// location 不为空时不跟跳转：要 3xx，把 Location 放进 *location。
+bool HttpGet(const std::wstring& url, std::string* body, const std::wstring* file, const Progress* p, std::wstring& err,
+             std::wstring* location = nullptr);
 
 // ---- 清单与哈希 ------------------------------------------------------------------------------
 std::string Sha256File(const std::wstring& path);  // 小写十六进制；读不了为空
