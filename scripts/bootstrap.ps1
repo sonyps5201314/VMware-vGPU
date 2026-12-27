@@ -54,7 +54,12 @@ try {
         $current = git -C $name rev-parse HEAD
         if ($LASTEXITCODE) { throw "$name 无法读取当前提交" }
         git -C $name merge-base --is-ancestor $r.Pin HEAD
-        if ($LASTEXITCODE) { throw "$name 与锁定版本不符，保留当前检出" }
+        if ($LASTEXITCODE) {
+            # 多半是本仓库换了锁定版本（与上游同步过），旧克隆还在之前的提交上。不替人改检出，只给出换过去的命令。
+            $switch = if ($r.Fork) { "git -C $name fetch fork --tags; git -C $name checkout -B $($r.Branch) $($r.Head)" }
+                      else { "git -C $name fetch --depth 1 origin $($r.Pin); git -C $name checkout $($r.Pin)" }
+            throw "$name 与锁定版本不符，保留当前检出。要换到本仓库锁定的版本：$switch"
+        }
         $branch = git -C $name rev-parse --abbrev-ref HEAD
         Write-Output "$name $current ($branch)"
         if ($r.Branch -and $branch -ne $r.Branch) { Write-Warning "$name 当前不在 $($r.Branch) 分支上" }
