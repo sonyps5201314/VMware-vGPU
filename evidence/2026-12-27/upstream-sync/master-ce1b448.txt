@@ -1,0 +1,125 @@
+上游同步到 reims-vgpu master ce1b4486c（metal2vulkan a5c16bbef）：最后一次变基，此后一律 merge
+==============================================================================================
+
+环境：客体 macOS 26.7.5（VMware Workstation 26.5.0，1 插槽 8 核 / 8 GiB），宿主 Windows 11 + RTX 4060 Laptop
+  + Intel RaptorLake-S 核显。
+起因：项目已公开，用户（12-27）：以后不能再用 rebase 合并上游（拉取过的人会拉不下来）；这一批需求（安装程序、
+  新建虚拟机向导、VMware 向导提醒、VoodooHDA 由 OpenCore 注入）做完后的这次变基仍允许，此后一律 merge。
+  上次停在 reims 001c9e074 / metal2vulkan c9470c0c7（master-001c9e0.txt），之后上游合并了我方五个 PR
+  （RELEASE-PLAN 第 9 步）。reims-util 上游在 03cc8f5 之后没有新提交，不动（仍是 f7ce0a3）。
+
+一、上游变化（只列与 VMware 移植相关的）
+---------------------------------------
+reims-vgpu：001c9e074 → ce1b4486c（12-26），first-parent 92 个提交，169 个文件（+12200/-991）；最新 tag
+  nightly-2026-12-26.90f8976 在 ce1b4486c 之前。
+  - 客体 45 个文件（+1899/-270）：bundle 的报告移出工作线程、登录时不再问键盘类型、macOS 11 上 Safari 画网页、
+    arm64 的 kick 门控次序、WindowServer 只在 BSD 起来后找等。都在 PCI 层之上，我方 nub 不用改。
+  - 宿主侧与本机有关的：NVIDIA 的驱动与视频代码常驻内存、管线编译的代码常驻内存、Windows 上别的显示器拆除时不建
+    视频上下文；GPU 检查加了半精度运算与混合。
+  - C API（crates/reims-vgpu-c）两个锁定点之间没有改动，reims_vmx.dll 不用重编。
+  - 合并了我方 #376（e4f4d9648，拔出时驱动正常结束 + 保留进程映射）、#377（64f64f957，区域 slab 用宿主地址），
+    改动进了上游；#375（04cd27665，GPU 名去厂商词）以 -s ours 合并，树没有变，见五。
+metal2vulkan：c9470c0c7 → a5c16bbef（ce1b4486c 的 Cargo.toml 指定的 rev），first-parent 128 个提交，
+  SEMANTICS_VERSION 2620 → 2640，RUNTIME_VERSION 2714 不变；合并了我方 #146（ee9c47bfd，双平面测试修正）、
+  #147（6e71539b9，object/mesh 内建输入）。
+同步时上游 reims master 已到 d51618d7a（比 ce1b4486c 多 4 个：macOS 14 的 Intel Mac 客体用 GPU 解 AV1、两条文档、
+  USB 列表的说明），metal2vulkan 没有更新。不再追：下次按 merge 合进来。
+
+二、fork 分支新旧对照
+---------------------
+reims-vgpu vmware-port-master（备份分支 backup/vmware-port-master-before-ce1b448 = 5fb144e57），15 → 12 个提交，
+  没有冲突：
+  043df1716 → 77dfcd75a  region_memory（宿主给区域内存）
+  6300fc7f2 → 82c8c8adc  信箱页
+  e82b7fbc5 → f3b2eda7b  心跳控制宿主写信箱页
+  fddc8bda1 → （去掉）   PCI 功能拔出时驱动结束：已是上游 #376
+  0a20c77b9 → 199d69537  信箱页宿主走时撤设备
+  5b1a3101f → （去掉）   拔出时保留进程的映射：已是上游 #376
+  1cfb9c983 → 7a62b461d  宿主定中断后的自旋时长
+  b50da22e8 → 1a42adb7a  WindowServer 之后来的宿主不发布设备
+  be304185a → baf1fadb8  C harness 配置的 region_memory 字段
+  3d12e528d → fc4f1cf66  set_headless_mode
+  cc1a8aa0f → 5e142b414  GPU 名不带厂商词：PR 的提交在上游历史里，git 按补丁 ID 当作已应用跳过，上游的树里却没有
+                         这个改动；验证时发现，在末尾原样补回（见五）
+  c51e04a4c → 0b93507ae  C 测试用 MSVC 工具链
+  67ed478bc → （去掉）   区域 slab 在创建时问宿主地址：已是上游 #377
+  652c794a9 → b150161a3  backdoor 访问寄存器
+  5fb144e57 → bdf1c99f3  非就地绘制的设备上 headless 模式按像素给（黑边修复）
+  核对：git diff ce1b4486c bdf1c99f3 只剩我方 11 个提交的改动（18 个文件，+938/-39），加上 5e142b414 是 22 个文件
+  （+1058/-77）；5e142b414 的改动与 cc1a8aa0f 逐行相同。提交说明里没有引用提交号。
+metal2vulkan vmware-port（备份分支 backup/vmware-port-before-a5c16bb = d099a212d），6 → 4 个提交：
+  c5fb0cf64 → c0d64a359  无统一内存的设备拉取全部顶点属性
+  8e79d9d04 → 666489c79  运行时测试与指南（说明里的 "at 4e796a71 both pass" 改为 "with it both pass"）
+  f56cee29a → 943e362d0  API 签名表（说明里的 c5fb0cf6 改为 c0d64a35）
+  1dbba6e90 → da9fcafd3  runtime 守卫哈希：冲突在 runtime-sources.sha256。scripts/m2v-runtime-sources-hash.py
+                         先对上游 a5c16bbef 算，得 7a058385…，与上游提交的一致；对最终 HEAD 重算为 3fe2f584…
+  c6230fea0 → （去掉）   双平面目标的 reads_unasked：已是上游 #146，git 自动跳过
+  d099a212d → （去掉）   object/mesh 入口自己读内建输入：上游 #147（6e71539b9）是同一改动，冲突只在 cache/mod.rs
+                         的 SEMANTICS_VERSION（我方 2621），跳过；现用上游的 2640
+  核对：git diff a5c16bbef da9fcafd3 只剩 12 个文件（+187/-43），cache/mod.rs 不在其中。
+发布版锁定的旧 head：v0.1.0 与 v0.2.0 的 bootstrap.ps1 都锁 reims 5fb144e57、metal2vulkan d099a212d。两边 fork
+  上各加 annotated tag vmware-vgpu-v0.1.0、vmware-vgpu-v0.2.0 指向它们（bootstrap 克隆时带全部 tag），旧版本
+  照样能检出、构建。VoodooHDA 发布版锁的 117e40fe3 在现分支上（12-27 是快进合并），reims-util 没变，都不用 tag。
+父项目 scripts/bootstrap.ps1：reims 锁 ce1b4486c、Head 5e142b414；metal2vulkan 锁 a5c16bbef、Head da9fcafd3。
+
+三、测试
+--------
+宿主 reims-vgpu（scripts/test-reims.ps1，nextest 一例一进程）：
+  - reims-vgpu（testkit）：1870 例，1869 过、1 败：graphics::gpu_check::tests::
+    on_rt_every_check_is_right_and_one_altered_word_shows（driver-reload 检查不对、视频第 1 帧全 0），与上次相同，
+    上次已在纯上游 001c9e074 上复现，是本机驱动的问题。上游新加的半精度运算、混合两项检查都过。
+  - reims-vgpu-c：62 例全过；reims-vgpu-graphics：374 例全过（2 例按设计跳过）。
+  - devenv 整个解决方案 Release|x64：3 个项目成功；宿主 crate（reims-vmware-host）lib 测试 6 例全过；
+    vgpu-setup、vgpu-update、new-macos-vm 的 --self-test 都通过。
+metal2vulkan（cargo test -p metal2vulkan --lib --all-features，一个进程，90 分钟）：3019 例，2995 过、6 败、18 忽略。
+  - 6 例都是负载下的 Budget(Time)（engine_converter_module_flags、engine_dead_reads、engine_link、engine_opencl_mode、
+    engine_target_indices、engine_uniform_varyings 各 1 例，与上次同一批），直接跑测试二进制单线程复跑，6 例全过
+    （19.7 秒）。
+  - golden_hashes_match_the_table 这次通过（上次 570 格是 d099a212d 改的字，现在是上游自己的 #147 与 2640 的表）。
+  - 上游的公共 fixture 由 174 + 1476 个变为 339 + 1490 个，llvm_as 的 8 段扫描与 engine_skeleton 要按每个提交的
+    profile 编每个入口（含我方"无统一内存的设备拉取全部属性"），都通过；整套因此比上次（45 分钟）慢一倍。
+客体（主测试机 ~/reims-build-ce1b448，make -C guest -k test）：只有 bundle 的 18 个 .metallib 目标失败（客体没有
+  Metal 编译器，与上次相同），OK 行 441 条（上次 435）；serializer_tests OK，126717 项检查（上次 126715）；
+  make set 成功；nub 对着新 fork `make check`："every symbol is the kernel's, IOPCIFamily's or Graft's"，
+  二进制 cd1ac40f 不变。
+
+四、部署与验证（主测试机）
+--------------------------
+OC Kexts（备份在客体 ~/m2vtools/oc-backups/before-ce1b448-20261226-185429）：
+  ReimsGraphics a4da1a3f → a5862fe2
+  RgfxGate      564c3dbf → bb399e6d
+  Graft 与 ReimsVmwarePci 不变。
+宿主：reims_vgpu_c.dll 重编；reims_vmx.dll 不用重编（C API 没变）。
+断电重开后（进程内后端，bdf1c99f3 的 set）：Metal 3，2558x1372，WindowServer 正常，vmware.log 里 SWBScreen
+  2558x1372；
+  - metal_gpu_address 九种全部 0 of 4096 错；
+  - metal_check compute 0 错，设备名 "AMD - GeForce RTX 4060 Laptop GPU"；gl_check ok；mps_check 0 of 5 错；
+  - kern.hv_vmm_present：sysctl 读到 0；默认音频输出在；
+  - 后端日志（artifacts/vmware-host-auto.log）最后 300 行没有 error / panic / fail / warn；
+  - 但"关于本机"的图形卡变成 "AMD - GeForce RTX 4060 Laptop GPU"，见五。
+补回 5e142b414 后（客体 ~/reims-build-ce1b448n）：kext 测试全过，device_name_test 41 项（x86-64）、15 项（arm64e）；
+  make set 成功，只有 ReimsGraphics 变了（a5862fe2 → fb2a24a1，备份 ~/m2vtools/oc-backups/
+  before-gpuname-20261226-191402），RgfxGate 仍是 bb399e6d（bundle 只改了注释）。重启后 system_profiler 的
+  Chipset Model 为 "GeForce RTX 4060 Laptop GPU"，Metal 3，2558x1372；metal_gpu_address 九种全部 0 of 4096 错，
+  metal_check compute 0 of 1048576 错（Metal 设备名照旧 "AMD - GeForce RTX 4060 Laptop GPU"），gl_check ok，
+  mps_check 0 of 5 错。
+
+五、#375（GPU 名去厂商词）没进上游，fork 上补回
+-----------------------------------------------
+上游合并说明（04cd27665）："Merged for the credit, with no file changed (-s ours). It drops "AMD - " from the GPU's
+  name in About This Mac, and an x86-64 guest's GPU keeps that prefix there, which is the project's rule for its
+  name." 即 x86-64 客体的显卡名带 "AMD - " 前缀是上游的规矩。
+变基时 git 见 PR 的提交（b937183e0，合并的第二个父提交）已在上游历史里，按补丁 ID 把我方 cc1a8aa0f 当作已应用
+  跳过；而 -s ours 合并丢掉了它的改动，于是变基后"关于本机"显示 "AMD - GeForce RTX 4060 Laptop GPU"（之前是
+  "GeForce RTX 4060 Laptop GPU"）。单元测试看不出（device_name_test 随提交一起被跳过，上游的测试按带前缀判）。
+处理：不带厂商词是用户要的（用户对上游行为有不同偏好时照用户的改，在 fork 里单独提交说明原因），在 fork 末尾原样
+  补回为 5e142b414，提交说明写明上游以 -s ours 合并、上游的规矩与 VMware 移植保留的原因。Metal 设备名照旧带
+  "AMD - "（合成器、GL 渲染器、应用按它认厂商），README 的说明不变。以后与上游合并时，这个提交一直留在 fork 上。
+教训：上游以 -s ours 合并我方 PR 时，变基会悄悄丢掉我方提交；变基后要对照"我方提交在上游树里是否真有对应改动"
+  （git diff 上游锁定点 新 head 里应有的改动是否还在），不能只看 git 报的"已应用"。
+
+六、此后的同步方式
+------------------
+fork 分支（reims-vgpu vmware-port-master、metal2vulkan vmware-port、VoodooHDA vmware-port、reims-util vmware-port）
+  这次推送之后不再改写历史：与上游同步一律 merge 新的锁定点，冲突与语义检查照旧，测完再推；不再 --force。
+  PORT-PLAN 第 4 节、bootstrap.ps1 的注释同步改了。每次同步后仍在主测试机跑一遍 metal_gpu_address。

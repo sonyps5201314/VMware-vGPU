@@ -82,9 +82,10 @@ Reims、两块显示器与 Metal compute 照常。改前拍了冷快照 `Tahoe-2
 
 上游 reims-vgpu 近 9 天 +10034 提交（~1000/日），**不能跟 master 边改边被冲**。方案：
 - `reims-vgpu/` 在父仓库 `.gitignore` 中，是**独立 git 仓库**。对它的修改在它自己的仓库里、自己的分支上提交，基于一个**固定的上游提交**：定期取上游 master 合入（12-22 以前优先 nightly tag `nightly-YYYY-MM-DD.<sha>`），合入后实测可用才算数，而非随时跟着 master HEAD 走。
-- 升级上游时把我方分支 rebase 到新锁定点（12-23 前三次用过 merge，见第 1 节）：先建备份分支
-  `backup/<分支>-before-<锁定点>` 指向旧 head，再从新锁定点逐个重放我方提交，被上游取代的去掉；冲突与语义检查同下，
-  测完再提交。刀口集中才能让变基可控。
+- 升级上游（12-27 起）：fork 分支已随项目公开，**一律 merge，不再 rebase、不再强推**（改写历史会让拉取过的人
+  拉不下来）。把上游的新锁定点 merge 进我方分支，被上游取代的我方改动在合并提交里让给上游；冲突与语义检查同下，
+  测完再提交、再推。12-23 第四次到 12-27 用的是 rebase（见第 1 节），12-27 变基到 reims `ce1b4486c` 是最后一次，
+  之前发布版锁定的旧 head 留在 fork 的 tag `vmware-vgpu-v0.1.0`、`vmware-vgpu-v0.2.0` 上。刀口集中才能让合并可控。
   metal2vulkan 同样是独立仓库，我方改动在它的 `vmware-port` 分支上，合到 reims-vgpu master 的 Cargo.toml 锁定的提交
   （不是 metal2vulkan 自己的 master）。修 bug 前先看上游 master 修没修。
 - 投入边界（12-23 定）：上游常和我们做同一件事（fadcebf48、63d42c57a、a20365e1 都被上游自己的写法取代），所以
@@ -102,9 +103,14 @@ Reims、两块显示器与 Metal compute 照常。改前拍了冷快照 `Tahoe-2
   状态自己的内容已没有顶点输入，一个 twin 也不做（用例改为按设备 profile 断言 0 或 1 个）。第四次变基时 c_harness
   的个数又踩了一次：上游自己已把 44 改成 45，拣选我方提交就丢了我方的 +1，改为 46。
 - 父仓库 `VMware-vGPU` 只跟踪：宿主 Rust、客体胶水/脚本、evidence、文档。
-- 当前（12-27）：reims-vgpu `vmware-port-master` 为变基到上游 master `001c9e074` 的 `5fb144e57`（我方 15 个提交；变基后修了区域 slab 的回归，原为 `cdaacec6a`），
-  metal2vulkan `vmware-port` 为变基到 `c9470c0c7` 的 `d099a212d`（SEMANTICS_VERSION 2621，上游 2620 + 1），reims-util
-  `vmware-port` 为变基到 `03cc8f5` 的 `f7ce0a3`，见第 1 节；新旧提交号的对照见
+- 当前（12-27，最后一次变基）：reims-vgpu `vmware-port-master` 为变基到上游 master `ce1b4486c` 的 `5e142b414`（我方
+  12 个提交：#376、#377 已进上游，变基时去掉；#375 GPU 名去厂商词上游以 `-s ours` 合并、改动没进上游，git 按补丁 ID
+  把它当作已应用跳过了，按用户的偏好在末尾补回为 `5e142b414`，“关于本机”仍不带 `AMD - `），metal2vulkan `vmware-port` 为变基到 `a5c16bbef` 的
+  `da9fcafd3`（我方 4 个提交：c0d64a359 拉取全部顶点属性、666489c79 运行时测试与文档、943e362d0 API 签名表、
+  da9fcafd3 runtime 守卫哈希；#146、#147 已进上游，SEMANTICS_VERSION 回到上游的值），reims-util `vmware-port` 仍是
+  `03cc8f5` 上的 `f7ce0a3`；新旧提交号对照见 `evidence/2026-12-27/upstream-sync/master-ce1b448.txt`。
+  同日上午那次是 reims `001c9e074` 上的 `5fb144e57`（我方 15 个提交；变基后修了区域 slab 的回归，原为 `cdaacec6a`）、
+  metal2vulkan `c9470c0c7` 上的 `d099a212d`（SEMANTICS_VERSION 2621，上游 2620 + 1），见
   `evidence/2026-12-27/upstream-sync/master-001c9e0.txt`。12-25 那次是 reims `fafe4af12` 上的 `b23d85233`（14 个提交）、
   metal2vulkan `aabeb86c1` 上的 `30e7667d8`（`evidence/2026-12-25/upstream-sync/master-fafe4af.txt`）。再上一次（12-23）是 reims `1b38f5461` 上的
   `c4c755ae4`（16 个提交：变基时 13 个到 `0b3222e47`，其后 5d4b4724d（C 测试用 MSVC 工具链）、de1b6b0ea 与 c4c755ae4
@@ -368,7 +374,7 @@ EXECUTION_SPEED | IGNORE_TIMER_RESOLUTION、state 0（两类都不节流），�
 
 ## 6. 待确认/风险
 
-已了结：上游跟踪（第 1、4 节，现为变基到 master 1b38f5461，定期 rebase）；虚拟机访问改为密钥 ssh、sudo 口令经 stdin 传、不落盘；
+已了结：上游跟踪（第 1、4 节，12-27 最后一次变基到 master ce1b4486c，此后一律 merge）；虚拟机访问改为密钥 ssh、sudo 口令经 stdin 传、不落盘；
 BAR2 共享区直接用 vmx 的客体 RAM section 零拷贝（5b，取代 TCP 中转）；JK 自研代码已退役（第 3 节）；
 顶点属性经宿主内存抓取慢（5c 第 4 条，已改为着色器拉取）；信箱轮询延迟（5c 第 5 条：客体一直自旋帧率不升，
 Aquarium 受客体 CPU 限制，可省的约 1.6% 在噪声内，不做）；Shared 缓冲的 gpuAddress（5c 第 6 条）；

@@ -2,10 +2,12 @@ $ErrorActionPreference = 'Stop'
 # 构建要用的外部仓库，克隆到仓库根目录下（不进本仓库，见 .gitignore），并核对锁定版本。
 #
 # - 有我方改动的四个仓库从我们的 fork 克隆，检出 fork 分支（锁定的上游提交加上我方提交）；远端 origin 指上游、
-#   fork 指我们的仓库，变基时从 origin 拉、往 fork 推。Head 是本仓库验证过的 fork 提交：新克隆检出到它（CI 可复现），
+#   fork 指我们的仓库，同步时从 origin 拉、往 fork 推。Head 是本仓库验证过的 fork 提交：新克隆检出到它（CI 可复现），
 #   已有的克隆不一致只提醒，不动检出；fork 上有了新提交并验证过，就改这里的 Head。
-#   reims-vgpu：上游 master 001c9e074（12-26；最新 tag nightly-2026-12-26.90f8976 在它之前），分支 vmware-port-master。
-#   metal2vulkan：reims-vgpu 的 Cargo.toml 指定的 rev c9470c0c7，分支 vmware-port（两者配套）。
+#   fork 分支已公开：12-27 最后一次变基之后与上游同步一律 merge，不再改写历史。之前发布版锁定的旧提交留在
+#   fork 的 tag vmware-vgpu-v0.1.0、vmware-vgpu-v0.2.0 上（克隆带全部 tag，旧版本照样能检出）。
+#   reims-vgpu：上游 master ce1b4486c（12-26；最新 tag nightly-2026-12-26.90f8976 在它之前），分支 vmware-port-master。
+#   metal2vulkan：reims-vgpu 的 Cargo.toml 指定的 rev a5c16bbef，分支 vmware-port（两者配套）。
 #   VoodooHDA：上游 main d9e642d（v3.7.1-alpha，起有给引导器注入的版本：IOAudioFamily 编在 kext 里，OpenCore 能注入、
 #   不用批准），客体声卡驱动，分支 vmware-port（之前基于 Release368，12-27 合并上游 main）。
 #   reims-util：上游 master 03cc8f5，分支 vmware-port（多连接分段下载等；offline-media 直接引用它的源码）。
@@ -15,11 +17,11 @@ $ErrorActionPreference = 'Stop'
 # Linux 的 vmwgfx）不再克隆，链接见 README.md。
 $repos = [ordered]@{
     'reims-vgpu'   = @{ Upstream = 'steelbrain/reims-vgpu'; Fork = 'sonyps5201314/reims-vgpu'
-                        Branch = 'vmware-port-master'; Pin = '001c9e074b954c3b505200610c0358faec6caf84'
-                        Head = '5fb144e57aa9b934feb9921cbd1f7ef6bfa62510' }
+                        Branch = 'vmware-port-master'; Pin = 'ce1b4486c7b3533fa924ef9819480ba67c694432'
+                        Head = '5e142b41491b6edce2ba43ced50448b11868d6b7' }
     'metal2vulkan' = @{ Upstream = 'steelbrain/metal2vulkan'; Fork = 'sonyps5201314/metal2vulkan'
-                        Branch = 'vmware-port'; Pin = 'c9470c0c727756c03ce21fb71b82801121140001'
-                        Head = 'd099a212d5f6484d465aa9bade6bd22798c2e0ac' }
+                        Branch = 'vmware-port'; Pin = 'a5c16bbef97d5391380fa1257379181f087ac609'
+                        Head = 'da9fcafd35e00ab6ee6023576590822c4944cedf' }
     'VoodooHDA'    = @{ Upstream = 'CloverHackyColor/VoodooHDA'; Fork = 'sonyps5201314/VoodooHDA'
                         Branch = 'vmware-port'; Pin = 'd9e642d033812f2200050d5a67a940e3285bd415'
                         Head = 'e7eb2b49bae1bb0068de94a97a0ffeb33e64d8f6' }
