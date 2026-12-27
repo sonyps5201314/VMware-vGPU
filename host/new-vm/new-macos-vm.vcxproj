@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  target\vmx-launcher\new-macos-vm.exe：新建 macOS 虚拟机向导（开始菜单的「VMware-vGPU 新建 macOS 虚拟机」），
+  运行包里的 scripts\install-macos-vm.ps1（见 new_macos_vm.cpp）；带 watch 参数时是登录后常驻的提醒（用 VMware 自带的
+  新建虚拟机向导装 macOS 时提示改用本向导）。窗口排版、VMware 与登记的查询与安装程序共用（host\setup）。
+-->
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>18.0</VCProjectVersion>
+    <ProjectGuid>{5C7DF5F7-8877-484C-9A54-B3A6C2FAC11A}</ProjectGuid>
+    <RootNamespace>newmacosvm</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+    <WholeProgramOptimization>false</WholeProgramOptimization>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <Import Project="..\common.props" />
+  <PropertyGroup>
+    <OutDir>$(RepoRoot)target\vmx-launcher\</OutDir>
+    <TargetName>new-macos-vm</TargetName>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+      <!-- 普通权限：解锁、登记要管理员时由 vgpu-setup 自己弹 UAC。 -->
+      <UACExecutionLevel>AsInvoker</UACExecutionLevel>
+    </Link>
+    <Manifest>
+      <AdditionalManifestFiles>new-macos-vm.manifest</AdditionalManifestFiles>
+    </Manifest>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="new_macos_vm.cpp" />
+    <ClCompile Include="..\setup\setup_core.cpp" />
+    <ClCompile Include="..\setup\wizard_ui.cpp" />
+    <ClCompile Include="..\vgpu-update\update_core.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="..\setup\setup_core.h" />
+    <ClInclude Include="..\setup\wizard_ui.h" />
+    <ClInclude Include="..\vgpu-update\json.h" />
+    <ClInclude Include="..\vgpu-update\update_core.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="new-macos-vm.manifest" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>

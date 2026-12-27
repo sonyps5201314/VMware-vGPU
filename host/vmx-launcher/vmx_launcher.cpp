@@ -26,6 +26,8 @@
 #include <stdio.h>
 #include <wchar.h>
 
+#include <string>
+
 #include "detours.h"
 
 #include "../vmx-common/host_spawn.h"
@@ -120,11 +122,30 @@ bool PackageVersion(const wchar_t *self_dir, wchar_t *out, size_t n) {
 }
 
 // 不带窗口地跑一个程序，等它结束（最多 timeout_ms），返回退出码；起不来返回 -1。
+// 起 Windows PowerShell 5.1 用：本进程的环境去掉 PSModulePath。从 PowerShell 7 里开的虚拟机（vmrun）带着 7 的
+// 模块路径，5.1 照它加载 7 的 Microsoft.PowerShell.Security 会失败；去掉后 5.1 按系统的设置自己算。
+std::wstring EnvWithoutModulePath() {
+	std::wstring block;
+	if (const LPWCH env = GetEnvironmentStringsW()) {
+		for (LPWCH p = env; *p; p += wcslen(p) + 1) {
+			if (_wcsnicmp(p, L"PSModulePath=", 13) != 0) {
+				block.append(p);
+				block.push_back(L'\0');
+			}
+		}
+		FreeEnvironmentStringsW(env);
+	}
+	block.push_back(L'\0');
+	return block;
+}
+
 long RunHidden(const wchar_t *exe, wchar_t *cmd, const wchar_t *dir, DWORD timeout_ms) {
 	STARTUPINFOW si{};
 	si.cb = sizeof(si);
 	PROCESS_INFORMATION pi{};
-	if (!CreateProcessW(exe, cmd, nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, dir, &si, &pi)) {
+	std::wstring env = EnvWithoutModulePath();
+	if (!CreateProcessW(exe, cmd, nullptr, nullptr, FALSE, CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT, env.data(), dir, &si,
+	                    &pi)) {
 		return -1;
 	}
 	CloseHandle(pi.hThread);

@@ -1,7 +1,7 @@
 # 一键构建宿主部分：拉齐锁定的上游与 fork → 用 devenv.com 编 VMware-vGPU.slnx（增量）→ 按需测试、打包、登记。
 #
 #   scripts\build.ps1                 本地构建（产物在 target\ 下，映像劫持指向构建树）
-#   scripts\build.ps1 -Test           再跑上游 Reims 的单元测试（nextest，-TestProfile ci 跳过要 GPU 的）与安装、更新程序的自测
+#   scripts\build.ps1 -Test           再跑上游 Reims 的单元测试（nextest，-TestProfile ci 跳过要 GPU 的）与安装、更新、新建虚拟机向导的自测
 #   scripts\build.ps1 -Dist           发布构建（上游 release 配置：thin LTO、不增量）并打包到 artifacts\dist\
 #   scripts\build.ps1 -Dist -Guest <客体包.zip 或目录>
 #                                     再并入客体 kext（CI 的 guest-x86_64 产物），出完整的包与安装程序
@@ -67,7 +67,7 @@ try {
     $devenv = Join-Path $vs 'Common7\IDE\devenv.com'
     New-Item -ItemType Directory -Force 'artifacts\tmp' | Out-Null
 
-    # 解决方案：Detours、vmx-launcher、gpu-select、vgpu-update、vgpu-setup、vmx-loader、vmx-shim（MSBuild 增量），
+    # 解决方案：Detours、vmx-launcher、gpu-select、vgpu-update、vgpu-setup、new-macos-vm、vmx-loader、vmx-shim（MSBuild 增量），
     # reims-vgpu-c 与 reims-vmware-host（cargo 增量）。
     $buildLog = 'artifacts\tmp\build-slnx.log'
     & $devenv 'VMware-vGPU.slnx' /Build 'Release|x64' /Out $buildLog | Out-Host
@@ -79,6 +79,8 @@ try {
         # 安装程序自测（参数转义、记录协议、安装包的打包与解包核对）。
         Invoke-Tool "$root\target\vmx-launcher\vgpu-update.exe" @('--self-test')
         Invoke-Tool "$root\target\vmx-launcher\vgpu-setup.exe" @('--self-test')
+        # 新建虚拟机向导自测（认 VMware 向导的那行字、版本列表、脚本的参数、重试从哪步接着做、子进程的输出与输入）。
+        Invoke-Tool "$root\target\vmx-launcher\new-macos-vm.exe" @('--self-test')
     }
 
     $setupExe = "$root\target\vmx-launcher\vgpu-setup.exe"
@@ -103,6 +105,7 @@ try {
             'target\vmx-launcher\gpu-select.exe'                = '.'
             'target\vmx-launcher\vgpu-update.exe'               = '.'
             'target\vmx-launcher\vgpu-setup.exe'                = '.'
+            'target\vmx-launcher\new-macos-vm.exe'              = '.'
             'target\vmware-host-dist\release\reims_vmx.dll'     = '.'
             'target\vmware-host-dist\release\reims-vmware-host.exe' = '.'
             'target\reims-dist\release\reims_vgpu_c.dll'        = '.'

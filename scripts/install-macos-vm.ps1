@@ -33,7 +33,7 @@
 #   -AutoLogin 装好后开机自动登录该账户（收尾时经 ssh 写 /etc/kcpassword）
 #   -PasswordStdin 密码从标准输入的第一行读（新建虚拟机向导这样传，密码不上命令行）
 # 环境变量 VGPU_PROGRESS=1 时（向导）另打 "##vgpu stage <段>"、"##vgpu percent <百分比> <说明>" 的标记行，
-# 段依次是 download、create、install、stage、firstboot、finish、done。
+# 段依次是 download、create、install、stage、firstboot、finish、done；失败时先打 "##vgpu error <原因>"。
 # 账户名、全名、密码只能用 ASCII（经 VNC 按美式键盘输入）。密码经 VNC 输入到客体、经 ssh 的标准输入给 sudo，
 # 首次开机用完即删（-AutoLogin 时以 /etc/kcpassword 的形式留在客体里，这是 macOS 自动登录本来的做法）。
 #Requires -Version 5.1
@@ -67,6 +67,8 @@ param(
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'common.psm1') -Force
 Initialize-Script
+# 向导从这一行取失败的原因；错误照常抛出（退出码 1）。
+trap { if ($env:VGPU_PROGRESS -eq '1') { Write-Host "##vgpu error $($_.Exception.Message -replace '\s*[\r\n]+\s*', ' ')" }; break }
 Import-Module (Join-Path $PSScriptRoot 'vnc.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'reims-util.psm1') -Force
 $root = Split-Path -Parent $PSScriptRoot

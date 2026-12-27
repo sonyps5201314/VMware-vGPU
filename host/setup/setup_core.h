@@ -67,6 +67,11 @@ bool Register(const std::wstring& pkg, const Options& o, const Reporter& r);
 // 撤销指向 pkg 的映像劫持、开始菜单快捷方式与开机项（pkg 为空：撤销所有指向 vmx-launcher 的）。别的程序登记的不碰。
 bool Unregister(const std::wstring& pkg, const Reporter& r);
 std::wstring RegisteredLauncher();  // vmware-vmx.exe 的映像劫持现在指向的程序（没有为空）
+// 开机项起的提醒程序（new-macos-vm.exe --watch）用这个类名建一个消息窗口；新起的一份先关掉旧的。
+constexpr wchar_t kWatcherClass[] = L"VMwareVgpuWatcher";
+// 关掉本会话里在运行的提醒程序（pkg 不为空：只关程序在 pkg 里的），等它们退出；返回关了几个。
+// Unregister 撤销开机项时、Register 不要开机项时调用。
+int StopWatcher(const std::wstring& pkg);
 // 登记与本包应有的一致吗：映像劫持指向本包、开始菜单与开机项与选项相符、卸载项的版本对。不一致的写进 diffs。
 bool RegistrationCurrent(const std::wstring& pkg, std::vector<std::wstring>& diffs);
 bool SamePath(const std::wstring& a, const std::wstring& b);  // 规范化后不分大小写地比较
@@ -109,6 +114,7 @@ std::wstring TempWork(const wchar_t* what);  // %TEMP%\VMware-vGPU-<what>-<pid>
 // env 是 "名=值" 的列表，只加给这个子进程。
 int RunCapture(const std::wstring& exe, const std::wstring& args, const std::vector<std::wstring>& env,
                const std::function<void(const std::wstring&)>& line);
+std::wstring DecodeOutput(const std::string& bytes);  // 程序输出的一行：按 UTF-8，不是 UTF-8 时按 OEM 代码页
 std::wstring Quote(const std::wstring& arg);  // 按 CommandLineToArgvW 的规则加引号
 
 }  // namespace setup

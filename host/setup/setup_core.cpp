@@ -51,7 +51,7 @@ constexpr Shortcut kShortcuts[] = {
      L"Choose the GPU that accelerates macOS virtual machines"},
     {L"vgpu-update.exe", L"VMware-vGPU 更新", L"VMware-vGPU Updates", L"选更新方式，检查并安装 VMware-vGPU 的新版本",
      L"Choose how VMware-vGPU updates, and check for a new version"},
-    {L"vgpu-setup.exe", L"VMware-vGPU 设置", L"VMware-vGPU Setup", L"登记、解锁 VMware、开始菜单与开机项，卸载",
+    {L"vgpu-setup.exe", L"VMware-vGPU 设置", L"VMware-vGPU Settings", L"登记、解锁 VMware、开始菜单与开机项，卸载",
      L"Registration, VMware unlocking, Start menu and startup entries, uninstall"},
 };
 
@@ -363,6 +363,8 @@ int RunCapture(const std::wstring& exe, const std::wstring& args, const std::vec
     return static_cast<int>(code);
 }
 
+std::wstring DecodeOutput(const std::string& bytes) { return Decode(bytes); }
+
 // ---- VMware Workstation ------------------------------------------------------------------------
 
 Vmware FindVmware() {
@@ -632,6 +634,30 @@ std::wstring RegisteredLauncher() {
     return Unquote(ReadReg(HKEY_LOCAL_MACHINE, (std::wstring(kIfeo) + kVmxNames[0]).c_str(), L"Debugger", RRF_SUBKEY_WOW6464KEY));
 }
 
+int StopWatcher(const std::wstring& pkg) {
+    std::vector<HANDLE> procs;
+    for (HWND h = nullptr; (h = FindWindowExW(HWND_MESSAGE, h, kWatcherClass, nullptr)) != nullptr;) {
+        DWORD pid = 0;
+        GetWindowThreadProcessId(h, &pid);
+        if (!pid || pid == GetCurrentProcessId()) continue;
+        const HANDLE p = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+        if (!pkg.empty()) {
+            std::wstring path(32768, L'\0');
+            DWORD n = static_cast<DWORD>(path.size());
+            if (!p || !QueryFullProcessImageNameW(p, 0, path.data(), &n) || !Inside(path.substr(0, n), pkg)) {
+                if (p) CloseHandle(p);
+                continue;
+            }
+        }
+        PostMessageW(h, WM_CLOSE, 0, 0);
+        if (p) procs.push_back(p);
+    }
+    // 等它们退出：卸载要删它们的程序文件。
+    if (!procs.empty()) WaitForMultipleObjects(static_cast<DWORD>(std::min<size_t>(procs.size(), MAXIMUM_WAIT_OBJECTS)), procs.data(), TRUE, 3000);
+    for (HANDLE p : procs) CloseHandle(p);
+    return static_cast<int>(procs.size());
+}
+
 bool Register(const std::wstring& pkgIn, const Options& o, const Reporter& r) {
     const bool zh = Chinese();
     const std::wstring pkg = FullPath(pkgIn);
@@ -709,6 +735,8 @@ bool Register(const std::wstring& pkgIn, const Options& o, const Reporter& r) {
             }
             RegCloseKey(run);
         }
+        // 不要提醒了：在运行的也关掉（要提醒时由界面以普通权限起它，见 vgpu_setup.cpp 的 StartWatcher）。
+        if (!o.watcher && StopWatcher(L"")) r(Level::Info, zh ? L"已关掉后台提醒" : L"Stopped the background reminder");
     }
 
     // 5. 安装版：卸载项的版本跟着包走。
@@ -772,6 +800,8 @@ bool Unregister(const std::wstring& pkg, const Reporter& r) {
                 RegCloseKey(run);
             }
         }
+        // 在运行的提醒程序占着 new-macos-vm.exe：卸载前关掉。
+        if (StopWatcher(pkg)) r(Level::Info, zh ? L"已关掉后台提醒" : L"Stopped the background reminder");
     }
     return ok;
 }

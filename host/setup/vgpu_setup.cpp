@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "setup_core.h"
+#include "wizard_ui.h"
 
 #pragma comment(lib, "comctl32.lib")
 #pragma comment(lib, "shell32.lib")
@@ -387,7 +388,7 @@ const Text kEnglish = {
     L"Only setup.exe can --install (it carries the package)",
     L"Installed {} in {}",
     L"VMware was not unlocked: creating a macOS virtual machine tries again, or close VMware and click Unlock VMware in "
-    L"VMware-vGPU Setup.",
+    L"VMware-vGPU Settings.",
     L"Uninstalled",
 };
 
@@ -853,24 +854,15 @@ enum class Action { None, Install, Uninstall, Config };
 enum : UINT { kRecMsg = WM_APP + 1, kRunDone };
 enum : int { kIdBrowse = 300, kIdBack, kIdRegister, kIdUnlock, kIdUnregister, kIdUninstall, kIdChecks = 400, kIdRadio = 500 };
 
-struct Item {
-    enum Kind { Head, Text, Check, Desc, DirRow, GroupBegin, Radio, GroupEnd, Bar, Log } kind;
-    HWND h = nullptr;
-    bool show = true;
-};
+using wui::Checked;
+using wui::Item;
+using wui::SetChecked;
+using wui::WindowText;
 
 struct Ui {
+    wui::Form f;  // 排版；f.page 是当前页
     HWND wnd = nullptr;
-    HFONT font = nullptr, bold = nullptr;
-    HICON bigIcon = nullptr, smallIcon = nullptr;
-    UINT dpi = 96;
-    bool placed = false;
-    int clientH = 0;
     Mode mode = Mode::Install;
-    Page page = kWelcome;
-    std::vector<Item> items[kPageCount];
-    std::vector<Item> buttons[kPageCount];
-    std::vector<HWND> all;
     // 状况
     setup::Vmware vm;
     int unlock = -1, parking = -1;
@@ -889,7 +881,6 @@ struct Ui {
     HWND doneHead{}, doneText{}, chkNewVm{};
     HWND cfgHead{}, cfgInfo{}, cfgStatus{};
     HWND confHead{}, confText{}, confWarn{}, chkRestoreParking{}, chkRemoveSettings{}, chkRelock{}, descRelock{};
-    HWND sep{};
     HWND btnBack{}, btnNext{}, btnCancel{}, btnWorkBack{}, btnWorkClose{}, btnFinish{};
     HWND btnRegister{}, btnUnlock{}, btnUnregister{}, btnUninstall{}, btnCfgClose{}, btnConfirm{}, btnConfirmCancel{};
     // 工作
@@ -897,245 +888,27 @@ struct Ui {
     std::deque<Rec> queue;
     bool busy = false;
     Action action = Action::None;
+    std::wstring args;  // 这次交给命令行的参数
     std::vector<std::wstring> warns, errors;
     bool barKnown = false;
 };
 Ui g;
 
-int Px(int v) { return MulDiv(v, static_cast<int>(g.dpi), 96); }
+Page CurrentPage() { return static_cast<Page>(g.f.page); }
+HWND Ctl(const wchar_t* cls, const std::wstring& text, DWORD style, int id = 0, DWORD ex = 0) { return g.f.Ctl(cls, text, style, id, ex); }
+HWND Label(const std::wstring& t) { return g.f.Label(t); }
+HWND CheckBox(const std::wstring& t, int id) { return g.f.CheckBox(t, id); }
+HWND Button(const std::wstring& t, int id, bool def = false) { return g.f.Button(t, id, def); }
+void Relayout() { g.f.Relayout(); }
+void SetShow(Page p, HWND h, bool show) { g.f.SetShow(p, h, show); }
+void Go(Page p) { g.f.Go(p); }
 
-std::wstring WindowText(HWND h) {
-    const int n = GetWindowTextLengthW(h);
-    std::wstring s(static_cast<size_t>(n), L'\0');
-    if (n) GetWindowTextW(h, s.data(), n + 1);
-    return s;
-}
-
-bool Checked(HWND h) { return SendMessageW(h, BM_GETCHECK, 0, 0) == BST_CHECKED; }
-void SetChecked(HWND h, bool on) { SendMessageW(h, BM_SETCHECK, on ? BST_CHECKED : BST_UNCHECKED, 0); }
-
-int TextHeight(HDC dc, const std::wstring& s, int width) {
-    if (s.empty()) return 0;
-    RECT r{0, 0, width, 0};
-    DrawTextW(dc, s.c_str(), static_cast<int>(s.size()), &r, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX | DT_EDITCONTROL);
-    return r.bottom - r.top;
-}
-
-int ButtonWidth(HDC dc, HWND b) {
-    const std::wstring t = WindowText(b);
-    SIZE sz{};
-    GetTextExtentPoint32W(dc, t.c_str(), static_cast<int>(t.size()), &sz);
-    return std::max(Px(92), static_cast<int>(sz.cx) + Px(28));
-}
-
-std::vector<Page> PagesOf(Mode m) {
+std::vector<int> PagesOf(Mode m) {
     switch (m) {
         case Mode::Install: return {kWelcome, kOptions, kWork, kDone};
         case Mode::Configure: return {kConfig};
         default: return {kConfirm, kWork, kDone};
     }
-}
-
-// 排一页：apply 为 false 时只量高度。返回整个客户区要的高度。
-int LayoutPage(Page p, bool apply) {
-    const int W = Px(600), m = Px(18), inner = W - 2 * m;
-    const HDC dc = GetDC(g.wnd);
-    const HGDIOBJ old = SelectObject(dc, g.font);
-    TEXTMETRICW tm{};
-    GetTextMetricsW(dc, &tm);
-    const int line = tm.tmHeight;
-    const int check = GetSystemMetricsForDpi(SM_CXMENUCHECK, g.dpi) + Px(6);
-    const auto place = [&](HWND h, int x, int y, int w, int hh) {
-        if (apply) SetWindowPos(h, nullptr, x, y, w, hh, SWP_NOZORDER | SWP_NOACTIVATE);
-    };
-    int x = m, w = inner, y = m, groupTop = 0;
-    for (const Item& it : g.items[p]) {
-        if (!it.show) continue;
-        switch (it.kind) {
-            case Item::Head: {
-                SelectObject(dc, g.bold);
-                const int h = TextHeight(dc, WindowText(it.h), w);
-                SelectObject(dc, g.font);
-                place(it.h, x, y, w, h);
-                y += h + Px(12);
-                break;
-            }
-            case Item::Text: {
-                const int h = TextHeight(dc, WindowText(it.h), w);
-                place(it.h, x, y, w, h);
-                if (h) y += h + Px(10);
-                break;
-            }
-            case Item::Check: {
-                const int h = std::max(line, TextHeight(dc, WindowText(it.h), w - check)) + Px(4);
-                place(it.h, x, y, w, h);
-                y += h + Px(2);
-                break;
-            }
-            case Item::Desc: {
-                const int h = TextHeight(dc, WindowText(it.h), w - check);
-                place(it.h, x + check, y, w - check, h);
-                y += h + Px(10);
-                break;
-            }
-            case Item::DirRow: {
-                const int bw = ButtonWidth(dc, g.dirBrowse), eh = line + Px(10);
-                place(it.h, x, y, w - bw - Px(8), eh);
-                place(g.dirBrowse, x + w - bw, y - Px(1), bw, eh + Px(2));
-                y += eh + Px(8);
-                break;
-            }
-            case Item::GroupBegin:
-                groupTop = y;
-                y += line + Px(6);
-                x += Px(12);
-                w -= Px(24);
-                break;
-            case Item::Radio: {
-                const int h = std::max(line, TextHeight(dc, WindowText(it.h), w - check)) + Px(6);
-                place(it.h, x, y, w, h);
-                y += h;
-                break;
-            }
-            case Item::GroupEnd:
-                x -= Px(12);
-                w += Px(24);
-                y += Px(8);
-                place(it.h, x, groupTop, w, y - groupTop);
-                y += Px(10);
-                break;
-            case Item::Bar:
-                place(it.h, x, y, w, Px(16));
-                y += Px(26);
-                break;
-            case Item::Log:
-                place(it.h, x, y, w, Px(230));
-                y += Px(240);
-                break;
-        }
-    }
-    const int bh = Px(28);
-    const int need = y + Px(14) + bh + m;
-    if (apply) {
-        const int bottom = std::max(need, g.clientH) - m - bh;
-        place(g.sep, 0, bottom - Px(14), W, Px(2));
-        int bx = W - m;
-        for (auto it = g.buttons[p].rbegin(); it != g.buttons[p].rend(); ++it) {
-            if (!it->show) continue;
-            const int bw = ButtonWidth(dc, it->h);
-            bx -= bw;
-            place(it->h, bx, bottom, bw, bh);
-            bx -= Px(8);
-        }
-    }
-    SelectObject(dc, old);
-    ReleaseDC(g.wnd, dc);
-    return need;
-}
-
-void Relayout() {
-    int need = 0;
-    for (Page p : PagesOf(g.mode)) need = std::max(need, LayoutPage(p, false));
-    g.clientH = std::max(g.clientH, need);
-    // 只显示这一页的控件
-    std::vector<HWND> shown;
-    for (const Item& it : g.items[g.page]) {
-        if (!it.show) continue;
-        shown.push_back(it.h);
-        if (it.kind == Item::DirRow) shown.push_back(g.dirBrowse);
-    }
-    for (const Item& it : g.buttons[g.page]) {
-        if (it.show) shown.push_back(it.h);
-    }
-    shown.push_back(g.sep);
-    for (HWND h : g.all) ShowWindow(h, std::find(shown.begin(), shown.end(), h) != shown.end() ? SW_SHOWNA : SW_HIDE);
-    LayoutPage(g.page, true);
-
-    RECT rc{0, 0, Px(600), g.clientH};
-    AdjustWindowRectExForDpi(&rc, static_cast<DWORD>(GetWindowLongPtrW(g.wnd, GWL_STYLE)), FALSE,
-                             static_cast<DWORD>(GetWindowLongPtrW(g.wnd, GWL_EXSTYLE)), g.dpi);
-    const int ww = rc.right - rc.left, wh = rc.bottom - rc.top;
-    if (!g.placed) {
-        MONITORINFO mi{};
-        mi.cbSize = sizeof mi;
-        GetMonitorInfoW(MonitorFromWindow(g.wnd, MONITOR_DEFAULTTOPRIMARY), &mi);
-        const RECT& wa = mi.rcWork;
-        SetWindowPos(g.wnd, nullptr, wa.left + std::max(0L, (wa.right - wa.left - ww) / 2),
-                     wa.top + std::max(0L, (wa.bottom - wa.top - wh) / 2), ww, wh, SWP_NOZORDER | SWP_NOACTIVATE);
-        g.placed = true;
-    } else {
-        SetWindowPos(g.wnd, nullptr, 0, 0, ww, wh, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-    }
-    InvalidateRect(g.wnd, nullptr, TRUE);
-}
-
-void SetShow(Page p, HWND h, bool show) {
-    for (Item& it : g.items[p]) {
-        if (it.h == h) it.show = show;
-    }
-    for (Item& it : g.buttons[p]) {
-        if (it.h == h) it.show = show;
-    }
-}
-
-void Go(Page p) {
-    g.page = p;
-    Relayout();
-    // 焦点给这一页的默认按钮
-    for (const Item& b : g.buttons[p]) {
-        if (b.show && (GetWindowLongPtrW(b.h, GWL_STYLE) & BS_DEFPUSHBUTTON) && IsWindowEnabled(b.h)) {
-            SetFocus(b.h);
-            break;
-        }
-    }
-}
-
-void UseFontAndIcons() {
-    NONCLIENTMETRICSW ncm{};
-    ncm.cbSize = sizeof ncm;
-    SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, sizeof ncm, &ncm, 0, g.dpi);
-    const HFONT font = CreateFontIndirectW(&ncm.lfMessageFont);
-    LOGFONTW lf = ncm.lfMessageFont;
-    lf.lfHeight = lf.lfHeight * 13 / 10;
-    lf.lfWeight = FW_SEMIBOLD;
-    const HFONT bold = CreateFontIndirectW(&lf);
-    for (HWND h : g.all) SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
-    for (HWND h : {g.welcomeHead, g.optHead, g.workHead, g.doneHead, g.cfgHead, g.confHead}) {
-        if (h) SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(bold), TRUE);
-    }
-    if (g.font) DeleteObject(g.font);
-    if (g.bold) DeleteObject(g.bold);
-    g.font = font;
-    g.bold = bold;
-    static const HMODULE res = [] {
-        wchar_t path[MAX_PATH];
-        const UINT n = GetSystemDirectoryW(path, MAX_PATH);
-        if (!n || n >= MAX_PATH - 16) return HMODULE{};
-        wcscat_s(path, L"\\setupapi.dll");
-        return LoadLibraryExW(path, nullptr, LOAD_LIBRARY_AS_IMAGE_RESOURCE | LOAD_LIBRARY_AS_DATAFILE);
-    }();
-    if (!res) return;
-    const int big = GetSystemMetricsForDpi(SM_CXICON, g.dpi), smallPx = GetSystemMetricsForDpi(SM_CXSMICON, g.dpi);
-    const auto bigIcon = static_cast<HICON>(LoadImageW(res, MAKEINTRESOURCEW(1), IMAGE_ICON, big, big, 0));
-    const auto smallIcon = static_cast<HICON>(LoadImageW(res, MAKEINTRESOURCEW(1), IMAGE_ICON, smallPx, smallPx, 0));
-    SendMessageW(g.wnd, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(bigIcon));
-    SendMessageW(g.wnd, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(smallIcon));
-    if (g.bigIcon) DestroyIcon(g.bigIcon);
-    if (g.smallIcon) DestroyIcon(g.smallIcon);
-    g.bigIcon = bigIcon;
-    g.smallIcon = smallIcon;
-}
-
-HWND Ctl(const wchar_t* cls, const std::wstring& text, DWORD style, int id = 0, DWORD ex = 0) {
-    const HWND h = CreateWindowExW(ex, cls, text.c_str(), WS_CHILD | style, 0, 0, 0, 0, g.wnd,
-                                   reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), GetModuleHandleW(nullptr), nullptr);
-    g.all.push_back(h);
-    return h;
-}
-HWND Label(const std::wstring& t) { return Ctl(L"STATIC", t, SS_LEFT | SS_NOPREFIX); }
-HWND CheckBox(const std::wstring& t, int id) { return Ctl(L"BUTTON", t, BS_AUTOCHECKBOX | BS_MULTILINE | WS_TABSTOP, id); }
-HWND Button(const std::wstring& t, int id, bool def = false) {
-    return Ctl(L"BUTTON", t, (def ? BS_DEFPUSHBUTTON : BS_PUSHBUTTON) | WS_TABSTOP, id);
 }
 
 void AppendLog(const std::wstring& line) {
@@ -1225,6 +998,7 @@ void EnableButtons(bool on) {
 void Run(Action action, const std::wstring& args) {
     g.busy = true;
     g.action = action;
+    g.args = args;
     g.warns.clear();
     g.errors.clear();
     if (action != Action::Config) SetWindowTextW(g.log, L"");
@@ -1281,9 +1055,11 @@ std::wstring FailureText(int code) {
     return Fill(T->failed, {g.errors.empty() ? Fill(T->exitCode, {std::to_wstring(code)}) : g.errors.back()});
 }
 
+// 以界面的（普通）权限起后台提醒；用户这次明确要了提醒，先前在提醒框里点的「不再提醒」作废。
 void StartWatcher(const std::wstring& dir) {
     const std::wstring exe = upd::Join(dir, L"new-macos-vm.exe");
     if (!upd::Exists(exe)) return;
+    upd::WriteString(L"WatchVmwareWizard", L"");
     ShellExecuteW(nullptr, L"open", exe.c_str(), L"--watch", dir.c_str(), SW_HIDE);
 }
 
@@ -1323,6 +1099,8 @@ void OnRunDone(int code) {
             }
             break;
         case Action::Config:
+            // 登记后要提醒：这次会话里也起上（开机自启要到下次登录才生效）。
+            if (ok && g.args.rfind(L"--register", 0) == 0 && g.hasWatcher && setup::ReadOptions().watcher) StartWatcher(g.pkg);
             RefreshConfig();
             SetWindowTextW(g.cfgStatus, (ok ? std::wstring(T->actionDone) : FailureText(code)).c_str());
             Relayout();
@@ -1419,11 +1197,10 @@ void Finish() {
 
 // ---- 建各页 ----
 
-void AddItem(Page p, Item::Kind k, HWND h, bool show = true) { g.items[p].push_back(Item{k, h, show}); }
-void AddButton(Page p, HWND h, bool show = true) { g.buttons[p].push_back(Item{Item::Text, h, show}); }
+void AddItem(Page p, Item::Kind k, HWND h, bool show = true) { g.f.Add(p, k, h, show); }
+void AddButton(Page p, HWND h, bool show = true) { g.f.AddButton(p, h, show); }
 
 void BuildShared() {
-    g.sep = Ctl(L"STATIC", L"", SS_ETCHEDHORZ);
     // 选项（安装的第二页与设置页共用）
     g.chkUnlock = CheckBox(T->optUnlock, kIdChecks);
     g.descUnlock = Label(T->optUnlockDesc);
@@ -1513,7 +1290,7 @@ void BuildInstall() {
     }
     AddItem(kOptions, Item::Head, g.optHead);
     AddItem(kOptions, Item::Text, g.dirLabel);
-    AddItem(kOptions, Item::DirRow, g.dirEdit);
+    g.f.AddRow(kOptions, nullptr, g.dirEdit, g.dirBrowse);
     AddItem(kOptions, Item::Text, g.dirNote, g.inst.found);
     AddItem(kOptions, Item::Check, g.chkUnlock);
     AddItem(kOptions, Item::Desc, g.descUnlock, g.unlock != 1);
@@ -1539,7 +1316,7 @@ void BuildWorkAndDone() {
     AddItem(kWork, Item::Head, g.workHead);
     AddItem(kWork, Item::Text, g.status);
     AddItem(kWork, Item::Bar, g.bar);
-    AddItem(kWork, Item::Log, g.log);
+    g.f.AddBlock(kWork, g.log, 230);
     g.btnWorkBack = Button(T->back, kIdBack);
     g.btnWorkClose = Button(T->close, IDCANCEL);
     AddButton(kWork, g.btnWorkBack, false);
@@ -1567,7 +1344,7 @@ void BuildConfig() {
     for (HWND r : g.radios) AddItem(kConfig, Item::Radio, r);
     AddItem(kConfig, Item::GroupEnd, g.policyBox);
     AddItem(kConfig, Item::Text, g.cfgStatus);
-    AddItem(kConfig, Item::Log, g.log, false);
+    g.f.AddBlock(kConfig, g.log, 230).show = false;
     g.btnUninstall = Button(T->btnUninstall, kIdUninstall);
     g.btnUnregister = Button(T->btnUnregister, kIdUnregister);
     g.btnUnlock = Button(T->btnUnlock, kIdUnlock);
@@ -1607,22 +1384,22 @@ void BuildConfirm() {
 void OnCommand(int id, int code) {
     if (id == IDCANCEL) {
         if (g.busy) return;
-        if (g.page == kDone) Finish();
+        if (CurrentPage() == kDone) Finish();
         else DestroyWindow(g.wnd);
         return;
     }
     if (g.busy) return;
     switch (id) {
         case IDOK:
-            if (g.page == kWelcome) Go(kOptions);
-            else if (g.page == kOptions) StartInstall();
-            else if (g.page == kDone) Finish();
-            else if (g.page == kConfirm) StartUninstall();
-            else if (g.page == kConfig) StartConfig(L"--register");  // 回车 = 登记
+            if (CurrentPage() == kWelcome) Go(kOptions);
+            else if (CurrentPage() == kOptions) StartInstall();
+            else if (CurrentPage() == kDone) Finish();
+            else if (CurrentPage() == kConfirm) StartUninstall();
+            else if (CurrentPage() == kConfig) StartConfig(L"--register");  // 回车 = 登记
             break;
         case kIdBack:
-            if (g.page == kOptions) Go(kWelcome);
-            else if (g.page == kWork && g.mode == Mode::Install) Go(kOptions);
+            if (CurrentPage() == kOptions) Go(kWelcome);
+            else if (CurrentPage() == kWork && g.mode == Mode::Install) Go(kOptions);
             break;
         case kIdBrowse: Browse(); break;
         case kIdRegister: {
@@ -1662,12 +1439,7 @@ LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp) {
         case kRecMsg: OnRecords(); return 0;
         case kRunDone: OnRunDone(static_cast<int>(wp)); return 0;
         case WM_DPICHANGED: {
-            g.dpi = HIWORD(wp);
-            UseFontAndIcons();
-            const RECT* s = reinterpret_cast<const RECT*>(lp);
-            SetWindowPos(wnd, nullptr, s->left, s->top, s->right - s->left, s->bottom - s->top, SWP_NOZORDER | SWP_NOACTIVATE);
-            g.clientH = 0;
-            Relayout();
+            g.f.OnDpiChanged(wp, lp);
             return 0;
         }
         case WM_CTLCOLORSTATIC: {
@@ -1728,27 +1500,31 @@ int Gui(Mode mode, HINSTANCE instance, int show) {
     g.wnd = CreateWindowExW(0, kClass, title, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, mi.rcWork.left + 64,
                             mi.rcWork.top + 64, 320, 240, nullptr, nullptr, instance, nullptr);
     if (!g.wnd) return kExitFail;
-    g.dpi = GetDpiForWindow(g.wnd);
+    g.f.Init(g.wnd, kPageCount);
+    g.f.pages = PagesOf(mode);
     BuildShared();
     switch (mode) {
         case Mode::Install:
             BuildInstall();
             BuildWorkAndDone();
-            g.page = kWelcome;
+            g.f.page = kWelcome;
             break;
         case Mode::Configure:
             BuildConfig();
-            g.page = kConfig;
+            g.f.page = kConfig;
             break;
         case Mode::Uninstall:
             BuildConfirm();
             BuildWorkAndDone();
-            g.page = kConfirm;
+            g.f.page = kConfirm;
             break;
     }
-    UseFontAndIcons();
+    for (HWND h : {g.welcomeHead, g.optHead, g.workHead, g.doneHead, g.cfgHead, g.confHead}) {
+        if (h) g.f.heads.push_back(h);
+    }
+    g.f.UseFontsAndIcon();
     if (mode == Mode::Configure) RefreshConfig();
-    Go(g.page);
+    Go(CurrentPage());
     ShowWindow(g.wnd, show);
 
     MSG msg;

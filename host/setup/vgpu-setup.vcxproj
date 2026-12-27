@@ -43,10 +43,12 @@
   <ItemGroup>
     <ClCompile Include="vgpu_setup.cpp" />
     <ClCompile Include="setup_core.cpp" />
+    <ClCompile Include="wizard_ui.cpp" />
     <ClCompile Include="..\vgpu-update\update_core.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="setup_core.h" />
+    <ClInclude Include="wizard_ui.h" />
     <ClInclude Include="..\vgpu-update\update_core.h" />
   </ItemGroup>
   <ItemGroup>
