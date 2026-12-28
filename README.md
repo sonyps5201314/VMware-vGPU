@@ -120,9 +120,7 @@ and able to present to a window. `gpu-select.exe --list` prints the same list, a
 auto` or `--set <vendor>:<device>` (the hex PCI IDs the list shows) makes the choice from a script. The
 choice is kept for each Windows user, in the `Gpu` value of `HKCU\Software\VMware-vGPU`.
 
-An integrated GPU, whose memory is the PC's own, is slower than a discrete one. On it, upstream draws the
-guest's surfaces in place, so the screen's width is a multiple of 16 pixels: when the VMware window is a
-few pixels wider than that, black bands of up to 15 pixels in all stay beside the picture.
+An integrated GPU, whose memory is the PC's own, is slower than a discrete one.
 
 ## Notes
 

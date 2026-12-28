@@ -1,0 +1,31 @@
+核显上 VMware 控制台两边的黑边（12-29）
+宿主：Windows 11 Pro 23H2、i9-13900HX，Intel UHD（8086:a788，Windows 自带的 Intel Vulkan 驱动）；VMware Workstation 26.5.0；
+客体：主测试机 VMware-vGPU-Tahoe26，macOS 26.7.5。
+
+一、起因
+- 上游 MODE_WIDTH_STEP = 16（origin/master 16a18672d 仍是 16）：统一内存的 GPU 上，客体桌面表面要每行首尾都落在
+  64 字节线上才能“就地绘制”（不复制客体页），16 像素 = 64 字节。我方 e582ab8ce/bdf1c99f3 的 set_headless_mode
+  照此在 shapes_in_place 为真（核显）时把 VMware 控制台的宽取到 16 的倍数，控制台比它宽时两边最多留 15 列黑边。
+- 上游 geometry.rs 的说明引的是 11-07 在 Iris Xe（Linux ANV）上的测量；之后 kext 已按宿主答的 linear_row_alignment
+  把 IOSurface 的行跨度对齐到 64 字节以上。
+
+二、实测（临时加 REIMS_VGPU_WIDTH_STEP 环境变量覆盖步长，只本地编，没提交；后端临时用独立进程，好让 Reims 的
+   REIMS_VGPU_LOG=warn,reims_vgpu::summary=debug,reims_vgpu::graphics::decode::surface_cache=info 日志落进文件）
+- HKCU Gpu 设 8086:a788，日志确认「按用户的选择用 8086:a788」。
+- 一次开机里先 1440x900（16 的倍数）、再把 VMware 窗口拉宽到控制台 1446x900（步长 2，显示器跟到 1446x900）；
+  登录、开 Safari（apple.com，滚动）、Finder、系统设置、文本编辑、计算器，前后约 6 分钟。
+- 结果：就地绘制成功 0 次（计数里没有 rt-shape-in-place / rt-shape-moved-in-place），两种宽度一样。
+  拒绝原因计数：no-pages 58、pitch 41、image-memory 25、render-reach 24、unsettled 14、behind 1；
+  挪到就地时被拒：pitch 32、render-reach 20、image-memory 12。
+  以 pitch 被拒的有 1920x1080、3840x2160 这些 16 的倍数，说明这个驱动的线性图像行跨度要求本来就不是 64 字节。
+- 所以在 VMware（Windows 宿主）上，16 像素步长换不到任何就地绘制，两种宽度下 GPU 做的都是同样的复制，
+  去掉步长没有性能损失，只去掉了黑边。
+
+三、改动
+- reims-vgpu 4c83bcd4c（fork vmware-port-master）：set_headless_mode 的宽在所有 GPU 上都只取偶数（同高），
+  删掉 Plugs::set_width_step；窗口自己的模式（上游在 macOS/Linux 宿主上用的）仍按 MODE_WIDTH_STEP，不动。
+  这是我方特有的接口（上游没有 set_headless_mode），不提上游。
+- 测试：graphics::tests::displays 23 例、reims-vgpu-c 全部 62 例通过（C harness 改为断言 1367→1366）。
+- 核显上开机验证：控制台 1451x900 时日志「SVGA：显示器 1450x900，补齐到 VMware 控制台的 1451x900」；
+  截图里控制台画面从第 501 列到第 1951 列共 1451 列，两侧只有 VMware 窗口边框，没有黑边。
+- 验证完 Gpu 改回 auto，vmx-host.cfg 恢复原样（backend=inproc）。

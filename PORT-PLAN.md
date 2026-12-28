@@ -102,6 +102,9 @@ Reims、两块显示器与 Metal compute 照常。改前拍了冷快照 `Tahoe-2
   第三次合并有一处：上游新用例断言 Vulkan 顶点输入取不到的步长每种都做一个拉取 twin，在我方拉取全部属性的设备上
   状态自己的内容已没有顶点输入，一个 twin 也不做（用例改为按设备 profile 断言 0 或 1 个）。第四次变基时 c_harness
   的个数又踩了一次：上游自己已把 44 改成 45，拣选我方提交就丢了我方的 +1，改为 46。
+- 12-27 变基之后只往上加提交：reims-vgpu `4c83bcd4c`（12-29）让宿主设的显示器模式在核显上也只取偶数宽，
+  VMware 控制台不再留最多 15 列黑边（实测 VMware/Windows 的 Intel 核显上没有一个表面能就地绘制，16 像素步长换不到什么；
+  `evidence/2026-12-29/igpu-width/核显黑边.txt`）。
 - 父仓库 `VMware-vGPU` 只跟踪：宿主 Rust、客体胶水/脚本、evidence、文档。
 - 当前（12-27，最后一次变基）：reims-vgpu `vmware-port-master` 为变基到上游 master `ce1b4486c` 的 `5e142b414`（我方
   12 个提交：#376、#377 已进上游，变基时去掉；#375 GPU 名去厂商词上游以 `-s ours` 合并、改动没进上游，git 按补丁 ID

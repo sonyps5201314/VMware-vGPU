@@ -101,8 +101,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-macos-vm.ps1 -Path D:
 输出同样的列表；脚本里可以用 `gpu-select.exe --set auto` 或 `--set <vendor>:<device>`（列表里的十六进制 PCI ID）
 设定选择。选择按 Windows 用户保存在 `HKCU\Software\VMware-vGPU` 的 `Gpu` 值里。
 
-核显用电脑自己的内存，比独显慢。上游在核显上就地绘制客体的表面，屏幕宽度因此是 16 像素的倍数：VMware 窗口比这宽
-几个像素时，画面两边会留下合计最多 15 像素的黑边。
+核显用电脑自己的内存，比独显慢。
 
 ## 注意事项
 
