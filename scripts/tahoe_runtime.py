@@ -95,7 +95,7 @@ def vmx_pids():
            'Where-Object { $_.CommandLine -and $_.CommandLine.IndexOf($env:VGPU_CHECK_VMX,'
            '[StringComparison]::OrdinalIgnoreCase) -ge 0 } | Select-Object -ExpandProperty ProcessId')
     out = subprocess.check_output(["powershell.exe","-NoProfile","-NonInteractive","-Command",cmd],
-                                  env={**os.environ,"VGPU_CHECK_VMX":str(VM/"macos.vmx")},timeout=20)
+                                  env={**os.environ,"VGPU_CHECK_VMX":str(VM/"VMware-vGPU-Tahoe26.vmx")},timeout=20)
     return [int(v) for v in out.splitlines() if v.strip()]
 
 
@@ -133,7 +133,7 @@ def chain(leaf, base):
 
 
 def status():
-    vmx = VM / "macos.vmx"
+    vmx = VM / "VMware-vGPU-Tahoe26.vmx"
     cfg = settings(vmx.read_text(encoding="utf-8-sig"))
     profile = drives_for(cfg)
     verbose = diagnostic_boot(cfg)
@@ -171,7 +171,7 @@ def status():
     paths = vm_list()
     pids = vmx_pids()
     check(len(pids) <= 1, "新测试机活动进程数不符")
-    running = vmx in paths or bool(pids and (VM/"macos.vmx.lck").exists())
+    running = vmx in paths or bool(pids and (VM/"VMware-vGPU-Tahoe26.vmx.lck").exists())
     chains = {port:([DIAG_DISK] if verbose and port=="usb_xhci:0.filename" else chain(profile[port],DISKS[port]))
               for port in ("sata0:0.filename","usb_xhci:0.filename")}
     log = (VM / "vmware.log").read_text(encoding="utf-8",errors="replace")

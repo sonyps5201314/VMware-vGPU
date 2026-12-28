@@ -15,7 +15,7 @@ from pathlib import Path
 GiB = 1 << 30
 LOW_TOP = 3 * GiB
 HIGH_BASE = 4 * GiB
-VMX = Path(r"F:\Virtual Machines\VMware-vGPU-Tahoe26\macos.vmx")
+VMX = Path(r"F:\Virtual Machines\VMware-vGPU-Tahoe26\VMware-vGPU-Tahoe26.vmx")
 
 nt = C.WinDLL("ntdll")
 k = C.WinDLL("kernel32", use_last_error=True)

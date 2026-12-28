@@ -26,7 +26,7 @@ use crate::guest_ram::GIB;
 use crate::mailbox::{IRQS, PAGE, Page, READS, WRITES};
 use crate::{console, gpu, guest_ram, mailbox, rvg, say, svga, throttle, vmx};
 
-const DEFAULT_VMX: &str = r"F:\Virtual Machines\VMware-vGPU-Tahoe26\macos.vmx";
+const DEFAULT_VMX: &str = r"F:\Virtual Machines\VMware-vGPU-Tahoe26\VMware-vGPU-Tahoe26.vmx";
 /// guest/vmware-pci/Info.plist 的 ReimsBar0、ReimsBar2、ReimsBar2Length，两边须一致；OpenCore
 /// 预留 [BAR0_PHYS, BAR2_PHYS + BAR2_LENGTH)。
 const BAR0_PHYS: u64 = 0x1_FFE0_0000;
