@@ -7,9 +7,13 @@
 #                                     Rust 部分（Reims、reims-vmware-host、reims-util）与 unlocker 在后台与解决方案并行编，
 #                                     各只按发布配置编一遍（进 target\*-dist）；构建树的 target\reims、target\vmware-host
 #                                     这时不更新：之后要用构建树，再跑一次不带 -Dist 的
+#   scripts\build.ps1 -Dist -ReimsArtifact <产物名>
+#                                     CI 用：Reims 不在这里编，取同一次 run 里 windows-reims 作业上传的 reims_vgpu_c.dll
+#                                     （scripts\ci-fetch-artifact.ps1 在后台等它出现），两边各占一台机器、并行
 #   scripts\build.ps1 -Dist -Guest <客体包.zip 或目录>
 #                                     再并入客体 kext（CI 的 guest-x86_64 产物），出完整的包与安装程序
 #                                     VMware-vGPU-<版本>-setup.exe（与 CI 发布的一样）
+#   scripts\build.ps1 -ToolchainOnly  只装上游 Reims 锁定的 nightly（CI 在 rust-cache 之前用）
 #   scripts\build.ps1 -Register       登记映像劫持，指向构建树（或 -Dist 时指向打好的包）
 #   scripts\build.ps1 -Unpark         交流电下关掉核心停放（客体声音不撕裂，见 README“声音”）
 #
@@ -22,9 +26,11 @@ param(
     [switch]$SelfTest,
     [string]$TestProfile = 'default',
     [string]$Guest,
+    [string]$ReimsArtifact,
     [switch]$Register,
     [switch]$Unpark,
-    [switch]$NoBootstrap
+    [switch]$NoBootstrap,
+    [switch]$ToolchainOnly
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -77,13 +83,14 @@ function Find-VisualStudio {
 Push-Location $root
 try {
     $vs = Find-VisualStudio
-    if (-not $NoBootstrap) { & "$PSScriptRoot\bootstrap.ps1" }
+    if (-not $NoBootstrap -and -not $ToolchainOnly) { & "$PSScriptRoot\bootstrap.ps1" }
     # 上游锁定的 nightly 先装好：解决方案里两个 cargo 工程并行构建，各自让 rustup 现装会撞车。
     $channel = (Select-String -LiteralPath 'reims-vgpu\rust-toolchain.toml' -Pattern '^\s*channel\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
     if (-not ((rustup toolchain list) -match "^$([regex]::Escape($channel))-")) {
         rustup toolchain install $channel --profile minimal --component rustfmt,clippy
         if ($LASTEXITCODE) { throw "装 Rust $channel 失败" }
     }
+    if ($ToolchainOnly) { return }
     $devenv = Join-Path $vs 'Common7\IDE\devenv.com'
     New-Item -ItemType Directory -Force 'artifacts\tmp' | Out-Null
 
@@ -91,7 +98,12 @@ try {
     # 增量的缓存。都在 PowerShell 里起（不经 MSBuild）：MSBuild 给子进程设的 VSTEL_MSBuildProjectFullPath、LIB 等会让
     # cc 换一种找编译器的办法，C 依赖就编得与脚本里直接调的不一样，还会来回重编。
     if ($Dist) {
-        $reimsJob = Start-Background 'reims' "& '$PSScriptRoot\build-reims.ps1' -Dist -NoBootstrap"
+        $reimsJob = if ($ReimsArtifact) {
+            Start-Background 'reims' ("& '$PSScriptRoot\ci-fetch-artifact.ps1' -Name '$ReimsArtifact' " +
+                "-Job 'Windows host (Reims release build)' -Out '$root\target\reims-artifact'")
+        } else {
+            Start-Background 'reims' "& '$PSScriptRoot\build-reims.ps1' -Dist -NoBootstrap; '$root\target\reims-dist\release'"
+        }
         $hostJob = Start-Background 'vmware-host' ("Set-Location -LiteralPath '$root\host\reims-vmware-host'; " +
             "`$env:CARGO_PROFILE_RELEASE_INCREMENTAL = 'false'; " +
             "cargo build --release --locked --target-dir '$root\target\vmware-host-dist'; exit `$LASTEXITCODE")
@@ -121,7 +133,9 @@ try {
 
     $setupExe = "$root\target\vmx-launcher\vgpu-setup.exe"
     if ($Dist) {
-        $null = Wait-Background $reimsJob
+        # 后台那份的最后一行是 reims_vgpu_c.dll 所在的目录（本机编的，或从 CI 产物解压的）
+        $reimsDir = Wait-Background $reimsJob
+        if (-not (Test-Path -LiteralPath "$reimsDir\reims_vgpu_c.dll")) { throw "没有 reims_vgpu_c.dll（$reimsDir）" }
         $null = Wait-Background $hostJob
         $version = (git describe --tags --always --dirty 2>$null)
         if (-not $version) { $version = 'dev' }
@@ -139,10 +153,10 @@ try {
             'target\vmx-launcher\new-macos-vm.exe'              = '.'
             'target\vmware-host-dist\release\reims_vmx.dll'     = '.'
             'target\vmware-host-dist\release\reims-vmware-host.exe' = '.'
-            'target\reims-dist\release\reims_vgpu_c.dll'        = '.'
             'target\vmx-shim\wtsapi32.dll'                      = 'shim'
         }
         foreach ($f in $files.Keys) { Copy-Item -LiteralPath $f -Destination (Join-Path $out $files[$f]) }
+        Copy-Item -LiteralPath "$reimsDir\reims_vgpu_c.dll" -Destination $out
         # 说明与本项目的许可证（README 中英两份；许可证文本在 LICENSES\）。
         Copy-Item README.md, README.zh-CN.md, LICENSE $out
         Copy-Item -Recurse LICENSES "$out\LICENSES"

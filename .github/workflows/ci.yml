@@ -1,8 +1,10 @@
 # 构建与测试；推 v* 标签时把两边的产物打成 GitHub Release。
 #
 # - windows：scripts/build.ps1 -Dist。VS 2026（v145）用 devenv.com 编 VMware-vGPU.slnx 的 C++ 工程（各工程并行，开 /MP），
-#   同时在后台按发布配置编 Rust（上游 Reims 锁定的 nightly；Reims、reims-vmware-host、reims-util 各只编一遍）与
-#   unlocker；跑我们各程序的自测，打包宿主部分。
+#   同时在后台按发布配置编 reims-vmware-host、reims-util（上游 Reims 锁定的 nightly）与 unlocker；跑我们各程序的自测。
+#   Reims 不在这里编：打包前取 windows-reims 作业上传的 reims_vgpu_c.dll（-ReimsArtifact，后台等它出现），再打包宿主部分。
+# - windows-reims：与上面同时在另一台机器上按发布配置编上游 Reims（最慢的一项，runner 只有 4 核，与别的同编要慢一半）。
+# - 两个 Rust 作业用 rust-cache 缓存第三方依赖（只缓存依赖，我们与上游自己的 crate 每次照编）。
 # - windows-test：与上面同时在另一台机器上跑上游 Reims 的单元测试（nextest 的 ci 配置：runner 没有 GPU，跳过要
 #   Vulkan 设备的测试）。测试要用开溢出检查与 debug_assert 的 dev 配置另编，不能借发布构建的产物，所以单独成一个作业、
 #   不占打包的时间。
@@ -25,6 +27,7 @@ on:
 
 permissions:
   contents: read
+  actions: read # windows 作业经 API 取同一次 run 里 windows-reims 的产物
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -50,9 +53,20 @@ jobs:
       - name: Bootstrap (pinned upstreams and forks)
         shell: pwsh
         run: ./scripts/bootstrap.ps1
+      - name: Rust toolchain (pinned nightly)
+        shell: pwsh
+        run: ./scripts/build.ps1 -ToolchainOnly
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: windows-host-dist
+          workspaces: |
+            host/reims-vmware-host -> ../../target/vmware-host-dist
+            reims-util -> ../target/reims-util
       - name: Build, self-test, package
         shell: pwsh
-        run: ./scripts/build.ps1 -NoBootstrap -SelfTest -Dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/build.ps1 -NoBootstrap -SelfTest -Dist -ReimsArtifact reims-windows-x64
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: host-windows-x64
@@ -62,6 +76,33 @@ jobs:
         if: failure()
         shell: pwsh
         run: Get-Content artifacts/tmp/build-slnx.log -Tail 200 -ErrorAction SilentlyContinue
+
+  windows-reims:
+    name: Windows host (Reims release build)
+    if: ${{ !github.event.repository.private || github.event_name != 'push' || startsWith(github.ref, 'refs/tags/') }}
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Bootstrap (pinned upstreams and forks)
+        shell: pwsh
+        run: ./scripts/bootstrap.ps1
+      - name: Rust toolchain (pinned nightly)
+        shell: pwsh
+        run: ./scripts/build.ps1 -ToolchainOnly
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: windows-reims-dist
+          workspaces: reims-vgpu -> ../target/reims-dist
+      - name: Build Reims (release profile)
+        shell: pwsh
+        run: ./scripts/build-reims.ps1 -Dist -NoBootstrap
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reims-windows-x64
+          path: target/reims-dist/release/reims_vgpu_c.dll
+          if-no-files-found: error
+          retention-days: 3
 
   windows-test:
     name: Windows host (upstream Reims unit tests)
@@ -130,7 +171,7 @@ jobs:
   release:
     name: GitHub Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [windows, windows-test, macos-guest]
+    needs: [windows, windows-reims, windows-test, macos-guest]
     runs-on: ubuntu-26.04
     permissions:
       contents: write
@@ -139,6 +180,7 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+          pattern: '{host-windows-x64,guest-x86_64}'
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
