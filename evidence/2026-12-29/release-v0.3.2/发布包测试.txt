@@ -1,0 +1,44 @@
+v0.3.2 发布包测试（12-28 至 12-29）
+宿主同前：Windows 11 Pro 23H2、i9-13900HX、RTX 4060 Laptop + Intel 核显、VMware Workstation 26.5.0。
+
+一、产物（本地组装）
+- 标签 v0.3.2 = 1c947f3。CI 跑了三次（run 52378283907、52390317329、52398296215），Windows 宿主作业每次都成功；
+  macOS 客体 kext 作业每次都因 GitHub 的 macOS 机器排不上（"not acquired by Runner of type hosted"）被取消，
+  Release 作业要全部作业成功，所以没出草稿。52378283907 的重跑卡在排队，取消与强制取消都回 409，留着不管。
+- 改为按 CI release 作业的步骤在本地组装：
+  - 宿主包：run 52398296215 的 VMware-vGPU-v0.3.2-windows-x64（构建自 1c947f3）；
+  - 客体包：run 52352098590 的 VMware-vGPU-v0.3.1-4-g4ba8c53-guest-x86_64。4ba8c53 之后客体代码没动
+    （guest\sources.txt：reims-vgpu 5e142b414、VoodooHDA e7eb2b49）；
+  - 两个包解进 pkg\VMware-vGPU-v0.3.2-windows-x64（VERSION = v0.3.2），Compress-Archive 成 zip，
+    vgpu-setup.exe --make-setup --zip … --version v0.3.2 做出 setup.exe，SHA256SUMS 用小写、"哈希  文件名"。
+- 附件：
+  - VMware-vGPU-v0.3.2-setup.exe（37,886,498 字节，
+    sha256 fea86883f13668456e469e9bc1d2e3e1902428fe996a34fbae826ef552da1782）；
+  - VMware-vGPU-v0.3.2-windows-x64.zip（37,526,506 字节，
+    sha256 e2fa9cdfa655352ae70a2e8fde8963fa9ba37caf3d0a0e70c9e9d39162407aed）；
+  - SHA256SUMS。
+
+二、覆盖安装
+- setup.exe 覆盖装在开发环境登记的版本上：退出码 0，vgpu-setup --status 报 v0.3.2，装好的文件与包里的逐一比哈希，
+  不一致 0 个。
+
+三、向导装第二台（安装好的 C:\Program Files\VMware-vGPU\new-macos-vm.exe）
+- 名称 VMware-vGPU-Test032，位置 F:\Virtual Machines，安装盘目录 D:\系统光盘（安装盘已在，不用下载），账户 jk，自动登录。
+- 06:40 开始，07:01 退出码 0，共 21 分钟，中间不用点：
+  建虚拟机 → 恢复环境抹盘、安装、首次开机 → stage.sh → 首次开机配置（建账户、开远程登录、IP 192.168.31.140、
+  VMware Tools 12.1.1 装好）→ 收尾（卸下安装盘、关 VNC 与串口、重做引导盘、取回共享文件夹驱动、开机）。
+- 日志结论：macOS 26.7.5；GeForce RTX 4060 Laptop GPU，Metal 3；VoodooHDA 已加载；VMware Tools 在运行、
+  共享文件夹驱动已加载（这次在 5 分钟等待内连上，没有误报）；已自动登录到 jk 的桌面。
+- 另查：vmrun listProcessesInGuest 列出 264 个进程；runProgramInGuest 在客体建出 /tmp/vmrun-ok（属主 jk）；
+  ssh 进去 kmutil showloaded 有 com.vmware.kext.vmhgfs (2248.42.50)。
+
+四、空间提醒
+- 安装盘目录用默认的 C: 下（剩 23.1 GB）：提醒「安装盘的目录在系统盘上……系统盘还要留 10 GB」，点「否」后什么也没建。
+
+五、之前同一代码（4ba8c53 起）已测
+- 从头来一遍（删旧虚拟机与安装盘，从 Apple 下载 17.1 GiB 30 分钟，全程 53 分钟）；双向复制粘贴、拖放（用户也测过）、
+  双向共享文件夹、vmrun 列进程/运行脚本/双向拷文件。
+
+六、发布
+- 12-29 公开：https://github.com/sonyps5201314/VMware-vGPU/releases/tag/v0.3.2（用户授权测好后自行发布）。
+  从 Release 下载回来 sha256sum -c 通过。

@@ -240,3 +240,10 @@
        完整装一台（22 分钟）、从 Apple 下载（直连、系统代理、停止、续传、8 个连接）、空间检查、重开向导
        （evidence/2026-12-28/release-v0.3.1/发布包测试.txt）。之后 CI 提速（8290091）：Reims 只编一遍、单元测试另起作业
        并行、C++ 开 /MP，Windows 打包作业 21.4 → 11.5 分钟。
+- [x] 15. （用户要求）v0.3.2：向导装好 VMware Tools。
+       - 取 darwin.iso 里的 Tools 12.1.1，SIP 开着装：vmhgfs 由 OpenCore 注入、/etc/pam.d/vmtoolsd 在恢复环境写入、
+         不装 VMwareGfx（4ba8c53）；收尾等 Tools 最多 5 分钟（e2d6c5f）；安装盘目录在系统盘上时多留 10 GB，README 写明
+         第一次用共享文件夹要点「允许」（1c947f3）。CI 提速：Reims 单独一个作业、Rust 缓存第三方依赖（2508542）。
+       v0.3.2 已公开（12-29）：标签 v0.3.2 = 1c947f3。CI 的 macOS 作业三次都排不上机器，按 release 作业步骤本地组装
+       （宿主包 run 52398296215、客体包 run 52352098590 即 4ba8c53）；测了覆盖安装、向导再装一台（21 分钟）、空间提醒
+       （evidence/2026-12-29/release-v0.3.2/发布包测试.txt）。
