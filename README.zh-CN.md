@@ -114,8 +114,9 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-macos-vm.ps1 -Path D:
 - **VMware Tools** 取自你的 VMware 自带的 `darwin.iso`（12.1.1，unlocker 把它复制进 VMware 的目录）。系统完整性
   保护开着时它的安装程序在 macOS 26 上装不完，所以向导自己放进各部分：共享文件夹的驱动与其他驱动一样放在引导盘上，
   `vmrun` 客体操作登录要用的那个文件在恢复环境里写入。VMware 的显卡驱动不装：VMware-vGPU 借那个设备显示画面。
-  新虚拟机的共享文件夹和 VMware 里一样默认关着，在虚拟机设置里打开。终端或 ssh 打开共享文件夹可能要 macOS 授予
-  “网络宗卷”的权限，访达不用。
+  新虚拟机的共享文件夹和 VMware 里一样默认关着，在虚拟机设置里打开。第一次用时 macOS 会问“vmware-tools-daemon”
+  能否访问网络宗卷上的文件，点“允许”；点之前，读写共享文件夹的 `vmrun` 客体命令会一直等着。终端或 ssh 打开共享
+  文件夹可能也要这个“网络宗卷”权限，访达不用。
 - **VMware 升级**会覆盖 unlocker 打过补丁的文件。升级后在 **VMware-vGPU 设置** 里点“解锁 VMware”；新建 macOS
   虚拟机时，需要的话也会自动解锁。
 - **日志。** 启动器与 GPU 后端把 `vmx-launcher.log`、`vmx-loader.log`、`reims-vmware-host.log` 写在自己旁边，该目录

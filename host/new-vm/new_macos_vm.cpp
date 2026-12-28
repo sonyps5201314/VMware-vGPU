@@ -179,6 +179,19 @@ double FreeBytes(std::wstring dir) {
     return -1;
 }
 
+// 目录（或它最近的已有上级）是否在 Windows 所在的卷上。
+bool OnSystemDrive(std::wstring dir) {
+    wchar_t win[MAX_PATH]{}, sys[MAX_PATH]{}, vol[MAX_PATH]{};
+    if (!GetWindowsDirectoryW(win, MAX_PATH) || !GetVolumePathNameW(win, sys, MAX_PATH)) return false;
+    for (int i = 0; i < 64 && !dir.empty(); ++i) {
+        if (upd::IsDir(dir)) return GetVolumePathNameW(dir.c_str(), vol, MAX_PATH) && _wcsicmp(vol, sys) == 0;
+        const std::wstring up = upd::Parent(dir);
+        if (up == dir) break;
+        dir = up;
+    }
+    return false;
+}
+
 // 控制台输出（--self-test）
 HANDLE ConsoleOut() {
     static HANDLE h = [] {
@@ -1656,7 +1669,13 @@ bool Preflight(const Plan& plan, Pre& pre) {
         const double dlFree = need > 0 ? FreeBytes(plan.installerDir) : -1;
         std::vector<std::wstring> low;
         if (vmFree >= 0 && vmFree < 60 * kGB) low.push_back(Fill(Z(L"虚拟机的盘只剩 {}（装好的 macOS 约占 40 GB，之后还会增长）", L"the virtual machine's drive has only {} free (macOS takes about 40 GB and grows)"), {Gb(vmFree)}));
-        if (dlFree >= 0 && dlFree < need + 2 * kGB) low.push_back(Fill(Z(L"安装盘的目录只剩 {}（安装盘还要约 {}）", L"the installer folder's drive has only {} free (the installer needs about {} more)"), {Gb(dlFree), Gb(need)}));
+        // 系统盘要多留：装满了 Windows 自己会出问题。
+        const bool sysDrive = need > 0 && OnSystemDrive(plan.installerDir);
+        if (dlFree >= 0 && dlFree < need + (sysDrive ? 10 : 2) * kGB)
+            low.push_back(sysDrive ? Fill(Z(L"安装盘的目录在系统盘上，只剩 {}（安装盘还要约 {}，系统盘还要留 10 GB；可以在第一页把安装盘换到别的盘）",
+                                            L"the installer folder is on the system drive, which has only {} free (the installer needs about {} more, and the system drive should keep 10 GB; you can pick a folder on another drive on the first page)"),
+                                          {Gb(dlFree), Gb(need)})
+                                   : Fill(Z(L"安装盘的目录只剩 {}（安装盘还要约 {}）", L"the installer folder's drive has only {} free (the installer needs about {} more)"), {Gb(dlFree), Gb(need)}));
         if (!low.empty()) {
             std::wstring text = Z(L"空间可能不够：", L"There may not be enough space: ");
             for (size_t i = 0; i < low.size(); ++i) text += (i ? Z(L"；", L"; ") : L"") + low[i];

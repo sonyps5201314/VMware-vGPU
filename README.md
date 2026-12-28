@@ -137,8 +137,10 @@ few pixels wider than that, black bands of up to 15 pixels in all stay beside th
   wizard puts in the parts itself: the shared folders' driver goes on the boot disk like the others, and the
   file `vmrun`'s guest operations sign in through is written from Recovery. VMware's graphics driver is left
   out: VMware-vGPU shows the picture through that device. Shared folders are off for a new VM, as in VMware;
-  turn them on in the VM's settings. A Terminal or ssh session may need macOS's permission for network
-  volumes to open them; Finder can.
+  turn them on in the VM's settings. The first time they are used, macOS asks whether
+  "vmware-tools-daemon" may access files on a network volume: click **Allow**. Until then, a `vmrun`
+  guest command that reads or writes a shared folder waits. A Terminal or ssh session may need the same
+  permission for network volumes; Finder doesn't.
 - **VMware updates** overwrite the files unlocker patched. After one, click **Unlock VMware** in
   **VMware-vGPU Settings**; creating a macOS VM also unlocks VMware when it needs to.
 - **Logs.** The launcher and the GPU backend write `vmx-launcher.log`, `vmx-loader.log` and
