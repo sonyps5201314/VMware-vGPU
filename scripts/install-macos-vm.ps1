@@ -532,7 +532,8 @@ function Complete-Vm([string]$ip) {
     Write-Host "macOS $mac：$(if ($gpu) { $gpu -join '；' } else { '（没报出显卡）' })；VoodooHDA $(if ($loaded) { '已加载' } else { '未加载（没有声音设备）' })"
     if (Test-Path -LiteralPath $toolsIso) {
         $tools = ''
-        $deadline = [DateTime]::UtcNow.AddSeconds(60)
+        # 第一次自动登录后客体忙着建索引（负载 30 多），vmtoolsd 要一两分钟以上才连上 VMware。
+        $deadline = [DateTime]::UtcNow.AddSeconds(300)
         do {
             $tools = "$(Invoke-Native $vmrun @('-T', 'ws', 'checkToolsState', $vmx) -StdErr Hide)".Trim()
             if ($tools -eq 'running') { break }
