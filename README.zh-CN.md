@@ -25,7 +25,8 @@ Intel 版 macOS Tahoe 26.7。
 - 经 VMware 的 HD Audio 出声、Apple ID 登录、软件更新都可用。
 - 有两块显卡的电脑上，开始菜单的“显卡切换”让 macOS 重启后换用另一块：除 NVIDIA 独显外，CPU 的 Intel 核显
   （Core i9-13900HX）也测过。
-- 向导建好虚拟机、从 Apple 下载 macOS、安装并建好账户，中途不用点。
+- 向导建好虚拟机、从 Apple 下载 macOS、安装并建好账户，中途不用点。它也装好 VMware Tools：复制粘贴、拖放、
+  共享文件夹与 `vmrun` 的客体操作都和 Windows、Linux 虚拟机一样能用。
 
 上游 Reims 仍是测试版，应用跑得怎样还取决于你的显卡和驱动。其他显卡、宿主和 macOS 版本没有测过。
 
@@ -110,6 +111,11 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-macos-vm.ps1 -Path D:
   [VoodooHDA](https://github.com/sonyps5201314/VoodooHDA/tree/vmware-port)。它连同 Apple 的 IOAudioFamily 一起编译，
   OpenCore 像加载 VMware-vGPU 自己的驱动那样加载它：不用批准，系统完整性保护（SIP）也保持开启。声音卡顿、撕裂时，
   在 **VMware-vGPU 设置** 里打开“插着电源时不停放 CPU 核心”。
+- **VMware Tools** 取自你的 VMware 自带的 `darwin.iso`（12.1.1，unlocker 把它复制进 VMware 的目录）。系统完整性
+  保护开着时它的安装程序在 macOS 26 上装不完，所以向导自己放进各部分：共享文件夹的驱动与其他驱动一样放在引导盘上，
+  `vmrun` 客体操作登录要用的那个文件在恢复环境里写入。VMware 的显卡驱动不装：VMware-vGPU 借那个设备显示画面。
+  新虚拟机的共享文件夹和 VMware 里一样默认关着，在虚拟机设置里打开。终端或 ssh 打开共享文件夹可能要 macOS 授予
+  “网络宗卷”的权限，访达不用。
 - **VMware 升级**会覆盖 unlocker 打过补丁的文件。升级后在 **VMware-vGPU 设置** 里点“解锁 VMware”；新建 macOS
   虚拟机时，需要的话也会自动解锁。
 - **日志。** 启动器与 GPU 后端把 `vmx-launcher.log`、`vmx-loader.log`、`reims-vmware-host.log` 写在自己旁边，该目录

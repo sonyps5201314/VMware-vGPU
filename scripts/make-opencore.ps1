@@ -5,6 +5,7 @@
 #                                 [-Serial S -Mlb M -Uuid U -Rom R] [-IdentityFile 文件] [-BootArgs ...] [-VerboseBoot]
 #                                 [-SerialLog]
 #                                 [-ShowPicker [-Timeout 秒]] [-DisableSip] [-Language zh-Hans:252] [-AddDir 目录[,卷上目录]]
+#                                 [-ExtraKext <kext 目录>...]
 #   -Guest   CI/发布包里的 guest 目录：ReimsVmwarePci.kext、reims-set\（Graft、ReimsGraphics、RgfxGate）与 VoodooHDA.kext
 #   身份     不给就由 reims-util 新生成（iMac20,1）。给一台已有的虚拟机换引导盘时，传它现在的序列号、MLB、
 #            UUID（IOPlatformUUID）与 ROM，Apple ID 等才不会把它当成另一台机器。
@@ -14,6 +15,8 @@
 #   -SerialLog 内核日志与 panic 走串口（serial=1 debug=0x8），虚拟机的 serial0 接文件时用来查开机问题
 #   -Language  安装器的语言与键盘（prev-lang:kbd，如 zh-Hans:252、en-US:0），恢复环境就不先问语言；
 #              不给则照旧先问
+#   -ExtraKext 另外注入的 kext（排在我们的之后）：虚拟机目录里 vmware-tools\vmhgfs.kext（VMware Tools 的共享文件夹，
+#              装系统时从用户自己的 darwin.iso 取出，install-macos-vm.ps1 收尾时取回宿主）。只依赖 KPI 的才行
 #   -AddDir    把宿主的目录放进 OPENCORE 卷（reims-util --add-dir），恢复环境里 diskutil mount 后可用
 #   -DisableSip 由 reims-util --disable-sip 把 SIP 关成 0x67（上游实测的值），调试用。默认开着，同真 Mac 与 reims-util
 #              的默认：引导盘里的 kext 都由 OpenCore 注入，用不着关 SIP
@@ -45,7 +48,8 @@ param(
     [ValidateRange(0, 600)] [int]$Timeout = 5,
     [switch]$DisableSip,
     [string]$Language,
-    [string[]]$AddDir
+    [string[]]$AddDir,
+    [string[]]$ExtraKext
 )
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'common.psm1') -Force
@@ -74,6 +78,10 @@ foreach ($k in $ours) {
 $voodoo = Join-Path $Guest 'VoodooHDA.kext'
 if (Test-Path (Join-Path $voodoo 'Contents\Info.plist')) { $ours += @{ Path = $voodoo; Min = '20.0.0' } }
 else { Write-Warning "客体包里没有 VoodooHDA.kext（$voodoo）：虚拟机没有声音设备" }
+foreach ($x in $ExtraKext) {
+    if (-not (Test-Path (Join-Path $x 'Contents\Info.plist'))) { throw "-ExtraKext 给的 $x 不是 kext" }
+    $ours += @{ Path = $x; Min = '20.0.0' }
+}
 $kextArgs = @()
 foreach ($k in $ours) { $kextArgs += @('--add-kext', "$((Resolve-Path $k.Path).Path),$($k.Min)") }
 

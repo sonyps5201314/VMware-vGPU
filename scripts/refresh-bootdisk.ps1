@@ -4,6 +4,7 @@
 #
 # 用法：scripts\refresh-bootdisk.ps1 -VmDir <虚拟机目录> [-Force] [-Guest <客体包的 guest 目录>]
 #   身份取自虚拟机目录里的 identity.json（new-vm.ps1 生成），不变，Apple ID 等不会把它当成另一台机器；
+#   虚拟机目录里有 vmware-tools\vmhgfs.kext（VMware Tools 的共享文件夹驱动）就一并注入。
 #   语言与内核串口日志取自 OpenCore.stamp（install-macos-vm.ps1 收尾时写；没有就按系统语言、不开串口日志）。
 #   先做到虚拟机目录下的临时目录，成了再换上，最后写 OpenCore.stamp。-Force 版本相同也重做。
 #Requires -Version 5.1
@@ -42,6 +43,9 @@ New-Item -ItemType Directory $tmp | Out-Null
 try {
     $oc = @{ Output = (Join-Path $tmp 'OpenCore.vmdk'); IdentityFile = $identity; Guest = $guest; Language = $language }
     if ($serial) { $oc.SerialLog = $true }
+    # VMware Tools 的共享文件夹驱动（install-macos-vm.ps1 收尾时从客体取回）照旧注入
+    $hgfs = Join-Path $VmDir 'vmware-tools\vmhgfs.kext'
+    if (Test-Path -LiteralPath (Join-Path $hgfs 'Contents\Info.plist')) { $oc.ExtraKext = @($hgfs) }
     & (Join-Path $PSScriptRoot 'make-opencore.ps1') @oc | Out-Null
     foreach ($f in 'OpenCore-flat.vmdk', 'OpenCore.vmdk') { Move-Item -Force -LiteralPath (Join-Path $tmp $f) -Destination (Join-Path $VmDir $f) }
 } finally {

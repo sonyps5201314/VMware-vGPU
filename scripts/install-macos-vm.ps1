@@ -10,6 +10,11 @@
 #   4 收尾   卸下安装盘、VNC 与串口（-KeepSerial 留着串口与 serial=1）、用 identity.json 里的同一身份重做不带安装
 #            配置的引导盘，开机；能 ssh 后按 -AutoLogin 写自动登录并重启，核对 GPU 与声卡。vmx 先备份成
 #            .vmx.before-finish。声卡驱动 VoodooHDA 与我们的 kext 一样由 OpenCore 注入，不用批准。
+#   VMware Tools 取自 VMware 安装目录里的 darwin.iso（unlocker 复制进去的，12.1.1），不随包分发：第 2 段把它与
+#            /etc/pam.d/vmtoolsd（vmrun 的客体操作要用；SIP 开着时只有恢复环境里写得进）放进数据卷，首次开机装用户态部分
+#            （剪贴板、拖放、分辨率、时间同步、关机重启、共享文件夹的挂载），收尾时取回共享文件夹驱动 vmhgfs.kext 放进
+#            虚拟机目录的 vmware-tools\，与我们的 kext 一样由 OpenCore 注入（不用批准、SIP 不用关）。显卡驱动
+#            VMwareGfx.kext 不装：它会接管我们借来显示画面的 SVGA。
 #
 # 用法：scripts\install-macos-vm.ps1 -Path <虚拟机目录> (-Installer <离线安装盘 .img> | -Version <版本> [-Package <pkg>])
 #                                    [-UserName 账户名 [-FullName 全名] [-Password <SecureString>]]
@@ -87,6 +92,7 @@ if ($Stage -and -not $UserName) { throw '-Stage 要给 -UserName（要建的账�
 $vmware = (Get-ItemProperty 'HKLM:\SOFTWARE\VMware, Inc.\VMware Workstation' -ErrorAction SilentlyContinue).InstallPath
 if (-not $vmware) { $vmware = 'C:\Program Files\VMware\VMware Workstation\' }
 $vmrun = Join-Path $vmware 'vmrun.exe'
+$toolsIso = Join-Path $vmware 'darwin.iso'
 if (-not $Language) {
     $Language = if ((Get-Culture).Name -like 'zh-*') { 'zh-Hans:252' } else { 'en-US:0' }
 }
@@ -162,6 +168,8 @@ $dir = Split-Path -Parent $vmx
 $console = Join-Path $dir 'console.log'
 $vmwareLog = Join-Path $dir 'vmware.log'
 $identity = Join-Path $dir 'identity.json'
+$toolsDir = Join-Path $dir 'vmware-tools'
+$hgfsKext = Join-Path $toolsDir 'vmhgfs.kext'
 
 function Get-Tail([string]$file, [long]$from) {
     if (-not (Test-Path $file)) { return '' }
@@ -243,10 +251,24 @@ function ConvertTo-ShQuoted([string]$s) { "'" + $s.Replace("'", "'\''") + "'" }
 function New-Boot([switch]$Picker, [switch]$Payload, [switch]$Serial) {
     if (-not (Test-Path $identity)) { throw "$identity 不在：引导盘不是 new-vm.ps1 做的，重做会换掉虚拟机的身份" }
     $oc = @{ Output = (Join-Path $dir 'OpenCore.vmdk'); IdentityFile = $identity; Guest = $Guest; Language = $Language }
-    if ($Payload) { $oc.AddDir = @("$(Join-Path $root 'guest\vmware-setup'),VMware-vGPU") }
+    if ($Payload) {
+        $oc.AddDir = @("$(Join-Path $root 'guest\vmware-setup'),VMware-vGPU")
+        # VMware Tools 的安装盘：stage.sh 把它拷进数据卷，首次开机装
+        if (Test-Path -LiteralPath $toolsIso) {
+            $iso = Join-Path $toolsDir 'iso'
+            New-Item -ItemType Directory -Force $iso | Out-Null
+            Copy-Item -LiteralPath $toolsIso -Destination $iso -Force
+            $oc.AddDir += "$iso,VMware-Tools"
+        } else {
+            Write-Warning "没有 $toolsIso（unlocker 会把它放进 VMware 的安装目录）：不装 VMware Tools"
+        }
+    }
+    # 共享文件夹驱动（收尾时从客体取回）：与我们的 kext 一样由 OpenCore 注入
+    if (Test-Path -LiteralPath (Join-Path $hgfsKext 'Contents\Info.plist')) { $oc.ExtraKext = @($hgfsKext) }
     if ($Picker) { $oc.ShowPicker = $true; $oc.Timeout = 0 }
     if ($Serial) { $oc.SerialLog = $true }
     & (Join-Path $PSScriptRoot 'make-opencore.ps1') @oc | Out-Null
+    if ($Payload) { Remove-Item -Recurse -Force (Join-Path $toolsDir 'iso') -ErrorAction SilentlyContinue }
 }
 
 # 恢复环境里打开终端（"实用工具 > 终端"是 ⇧⌘T），回一个标记确认它在接收输入；不成就关掉菜单再试。
@@ -428,6 +450,34 @@ function Stop-Guest([int]$seconds) {
     Stop-Vm
 }
 
+# 不带安装配置的引导盘，记下做盘的包版本与参数：发布包更新后，启动器据此在开机前按新包重做
+# （scripts\refresh-bootdisk.ps1）。
+function Update-FinalBoot {
+    New-Boot -Serial:$KeepSerial
+    $versionFile = Join-Path $root 'VERSION'
+    $built = if (Test-Path $versionFile) { (Get-Content -Raw $versionFile).Trim() } else { 'dev' }
+    Write-Utf8File (Join-Path $dir 'OpenCore.stamp') ((@("version=$built", "language=$Language",
+        "serial=$(if ($KeepSerial) { 1 } else { 0 })") -join "`r`n") + "`r`n")
+}
+
+# 首次开机把 VMware Tools 的共享文件夹驱动留在 /var/vmware-vgpu/vmhgfs.kext：取回虚拟机目录，删掉客体上那份。
+# 取到了返回 $true（要重做引导盘、重启才载入）。
+function Get-HgfsKext {
+    if (Test-Path -LiteralPath (Join-Path $hgfsKext 'Contents\Info.plist')) { return $false }
+    $null = Invoke-Guest 'test -f /var/vmware-vgpu/vmhgfs.kext/Contents/Info.plist'
+    if ($LASTEXITCODE) { return $false }
+    New-Item -ItemType Directory -Force $toolsDir | Out-Null
+    $null = Invoke-Native scp @('-F', $cfg, '-q', '-r', 'vm:/var/vmware-vgpu/vmhgfs.kext', $toolsDir) -StdErr Hide
+    if ($LASTEXITCODE -or -not (Test-Path -LiteralPath (Join-Path $hgfsKext 'Contents\Info.plist'))) {
+        Write-Warning '取不回共享文件夹驱动 vmhgfs.kext：VMware 的共享文件夹用不了'
+        Remove-Item -Recurse -Force $hgfsKext -ErrorAction SilentlyContinue
+        return $false
+    }
+    $null = Invoke-Guest -Sudo "sudo -S -p '' rm -rf /var/vmware-vgpu"
+    Write-Host '已取回 VMware Tools 的共享文件夹驱动，重做引导盘时由 OpenCore 注入'
+    $true
+}
+
 # 第 4 段：等客体关机 → 卸下安装盘、VNC 与串口，重做引导盘 → 开机；给了 -UserName 且知道 IP 时 ssh 登录，
 # 按 -AutoLogin 写自动登录后重启，核对 GPU 与声卡。
 function Complete-Vm([string]$ip) {
@@ -440,12 +490,7 @@ function Complete-Vm([string]$ip) {
     Write-Host "已卸下安装盘、关掉 VNC$(if (-not $KeepSerial) { ' 与串口' })（原 vmx 备份为 $vmx.before-finish）"
 
     if (Test-Path $identity) {
-        New-Boot -Serial:$KeepSerial
-        # 记下做盘的包版本与参数：发布包更新后，启动器据此在开机前按新包重做（scripts\refresh-bootdisk.ps1）。
-        $versionFile = Join-Path $root 'VERSION'
-        $built = if (Test-Path $versionFile) { (Get-Content -Raw $versionFile).Trim() } else { 'dev' }
-        Write-Utf8File (Join-Path $dir 'OpenCore.stamp') ((@("version=$built", "language=$Language",
-            "serial=$(if ($KeepSerial) { 1 } else { 0 })") -join "`r`n") + "`r`n")
+        Update-FinalBoot
         Write-Host '已重做引导盘（不带安装配置）'
     } else {
         Write-Warning "$dir 里没有 identity.json（引导盘不是 new-vm.ps1 做的），引导盘不动"
@@ -456,6 +501,7 @@ function Complete-Vm([string]$ip) {
     Set-SshConfig $ip
     Write-Host "已开机，等 $ip 上的 ssh……"
     $mac = Wait-Ssh 600
+    $hgfs = Get-HgfsKext
 
     if ($AutoLogin) {
         # 首次开机时写不成（设置助理的一次性自动登录事后会清掉），在这里写
@@ -465,9 +511,12 @@ function Complete-Vm([string]$ip) {
         $kc = $null
         if ("$out".Trim() -eq (ConvertTo-KcPassword $plain)) { Write-Host "已开自动登录（$UserName）" }
         else { Write-Warning '写自动登录没成，装完后可在"系统设置 > 用户与群组"里自己打开' }
-        # 自动登录下次开机才生效：关机再开机
-        Write-Host '客体关机后再开机，自动登录'
+    }
+    # 自动登录下次开机才生效、共享文件夹驱动要重做引导盘：关机再开机
+    if ($AutoLogin -or $hgfs) {
+        Write-Host "客体关机后再开机$(if ($AutoLogin) { '，自动登录' })$(if ($hgfs) { '（引导盘加上共享文件夹驱动）' })"
         Stop-Guest 300
+        if ($hgfs) { Update-FinalBoot }
         Start-Vm
         $null = Wait-Ssh 600
     }
@@ -481,6 +530,17 @@ function Complete-Vm([string]$ip) {
     }
     $loaded = @(Invoke-Guest 'kextstat 2>/dev/null | grep -c org.voodoo.driver.VoodooHDA') -match '^[1-9]'
     Write-Host "macOS $mac：$(if ($gpu) { $gpu -join '；' } else { '（没报出显卡）' })；VoodooHDA $(if ($loaded) { '已加载' } else { '未加载（没有声音设备）' })"
+    if (Test-Path -LiteralPath $toolsIso) {
+        $tools = ''
+        $deadline = [DateTime]::UtcNow.AddSeconds(60)
+        do {
+            $tools = "$(Invoke-Native $vmrun @('-T', 'ws', 'checkToolsState', $vmx) -StdErr Hide)".Trim()
+            if ($tools -eq 'running') { break }
+            Start-Sleep -Seconds 5
+        } while ([DateTime]::UtcNow -lt $deadline)
+        $hgfsUp = @(Invoke-Guest 'kmutil showloaded --list-only 2>/dev/null | grep -c com.vmware.kext.vmhgfs') -match '^[1-9]'
+        Write-Host "VMware Tools：$(if ($tools -eq 'running') { '在运行' } else { "没在运行（$tools）" })；共享文件夹驱动$(if ($hgfsUp) { '已加载' } else { '未加载' })"
+    }
     if ($AutoLogin) {
         $deadline = [DateTime]::UtcNow.AddSeconds(90)
         do {

@@ -109,6 +109,45 @@ say "ip ${ip:-unknown}"
 /bin/chmod 0400 /var/db/.AppleSetupDone /var/db/.AppleDiagnosticsSetupDone
 /usr/bin/defaults write /Library/Preferences/com.apple.SetupAssistant PostMacBuddyCleanupCompleted -bool true
 
+# VMware Tools, from the darwin.iso stage.sh put here (its PAM service too). Not by its installer:
+# that writes /etc/pam.d, which SIP keeps the running system out of, so the whole install rolls
+# back. Its user-space part goes in as the package lays it out: copy and paste, drag and drop,
+# resolution, time sync, power operations and the shared folders' mount. Not VMwareGfx.kext:
+# it would drive the SVGA device, which shows our picture. vmhgfs.kext (shared folders) is left in
+# /var/vmware-vgpu for the host, which puts it on the OpenCore image: injected there it needs no
+# approval, and services.sh loads it from the boot kernel collection by bundle ID.
+iso="$dir/darwin.iso"
+if [ -f "$iso" ]; then
+    mnt=$(/usr/bin/mktemp -d /tmp/vmtools.XXXXXX)
+    exp="$mnt.pkg"
+    tools='/Library/Application Support/VMware Tools'
+    if /usr/bin/hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$iso" > /dev/null &&
+        /usr/sbin/pkgutil --expand-full "$mnt/Install VMware Tools.app/Contents/Resources/VMware Tools.pkg" "$exp"; then
+        r="$exp/files.pkg/Payload"
+        /usr/bin/ditto "$r$tools" "$tools"
+        /bin/mkdir -p /var/vmware-vgpu
+        /bin/mv "$tools/vmhgfs.kext" /var/vmware-vgpu/
+        /bin/chmod -R go+rX /var/vmware-vgpu
+        /usr/bin/sed -i '' \
+            -e "s#kextload '$tools/vmhgfs.kext'#kmutil load -b com.vmware.kext.vmhgfs#" \
+            -e "s#kextunload '$tools/vmhgfs.kext'#kmutil unload -b com.vmware.kext.vmhgfs#" "$tools/services.sh"
+        /bin/cp "$r/Library/LaunchDaemons/com.vmware.launchd.tools.plist" /Library/LaunchDaemons/
+        /bin/cp "$r/Library/LaunchAgents/com.vmware.launchd.vmware-tools-userd.plist" /Library/LaunchAgents/
+        /bin/chmod 644 /Library/LaunchDaemons/com.vmware.launchd.tools.plist \
+            /Library/LaunchAgents/com.vmware.launchd.vmware-tools-userd.plist
+        /usr/sbin/chown -R root:wheel "$tools" /Library/LaunchDaemons/com.vmware.launchd.tools.plist \
+            /Library/LaunchAgents/com.vmware.launchd.vmware-tools-userd.plist
+        /bin/rm -rf /Library/Filesystems/vmhgfs.fs
+        /bin/mkdir -p /Library/Filesystems/vmhgfs.fs/Contents/Resources
+        /bin/ln -s "$tools/mount_vmhgfs" /Library/Filesystems/vmhgfs.fs/Contents/Resources/
+        say "VMware Tools $(/usr/bin/defaults read "$r$tools/Uninstall VMware Tools.app/Contents/Info" CFBundleShortVersionString 2>/dev/null) installed"
+    else
+        say "VMware Tools not installed: the iso or its package did not open"
+    fi
+    /usr/bin/hdiutil detach -quiet "$mnt" 2>/dev/null
+    /bin/rm -rf "$mnt" "$exp" "$iso"
+fi
+
 /bin/rm -f /Library/LaunchDaemons/local.vmware-vgpu.firstboot.plist
 say "done, shutting down"
 /sbin/shutdown -h now

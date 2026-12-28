@@ -30,7 +30,8 @@ VMware Workstation 26.5.0, and macOS Tahoe 26.7 for Intel Macs.
 - On a PC with two GPUs, the Start menu's GPU Selection switches macOS between them when it restarts:
   tested with the CPU's Intel graphics (Core i9-13900HX) as well as the NVIDIA GPU.
 - A wizard creates the VM, downloads macOS from Apple, installs it and sets up your account, with
-  nothing to click along the way.
+  nothing to click along the way. It also installs VMware Tools: copy and paste, drag and drop, shared
+  folders, and `vmrun`'s guest operations work as in a Windows or Linux VM.
 
 Upstream Reims is in beta, so how well an app runs still depends on your GPU and its driver. Other GPUs,
 hosts and macOS versions have not been tested.
@@ -131,6 +132,13 @@ few pixels wider than that, black bands of up to 15 pixels in all stay beside th
   inside so that OpenCore loads it like VMware-vGPU's own drivers: there is nothing to approve, and System
   Integrity Protection stays on. If the sound stutters or tears, keep CPU cores unparked on AC power in
   **VMware-vGPU Settings**.
+- **VMware Tools** come from your VMware's own `darwin.iso` (version 12.1.1, which unlocker copies into
+  VMware's folder). With System Integrity Protection on, its installer can't finish on macOS 26, so the
+  wizard puts in the parts itself: the shared folders' driver goes on the boot disk like the others, and the
+  file `vmrun`'s guest operations sign in through is written from Recovery. VMware's graphics driver is left
+  out: VMware-vGPU shows the picture through that device. Shared folders are off for a new VM, as in VMware;
+  turn them on in the VM's settings. A Terminal or ssh session may need macOS's permission for network
+  volumes to open them; Finder can.
 - **VMware updates** overwrite the files unlocker patched. After one, click **Unlock VMware** in
   **VMware-vGPU Settings**; creating a macOS VM also unlocks VMware when it needs to.
 - **Logs.** The launcher and the GPU backend write `vmx-launcher.log`, `vmx-loader.log` and

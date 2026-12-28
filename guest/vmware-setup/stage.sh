@@ -62,4 +62,20 @@ umask 077
     echo "SSHKEY=$(q "$SSHKEY")"
 } > "$sup/account.conf"
 chown root:wheel "$sup/account.conf"
+# VMware Tools (the darwin.iso of the host's VMware, which the host put on the OpenCore volume
+# beside this folder): firstboot.sh installs it. Its PAM service, which vmrun's guest operations
+# log in through (without it PAM falls back to "other", which denies everyone), goes in here:
+# with SIP on, the running system lets nobody write /etc/pam.d, Apple's installer included.
+iso="$here/../VMware-Tools/darwin.iso"
+if [ -f "$iso" ]; then
+    umask 022
+    cp "$iso" "$sup/darwin.iso"
+    chown root:wheel "$sup/darwin.iso"
+    [ -d "$t/private/etc/pam.d" ] || fail "no $t/private/etc/pam.d"
+    printf '#%%PAM-1.0\nauth    required pam_opendirectory.so\naccount required pam_opendirectory.so\n' \
+        > "$t/private/etc/pam.d/vmtoolsd"
+    chown root:wheel "$t/private/etc/pam.d/vmtoolsd"
+    chmod 644 "$t/private/etc/pam.d/vmtoolsd"
+    say "VMware Tools in place"
+fi
 say "staged first-boot setup for $NAME"
