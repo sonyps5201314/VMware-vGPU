@@ -2,6 +2,8 @@
 <!--
   上游 Reims 宿主库 target\reims\release\reims_vgpu_c.dll：转给 scripts\build-reims.ps1（上游锁定的 nightly、本地
   metal2vulkan、增量编译）。cargo 自己判断要不要重编，所以每次构建都调它。
+  scripts\build.ps1 -Dist 设环境变量 VGPU_BUILD_DIST=1：那时它在 PowerShell 里与解决方案并行做发布构建（只编那一遍），
+  这里什么都不做。
 -->
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup Label="ProjectConfigurations">
@@ -24,6 +26,7 @@
   <Import Project="..\common.props" />
   <PropertyGroup>
     <BuildReims>pwsh -NoLogo -NoProfile -ExecutionPolicy Bypass -File "$(RepoRoot)scripts\build-reims.ps1" -NoBootstrap</BuildReims>
+    <BuildReims Condition="'$(VGPU_BUILD_DIST)' == '1'">echo release build: scripts\build.ps1 -Dist builds it</BuildReims>
     <NMakeBuildCommandLine>$(BuildReims)</NMakeBuildCommandLine>
     <NMakeReBuildCommandLine>$(BuildReims)</NMakeReBuildCommandLine>
     <NMakeCleanCommandLine>cargo clean --manifest-path "$(RepoRoot)reims-vgpu\Cargo.toml" --target-dir "$(RepoRoot)target\reims" --release -p reims-vgpu-c</NMakeCleanCommandLine>

@@ -1,11 +1,15 @@
 # 构建与测试；推 v* 标签时把两边的产物打成 GitHub Release。
 #
-# - windows：VS 2026（v145）用 devenv.com 编 VMware-vGPU.slnx，Rust 用上游 Reims 锁定的 nightly；跑上游 Reims 的
-#   单元测试（nextest 的 ci 配置：runner 没有 GPU，跳过要 Vulkan 设备的测试）；发布构建并打包宿主部分。
+# - windows：scripts/build.ps1 -Dist。VS 2026（v145）用 devenv.com 编 VMware-vGPU.slnx 的 C++ 工程（各工程并行，开 /MP），
+#   同时在后台按发布配置编 Rust（上游 Reims 锁定的 nightly；Reims、reims-vmware-host、reims-util 各只编一遍）与
+#   unlocker；跑我们各程序的自测，打包宿主部分。
+# - windows-test：与上面同时在另一台机器上跑上游 Reims 的单元测试（nextest 的 ci 配置：runner 没有 GPU，跳过要
+#   Vulkan 设备的测试）。测试要用开溢出检查与 debug_assert 的 dev 配置另编，不能借发布构建的产物，所以单独成一个作业、
+#   不占打包的时间。
 # - macos-guest：客体 kext。上游的 kext 集（Graft、ReimsGraphics、RgfxGate、ReimsWlan）里的 Metal bundle 要 macOS 27
 #   的 SDK，与上游 CI 一样跑在 xcode-27 镜像上；我们的 fork 改过客体代码，所以这里现编（上游只在实验室重编 prebuilt）。
 #   再编本仓库的 ReimsVmwarePci（nub）与 VoodooHDA（fork），都是 x86_64。
-# - release：标签触发，取上面两份产物合成完整的包（绿色版 zip）与安装程序（setup.exe），附哈希建一个 Release 草稿；
+# - release：标签触发，上面三个作业都过了才取两份产物合成完整的包（绿色版 zip）与安装程序（setup.exe），附哈希建一个 Release 草稿；
 #   下载草稿里的包测好后再手动发布（gh release edit <标签> --draft=false）。
 #
 # Action 按提交钉住（与上游 reims-vgpu 的 CI 用同一批）。
@@ -31,7 +35,7 @@ env:
 
 jobs:
   windows:
-    name: Windows host (build, test, package)
+    name: Windows host (build, package)
     if: ${{ !github.event.repository.private || github.event_name != 'push' || startsWith(github.ref, 'refs/tags/') }}
     runs-on: windows-2025-vs2026
     timeout-minutes: 120
@@ -39,9 +43,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # git describe 给包起名
-      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
-        with:
-          tool: cargo-nextest@${{ env.NEXTEST_VERSION }}
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: stable # unlocker（scripts/unlocker.ps1 -Build）进发布包
@@ -49,9 +50,9 @@ jobs:
       - name: Bootstrap (pinned upstreams and forks)
         shell: pwsh
         run: ./scripts/bootstrap.ps1
-      - name: Build, test, package
+      - name: Build, self-test, package
         shell: pwsh
-        run: ./scripts/build.ps1 -NoBootstrap -Test -TestProfile ci -Dist
+        run: ./scripts/build.ps1 -NoBootstrap -SelfTest -Dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: host-windows-x64
@@ -61,6 +62,23 @@ jobs:
         if: failure()
         shell: pwsh
         run: Get-Content artifacts/tmp/build-slnx.log -Tail 200 -ErrorAction SilentlyContinue
+
+  windows-test:
+    name: Windows host (upstream Reims unit tests)
+    if: ${{ !github.event.repository.private || github.event_name != 'push' || startsWith(github.ref, 'refs/tags/') }}
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: cargo-nextest@${{ env.NEXTEST_VERSION }}
+      - name: Bootstrap (pinned upstreams and forks)
+        shell: pwsh
+        run: ./scripts/bootstrap.ps1
+      - name: Unit tests (nextest, ci profile)
+        shell: pwsh
+        run: ./scripts/test-reims.ps1 -Profile ci
 
   macos-guest:
     name: macOS guest kexts (x86_64)
@@ -112,7 +130,7 @@ jobs:
   release:
     name: GitHub Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [windows, macos-guest]
+    needs: [windows, windows-test, macos-guest]
     runs-on: ubuntu-26.04
     permissions:
       contents: write

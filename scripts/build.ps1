@@ -2,7 +2,11 @@
 #
 #   scripts\build.ps1                 本地构建（产物在 target\ 下，映像劫持指向构建树）
 #   scripts\build.ps1 -Test           再跑上游 Reims 的单元测试（nextest，-TestProfile ci 跳过要 GPU 的）与安装、更新、新建虚拟机向导的自测
-#   scripts\build.ps1 -Dist           发布构建（上游 release 配置：thin LTO、不增量）并打包到 artifacts\dist\
+#   scripts\build.ps1 -SelfTest       只跑安装、更新、新建虚拟机向导的自测（CI 的 Reims 单元测试在另一个作业里并行跑）
+#   scripts\build.ps1 -Dist           发布构建（上游 release 配置：thin LTO、不增量）并打包到 artifacts\dist\。
+#                                     Rust 部分（Reims、reims-vmware-host、reims-util）与 unlocker 在后台与解决方案并行编，
+#                                     各只按发布配置编一遍（进 target\*-dist）；构建树的 target\reims、target\vmware-host
+#                                     这时不更新：之后要用构建树，再跑一次不带 -Dist 的
 #   scripts\build.ps1 -Dist -Guest <客体包.zip 或目录>
 #                                     再并入客体 kext（CI 的 guest-x86_64 产物），出完整的包与安装程序
 #                                     VMware-vGPU-<版本>-setup.exe（与 CI 发布的一样）
@@ -15,6 +19,7 @@
 param(
     [switch]$Dist,
     [switch]$Test,
+    [switch]$SelfTest,
     [string]$TestProfile = 'default',
     [string]$Guest,
     [switch]$Register,
@@ -29,6 +34,29 @@ function Invoke-Tool([string]$exe, [string[]]$toolArgs) {
     $text = & $exe @toolArgs 2>&1 | Out-String
     if ($text.Trim()) { Write-Host $text.Trim() }
     if ($LASTEXITCODE) { throw "$(Split-Path -Leaf $exe) $($toolArgs -join ' ') 失败（$LASTEXITCODE）" }
+}
+
+# 在后台另起一个 PowerShell 跑一段命令（环境同本脚本，与在这里直接跑一样），输出写进 artifacts\tmp\build-<名>.log。
+# Wait-Background 等它结束、把日志打出来，失败就抛错；返回输出的最后一行。
+$script:background = @()
+function Start-Background([string]$name, [string]$command) {
+    $log = Join-Path $root "artifacts\tmp\build-$name.log"
+    $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes("`$ErrorActionPreference = 'Stop'; $command"))
+    $p = Start-Process -FilePath (Get-Process -Id $PID).Path -NoNewWindow -PassThru -WorkingDirectory $root `
+        -ArgumentList "-NoLogo -NoProfile -NonInteractive -EncodedCommand $enc" `
+        -RedirectStandardOutput $log -RedirectStandardError "$log.err"
+    $null = $p.Handle   # 先拿住句柄：不然它退出后读不到 ExitCode
+    $job = [pscustomobject]@{ Name = $name; Process = $p; Log = $log }
+    $script:background += $job
+    $job
+}
+function Wait-Background($job) {
+    $job.Process.WaitForExit()
+    $lines = @(Get-Content -LiteralPath $job.Log -ErrorAction SilentlyContinue)
+    Write-Host "== $($job.Name)"
+    @($lines) + @(Get-Content -LiteralPath "$($job.Log).err" -ErrorAction SilentlyContinue) | Out-Host
+    if ($job.Process.ExitCode) { throw "$($job.Name) 失败（退出码 $($job.Process.ExitCode)），见 $($job.Log)" }
+    "$($lines | Where-Object { "$_".Trim() } | Select-Object -Last 1)".Trim()
 }
 
 function Find-VisualStudio {
@@ -46,14 +74,6 @@ function Find-VisualStudio {
     $vs
 }
 
-function Invoke-Cargo([string]$dir, [string[]]$cargoArgs) {
-    Push-Location $dir
-    try {
-        cargo @cargoArgs
-        if ($LASTEXITCODE) { throw "cargo $($cargoArgs -join ' ') 失败（$LASTEXITCODE）" }
-    } finally { Pop-Location }
-}
-
 Push-Location $root
 try {
     $vs = Find-VisualStudio
@@ -67,14 +87,30 @@ try {
     $devenv = Join-Path $vs 'Common7\IDE\devenv.com'
     New-Item -ItemType Directory -Force 'artifacts\tmp' | Out-Null
 
-    # 解决方案：Detours、vmx-launcher、gpu-select、vgpu-update、vgpu-setup、new-macos-vm、vmx-loader、vmx-shim（MSBuild 增量），
-    # reims-vgpu-c 与 reims-vmware-host（cargo 增量）。
-    $buildLog = 'artifacts\tmp\build-slnx.log'
-    & $devenv 'VMware-vGPU.slnx' /Build 'Release|x64' /Out $buildLog | Out-Host
-    if ($LASTEXITCODE) { throw "VMware-vGPU.slnx 构建失败，见 $buildLog" }
+    # 发布构建的 Rust 部分与 unlocker（Go）在后台与解决方案同时编，打包时再取。Rust 的另放 target\*-dist，不打乱本地
+    # 增量的缓存。都在 PowerShell 里起（不经 MSBuild）：MSBuild 给子进程设的 VSTEL_MSBuildProjectFullPath、LIB 等会让
+    # cc 换一种找编译器的办法，C 依赖就编得与脚本里直接调的不一样，还会来回重编。
+    if ($Dist) {
+        $reimsJob = Start-Background 'reims' "& '$PSScriptRoot\build-reims.ps1' -Dist -NoBootstrap"
+        $hostJob = Start-Background 'vmware-host' ("Set-Location -LiteralPath '$root\host\reims-vmware-host'; " +
+            "`$env:CARGO_PROFILE_RELEASE_INCREMENTAL = 'false'; " +
+            "cargo build --release --locked --target-dir '$root\target\vmware-host-dist'; exit `$LASTEXITCODE")
+        $utilJob = Start-Background 'reims-util' "Import-Module '$PSScriptRoot\reims-util.psm1'; Get-ReimsUtil"
+        $unlockerJob = Start-Background 'unlocker' "& '$PSScriptRoot\unlocker.ps1' -Build"
+    }
 
-    if ($Test) {
-        & "$PSScriptRoot\test-reims.ps1" -Profile $TestProfile
+    # 解决方案：Detours、vmx-launcher、gpu-select、vgpu-update、vgpu-setup、new-macos-vm、vmx-loader、vmx-shim（MSBuild 增量，/MP），
+    # reims-vgpu-c 与 reims-vmware-host（cargo 增量），各工程并行。-Dist 时那两个 Rust 工程什么都不做（VGPU_BUILD_DIST，
+    # 见它们的 vcxproj），由上面的后台构建编那一遍。
+    $buildLog = 'artifacts\tmp\build-slnx.log'
+    if ($Dist) { $env:VGPU_BUILD_DIST = '1' }
+    try {
+        & $devenv 'VMware-vGPU.slnx' /Build 'Release|x64' /Out $buildLog | Out-Host
+        if ($LASTEXITCODE) { throw "VMware-vGPU.slnx 构建失败，见 $buildLog" }
+    } finally { Remove-Item Env:VGPU_BUILD_DIST -ErrorAction SilentlyContinue }
+
+    if ($Test) { & "$PSScriptRoot\test-reims.ps1" -Profile $TestProfile }
+    if ($Test -or $SelfTest) {
         # 更新程序自测（版本比较、发布信息与清单解析、就地替换与失败倒回）；
         # 安装程序自测（参数转义、记录协议、安装包的打包与解包核对）。
         Invoke-Tool "$root\target\vmx-launcher\vgpu-update.exe" @('--self-test')
@@ -85,13 +121,8 @@ try {
 
     $setupExe = "$root\target\vmx-launcher\vgpu-setup.exe"
     if ($Dist) {
-        # 发布构建的 Rust 部分另放 target\*-dist，不打乱本地增量的缓存。
-        & "$PSScriptRoot\build-reims.ps1" -Dist -NoBootstrap
-        $env:CARGO_PROFILE_RELEASE_INCREMENTAL = 'false'
-        try {
-            Invoke-Cargo "$root\host\reims-vmware-host" @('build', '--release', '--locked', '--target-dir', "$root\target\vmware-host-dist")
-        } finally { $env:CARGO_PROFILE_RELEASE_INCREMENTAL = $null }
-
+        $null = Wait-Background $reimsJob
+        $null = Wait-Background $hostJob
         $version = (git describe --tags --always --dirty 2>$null)
         if (-not $version) { $version = 'dev' }
         $name = "VMware-vGPU-$version-windows-x64"
@@ -122,10 +153,13 @@ try {
         foreach ($f in 'new-vm.ps1', 'install-macos-vm.ps1', 'make-opencore.ps1', 'refresh-bootdisk.ps1', 'common.psm1', 'vnc.psm1', 'reims-util.psm1') {
             Copy-Item -LiteralPath "scripts\$f" -Destination "$out\scripts\"
         }
-        Import-Module "$PSScriptRoot\reims-util.psm1" -Force
-        Copy-Item -LiteralPath (Get-ReimsUtil) -Destination "$out\scripts\reims-util.exe"
-        $unlocker = & "$PSScriptRoot\unlocker.ps1" -Build
-        Copy-Item -Recurse "$unlocker\windows", "$unlocker\iso" "$out\scripts\unlocker\"
+        # Get-ReimsUtil 与 unlocker.ps1 -Build 的最后一行分别是 reims-util.exe 与 unlock.exe 所在布局的目录。
+        $utilExe = Wait-Background $utilJob
+        if (-not (Test-Path -LiteralPath $utilExe -PathType Leaf)) { throw "Get-ReimsUtil 没给出 reims-util.exe（$utilExe）" }
+        Copy-Item -LiteralPath $utilExe -Destination "$out\scripts\reims-util.exe"
+        $unlockerDir = Wait-Background $unlockerJob
+        if (-not (Test-Path -LiteralPath "$unlockerDir\windows\unlock.exe")) { throw "unlocker.ps1 -Build 没给出 unlock.exe 的目录（$unlockerDir）" }
+        Copy-Item -Recurse "$unlockerDir\windows", "$unlockerDir\iso" "$out\scripts\unlocker\"
         Copy-Item guest\opencore\*.plist "$out\guest\opencore\"
         Copy-Item guest\vmware-setup\* "$out\guest\vmware-setup\"
         # 包里的 .ps1/.psm1 存成带 BOM 的 UTF-8：Windows PowerShell 5.1 不认无 BOM 的 UTF-8，中文会乱。
@@ -139,7 +173,7 @@ try {
             Get-ChildItem -Path $l[0] -Filter $l[1] -File -ErrorAction SilentlyContinue |
                 ForEach-Object { Copy-Item $_.FullName "$out\third-party-licenses\$($l[0])-$($_.Name)" }
         }
-        Copy-Item "$unlocker\LICENSE" "$out\third-party-licenses\unlocker-LICENSE"
+        Copy-Item "$unlockerDir\LICENSE" "$out\third-party-licenses\unlocker-LICENSE"
         Copy-Item -Recurse reims-util\LICENSES "$out\third-party-licenses\reims-util-LICENSES"
         # 版本：标签构建是 vX.Y.Z，vgpu-update 只认这种包为发布包、才更新它；别的（git describe 带提交号）不更新。
         # 也是启动器判断虚拟机引导盘是否该按本包重做的依据（OpenCore.stamp）。
@@ -176,5 +210,9 @@ try {
     if ($Register) { Invoke-Tool $setupExe @('--register') }
     if ($Unpark) { Invoke-Tool $setupExe @('--unpark') }
 } finally {
+    # 出错提前退出时，还在跑的后台构建连同它起的 cargo、go 一起停掉。
+    foreach ($job in $script:background) {
+        if (-not $job.Process.HasExited) { & taskkill.exe /T /F /PID $job.Process.Id *> $null }
+    }
     Pop-Location
 }

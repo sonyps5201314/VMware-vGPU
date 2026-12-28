@@ -2,6 +2,8 @@
 <!--
   本仓库的 VMware 宿主 crate：target\vmware-host\release\reims_vmx.dll（进程内后端）与 reims-vmware-host.exe（独立进程）。
   在本目录里调 cargo，rust-toolchain.toml（与上游 Reims 同一个 nightly）才生效；本地开增量。
+  scripts\build.ps1 -Dist 设环境变量 VGPU_BUILD_DIST=1：那时它在 PowerShell 里与解决方案并行做发布构建（只编那一遍），
+  这里什么都不做。
 -->
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup Label="ProjectConfigurations">
@@ -24,6 +26,7 @@
   <Import Project="..\common.props" />
   <PropertyGroup>
     <CargoHost>cd /d "$(MSBuildProjectDirectory)" &amp;&amp; set CARGO_PROFILE_RELEASE_INCREMENTAL=true&amp;&amp; cargo build --release --locked --target-dir "$(RepoRoot)target\vmware-host"</CargoHost>
+    <CargoHost Condition="'$(VGPU_BUILD_DIST)' == '1'">echo release build: scripts\build.ps1 -Dist builds it</CargoHost>
     <NMakeBuildCommandLine>$(CargoHost)</NMakeBuildCommandLine>
     <NMakeReBuildCommandLine>$(CargoHost)</NMakeReBuildCommandLine>
     <NMakeCleanCommandLine>cd /d "$(MSBuildProjectDirectory)" &amp;&amp; cargo clean --release --target-dir "$(RepoRoot)target\vmware-host"</NMakeCleanCommandLine>

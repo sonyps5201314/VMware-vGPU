@@ -50,10 +50,9 @@ function Get-Unlocker {
     if ($LASTEXITCODE) { throw "检出 unlocker $commit 失败（$LASTEXITCODE）" }
     Push-Location $src
     try {
-        foreach ($c in 'unlock', 'check', 'relock') {
-            go build -trimpath -o (Join-Path $dir "windows\$c.exe") "./commands/$c"
-            if ($LASTEXITCODE) { throw "编 unlocker 的 $c 失败（$LASTEXITCODE）" }
-        }
+        # 一次 go build 编三个命令（各包并行编）；-o 给的是目录（以分隔符结尾），exe 按包名放进去。
+        go build -trimpath -o "$(Join-Path $dir 'windows')\" ./commands/unlock ./commands/check ./commands/relock
+        if ($LASTEXITCODE) { throw "编 unlocker 失败（$LASTEXITCODE）" }
     } finally { Pop-Location }
     New-Item -ItemType Directory -Force (Join-Path $dir 'iso') | Out-Null
     Copy-Item (Join-Path $src 'iso\darwin*.iso') (Join-Path $dir 'iso')

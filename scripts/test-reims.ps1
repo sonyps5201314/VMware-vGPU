@@ -29,6 +29,13 @@ try {
     $env:CMAKE_GENERATOR = 'Ninja'
     $env:CARGO_BUILD_JOBS = $null
     $env:NEXTEST_PROFILE = $Profile
+    # 上游锁定的 nightly（reims-vgpu\rust-toolchain.toml）：rustup 1.28 起不自动装，缺了就按它的写法装上
+    # （CI 的测试作业直接调本脚本，不经 build.ps1）。
+    $channel = (Select-String -LiteralPath 'reims-vgpu\rust-toolchain.toml' -Pattern '^\s*channel\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+    if (-not ((rustup toolchain list) -match "^$([regex]::Escape($channel))-")) {
+        rustup toolchain install $channel --profile minimal --component rustfmt,clippy
+        if ($LASTEXITCODE) { throw "装 Rust $channel 失败" }
+    }
     $deps = "$root\artifacts\local-deps.toml"
     $m2v = ($root -replace '\\', '/') + '/metal2vulkan/crates'
     @"

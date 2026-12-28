@@ -26,6 +26,8 @@
       <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
       <SDLCheck>false</SDLCheck>
       <ConformanceMode>false</ConformanceMode>
+      <!-- /MP：一个工程里的多个 .cpp 同时编（各工程之间由 devenv 并行）。 -->
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
     </ClCompile>
     <Link>
       <GenerateDebugInformation>true</GenerateDebugInformation>
