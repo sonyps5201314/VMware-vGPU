@@ -1,0 +1,97 @@
+v0.3.1 发布包测试（12-28）
+宿主同前：Windows 11 Pro 23H2、i9-13900HX、RTX 4060 Laptop + Intel 核显、VMware Workstation 26.5.0；
+WLAN，线路实测上限约 10 MiB/s（时段不同，一度只有 2–4 MiB/s）。
+
+一、产物
+- 标签 v0.3.1 在公开前打过两次：
+  1. 282c3ec：CI run 52243771073 三个作业都成功，出了第一版草稿。用它测了覆盖安装、向导从 Apple 下载（直连、系统代理、
+     停止、续传、改成 8 个连接）、下载阶段停止时的提示（第二节）。下完以后装到第 3 步「开机，从安装盘进恢复环境」不动了，
+     查出是 Invoke-Native 等管道关闭（第三节），修好（d28f9f4），连同默认 8 个连接（2c8b4c7）重打。旧草稿与标签删掉。
+  2. d28f9f4：CI run 52262402625，Windows 宿主、macOS 客体 kext、GitHub Release 三个作业都成功，生成草稿。
+- 草稿附件：
+  - VMware-vGPU-v0.3.1-setup.exe（37,111,271 字节，
+    sha256 0655da3fd3f102e1d73388142e962c6433249e98a8e0ac3cbe2c2a6c6ddf48c6）；
+  - VMware-vGPU-v0.3.1-windows-x64.zip（36,751,279 字节，
+    sha256 c68b6c4c1a27a7402b35d1b81d4c240682ffe80fedcc900c65f6095e7928c89d）；
+  - SHA256SUMS。
+- 下载到 artifacts\release-test\v0.3.1\：
+  - 外层 sha256sum -c 通过；
+  - zip 解开后，包内 SHA256SUMS 列的 48 个宿主文件、guest\SHA256SUMS 列的 52 个都对，两份清单覆盖包里全部 102 个文件；
+    VERSION 为 v0.3.1；guest\sources.txt：reims-vgpu 5e142b414、VoodooHDA e7eb2b49；
+    scripts\reims-util.exe --version 为 2026-12-28.45d49dd；
+  - setup.exe = 包里的 vgpu-setup.exe + zip + 尾（VGPUPAY1、v0.3.1）：尾里的偏移 359936 与长度 36,751,279 对得上，
+    附带的数据与发布的 zip 逐字节相同，前面的程序与包里的 vgpu-setup.exe 相同；
+  - 包里的 common.psm1 与源码只差 BOM（5.1 要 BOM）；向导与 install-macos-vm.ps1 的连接数默认 8。
+
+二、第一版草稿（282c3ec）
+1. 覆盖装在 v0.3.0 上（VMware 窗口开着；这台早已解锁，只有解锁那步要求关 VMware）：第 1 页、选项页正常。提醒程序默认
+   没勾：来自开发环境登记时的 --no-watcher（HKLM 里 Watcher=0），是按设计记住上次的选择。
+2. 向导从 Apple 下载 macOS 26.7.5（25G450），安装盘目录 D:\系统光盘（默认的 C: 只剩 22 GB）：
+   - 直连：恢复镜像（oscdn.apple.com）停在 0.0%。本机的 SocksCapEx2 把每个进程的 getaddrinfo 结果截成一个地址，
+     reims-util 只拿到 119.96.37.8 一个（断流的金山云节点），没得换（见第 4 条）。没有这层钩子时换节点是生效的：
+     macOS 客体里实测，坏节点断一次后连接全换到别的节点，916 MiB 的恢复镜像 240 秒下完。
+   - 下载阶段停止（先确认）：界面为「已停止 / 安装已停止。下了一半的安装盘留着，接着下不用从头来。」
+     （改前说「虚拟机已关机」，那时还没建虚拟机）。
+   - 打开 Windows 的系统代理（Clash，127.0.0.1:7897）后重试：reims-util 认出了系统代理（没设 HTTPS_PROXY），
+     恢复镜像 1 分 33 秒到 51%，约 5 MiB/s；安装包经代理约 6.1 MiB/s。
+   - 在 17.3% 停止、关掉系统代理后重试：核对已下部分几秒，从 17.3% 接着下，直连约 7.3 MiB/s。这时再开 4 个 curl 连接，
+     总量不涨，向导相应变慢：瓶颈在线路总带宽，不在连接数。
+   - 在 43.9% 停止、关掉向导再打开，连接数改成 8：从 43.9% 接着下。这一段线路一度只有 2.2–3.7 MiB/s（换 Apple 别的节点、
+     再加连接都不涨，Wi-Fi 本身 5 GHz、1153 Mbps 正常），后来回到约 7 MiB/s，17.1 GiB 下完。线路好时 8 个连接能跑满，
+     4 个常跑不满，所以默认改为 8（2c8b4c7）。经代理的部分（恢复镜像与前 17%）约用 4 GB 代理流量。
+   - 之后第 2 步做离线安装盘正常，第 3 步卡住（第三节）。那台没装完的虚拟机断电后删掉，安装盘留着给第四节用。
+3. 每次停止后 reims-util 与脚本都退出，界面「已停止」，「重试」从断处接着做。
+4. SocksCapEx2（用户的另一个项目，不在本仓库）：开着「远程解析」时，按国内 IP 自动判定直连的域名，改为原样返回完整地址
+   列表；代理域名（假 IP）、用户规则命中的域名、解析失败的兜底、Tun2Socks 模式仍只返回一个。本地提交 bb6a892，没有推送；
+   新编的 x64、Win32 DLL 换进 D:\DEV_TOOLS\SocksCapEx\VMP_TUN2SOCKS（没加 VMProtect 壳，原文件改名 *.old 留着）。
+   实测：新进程两次解析 oscdn.apple.com 都拿到 9 个地址，reims-util 逐个换了 11 个地址（含两个本机连不上的 IPv6）；
+   但那次 DNS 给的 IPv4 节点全是断流的金山云节点，恢复镜像仍下不成。换节点只在地址里有好节点时才有用，发布说明的
+   已知限制写了这一条，并给出用代理的办法。
+
+三、安装停在第 3 步（d28f9f4）
+- 现象：VMware 窗口全关着时，第 3 步的 vmrun -T ws start <vmx> gui 会顺手起一个 vmware.exe（-q -t -x <vmx>）。它继承了
+  Invoke-Native 重定向的 stdout/stderr 管道，一直不关；Invoke-Native 读到管道关闭才返回，于是一直等。虚拟机其实已经开机、
+  进了恢复环境。VMware 窗口开着时 vmrun 不另起 vmware.exe，碰不到这个问题。
+- 修：两个管道并行读，读到程序退出为止，再等 500 ms 把已到的输出读完，不再等管道关闭。
+- 测：echo、stdin、stderr、-Check 抛错、2 万行 stdout 加 stderr、-OnLine，在 PowerShell 7 与 5.1 都对；留一个占着管道
+  15 秒的子进程：旧版 15.4 s 才返回，新版 0.95 s；VMware 全关时真跑 vmrun start gui：4.7 s 返回，被拉起的 vmware.exe 还开着。
+
+四、本包（d28f9f4）
+1. 同版本重装（图形界面）：第 1 页提示「已安装 v0.3.1……将重新安装」，约 1 秒装好；装好的 102 个文件与包里的逐一相同；
+   用户的 Ubuntu 虚拟机正经 vmx-launcher.exe 跑着，它被改名挪开（*.vgpu-old-*）；--status 退出码 0；完成页勾着
+   「现在新建一台 macOS 虚拟机」，点完成打开了向导。
+2. 向导从头到尾走一遍（17:37–17:59，22 分钟，中间不用点），事先关掉所有 VMware 窗口：
+   - 名称 VMware-vGPU-Tahoe26，位置 F:\Virtual Machines，安装盘目录 D:\系统光盘，账户 jk；连接数一栏默认显示 8。
+   - 下载这步核对第二节下好的 26.7.5 安装盘后跳过；第 3 步开机这次过去了：串口日志里终端与安装器在跑，被拉起的
+     vmware.exe 同时开着。
+   - 结果：macOS 26.7.5（25G450），SIP 开，kern.hv_vmm_present 为 0；kext：graft 0.5.0、ReimsVmwarePci、RgfxGate、
+     VoodooHDA 3.7.2、ReimsGraphics；自动登录 jk；GeForce RTX 4060 Laptop GPU、Metal 3、1440x900；5 个音频设备，耳机为
+     缺省输出，afplay 出声；OpenCore.stamp 为 version=v0.3.1、language=zh-Hans:252；metal_check 1048576 个 0 错，
+     gl_check ok，mps_check 5 项 0 错，metal_gpu_address 九项全 0 错；宿主日志没有错误，进程内后端 17:58:18 注入。
+   - 这台按用户同意替换掉旧的 VMware-vGPU-Tahoe26，作开发用的主测试机（ssh、cua-driver 已重新设好）。
+3. 向导停在完成页时，从开始菜单「VMware-vGPU 新建 macOS 虚拟机」再打开：回到第 1 页，仍只有一个进程。
+4. 空间检查扣掉已下的部分：安装盘目录与虚拟机位置都放在一个挂到空目录上的 VHD 里：
+   - 目录里有 19.69 GB 的 .part、盘剩 3.4 GB：只提示「虚拟机的盘只剩 3.4 GB……」，安装盘目录不提示（还差约 0.3 GB）；
+   - 删掉 .part、用普通文件把剩余空间占回 3.4 GB：两条都提示，安装盘那条为「安装盘的目录只剩 3.4 GB（安装盘还要约
+     20.0 GB）」；
+   - 每次点「否」；测完 VHD 卸下删掉。
+5. 从安装目录直接卸载不再报「正被占用」：用户的 Ubuntu 与这台 macOS 虚拟机都经 Program Files 的启动器跑着，没在本机
+   实测；自测里加了这一项（5b07840），CI 与本机都通过。
+6. 公开后用包里的 vgpu-update --check：已是最新（v0.3.1）。
+
+五、CI 提速（8290091，在 v0.3.1 之后，不进本版）
+- 拆第一版草稿的 Windows 作业日志：上游 Reims 被完整编了三遍（解决方案里 reims-vgpu-c 的本地配置、build-reims -Dist、
+  单元测试），其中 devenv 里那遍 6 分 41 秒；C++ 9 个工程约 1 分钟。
+- 改法：发布构建时解决方案里的两个 Rust 工程只 echo（VGPU_BUILD_DIST=1），Reims 只在打包这条路上按发布配置编一遍；
+  reims-util、unlocker、vmware-host 与它一起在后台的 PowerShell 里编（在 MSBuild 里调 cargo 环境变量不同，会把 ring 这类
+  带 C 代码的依赖编成另一份、来回重编，所以不放进 MSBuild）；单元测试移到另一个作业并行跑；C++ 开 /MP。
+- run 52270300046：打包作业 11.5 分钟（构建一步 10.5 分钟，原来 20.6），单元测试作业 5.5 分钟、与它并行；macOS 作业没
+  拿到运行器被取消，与改动无关。GitHub 的 Windows 运行器只有 4 核，几路编译同时跑时 Reims 从单独 6 分 49 秒变成 10 分 15 秒。
+
+六、待办（不影响本版）
+- 第四节第 5 条：等没有虚拟机经 Program Files 的启动器跑时，实测从安装目录 --uninstall --quiet --keep-parking（不还原解锁），
+  再装回去，之后把开发环境指回构建树。
+- 上游 PR 都开着，还没人审：steelbrain/reims-util#8（多连接）、#9（换节点）、CloverHackyColor/VoodooHDA#38（声卡修复）。
+
+结论：CI 产物可用，安装、向导（含下载、停止与续传、系统代理、VMware 窗口关着时的完整安装）、空间检查、重开向导在发布包上
+按预期工作；v0.3.1 已公开（2026-12-28T10:19:44Z）。
