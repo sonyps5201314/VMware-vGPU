@@ -108,7 +108,7 @@ Reims、两块显示器与 Metal compute 照常。改前拍了冷快照 `Tahoe-2
   把它当作已应用跳过了，按用户的偏好在末尾补回为 `5e142b414`，“关于本机”仍不带 `AMD - `），metal2vulkan `vmware-port` 为变基到 `a5c16bbef` 的
   `da9fcafd3`（我方 4 个提交：c0d64a359 拉取全部顶点属性、666489c79 运行时测试与文档、943e362d0 API 签名表、
   da9fcafd3 runtime 守卫哈希；#146、#147 已进上游，SEMANTICS_VERSION 回到上游的值），reims-util `vmware-port` 是
-  `03cc8f5` 上的 `3c87304`（v0.3.0 发布测试时加了分段下载在块内接着下）；新旧提交号对照见 `evidence/2026-12-27/upstream-sync/master-ce1b448.txt`。
+  `03cc8f5` 上的 `45d49dd`（v0.3.0 发布测试时加了分段下载在块内接着下；12-28 加了换掉断流的 CDN 节点、认 Windows 系统代理，前者与多连接下载已提上游 #8、#9）；新旧提交号对照见 `evidence/2026-12-27/upstream-sync/master-ce1b448.txt`。
   同日上午那次是 reims `001c9e074` 上的 `5fb144e57`（我方 15 个提交；变基后修了区域 slab 的回归，原为 `cdaacec6a`）、
   metal2vulkan `c9470c0c7` 上的 `d099a212d`（SEMANTICS_VERSION 2621，上游 2620 + 1），见
   `evidence/2026-12-27/upstream-sync/master-001c9e0.txt`。12-25 那次是 reims `fafe4af12` 上的 `b23d85233`（14 个提交）、

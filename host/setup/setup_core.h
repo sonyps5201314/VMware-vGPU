@@ -86,7 +86,8 @@ Installed FindInstalled();  // 「应用和功能」里登记的安装
 bool WriteUninstallEntry(const std::wstring& dir, const Reporter& r);
 void RemoveUninstallEntry();
 // 按包里的清单删文件（另删日志与更新留下的 *.vgpu-old-*），再删空了的目录；清单外的文件不动。删不掉的（在用）重启后删。
-bool RemoveFiles(const std::wstring& dir, const Reporter& r);
+// self（缺省本程序）在要删的文件里时（从安装目录起的卸载）不算在用：本程序退出后由隐藏的 cmd 删掉它和空了的目录。
+bool RemoveFiles(const std::wstring& dir, const Reporter& r, const std::wstring& self = {});
 void RemoveUserData(const Reporter& r);  // HKCU\Software\VMware-vGPU（更新方式、显卡选择）与 %LOCALAPPDATA%\VMware-vGPU
 
 // ---- 附带的发布包 --------------------------------------------------------------------------------

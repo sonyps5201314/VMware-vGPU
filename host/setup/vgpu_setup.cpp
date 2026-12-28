@@ -840,6 +840,24 @@ int SelfTest(Sink& out) {
     std::wstring top, version;
     check(setup::ExtractPayload(exe, root + L"\\work", top, version, err) && version == L"v9.9.9", L"extract payload");
     if (!err.empty()) Out(L"  " + err);
+
+    // 从安装目录起的卸载：本程序自己不算「在用」（不报"有虚拟机开着？"），退出后由隐藏的 cmd 删掉它和空了的目录。
+    {
+        const std::wstring dir = root + L"\\installed", self = dir + L"\\vgpu-setup.exe";
+        write(dir + L"\\a.txt", "a");
+        write(self, "self");
+        write(dir + L"\\SHA256SUMS", upd::Sha256File(dir + L"\\a.txt") + "  a.txt\n" + upd::Sha256File(self) + "  vgpu-setup.exe\n");
+        bool warned = false;
+        const bool removed = setup::RemoveFiles(
+            dir, [&](setup::Level l, const std::wstring&) { warned = warned || l == setup::Level::Warn || l == setup::Level::Error; }, self);
+        check(removed && !warned && !upd::Exists(dir + L"\\a.txt") && !upd::Exists(self), L"uninstall: self is not in use");
+        bool gone = false;
+        for (int i = 0; i < 100 && !gone; ++i) {
+            Sleep(100);
+            gone = !upd::Exists(dir);
+        }
+        check(gone, L"uninstall: self and its folder removed after it exits");
+    }
     upd::RemoveTree(root);
     out.Say(L'I', failed ? L"self-test: " + std::to_wstring(failed) + L" failed" : L"self-test: ok");
     return failed ? kExitFail : kExitOk;

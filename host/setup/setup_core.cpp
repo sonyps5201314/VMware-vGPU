@@ -913,8 +913,44 @@ void RemoveUninstallEntry() {
     RegDeleteKeyExW(HKEY_LOCAL_MACHINE, kUninstallKey, KEY_WOW64_64KEY, 0);
 }
 
-bool RemoveFiles(const std::wstring& dir, const Reporter& r) {
+namespace {
+
+// 本程序退出后删掉 self，再删 dir（空了才删得掉）：隐藏的 cmd 每秒试一次，最多试一小时（卸载窗口一直开着的话）。
+// 不登记重启时删：那会让别的安装程序以为系统在等重启。
+void DeleteAfterExit(const std::wstring& self, const std::wstring& dir) {
+    wchar_t sys[MAX_PATH];
+    GetSystemDirectoryW(sys, MAX_PATH);
+    std::wstring cmd = L"\"" + Join(sys, L"cmd.exe") + L"\" /d /c for /l %i in (1,1,3600) do @(ping -n 2 127.0.0.1 >nul & del /f /q \"" + self +
+                       L"\" >nul 2>&1 & if not exist \"" + self + L"\" (rd \"" + dir + L"\" >nul 2>&1 & exit))";
+    STARTUPINFOW si{};
+    si.cb = sizeof si;
+    PROCESS_INFORMATION pi{};
+    if (CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, sys, &si, &pi)) {
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+    }
+}
+
+// dir 里除了 name 没有别的文件或目录。
+bool OnlyHolds(const std::wstring& dir, const std::wstring& name) {
+    WIN32_FIND_DATAW fd;
+    const HANDLE h = FindFirstFileW(Join(dir, L"*").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return true;
+    bool only = true;
+    do {
+        const std::wstring n = fd.cFileName;
+        if (n != L"." && n != L".." && _wcsicmp(n.c_str(), name.c_str()) != 0) only = false;
+    } while (only && FindNextFileW(h, &fd));
+    FindClose(h);
+    return only;
+}
+
+}  // namespace
+
+bool RemoveFiles(const std::wstring& dir, const Reporter& r, const std::wstring& selfPath) {
     const bool zh = Chinese();
+    const std::wstring self = selfPath.empty() ? SelfPath() : selfPath;
+    std::wstring selfLeft;  // 本程序在要删的文件里时，它现在的名字
     std::map<std::wstring, upd::Entry> m;
     std::wstring err;
     if (!upd::ReadManifest(dir, m, err)) {
@@ -953,6 +989,12 @@ bool RemoveFiles(const std::wstring& dir, const Reporter& r) {
     const std::wstring stamp = Stamp();
     for (const std::wstring& f : files) {
         if (!Exists(f)) continue;
+        if (SamePath(f, self)) {
+            // 正在运行的本程序删不掉，但能改名：原名空出来（马上重装也不受影响），改名后的退出后删。
+            const std::wstring aside = f + L".vgpu-old-" + stamp;
+            selfLeft = MoveFileExW(f.c_str(), aside.c_str(), 0) ? aside : f;
+            continue;
+        }
         SetFileAttributesW(f.c_str(), FILE_ATTRIBUTE_NORMAL);
         if (DeleteFileW(f.c_str())) {
             ++removed;
@@ -970,9 +1012,16 @@ bool RemoveFiles(const std::wstring& dir, const Reporter& r) {
     for (const std::wstring& d : dirs) {
         if (RemoveDirectoryW(d.c_str())) continue;
         if (later) MoveFileExW(d.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
-        if (SamePath(d, dir)) leftovers = true;
+        if (SamePath(d, dir) && !(SamePath(Parent(selfLeft), dir) && OnlyHolds(dir, selfLeft.substr(selfLeft.find_last_of(L'\\') + 1)))) {
+            leftovers = true;
+        }
     }
-    r(Level::Info, (zh ? L"删了 " : L"Removed ") + std::to_wstring(removed) + (zh ? L" 个文件" : L" files"));
+    if (!selfLeft.empty()) {
+        DeleteAfterExit(selfLeft, dir);
+        ++removed;
+    }
+    r(Level::Info, (zh ? L"删了 " : L"Removed ") + std::to_wstring(removed) + (zh ? L" 个文件" : L" files") +
+                       (selfLeft.empty() ? L"" : (zh ? L"（本程序自己在退出后删）" : L" (this program itself once it exits)")));
     if (later) {
         r(Level::Warn, std::to_wstring(later) + (zh ? L" 个文件正被占用（有虚拟机开着？），重启后删除" : L" files are in use (is a virtual machine running?) and are removed when Windows restarts"));
     } else if (leftovers) {

@@ -317,6 +317,23 @@ std::wstring ExistingImage(const std::wstring& dir, const std::wstring& build) {
     return upd::Join(dir, fd.cFileName);
 }
 
+// 上回没下完、留在安装盘目录里的这个 build 的盘（<盘名>.part）已在盘上占的字节：reims-util 一开始就把它设成整个盘的大小，
+// 接着下不再要这么多空间。
+double PartialImageBytes(const std::wstring& dir, const std::wstring& build) {
+    if (dir.empty() || build.empty()) return 0;
+    WIN32_FIND_DATAW fd;
+    const HANDLE h = FindFirstFileW(upd::Join(dir, L"*-" + build + L"-offline-installer.img.part").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return 0;
+    double bytes = 0;
+    do {
+        DWORD high = 0;
+        const DWORD low = GetCompressedFileSizeW(upd::Join(dir, fd.cFileName).c_str(), &high);
+        if (low != INVALID_FILE_SIZE || GetLastError() == NO_ERROR) bytes += static_cast<double>((static_cast<ULONGLONG>(high) << 32) | low);
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+    return bytes;
+}
+
 // ---------------------------------------------------------------------------------------------
 // 输入的规则（与 install-macos-vm.ps1 的一致）
 
@@ -900,7 +917,7 @@ int FakeWizard(HINSTANCE inst) {
 // 向导窗口
 
 enum Page { kSource, kVm, kAccount, kWork, kPageCount };
-enum : UINT { kListMsg = WM_APP + 1, kLineMsg, kDoneMsg };
+enum : UINT { kListMsg = WM_APP + 1, kLineMsg, kDoneMsg, kReopenMsg };
 enum : int {
     kIdRadio = 200,  // 四个来源
     kIdVersion = 210,
@@ -968,7 +985,9 @@ struct Ui {
     std::mutex m;
     std::deque<std::wstring> lines;
     bool busy = false, closeAfter = false, sawDone = false;
+    bool succeeded = false;  // 上一次装完了（停在完成页）
     std::atomic<bool> cancelled{false};  // 界面线程置位，工作线程读
+    std::atomic<bool> poweredOff{false};  // 停止时工作线程给正在装的虚拟机断了电
     ULONGLONG started = 0, finished = 0;
 };
 Ui g;
@@ -1572,6 +1591,7 @@ void Worker(Plan plan, Pre pre, HANDLE job, std::wstring scripts, setup::Vmware 
         if (!vmx.empty() && VmIsRunning(vm, vmx)) {
             say(Z(L"断电正在装的虚拟机……", L"Powering off the virtual machine being installed…"));
             RunChild(upd::Join(vm.dir, L"vmrun.exe"), L"-T ws stop " + setup::Quote(vmx) + L" hard", {}, {}, {}, nullptr, say);
+            g.poweredOff = true;
         }
     }
     PostMessageW(g.wnd, kDoneMsg, static_cast<WPARAM>(code), 0);
@@ -1629,11 +1649,14 @@ bool Preflight(const Plan& plan, Pre& pre) {
     if (plan.source != Source::Continue) {
         const double vmFree = FreeBytes(plan.vmDir);
         const double need = plan.source == Source::Download || plan.source == Source::Package
-                                ? (ExistingImage(plan.installerDir, plan.build).empty() ? 20 * kGB : 0) : 0;
+                                ? (ExistingImage(plan.installerDir, plan.build).empty()
+                                       ? (std::max)(0.0, 20 * kGB - PartialImageBytes(plan.installerDir, plan.build))
+                                       : 0)
+                                : 0;
         const double dlFree = need > 0 ? FreeBytes(plan.installerDir) : -1;
         std::vector<std::wstring> low;
         if (vmFree >= 0 && vmFree < 60 * kGB) low.push_back(Fill(Z(L"虚拟机的盘只剩 {}（装好的 macOS 约占 40 GB，之后还会增长）", L"the virtual machine's drive has only {} free (macOS takes about 40 GB and grows)"), {Gb(vmFree)}));
-        if (dlFree >= 0 && dlFree < need + 2 * kGB) low.push_back(Fill(Z(L"安装盘的目录只剩 {}（安装盘约 20 GB）", L"the installer folder's drive has only {} free (the installer takes about 20 GB)"), {Gb(dlFree)}));
+        if (dlFree >= 0 && dlFree < need + 2 * kGB) low.push_back(Fill(Z(L"安装盘的目录只剩 {}（安装盘还要约 {}）", L"the installer folder's drive has only {} free (the installer needs about {} more)"), {Gb(dlFree), Gb(need)}));
         if (!low.empty()) {
             std::wstring text = Z(L"空间可能不够：", L"There may not be enough space: ");
             for (size_t i = 0; i < low.size(); ++i) text += (i ? Z(L"；", L"; ") : L"") + low[i];
@@ -1655,6 +1678,8 @@ void StartWork(const Plan& plan) {
     g.percentText.clear();
     g.sawDone = false;
     g.cancelled = false;
+    g.poweredOff = false;
+    g.succeeded = false;
     g.busy = true;
     g.started = GetTickCount64();
     g.finished = 0;
@@ -1710,6 +1735,7 @@ void OnDone(int code) {
     }
     const Plan& p = g.plan;
     const bool ok = code == 0 && !g.cancelled;
+    g.succeeded = ok;
     std::wstring head, text;
     if (ok) {
         SendMessageW(g.bar, PBM_SETPOS, 1000, 0);
@@ -1733,8 +1759,16 @@ void OnDone(int code) {
         if (why.empty() && !g.tail.empty()) why = g.tail.back();
         if (why.empty()) why = Fill(Z(L"退出码 {}", L"exit code {}"), {Num(code)});
         head = g.cancelled ? Z(L"已停止", L"Stopped") : Z(L"没有装完", L"Not finished");
-        text = g.cancelled ? std::wstring(Z(L"安装已停止，虚拟机已关机。", L"The installation was stopped and the virtual machine was powered off."))
-                           : Fill(Z(L"失败：{}", L"Failed: {}"), {why});
+        if (!g.cancelled) {
+            text = Fill(Z(L"失败：{}", L"Failed: {}"), {why});
+        } else if (g.poweredOff) {
+            text = Z(L"安装已停止，虚拟机已关机。", L"The installation was stopped and the virtual machine was powered off.");
+        } else if (g.lastStage.empty() || g.lastStage == L"download") {
+            // 还在下安装盘，虚拟机还没建。
+            text = Z(L"安装已停止。下了一半的安装盘留着，接着下不用从头来。", L"The installation was stopped. The half-downloaded installer is kept, so the download goes on from where it stopped.");
+        } else {
+            text = Z(L"安装已停止。", L"The installation was stopped.");
+        }
         Plan retry = p;
         std::wstring whyNot;
         const bool canRetry = RetryPlan(retry, g.lastStage, whyNot);
@@ -2113,6 +2147,18 @@ void OnCommand(int id, int code, HWND ctl) {
     (void)ctl;
 }
 
+// 又打开了一次向导（开始菜单、VMware 的提醒）：装完停在完成页的回到第一页，好再建一台；正在装的、停在失败或停止页
+// （有「重试」）的照旧。
+void OnReopen() {
+    if (g.busy || CurrentPage() != kWork || !g.succeeded) return;
+    for (HWND h : {g.passEdit, g.pass2Edit}) SetWindowTextW(h, L"");
+    SecureZeroMemory(g.plan.password.data(), g.plan.password.size() * sizeof(wchar_t));
+    g.plan.password.clear();
+    UpdateSource();
+    UpdateAccount();
+    g.f.Go(kSource);
+}
+
 LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
         case WM_COMMAND: OnCommand(LOWORD(wp), HIWORD(wp), reinterpret_cast<HWND>(lp)); return 0;
@@ -2127,6 +2173,7 @@ LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp) {
         case kListMsg: OnList(reinterpret_cast<ListResult*>(lp)); return 0;
         case kLineMsg: OnLines(); return 0;
         case kDoneMsg: OnDone(static_cast<int>(wp)); return 0;
+        case kReopenMsg: OnReopen(); return 0;
         case WM_DPICHANGED: g.f.OnDpiChanged(wp, lp); return 0;
         case WM_CTLCOLORSTATIC:
             if (reinterpret_cast<HWND>(lp) == g.log) {
@@ -2146,6 +2193,7 @@ int Gui(HINSTANCE inst, int show) {
     const HANDLE one = CreateMutexW(nullptr, FALSE, L"Local\\VMware-vGPU-new-macos-vm");
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
         if (const HWND other = FindWindowW(kClass, nullptr)) {
+            PostMessageW(other, kReopenMsg, 0, 0);
             ShowWindow(other, SW_RESTORE);
             SetForegroundWindow(other);
         }
