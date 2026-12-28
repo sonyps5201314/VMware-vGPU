@@ -62,18 +62,44 @@ function Invoke-Native {
     if ($WorkingDirectory) { $psi.WorkingDirectory = $WorkingDirectory }
     $p = [Diagnostics.Process]::Start($psi)
     try {
-        $errTask = $p.StandardError.ReadToEndAsync()   # 另一边并行读，两个管道不会互相堵住
+        # 两个管道并行读（不会互相堵住），读到程序退出为止，不等管道关闭：VMware 界面没开时
+        # vmrun start 会顺手启动一个 vmware.exe，它继承了这两个管道、一直开着，等管道关闭就永远等不到。
+        # 程序退出后再把已经到达的输出读完（半秒内没有新的一行就算读完）。没读完的那次读留在后台，
+        # 等那个进程退出自己结束（这里不关管道：同步管道上有读在等时关它会卡住）。
+        $lines = New-Object Collections.Generic.List[string]
+        $errText = New-Object Text.StringBuilder
+        $outTask = $p.StandardOutput.ReadLineAsync()
+        $errTask = $p.StandardError.ReadLineAsync()
         try {
             $in = New-Object IO.StreamWriter($p.StandardInput.BaseStream, $utf8)
             if ($InputText) { $in.Write($InputText) }
             $in.Close()
         } catch [IO.IOException] { }   # 程序没读完标准输入就退出了
-        $lines = New-Object Collections.Generic.List[string]
-        while ($null -ne ($line = $p.StandardOutput.ReadLine())) {
-            if ($OnLine) { & $OnLine $line } else { $lines.Add($line) }
+        $quiet = $null
+        while ($outTask -or $errTask) {
+            $tasks = [Threading.Tasks.Task[]]@(@($outTask, $errTask) | Where-Object { $_ })
+            $i = [Threading.Tasks.Task]::WaitAny($tasks, 200)
+            if ($i -lt 0) {
+                if (-not $p.HasExited) { continue }
+                if (-not $quiet) { $quiet = [Diagnostics.Stopwatch]::StartNew() }
+                elseif ($quiet.ElapsedMilliseconds -ge 500) { break }
+                continue
+            }
+            $quiet = $null
+            $t = $tasks[$i]
+            $line = try { $t.Result } catch { $null }
+            if ([object]::ReferenceEquals($t, $outTask)) {
+                if ($null -eq $line) { $outTask = $null; continue }
+                if ($OnLine) { & $OnLine $line } else { $lines.Add($line) }
+                $outTask = $p.StandardOutput.ReadLineAsync()
+            } else {
+                if ($null -eq $line) { $errTask = $null; continue }
+                [void]$errText.AppendLine($line)
+                $errTask = $p.StandardError.ReadLineAsync()
+            }
         }
         $p.WaitForExit()
-        $err = $errTask.Result
+        $err = $errText.ToString()
         $script:NativeError = $err
         $global:LASTEXITCODE = $p.ExitCode
     } finally { $p.Dispose() }
