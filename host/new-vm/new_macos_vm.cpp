@@ -392,7 +392,7 @@ struct Plan {
     Source source = Source::Download;
     From from = From::Install;
     std::wstring build, package, image, installerDir;
-    int connections = 4;
+    int connections = 8;
     std::wstring vmDir, name;
     int memory = kMinMemoryMB, cores = 8, disk = 128;
     std::wstring language;
@@ -1967,7 +1967,7 @@ void BuildVm() {
     g.vncLabel = Label(Z(L"VNC 端口：", L"VNC port:"));
     g.vncEdit = Edit(L"5971", 0, ES_NUMBER);
     g.connLabel = Label(Z(L"下载连接数：", L"Download connections:"));
-    g.connEdit = Edit(L"4", 0, ES_NUMBER);
+    g.connEdit = Edit(L"8", 0, ES_NUMBER);
     g.chkSerial = g.f.CheckBox(Z(L"装好后保留串口日志（console.log，排查问题用）", L"Keep the serial log (console.log) after installing, for troubleshooting"), 0);
 
     g.f.Add(p, Item::Head, g.vmHead);

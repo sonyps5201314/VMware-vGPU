@@ -20,7 +20,7 @@
 #        scripts\install-macos-vm.ps1 -Version <版本> -PrintUrls
 #   -Version   没有 -Installer 时由 reims-util 做离线安装盘（放 -InstallerDir，默认 %LOCALAPPDATA%\VMware-vGPU\installers；
 #              已有的盘逐块校验后复用，下了一半的接着下）：版本号（26.7.5，或 26 取最新的 26）、build（25G450）、
-#              名字（tahoe）或 latest。InstallAssistant.pkg 多连接分段下载（-Connections，默认 4），每块按
+#              名字（tahoe）或 latest。InstallAssistant.pkg 多连接分段下载（-Connections，默认 8），每块按
 #              Apple 的 chunklist 校验 SHA-256，坏块重下
 #   -PrintUrls 只列出 InstallAssistant.pkg 与 chunklist 的直链，给迅雷、IDM 等下载工具用，什么也不做
 #   -Package   用下载工具下好的 InstallAssistant.pkg：复制进安装盘时逐块按 chunklist 校验，任何一块不符即拒
@@ -45,7 +45,7 @@ param(
     [string]$Package,
     [switch]$PrintUrls,
     [string]$InstallerDir = (Join-Path $env:LOCALAPPDATA 'VMware-vGPU\installers'),
-    [ValidateRange(1, 16)] [int]$Connections = 4,
+    [ValidateRange(1, 16)] [int]$Connections = 8,
     [string]$UserName,
     [string]$FullName,
     [securestring]$Password,
