@@ -1,0 +1,50 @@
+v0.4.0 发布包测试（2026-12-30）
+宿主同前：Windows 11 Pro 23H2、i9-13900HX、RTX 4060 Laptop（581.57）+ Intel 核显、VMware Workstation 26.5.0。
+
+一、产物（本地组装，同 v0.3.2）
+- 标签 v0.4.0 = 71604bb。CI 跑了三次（run 52616452001、52621822017、52624648306），三个 Windows 作业每次都成功；
+  macOS 客体 kext 作业每次都因排不上 GitHub 的机器被取消（"The job was not acquired by Runner of type hosted even after
+  multiple attempts"），release 作业没跑。52616452001 的重跑一直停在 queued，没有建出作业，取消时回
+  "Cannot cancel a workflow run that is completed"，留着不管。
+- 按 release 作业的步骤在本地组装：
+  - 宿主包：run 52616452001 的 VMware-vGPU-v0.4.0-windows-x64；
+  - 客体包：在主测试机（macOS 26.7.5）里从同样的源码编的 kext（guest\sources.txt：reims-vgpu 4f6f9a542、VoodooHDA e7eb2b49，
+    与标签的 bootstrap.ps1 和子模块一致）。Metal bundle 与 v0.3.3 逐字节相同。kext 里没有本机路径。
+- 组装过两次。第一次的包（下称测试包）比 v0.3.3 少 guest\licenses 里的 IOAudioFamily-APSL-1.1.txt 与 IOAudioFamily-NOTICE.txt，
+  发布前按 CI 的写法补上，得到正式包。两个包只差这两个文件和 guest\SHA256SUMS，所以测试包上的结果对正式包同样成立。
+- 正式包 102 个文件，文件名与 v0.3.3 相同。附件：
+  - VMware-vGPU-v0.4.0-setup.exe（38,151,417 字节，
+    sha256 f1dbc0c9fcc6886bb8bf22aea70bf53f49bc09b51f486f2675eabda5ee771992）；
+  - VMware-vGPU-v0.4.0-windows-x64.zip（37,791,425 字节，
+    sha256 f168290564a627f8e499ca9acd96c173391ba4a8e420e7e1d7f5131b2206aa77）；
+  - SHA256SUMS。
+
+二、覆盖安装
+- 测试包覆盖 v0.3.3、正式包覆盖测试包：setup.exe --install 退出码都是 0，装好的文件与包里逐一相同（100 个、102 个），
+  vgpu-setup --status 报 v0.4.0，vmware-vmx.exe 的启动器登记在。
+
+三、已有的虚拟机（主测试机，macOS 26.7.5；测试包）
+- 第一次开机时引导盘重做（OpenCore.stamp 与 OpenCore-flat.vmdk 换新）。
+- RTX 4060 与 Intel 核显各开机一次，两边结果相同：Metal 3；6 个 kext 都加载；metal_gpu_address 九种各 4096 个数全对；
+  metal_check 1048576 个 0 错；gl_check ok；mps_check 5 项 0 错；metal_frameworks 四项 ok；显示器可选 120、60 Hz，当前 120
+  （宿主日志："控制台所在的屏幕是 240 Hz：显示器按 120 Hz 刷新"）；Chrome 的 Aquarium 五千条鱼约 120 帧/秒。
+- metal_fishes 在 RTX 4060 上每次绘制 0.43 µs，比 index-copies 里记的 0.03～0.1 慢：这次显卡全程停在 P8（210 MHz，1.5 W），
+  顶点和索引都在显存的一档也只有 0.37～0.40。索引在 Shared（0.43）与在 Private（0.39～0.42）几乎一样，拷贝在起作用。
+  这个程序太短，显卡不一定升频，比较前要看频率。
+
+四、向导新装一台（测试包，RTX 4060）
+- 用以前下好的安装盘，账户 vgpu，自动登录。05:39:49 开始，06:00 退出码 0，约 20 分钟，中间不用点。没有重测下载（没改到）。
+- 时区：客体 /etc/localtime 指向 Asia/Singapore，宿主是 Singapore Standard Time；两次重启后不变。
+- macOS 26.7.5（25G450），SIP 开；GeForce RTX 4060 Laptop GPU，Metal 3；6 个 kext 都加载；metal_gpu_address、metal_check、
+  gl_check、mps_check 全对。
+- 声音：播放提示音时 5 个音频引擎里有一个从停到跑，afplay 退出码 0。
+- VMware Tools 在运行。共享文件夹已挂载；没有设共享时列目录报 Input/output error，用 vmrun 加一个共享后能取到里面文件的
+  大小。内容没有读：macOS 的隐私保护不让 ssh 与后台脚本读网络卷。
+- 自动登录：装完时、之后连着重启两次，都登录到 vgpu 的桌面。没有内核 panic；有一份首次开机时的 JetsamEvent 与两份系统服务的
+  资源占用报告（.diag）。
+- 这台机器上没有单独量刷新率。
+
+五、发布
+- 12-30 06:27 公开：https://github.com/sonyps5201314/VMware-vGPU/releases/tag/v0.4.0 ，标为 Latest。草稿与公开地址各下载一次，
+  sha256sum -c 都通过。
+- v0.3.3 绿色版 vgpu-update --check 报有 v0.4.0；安装版报已是最新。没有再测程序内更新的安装（没改到）。
