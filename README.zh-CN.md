@@ -20,7 +20,8 @@ VMware Workstation。Reims 的客体驱动、Metal 插件和把 Metal 调用放�
 Intel 版 macOS Tahoe 26.7。
 
 - macOS 的默认 Metal 设备就是宿主的显卡（Metal 3），WindowServer 在它上面合成整个桌面。
-- VMware 窗口直接显示加速后的桌面，约 60 帧/秒，分辨率跟随窗口大小。
+- VMware 窗口直接显示加速后的桌面，分辨率跟随窗口大小。刷新率跟随窗口所在的屏幕，最高 120 Hz；240 Hz 的屏幕上实测
+  约 95 帧/秒，这是 VMware 窗口自己的上限。
 - Metal、SceneKit、Core Animation 应用、Blender，以及 Safari 的 WebGL 和 WebGPU 都正确绘制。
 - 经 VMware 的 HD Audio 出声、Apple ID 登录、软件更新都可用。
 - 有两块显卡的电脑上，开始菜单的“显卡切换”让 macOS 重启后换用另一块：除 NVIDIA 独显外，CPU 的 Intel 核显
@@ -48,7 +49,7 @@ Intel 版 macOS Tahoe 26.7。
 3. 在安装程序最后一页保持勾选“现在新建一台 macOS 虚拟机”；以后从开始菜单打开 **VMware-vGPU 新建 macOS 虚拟机**
    也是同一个向导。选好 macOS 从哪儿来（从 Apple 下载、下载工具下好的 `InstallAssistant.pkg`，或已有的离线安装盘）、
    虚拟机的名称和位置、要建的账户，之后向导自己往下做：下载 macOS（每块都按 Apple 的哈希校验）、建虚拟机、安装
-   macOS、建账户、跳过设置助理。在测试机上，macOS 下好之后整个过程约半小时。
+   macOS、建账户、跳过设置助理，并把时区设成和 Windows 一样。在测试机上，macOS 下好之后整个过程约半小时。
 4. 以后在 VMware Workstation 里照常打开并启动这台虚拟机即可。
 
 用 VMware 自带的“新建虚拟机向导”建的虚拟机没有显卡加速。那个向导认出 macOS 的安装镜像时，VMware-vGPU 会提示你

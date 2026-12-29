@@ -16,6 +16,10 @@ use std::thread;
 use std::time::Duration;
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
+use windows_sys::Win32::Graphics::Gdi::{
+    DEVMODEW, ENUM_CURRENT_SETTINGS, EnumDisplaySettingsW, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFOEXW,
+    MonitorFromWindow,
+};
 use windows_sys::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumChildWindows, EnumWindows, GA_ROOT, GetAncestor, GetClassNameW, GetParent, GetWindowRect,
@@ -28,6 +32,8 @@ use crate::say;
 
 /// 多久量一次视图。
 const POLL: Duration = Duration::from_millis(250);
+/// 每量这么多次视图查一次它所在屏幕的刷新率（约 2 秒）。
+const REFRESH_EVERY: u32 = 8;
 /// 连续这么多次量得一样才算拖完，才去改模式：拖动窗口边框时不跟着每一步换。
 const STEADY: u32 = 2;
 /// 视图再小，显示器也不小于这个（VMware 给放不下的屏幕加滚动条）。
@@ -77,6 +83,66 @@ pub fn apply(device: Device, view: (u32, u32)) -> u32 {
     status
 }
 
+/// 显示器 0 现在的刷新率（Hz）；0 是没设过，库按 60 Hz。svga.rs 按它定取帧间隔。
+static REFRESH_HZ: AtomicU32 = AtomicU32::new(0);
+
+/// 显示器 0 现在的刷新率（Hz）。
+pub fn refresh_hz() -> u32 {
+    match REFRESH_HZ.load(Relaxed) {
+        0 => 60,
+        hz => hz,
+    }
+}
+
+/// 这台虚拟机的控制台所在屏幕的刷新率（Hz）；找不到视图或 Windows 不说（0、1 是“硬件缺省”）时为 None。
+pub fn screen_hz(vmx_pid: u32) -> Option<u32> {
+    let mut embedded = ptr::null_mut();
+    size_at(vmx_pid, &mut embedded)?;
+    screen_hz_of(embedded)
+}
+
+fn screen_hz_of(hwnd: HWND) -> Option<u32> {
+    // SAFETY: 两个结构都是纯数据，全 0 合法；各自的 size 字段在调用前填好，句柄失效时调用只是失败。
+    unsafe {
+        let mut info: MONITORINFOEXW = std::mem::zeroed();
+        info.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+        let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        if GetMonitorInfoW(monitor, ptr::from_mut(&mut info).cast()) == 0 {
+            return None;
+        }
+        let mut mode: DEVMODEW = std::mem::zeroed();
+        mode.dmSize = size_of::<DEVMODEW>() as u16;
+        if EnumDisplaySettingsW(info.szDevice.as_ptr(), ENUM_CURRENT_SETTINGS, &mut mode) == 0 {
+            return None;
+        }
+        (mode.dmDisplayFrequency > 1).then_some(mode.dmDisplayFrequency)
+    }
+}
+
+/// 显示器 0 最高的刷新率（Hz）。再高 VMware 的窗口也画不出来：12-30 在 240 Hz 的屏幕上量窗口实际上屏，
+/// 客体每秒画 60、120、240 帧时分别约 60、95、96 帧（evidence/2026-12-30/refresh-rate），多画的白费 CPU 和 GPU。
+const MAX_HZ: u32 = 120;
+
+/// 按控制台所在屏幕的刷新率 `screen` 定显示器 0 的（不低于 60、不高于 [`MAX_HZ`]）；没变就不动。
+pub fn apply_refresh(device: Device, screen: u32) {
+    let hz = screen.clamp(60, MAX_HZ);
+    if hz == refresh_hz() {
+        return;
+    }
+    let status = device.set_headless_refresh(hz * 1000);
+    if status == rvg::RVG_OK {
+        REFRESH_HZ.store(hz, Relaxed);
+        say!("VMware 控制台所在的屏幕是 {screen} Hz：显示器按 {hz} Hz 刷新");
+    } else {
+        say!("警告：把显示器的刷新率改成 {hz} Hz 失败：{}", rvg::status_message(status));
+    }
+}
+
+/// 新设备从库的 60 Hz 起步：忘掉上一台设备的刷新率。
+pub fn forget_refresh() {
+    REFRESH_HZ.store(0, Relaxed);
+}
+
 /// 跟着控制台视图改显示器 0 的模式，直到 `stop`。`first` 是设备创建后已按它设过（[`apply`]）的视图
 /// 大小。视图连续 STEADY 次量得一样、又和上次设的不同时才设；找不到视图时不动。
 ///
@@ -87,12 +153,19 @@ pub fn follow(device: Device, vmx_pid: u32, first: Option<(u32, u32)>, stop: &At
     let mut seen = None;
     let mut same = 0;
     let mut embedded: HWND = ptr::null_mut();
+    let mut round = 0u32;
     while !stop.load(Relaxed) {
         thread::sleep(POLL);
         let Some(now) = size_at(vmx_pid, &mut embedded) else {
             seen = None;
             continue;
         };
+        round = round.wrapping_add(1);
+        if round.is_multiple_of(REFRESH_EVERY)
+            && let Some(hz) = screen_hz_of(embedded)
+        {
+            apply_refresh(device, hz);
+        }
         same = if seen == Some(now) { same + 1 } else { 1 };
         seen = Some(now);
         if same < STEADY || set == Some(now) {

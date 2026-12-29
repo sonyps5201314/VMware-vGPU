@@ -398,6 +398,10 @@ pub fn run(a: Args) -> io::Result<bool> {
                     say!("警告：按 VMware 控制台 {}x{} 设显示器模式失败：{}", view.0, view.1, rvg::status_message(status));
                 }
             }
+            console::forget_refresh();
+            if follow_console && let Some(hz) = console::screen_hz(pid) {
+                console::apply_refresh(device, hz);
+            }
             let epoch = page.open();
             say!("信箱页已开放（纪元 {epoch}）：等客体 nub 发布设备；Ctrl+C 或关窗口停止");
             // 进程内：把这台设备登记到 backdoor 快路径（客体 doorbell 同步进来），并让 raise_interrupt

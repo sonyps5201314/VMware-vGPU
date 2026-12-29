@@ -23,8 +23,9 @@ VMware Workstation 26.5.0, and macOS Tahoe 26.7 for Intel Macs.
 
 - macOS's default Metal device is the host's GPU (Metal 3), and WindowServer composites the whole desktop
   on it.
-- The VMware window shows the accelerated desktop at about 60 frames per second, and the resolution
-  follows the window's size.
+- The VMware window shows the accelerated desktop, and the resolution follows the window's size. The
+  refresh rate follows the screen the window is on, up to 120 Hz; on a 240 Hz screen we measured about
+  95 frames per second, the most VMware's window itself shows.
 - Metal, SceneKit and Core Animation apps, Blender, and Safari's WebGL and WebGPU draw correctly.
 - Sound through VMware's HD Audio, Apple ID sign-in, and Software Update work.
 - On a PC with two GPUs, the Start menu's GPU Selection switches macOS between them when it restarts:
@@ -58,8 +59,8 @@ hosts and macOS versions have not been tested.
    New macOS VM** in the Start menu opens the same wizard. Pick where macOS comes from (Apple's servers,
    an `InstallAssistant.pkg` your download manager saved, or an offline installer you already have), the
    VM's name and folder, and the account to create. The wizard then goes on by itself: it downloads macOS,
-   checking every chunk against Apple's hashes, creates the VM, installs macOS, creates the account and
-   skips Setup Assistant. On the test machine this took about half an hour once macOS was downloaded.
+   checking every chunk against Apple's hashes, creates the VM, installs macOS, creates the account,
+   skips Setup Assistant and sets the time zone to Windows'. On the test machine this took about half an hour once macOS was downloaded.
 4. From then on, open the VM in VMware Workstation and start it as usual.
 
 A VM made with VMware's own New Virtual Machine Wizard does not get GPU acceleration. When that wizard

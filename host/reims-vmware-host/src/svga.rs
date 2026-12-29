@@ -82,8 +82,15 @@ const CURSOR_SHOWN_AT: usize = BLOCK_AT + 72;
 /// 这里的 park_timeout 都要本进程 1 ms 的计时器分辨率（独立进程：main.rs 的 timeBeginPeriod，
 /// throttle.rs 解了忽略它的节流；进程内：vmx 自己设的）：按缺省的 15.6 ms 滴答走时，每次等待都多等
 /// 一个滴答，整屏动画在 VMware 窗口里只有约 30 帧/秒。
-const FRAME_GAP: Duration = Duration::from_millis(12);
-/// 隔够 FRAME_GAP 后问库有没有新帧的间隔。
+///
+/// 12 ms 是 60 Hz 时的值；显示器的刷新率更高时按比例缩短（[`frame_gap`]）。
+const FRAME_GAP_AT_60: Duration = Duration::from_millis(12);
+
+/// 显示器现在的刷新率下，两次取到新帧之间至少隔多久：周期的 72%。
+fn frame_gap() -> Duration {
+    FRAME_GAP_AT_60 * 60 / crate::console::refresh_hz()
+}
+/// 隔够 frame_gap 后问库有没有新帧的间隔。
 const POLL_EVERY: Duration = Duration::from_millis(1);
 /// 这么久没有新帧就改按 IDLE_POLL 问，免得每毫秒醒一次（静止的桌面也每秒约两帧：菜单栏的钟等，
 /// 阈值长了就几乎一直在每毫秒问）；新帧一到即回到 POLL_EVERY。30 帧/秒的内容仍在快问里。
@@ -287,7 +294,7 @@ struct Stats {
     write_time: Duration,
     cursor_images: u64,
     cursor_moves: u64,
-    /// 发布后多久见到客体送完（DONE），见到时量；含宿主自己隔 FRAME_GAP 的那段。
+    /// 发布后多久见到客体送完（DONE），见到时量；含宿主自己隔 frame_gap 的那段。
     done_seen: u64,
     done_time: Duration,
     done_max: Duration,
@@ -391,7 +398,7 @@ pub fn mirror(page: Page, mirror: Mirror, device: Device, stop: &AtomicBool) {
     // 心跳上次跳的时刻：宿主起来时客体的心跳是旧是新不知道，见它跳了才算在。
     let mut beat_at: Option<Instant> = None;
     let mut present = false;
-    // 下次最早何时问库，与上次取到新帧的时刻（见 FRAME_GAP）。
+    // 下次最早何时问库，与上次取到新帧的时刻（见 frame_gap）。
     let mut next_read = Instant::now();
     let mut last_new = Instant::now();
     let mut stats = Stats::new();
@@ -456,7 +463,7 @@ pub fn mirror(page: Page, mirror: Mirror, device: Device, stop: &AtomicBool) {
             now + UNLIT_EVERY
         } else if fresh {
             last_new = now;
-            now + FRAME_GAP
+            now + frame_gap()
         } else if now.duration_since(last_new) >= IDLE_AFTER {
             Instant::now() + IDLE_POLL
         } else {

@@ -169,6 +169,11 @@ unsafe extern "C" {
         width: u16,
         height: u16,
     ) -> u32;
+    pub fn rvg_graphics_device_set_headless_refresh(
+        device: *mut GraphicsDevice,
+        display: u32,
+        refresh_mhz: u32,
+    ) -> u32;
     pub fn rvg_quiesce_for_exit(timeout_ms: u64) -> bool;
     pub fn rvg_write_counts();
 }
@@ -200,5 +205,11 @@ impl Device {
     pub fn set_headless_mode(self, width: u16, height: u16) -> u32 {
         // SAFETY: 同上。
         unsafe { rvg_graphics_device_set_headless_mode(self.0, 0, width, height) }
+    }
+
+    /// 显示器 0（无窗口时）改按 `refresh_mhz`（千分之一赫兹）刷新，另列出低于它的 120 与 60 Hz。
+    pub fn set_headless_refresh(self, refresh_mhz: u32) -> u32 {
+        // SAFETY: 同上。
+        unsafe { rvg_graphics_device_set_headless_refresh(self.0, 0, refresh_mhz) }
     }
 }
