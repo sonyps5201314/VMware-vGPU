@@ -10,8 +10,8 @@ $ErrorActionPreference = 'Stop'
 #   metal2vulkan：reims-vgpu 的 Cargo.toml 指定的 rev 8c7990d63，分支 vmware-port（两者配套）。
 #   VoodooHDA：上游 main d9e642d（v3.7.1-alpha，起有给引导器注入的版本：IOAudioFamily 编在 kext 里，OpenCore 能注入、
 #   不用批准），客体声卡驱动，分支 vmware-port（之前基于 Release368，12-27 合并上游 main）。
-#   reims-util：上游 master 09b5153（nightly-2026-12-29.09b5153），分支 vmware-port（下载的连接数可选、换掉断流的 CDN
-#     节点、认 Windows 系统代理等；多连接下载已进上游，上游固定 4 个连接、去掉了 --connections，我方加回来给向导用）。
+#   reims-util：上游 master 09b5153（nightly-2026-12-29.09b5153），分支 vmware-port（在上游之上还有：VMware 的
+#     .vmdk 输出、--merge-config、给向导用的 --connections（上游固定 4 个连接）、恢复镜像有两个节点断流就换到 Apple 用的另外几家 CDN）。
 # - 原样使用的：Detours（宿主注入，host/vmx-common/detours.vcxproj 编它）。
 #
 # 已有的克隆不动，只核对锁定版本是不是当前 HEAD 的祖先。只读参考的源码（OC4VM、open-vm-tools、Mesa 的 svga 驱动、
@@ -28,7 +28,7 @@ $repos = [ordered]@{
                         Head = 'e7eb2b49bae1bb0068de94a97a0ffeb33e64d8f6' }
     'reims-util'   = @{ Upstream = 'steelbrain/reims-util'; Fork = 'sonyps5201314/reims-util'
                         Branch = 'vmware-port'; Pin = '09b5153b8d358d58bf289a4e460ce1a48685c07d'
-                        Head = '83918d4052aadddc21ba02fa1b6622e259154d11' }
+                        Head = '1209d7d49d3cbf7c50bb65fedf052fb155282958' }
     'Detours'      = @{ Upstream = 'microsoft/Detours'; Pin = '8ec477064c39a260fb6d9916c3e602168e63c0a4' }
 }
 

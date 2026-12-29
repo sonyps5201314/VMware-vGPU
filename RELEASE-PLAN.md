@@ -255,6 +255,9 @@
          原因是宿主只在有 Shared pool 时才告诉客体 Managed 缓冲区就在 CPU 副本的地址上，而 VMware 给不了 pool。
        - 核显上 VMware 控制台两边不再留最多 15 列黑边（reims-vgpu 4c83bcd4c）。实测 VMware/Windows 的 Intel 核显上
          没有表面能就地绘制，16 像素步长换不到性能，去掉无损（evidence/2026-12-29/igpu-width/核显黑边.txt）。
+       - 国内下载恢复镜像会整个失败，测向导时碰到，v0.3.2 也一样：Apple 把 oscdn.apple.com 轮流指向金山云和 Qtlcdn，
+         DNS 缓存 1 到 10 分钟，而金山云的节点都送不完这个文件。有两个节点断流就改去 Qtlcdn，再不行去 Akamai
+         （reims-util 1209d7d；evidence/2026-12-29/release-v0.3.3/下载节点.txt）。
 - [ ] 17. 以后（没定版本）：
        - metal2vulkan 新的「接着画」（编码器之间隔着小拷贝时不结束渲染）在独显上只起一部分作用：我方在那里拉取全部顶点
          属性，往同一个顶点缓冲区别处拷贝仍要结束渲染。做法与前提见 master-b61e06a.txt 第六节。
