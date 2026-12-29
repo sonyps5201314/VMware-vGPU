@@ -1,0 +1,37 @@
+上游同步到 reims-vgpu master a6a2788b2（metal2vulkan cc13f0f9f；reims-util 没有变）
+==================================================================================
+环境：客体 macOS 26.7.5（25G450，VMware Workstation 26.5.0，1 插槽 8 核 / 8 GiB，SIP 开）；宿主 Windows 11 Pro 23H2，
+  RTX 4060 Laptop + Intel RaptorLake-S 核显（8086:a788）。上次停在 b61e06a02 / 8c7990d63（evidence/2026-12-29/upstream-sync）。
+
+一、上游变化（只列与 VMware 移植相关的）
+  reims-vgpu：b61e06a02 → a6a2788b2（12-29），132 个提交（first-parent 120），187 个文件（+12016/-1691）；客体与头文件只有
+    14 个文件（+392/-29）。大多是 QEMU、arm64 虚拟机和他们自己的工具。与我们有关的：程序解除映射的 no-copy 缓冲，页面留到
+    GPU 用完（8910b360b，上次记下要取的）；日志里报显示器的刷新率。
+  metal2vulkan：8c7990d63 → cc13f0f9f（a6a2788b2 的 Cargo.toml 指定的 rev），57 个提交；SEMANTICS_VERSION 2728，
+    RUNTIME_VERSION 2715。
+
+二、合并（都是 merge，不改写历史；合并前的 head 打了标签）
+  reims-vgpu    vmware-port-master  9c51532d1，标签 vmware-port-master-before-merge-6020540
+    冲突在 graphics 的显示器代码：上游也加了 host_rate()，两边都留。之后 640ff46cc、4f6f9a542 补测试（见 refresh-rate）。
+  metal2vulkan  vmware-port         36e8c5e33，标签 vmware-port-before-merge-1230
+    冲突在驱动缺陷表与指纹，两边都留；api_signatures.tsv 重新生成。39e91df9d、527d711ff 是索引进显存（见 index-copies）。
+
+三、宿主测试
+  metal2vulkan  lib 测试 3150 例全过，18 例跳过（合并后、加索引改动之前；索引只改 runtime）。
+    运行时设备测试（两块 GPU，没有验证层）2494 例：过 2378、跳过 96、败 20。没跑 rows_attend 与 hundreds_of_buffers（会占住核显）。
+      15 例与上次纯上游也败的 15 例同名；4 例（command 2、gpu_span、layouts，都败在核显上）在纯上游 cc13f0f9f 上单独跑也败；
+      1 例（pass_barriers）是我方新的拷贝没登记进它的表，527d711ff 补上后过。
+  reims-vgpu-c 63 例全过；reims-vgpu-graphics 409 例全过，2 例跳过（索引改动之前跑的）。
+  reims-vgpu    1964 例：1963 过、1 败、42 跳过。败的是 gpu_check 的 on_rt_every_check_is_right…，错的是四项视频检查；上次
+                 纯上游上错的也是这四项，这次没有再拿纯上游对照。
+  宿主 crate    6 例全过。
+
+四、客体
+  kext 在主测试机上重编：只有 RgfxGate 变了（f813e09bd8df7918 → 64d113152483a48b），ReimsGraphics ae9dcc8aa35ac92a、
+    ReimsVmwarePci cd1ac40fb67a2151、Graft 62b66224f8994f8b、VoodooHDA d8148a12feec098e 不变。
+  bundle 的测试逐个手动跑：serializer 129395 项 OK；video_h264 816、video_h265 9844、video_driver 1966 项通过；inherited、
+    protocol_members 0 败；exit、files、sync、log、autorelease、copy_reserve OK。没有跑的：要 Metal 编译器的几项；divisors 报
+    "no sources"，没有查。metal_tools 6 例过 5 例，第 6 例要 metallib。
+  两块显卡各开机验证（最终的库）：Metal 3；metal_gpu_address 九种全 0 错；metal_check 0 错；gl_check ok；mps_check 0 of 5 错；
+    metal_frameworks 四项 ok；显示器 120/60 Hz 两档；Chrome 的 Aquarium 五千条约 120 帧/秒。
+  碰到一次关机 panic，是以前就有的偶发问题，见 shutdown-panic/关机panic.txt。

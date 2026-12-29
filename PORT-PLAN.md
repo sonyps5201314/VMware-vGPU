@@ -385,7 +385,7 @@ EXECUTION_SPEED | IGNORE_TIMER_RESOLUTION、state 0（两类都不节流），�
 
 ## 6. 待确认/风险
 
-已了结：上游跟踪（第 1、4 节，12-27 最后一次变基到 master ce1b4486c，此后一律 merge，12-29 合到 b61e06a02）；虚拟机访问改为密钥 ssh、sudo 口令经 stdin 传、不落盘；
+已了结：上游跟踪（第 1、4 节，12-27 最后一次变基到 master ce1b4486c，此后一律 merge，12-30 合到 a6a2788b2）；虚拟机访问改为密钥 ssh、sudo 口令经 stdin 传、不落盘；
 BAR2 共享区直接用 vmx 的客体 RAM section 零拷贝（5b，取代 TCP 中转）；JK 自研代码已退役（第 3 节）；
 顶点属性经宿主内存抓取慢（5c 第 4 条，已改为着色器拉取）；信箱轮询延迟（5c 第 5 条：客体一直自旋帧率不升，
 Aquarium 受客体 CPU 限制，可省的约 1.6% 在噪声内，不做）；Shared 缓冲的 gpuAddress（5c 第 6 条）；

@@ -1,0 +1,13 @@
+关机时偶发的客体内核 panic（未查明）
+====================================
+2026-12-30 04:16，主测试机，`vmrun stop soft` 关机途中：
+  panic(cpu 0 caller 0xffffff800de67b1b): pmap_recycle_page: page 0x1c2080000 is referenced @pmap.c:1511
+  Panicked task: pid 207: runningboardd；System shutdown begun: YES；开机 124 秒；macOS 26.7.5 (25G450)
+  调用栈：_vm_page_free_list ← _vm_object_sleep（符号是最近的导出名）← _vm_map_terminate ← _task_terminate_internal ← _exit
+  即进程退出、释放它的物理页时，那一页仍登记着映射。
+后果：客体自己重启，虚拟机没有关掉；`vmrun stop soft` 一直等着，要另行结束。重启后一切正常，没有丢东西。
+频度：本轮在同一套客体驱动上软关机十余次，只这一次。
+以前：12-24 客体时间 18:42、19:02 也各有一次关机 panic，其中一次是同一条信息，当时怀疑窗口 span 的映射，没有查明。所以不是本轮
+  引入的：这次跑的宿主库是不带索引拷贝的那份，客体 kext 只有 RgfxGate 与 v0.3.3 不同。
+注意：evidence/2026-12-26/opencore-e1000e 里安装器阶段也有同样的信息，那次的原因是没经 OpenCore、没有预留内存，与这里无关
+  （这里预留生效，页号也不在预留区里）。

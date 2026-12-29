@@ -1,0 +1,24 @@
+== copies Chrome Aquarium 20000
+  fps(5s) 75.6 77
+  fps(5s) 75.8 78
+  fps(5s) 77.9 78
+  fps(5s) 77.9 78
+  GPU: 占用 36% 频率 2112 MHz 功耗 18.8 W（36 次）
+== base Chrome Aquarium 20000
+  fps(5s) 35.1 37
+  fps(5s) 37.8 65
+  fps(5s) 64.4 66
+  fps(5s) 66.5 66
+  GPU: 占用 74% 频率 2505 MHz 功耗 23.1 W（36 次）
+== copies Chrome Aquarium 20000
+  fps(5s) 73.7 78
+  fps(5s) 76.7 77
+  fps(5s) 76.8 76
+  fps(5s) 77.0 77
+  GPU: 占用 38% 频率 1711 MHz 功耗 13.0 W（36 次）
+== base Chrome Aquarium 20000
+  fps(5s) 54.1 52
+  fps(5s) 55.3 58
+  fps(5s) 52.8 57
+  fps(5s) 57.1 58
+  GPU: 占用 85% 频率 2505 MHz 功耗 23.9 W（36 次）

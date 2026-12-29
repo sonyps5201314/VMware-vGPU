@@ -265,9 +265,17 @@
        v0.3.3 已公开（12-29）：标签 v0.3.3 = 66403be，CI run 52539835999 出包（第一次打在 12413af，测出自动登录的问题后删掉
        重打）；测了覆盖 v0.3.2、向导从 Apple 下载装一台（31 分钟）和用做好的安装盘再装一台（24 分钟）、两块显卡、v0.3.2 的
        绿色版经程序内更新升上来（evidence/2026-12-29/release-v0.3.3/发布包测试.txt）。
-- [ ] 17. 以后（没定版本）：
-       - 向导装好的虚拟机时区总是美国太平洋时间（两台都是 US/Pacific，宿主是 UTC+8）：跳过了设置助理，没人设时区。
-         可以由收尾脚本按宿主的时区设，要把 Windows 的时区名换成 IANA 名。
+- [ ] 17. v0.4.0（12-30，用户要求：时区、高刷新率、同步上游、索引进显存；测好后自行发布）：
+       - 同步上游（evidence/2026-12-30/upstream-sync/master-a6a2788.txt）：reims-vgpu a6a2788b2、metal2vulkan cc13f0f9f。
+         客体 kext 只有 RgfxGate 变了。
+       - 显示器的刷新率跟随 VMware 窗口所在的屏幕，60 到 120 Hz；VMware 窗口自己约 96 帧/秒封顶，所以不给更高
+         （evidence/2026-12-30/refresh-rate）。
+       - 独显上多次绘制共用的 Shared 索引改从显存里读：Chrome 的 Aquarium 两万条 53～67 → 67～78 帧/秒，GPU 占用 74～85% →
+         36～38%；Safari 用 Managed 索引，没有变化（evidence/2026-12-30/index-copies）。与上游"Metal 不会拷的就不拷"的规则
+         冲突，提了 steelbrain/metal2vulkan#159 请上游决定，不收就留在 fork。
+       - 向导把新虚拟机的时区设成和宿主一样（evidence/2026-12-30/time-zone）。
+- [ ] 18. 以后（没定版本）：
+       - 客体关机时偶发内核 panic（pmap_recycle_page，12-24 两次、12-30 一次），客体会自己重启、没有关掉。没有查明
+         （evidence/2026-12-30/shutdown-panic）。
        - metal2vulkan 新的「接着画」（编码器之间隔着小拷贝时不结束渲染）在独显上只起一部分作用：我方在那里拉取全部顶点
          属性，往同一个顶点缓冲区别处拷贝仍要结束渲染。做法与前提见 master-b61e06a.txt 第六节。
-       - 下次合并上游要取的：reims-vgpu 8910b360b、c28a0a339，metal2vulkan dd90311ad（同上）。
