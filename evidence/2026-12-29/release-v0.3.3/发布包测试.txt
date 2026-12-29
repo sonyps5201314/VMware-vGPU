@@ -1,0 +1,70 @@
+v0.3.3 发布包测试（2026-12-29）
+宿主同前：Windows 11 Pro 23H2、i9-13900HX、RTX 4060 Laptop + Intel 核显、VMware Workstation 26.5.0。
+
+一、产物（CI）
+- 标签 v0.3.3 在公开前打过两次：
+  1. 12413af：CI run 52528549945 五个作业都成功。用它测了第二到第五节，重启新装的虚拟机时发现自动登录只管用一次
+     （自动登录.txt），改好安装脚本后重打。旧草稿与标签删掉。
+  2. 66403be：CI run 52539835999 五个作业都成功，生成草稿。这是正式包。
+- 草稿附件：
+  - VMware-vGPU-v0.3.3-setup.exe（38,015,697 字节，
+    sha256 3632a2b17058f85219300cb2ee83fcccc711f49292c37165f4a315d697b04a6b）；
+  - VMware-vGPU-v0.3.3-windows-x64.zip（37,655,705 字节，
+    sha256 6d31f0f9b7290eda27a867382a51e36073045b39c2432c09a808f7dbaa6b555a）；
+  - SHA256SUMS。下载后 sha256sum -c 通过。
+- 两次的包各 102 个文件，差 13 个：install-macos-vm.ps1（与标签里的源码相同）、包内的 SHA256SUMS，和 11 个重新编译的
+  宿主程序。这 11 个每个只差 24 个字节，都在 PE 时间戳与 .rdata 里的调试信息，代码段相同，所以用第一次的包测的
+  显卡、声音与升级结果对正式包同样成立。客体的 kext 与脚本逐字节相同。
+- 打标签之前还测过候选包 v0.3.2-3-g74b6d1b（CI run 52516787365）。测向导时发现恢复镜像下载不了（下载节点.txt），改了
+  reims-util 再打的标签。它与第一次的包代码上只差 reims-util.exe。
+
+二、覆盖安装与已有的虚拟机（主测试机，macOS 26.7.5，v0.3.2 的向导装的）
+- 候选包覆盖 v0.3.2、第一次的包覆盖候选包、正式包覆盖第一次的包：setup.exe --install 退出码都是 0，后两次各用约 3 秒；
+  装好的 102 个文件与包里逐一相同。装正式包时主测试机开着，正被占用的 4 个旧文件改名挪到旁边（*.vgpu-old-*）；
+  vgpu-setup --status 报 v0.3.3，退出码 0。
+- 正式包再直接覆盖 v0.3.2 一次：先装 v0.3.2 发布包（退出码 0，--status 报 v0.3.2），再装正式包，102 个文件与包里逐一相同，
+  --status 报 v0.3.3。
+- 第一次开机时启动器发现引导盘是别的版本做的，重做一次（843 ms），之后不再做。
+
+三、显卡（第一次的包测 RTX 4060；候选包两块都测）
+- metal_gpu_address 九种缓冲区各 4096 个数：
+                 RTX 4060            Intel 核显
+    v0.3.2       九种全对            managed 错 4095 个，其余全对
+    v0.3.3       九种全对            九种全对
+- metal_check、gl_check、mps_check 都对；系统信息里是 Metal 3。显卡切换两个方向都只重启 macOS，生效。
+- 核显上宿主日志：显示 2058x1372，控制台 2059x1372，奇数那一列用背景补上，两边没有黑边。
+- 速度（metal_draws、metal_fishes，两块显卡，各项取最好值）：与 v0.3.2 差在 -10% 到 +6% 之间，
+  两块显卡 19 项的平均都是 0%。
+- 往返延迟（RTX 4060，两个版本交替开机，每轮 5000 个样本，拷 4 KiB）：
+    v0.3.2       p50 131 到 138 µs    p99 1.1 到 3.7 ms
+    候选包       p50 129 到 142 µs    p99 0.7 到 3.7 ms
+
+四、声音（第一次的包，主测试机）
+- 播放系统提示音时 VoodooHDA 引擎从停到跑，afplay 退出码 0。
+
+五、向导从 Apple 下载装一台（第一次的包）
+- 名称 VMware-vGPU-Test033，位置与安装盘目录都在 G: 的新目录，账户 jk，自动登录，8 个连接。
+- 21:28 开始，21:59 退出码 0，共 31 分 6 秒，中间不用点。下载 18.4 GB 约 6 分钟；当时 DNS 只给金山云的节点，
+  恢复镜像照样下完（改之前就卡在这里）。安装 macOS 19 分钟，首次开机配置与收尾 5 分半。
+- 结果：macOS 26.7.5，SIP 开；GeForce RTX 4060 Laptop GPU，Metal 3；第三节的四个检查程序都对；有声音；VMware Tools 在运行，
+  共享文件夹已挂载。用显卡切换换到核显再测：九种 gpuAddress 全对，其余检查都对，Metal 3，画面两边没有黑边。
+- 收尾那次开机自动登录到桌面，再重启就停在登录窗口，见自动登录.txt。
+
+六、向导再装一台（正式包）
+- 名称 VMware-vGPU-Test033b，用第五节下好的安装盘，其余同上。22:39 开始，23:03 退出码 0，共 24 分 18 秒，中间不用点。
+- macOS 26.7.5（25G450），SIP 开；kext：graft 0.5.0、ReimsVmwarePci、RgfxGate、VoodooHDA 3.7.2、ReimsGraphics、
+  vmhgfs 2248.42.50。
+- 显卡：GeForce RTX 4060 Laptop GPU，Metal 3，2058x1372；metal_gpu_address 九种各 4096 个数全对，metal_check 1048576 个
+  0 错，gl_check ok，mps_check 5 项 0 错。
+- 声音：播放提示音时 5 个音频引擎里有一个从停到跑，afplay 退出码 0。
+- VMware Tools：checkToolsState 为 running，共享文件夹挂在 /Volumes/VMware Shared Folders；vmrun listProcessesInGuest
+  列出 369 个进程，runProgramInGuest 在客体建出 /tmp/vmrun-ok。
+- 自动登录：装完时、之后连着重启两次，都登录到 jk 的桌面，/etc/kcpassword 与 autoLoginUser 都在，没有一次性标记。
+- 没有崩溃报告；宿主日志里没有错误。
+- 主测试机（v0.3.2 的向导装的，自动登录早被清掉）照脚本的写法写回设置后，关机重开一次、重启一次，都自动登录。
+
+七、发布
+- 12-29 23:15 公开：https://github.com/sonyps5201314/VMware-vGPU/releases/tag/v0.3.3 ，标为 Latest。从公开地址下载回来
+  sha256sum -c 通过，与测过的草稿相同。
+- 公开后的程序内更新：v0.3.2 绿色版 vgpu-update --check 报有 v0.3.3，--install 7 秒下载、核对、就地替换，102 个文件与包里
+  逐一相同，再查为已是最新；它不是登记的那份，安装版的登记没被改动。安装版 --check 也是已是最新。
