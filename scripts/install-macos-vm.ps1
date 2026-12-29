@@ -425,6 +425,23 @@ function ConvertTo-KcPassword([string]$p) {
     [Convert]::ToBase64String($out)
 }
 
+$loginPrefs = '/Library/Preferences/com.apple.loginwindow'
+
+# 让 $UserName 开机自动登录：写 /etc/kcpassword 与 autoLoginUser，写完读回比对，成了返回 $true。
+# 设置助理在首次开机配置那次开机给自己（_mbsetupuser）设过一次性的自动登录，标记 oneTimeAutoLogin 往往还留着，也要
+# 删掉：留着的话，自动登录一次后 loginwindow 就把这两样都清掉。
+function Set-AutoLogin {
+    $kc = ConvertTo-KcPassword $plain
+    $out = Invoke-Guest -Sudo -Data $kc ("sudo -S -p '' sh -c 'umask 077; /usr/bin/base64 -D > /etc/kcpassword && chown root:wheel /etc/kcpassword && " +
+        "defaults write $loginPrefs autoLoginUser -string $UserName && { defaults delete $loginPrefs oneTimeAutoLogin 2>/dev/null; /usr/bin/base64 < /etc/kcpassword; }'")
+    "$out".Trim() -eq $kc
+}
+
+# 自动登录的设置在不在（登录过一次之后还在，以后开机才都会登录）。
+function Test-AutoLogin {
+    "$(Invoke-Guest "test -e /etc/kcpassword && defaults read $loginPrefs autoLoginUser")".Trim() -eq $UserName
+}
+
 # 等到能 ssh 登录，返回 macOS 版本。
 function Wait-Ssh([int]$seconds) {
     $deadline = [DateTime]::UtcNow.AddSeconds($seconds)
@@ -505,11 +522,7 @@ function Complete-Vm([string]$ip) {
 
     if ($AutoLogin) {
         # 首次开机时写不成（设置助理的一次性自动登录事后会清掉），在这里写
-        $kc = ConvertTo-KcPassword $plain
-        $out = Invoke-Guest -Sudo -Data $kc ("sudo -S -p '' sh -c 'umask 077; /usr/bin/base64 -D > /etc/kcpassword && chown root:wheel /etc/kcpassword && " +
-            "defaults write /Library/Preferences/com.apple.loginwindow autoLoginUser -string $UserName && /usr/bin/base64 < /etc/kcpassword'")
-        $kc = $null
-        if ("$out".Trim() -eq (ConvertTo-KcPassword $plain)) { Write-Host "已开自动登录（$UserName）" }
+        if (Set-AutoLogin) { Write-Host "已开自动登录（$UserName）" }
         else { Write-Warning '写自动登录没成，装完后可在"系统设置 > 用户与群组"里自己打开' }
     }
     # 自动登录下次开机才生效、共享文件夹驱动要重做引导盘：关机再开机
@@ -550,6 +563,10 @@ function Complete-Vm([string]$ip) {
             Start-Sleep -Seconds 5
         } while ([DateTime]::UtcNow -lt $deadline)
         Write-Host $(if ($who -eq $UserName) { "已自动登录到 $UserName 的桌面" } else { "开机后没有自动登录（控制台用户 $who）" })
+        if (-not (Test-AutoLogin)) {
+            if (Set-AutoLogin) { Write-Host '自动登录的设置被 macOS 清掉了，已重写，下次开机起生效' }
+            else { Write-Warning '自动登录的设置被 macOS 清掉了，重写没成：可在"系统设置 > 用户与群组"里自己打开' }
+        }
     }
     Write-Stage done "安装完成。宿主登录：ssh -F `"$cfg`" vm"
 }

@@ -1,0 +1,26 @@
+向导设的自动登录只管用一次：原因、改法、实测（2026-12-29）
+
+一、现象
+  向导装好的虚拟机第一次开机自动登录到桌面，之后每次开机都停在登录窗口。/etc/kcpassword 不在了，
+  com.apple.loginwindow 里的 autoLoginUser 也没了。v0.3.2 的向导装的主测试机同样如此。
+  以前的发布测试只看装完后的那一次开机，所以没发现。
+
+二、原因（新虚拟机的系统日志，客体时间）
+  05:56:00  首次开机配置那次开机，设置助理 mbsystemadministration："Setting one-time autologin user _mbsetupuser"
+            （com.apple.loginwindow 里写 autoLoginUser=_mbsetupuser、oneTimeAutoLogin=1）。
+  05:56     收尾的第一次开机：能 ssh 后脚本马上写 /etc/kcpassword 与 autoLoginUser=jk，随即关机。登录窗口还没来得及
+            处理那个标记，它留了下来。
+  05:58:02  下一次开机："Attempting to autologin user jk"，登录成功；
+  05:58:03  loginwindow："oneTimeAutoLogin == YES, clear auto login user and oneTimeAutoLogin pref"，两样都清掉。
+  06:01:26  再开机："No autologin user was found"。
+  早期版本（v0.1.0）收尾时要先经 VNC 登录去批准声卡驱动，标记那时就被用掉了，所以没有这个问题。
+
+三、改法（scripts/install-macos-vm.ps1）
+  - Set-AutoLogin：写 kcpassword 与 autoLoginUser 之后删掉 oneTimeAutoLogin。
+  - 收尾最后核对时，除了看这次有没有登录，还看设置在不在；被清掉就重写一次。
+
+四、对照（同一台虚拟机，先摆出标记 autoLoginUser=_mbsetupuser、oneTimeAutoLogin=1，再单独跑收尾 -Finish）
+                       收尾之后                                     再重启一次
+  v0.3.3 第一版的脚本  jk 已登录，kcpassword 没了                    停在登录窗口
+  改好的脚本           jk 已登录，kcpassword 与 autoLoginUser 都在   又自动登录 jk，两样还在
+  重写那一支也跑过：临时副本里写完后故意把标记放回去，收尾登录后设置被清掉，脚本发现并重写，再重启一次照样自动登录。
