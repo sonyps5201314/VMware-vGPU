@@ -1,0 +1,12 @@
+向导把新虚拟机的时区设成和宿主一样
+==================================
+问题：向导跳过设置助理，没有人设时区，装好的虚拟机总是美国太平洋时间（宿主是 UTC+8）。
+做法：scripts/install-macos-vm.ps1 的收尾步骤取宿主时区的 IANA 名，经 ssh 用 systemsetup -settimezone 设进客体，再读回核对；
+  没设成只提醒，不算安装失败。
+  - 宿主的 IANA 名：PowerShell 7 用 TimeZoneInfo.TryConvertWindowsIdToIanaId；Windows PowerShell 5.1（向导用的就是它）没有这个
+    函数，用 WinRT 的 Windows.Globalization.Calendar.GetTimeZone()。
+  - systemsetup 要过一两秒才改好，所以读回时最多等 5 秒。
+  - Windows 能给出的 IANA 名里有十个不在 systemsetup 的列表里（Etc/UTC、America/Buenos_Aires、America/Indianapolis、
+    Etc/GMT±n），但 /usr/share/zoneinfo 里都有，改为直接把 /etc/localtime 指过去。
+实测（主测试机，PowerShell 5.1 与 7 各一遍）：Etc/UTC、America/Buenos_Aires、Asia/Singapore 都设上并读回一致。
+经整个向导的检查见发布包测试。

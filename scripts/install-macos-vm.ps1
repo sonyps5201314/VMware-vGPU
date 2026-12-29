@@ -442,6 +442,35 @@ function Test-AutoLogin {
     "$(Invoke-Guest "test -e /etc/kcpassword && defaults read $loginPrefs autoLoginUser")".Trim() -eq $UserName
 }
 
+# 宿主时区的 IANA 名（如 Asia/Shanghai），问不出来返回空串。PowerShell 7 用不了 WinRT 投影，5.1 的 .NET 又没有
+# 名称换算，各用自己有的那个。
+function Get-HostTimeZone {
+    try {
+        if ($PSVersionTable.PSVersion.Major -ge 6) {
+            $iana = ''
+            $region = [Globalization.RegionInfo]::CurrentRegion.TwoLetterISORegionName
+            if ([TimeZoneInfo]::TryConvertWindowsIdToIanaId([TimeZoneInfo]::Local.Id, $region, [ref]$iana)) { return $iana }
+        } else {
+            $null = [Windows.Globalization.Calendar, Windows.Globalization, ContentType = WindowsRuntime]
+            return [Windows.Globalization.Calendar]::new().GetTimeZone()
+        }
+    } catch { Write-Verbose "问不出宿主的时区：$_" }
+    ''
+}
+
+# 新装的 macOS 是美国太平洋时间（设置助理里选时区那一步跳过了）：改成宿主的时区，读回比对，成了返回时区名。
+# systemsetup 成了也可能打印 Error:-99，所以只看 /etc/localtime 指向哪里（它过一两秒才改）。它的名单比 Windows 能给的
+# 少十来个（Etc/UTC、America/Buenos_Aires 等），时区文件却都有：这些直接改链接。
+function Set-GuestTimeZone {
+    $zone = Get-HostTimeZone
+    if ($zone -notmatch '^[A-Za-z0-9_+\-]+(/[A-Za-z0-9_+\-]+)*$') { return '' }
+    $out = Invoke-Guest -Sudo ("sudo -S -p '' sh -c 'f=/var/db/timezone/zoneinfo/$zone; at() { test `$(readlink /etc/localtime) = `$f; }; " +
+        "systemsetup -settimezone $zone >/dev/null 2>&1; for i in 1 2 3 4 5; do at && break; sleep 1; done; " +
+        "at || { test -f `$f && ln -sf `$f /etc/localtime; }; readlink /etc/localtime'")
+    if ("$out".Trim() -match "/zoneinfo/$([regex]::Escape($zone))$") { return $zone }
+    ''
+}
+
 # 等到能 ssh 登录，返回 macOS 版本。
 function Wait-Ssh([int]$seconds) {
     $deadline = [DateTime]::UtcNow.AddSeconds($seconds)
@@ -496,7 +525,7 @@ function Get-HgfsKext {
 }
 
 # 第 4 段：等客体关机 → 卸下安装盘、VNC 与串口，重做引导盘 → 开机；给了 -UserName 且知道 IP 时 ssh 登录，
-# 按 -AutoLogin 写自动登录后重启，核对 GPU 与声卡。
+# 把时区设成宿主的，按 -AutoLogin 写自动登录后重启，核对 GPU 与声卡。
 function Complete-Vm([string]$ip) {
     Write-Stage finish '收尾：卸下安装盘、重做引导盘、开机'
     Wait-PowerOff 600
@@ -519,6 +548,10 @@ function Complete-Vm([string]$ip) {
     Write-Host "已开机，等 $ip 上的 ssh……"
     $mac = Wait-Ssh 600
     $hgfs = Get-HgfsKext
+
+    $zone = Set-GuestTimeZone
+    if ($zone) { Write-Host "客体时区已设成宿主的（$zone）" }
+    else { Write-Warning '没能把客体时区设成宿主的，可在"系统设置 > 通用 > 日期与时间"里自己选' }
 
     if ($AutoLogin) {
         # 首次开机时写不成（设置助理的一次性自动登录事后会清掉），在这里写
