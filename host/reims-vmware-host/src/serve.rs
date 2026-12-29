@@ -257,6 +257,7 @@ pub fn run(a: Args) -> io::Result<bool> {
         pool_add: None,
         pool_remove: None,
         scanout_written: None,
+        guest_sets_clock: None,
     };
     let window_callbacks = rvg::WindowCallbacks {
         struct_size: size_of::<rvg::WindowCallbacks>() as u32,
@@ -292,6 +293,7 @@ pub fn run(a: Args) -> io::Result<bool> {
         headless_modes: ptr::null(),
         connected_displays: 0,
         loads_snapshot: 0,
+        guest_cpu_emulated: 0,
         // SAFETY: BAR2 偏移页对齐，其后 BAR2_LENGTH 字节在视图内。
         region_memory: unsafe { view.add(bar2_at as usize) }.cast(),
     };

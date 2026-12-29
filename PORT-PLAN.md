@@ -106,7 +106,15 @@ Reims、两块显示器与 Metal compute 照常。改前拍了冷快照 `Tahoe-2
   VMware 控制台不再留最多 15 列黑边（实测 VMware/Windows 的 Intel 核显上没有一个表面能就地绘制，16 像素步长换不到什么；
   `evidence/2026-12-29/igpu-width/核显黑边.txt`）。
 - 父仓库 `VMware-vGPU` 只跟踪：宿主 Rust、客体胶水/脚本、evidence、文档。
-- 当前（12-27，最后一次变基）：reims-vgpu `vmware-port-master` 为变基到上游 master `ce1b4486c` 的 `5e142b414`（我方
+- 当前（12-29，改用 merge 后的第一次同步，`evidence/2026-12-29/upstream-sync/master-b61e06a.txt`）：
+  - reims-vgpu `vmware-port-master` 合并上游 master `b61e06a02`（合并提交 `428c0628f`），其上 `6020540e4` 修好核显上
+    Managed 缓冲区的 gpuAddress：没有 Shared pool 的宿主（VMware）也告诉客体它就在 CPU 副本的地址上；
+  - metal2vulkan `vmware-port` 合并 `8c7990d63`（`1adf1baae`），其上 `6766504b6` 只改设备测试的断言；
+  - reims-util `vmware-port` 合并上游 master `09b5153`（`4ab747b`，我方 #8 到 #15 都已进上游），其上 `83918d4` 把上游去掉的
+    `--connections` 加回来给向导用。
+  合并前的 head 在 fork 的标签 `vmware-port-master-before-merge-b61e06a`、`vmware-port-before-merge-8c7990d`、
+  `vmware-port-before-merge-09b5153` 上。
+- 上一次（12-27，最后一次变基）：reims-vgpu `vmware-port-master` 为变基到上游 master `ce1b4486c` 的 `5e142b414`（我方
   12 个提交：#376、#377 已进上游，变基时去掉；#375 GPU 名去厂商词上游以 `-s ours` 合并、改动没进上游，git 按补丁 ID
   把它当作已应用跳过了，按用户的偏好在末尾补回为 `5e142b414`，“关于本机”仍不带 `AMD - `），metal2vulkan `vmware-port` 为变基到 `a5c16bbef` 的
   `da9fcafd3`（我方 4 个提交：c0d64a359 拉取全部顶点属性、666489c79 运行时测试与文档、943e362d0 API 签名表、
@@ -377,7 +385,7 @@ EXECUTION_SPEED | IGNORE_TIMER_RESOLUTION、state 0（两类都不节流），�
 
 ## 6. 待确认/风险
 
-已了结：上游跟踪（第 1、4 节，12-27 最后一次变基到 master ce1b4486c，此后一律 merge）；虚拟机访问改为密钥 ssh、sudo 口令经 stdin 传、不落盘；
+已了结：上游跟踪（第 1、4 节，12-27 最后一次变基到 master ce1b4486c，此后一律 merge，12-29 合到 b61e06a02）；虚拟机访问改为密钥 ssh、sudo 口令经 stdin 传、不落盘；
 BAR2 共享区直接用 vmx 的客体 RAM section 零拷贝（5b，取代 TCP 中转）；JK 自研代码已退役（第 3 节）；
 顶点属性经宿主内存抓取慢（5c 第 4 条，已改为着色器拉取）；信箱轮询延迟（5c 第 5 条：客体一直自旋帧率不升，
 Aquarium 受客体 CPU 限制，可省的约 1.6% 在噪声内，不做）；Shared 缓冲的 gpuAddress（5c 第 6 条）；

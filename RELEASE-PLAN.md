@@ -181,7 +181,8 @@
        主测试机实测（12-27，evidence/2026-12-27/gpu-select/显卡切换.txt）：选核显开机，客体 Chipset Model 为
        RaptorLake-S Mobile Graphics Controller、Metal 3、2048x1372，metal_check / gl_check / mps_check 全对；界面列出
        在跑的虚拟机及其用的卡，改选自动后标出「重启 macOS 后换成 NVIDIA」；只重启 macOS（vmx 不动）即回到 NVIDIA。
-       核显上的已知问题（上游统一内存路径，未修）：metal_gpu_address 的 managed 一例读到 NaN（NVIDIA 上对）；上游
+       核显上的已知问题：metal_gpu_address 的 managed 一例读到 NaN（NVIDIA 上对；12-29 查明是没有 Shared pool 的宿主才有的
+       问题，已修，见第 16 条）；上游
        on_vulkan_a_managed_texture_lies_over_its_cpu_copy_only_where_in_place 在 Intel 的 Windows 驱动上 "none in
        place"（全走两份拷贝，数据对）。
        自查后修（404ebb3）：RegCreateKeyEx 带易失选项时，路上缺的中间键也会建成易失的。用户从没打开过切换界面就
@@ -247,6 +248,14 @@
        v0.3.2 已公开（12-29）：标签 v0.3.2 = 1c947f3。CI 的 macOS 作业三次都排不上机器，按 release 作业步骤本地组装
        （宿主包 run 52398296215、客体包 run 52352098590 即 4ba8c53）；测了覆盖安装、向导再装一台（21 分钟）、空间提醒
        （evidence/2026-12-29/release-v0.3.2/发布包测试.txt）。
-- [ ] 16. 下一版（等用户定何时发）：
+- [ ] 16. v0.3.3（12-29 用户要求：同步所有上游、修好核显的 managed 一例、重测后发布）：
+       - 同步上游（evidence/2026-12-29/upstream-sync/master-b61e06a.txt）：reims-vgpu b61e06a02、metal2vulkan 8c7990d63、
+         reims-util 09b5153（我方 #8 到 #15 都已合并）。客体 kext 有变化。
+       - 核显上 Managed 缓冲区经 gpuAddress 读到错的数据：上游没修，已在 fork 修好（reims-vgpu 6020540e4），九种全对。
+         原因是宿主只在有 Shared pool 时才告诉客体 Managed 缓冲区就在 CPU 副本的地址上，而 VMware 给不了 pool。
        - 核显上 VMware 控制台两边不再留最多 15 列黑边（reims-vgpu 4c83bcd4c）。实测 VMware/Windows 的 Intel 核显上
          没有表面能就地绘制，16 像素步长换不到性能，去掉无损（evidence/2026-12-29/igpu-width/核显黑边.txt）。
+- [ ] 17. 以后（没定版本）：
+       - metal2vulkan 新的「接着画」（编码器之间隔着小拷贝时不结束渲染）在独显上只起一部分作用：我方在那里拉取全部顶点
+         属性，往同一个顶点缓冲区别处拷贝仍要结束渲染。做法与前提见 master-b61e06a.txt 第六节。
+       - 下次合并上游要取的：reims-vgpu 8910b360b、c28a0a339，metal2vulkan dd90311ad（同上）。

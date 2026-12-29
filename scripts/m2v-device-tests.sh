@@ -10,10 +10,12 @@
 #   一边编出的产物比另一边的源文件新，另一边就直接拿来用（2026-12-23 主树因此链上了上游的 metal2vulkan）。
 #
 # 本机环境：
-# - Intel 核显被同一 ICD 报成三个物理设备（GPU0/2/3，NVIDIA 是 GPU1），each_device 第二次
-#   到 Intel 时，标签检查在跑用例体之前 panic（“ran on it twice”）。此时 Intel 和 NVIDIA
-#   的用例体都已跑完并通过，记为 ok-dup。用 loader 过滤驱动行不通：本 shell 是提升权限，
-#   loader 会忽略 VK_LOADER_DRIVERS_SELECT。
+# - Intel 核显被同一 ICD 报成几个物理设备（12-29 是 4 个，NVIDIA 1 个），each_device 每个都跑一遍，用例因此慢几倍。
+#   上游 d3f1b841d（2026-12-23）之前的 checkout 第二次到 Intel 时，标签检查会在跑用例体之前 panic（“ran on it
+#   twice”）；那时 Intel 和 NVIDIA 的用例体都已跑完并通过，记为 ok-dup。之后没有这项检查，ok-dup 恒为 0。用 loader
+#   过滤驱动行不通：本 shell 是提升权限，loader 会忽略 VK_LOADER_DRIVERS_SELECT。
+# - tests::rows_attend:: 与 tests::opencl_arguments::hundreds_of_buffers_… 会占住核显（屏幕接在核显上时画面跟着卡），
+#   后者主线程 panic 后别的线程还在转、进程不退出，要手动结束。有人在用电脑时别跑它们。
 # - 无 Khronos 验证层：METAL2VULKAN_TEST_UNVALIDATED=1。
 # - llvm-as/llvm-dis 默认取固定 nightly 的 rustup llvm-tools 组件（官方 Windows 安装版
 #   LLVM 不带这两个工具），也可预先设 METAL2VULKAN_LLVM_AS/METAL2VULKAN_LLVM_DIS 指向别处。

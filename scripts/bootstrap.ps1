@@ -6,28 +6,29 @@ $ErrorActionPreference = 'Stop'
 #   已有的克隆不一致只提醒，不动检出；fork 上有了新提交并验证过，就改这里的 Head。
 #   fork 分支已公开：12-27 最后一次变基之后与上游同步一律 merge，不再改写历史。之前发布版锁定的旧提交留在
 #   fork 的 tag vmware-vgpu-v0.1.0、vmware-vgpu-v0.2.0 上（克隆带全部 tag，旧版本照样能检出）。
-#   reims-vgpu：上游 master ce1b4486c（12-26；最新 tag nightly-2026-12-26.90f8976 在它之前），分支 vmware-port-master。
-#   metal2vulkan：reims-vgpu 的 Cargo.toml 指定的 rev a5c16bbef，分支 vmware-port（两者配套）。
+#   reims-vgpu：上游 master b61e06a02（12-29；最新 tag nightly-2026-12-29.18e7a27 在它之前），分支 vmware-port-master。
+#   metal2vulkan：reims-vgpu 的 Cargo.toml 指定的 rev 8c7990d63，分支 vmware-port（两者配套）。
 #   VoodooHDA：上游 main d9e642d（v3.7.1-alpha，起有给引导器注入的版本：IOAudioFamily 编在 kext 里，OpenCore 能注入、
 #   不用批准），客体声卡驱动，分支 vmware-port（之前基于 Release368，12-27 合并上游 main）。
-#   reims-util：上游 master 03cc8f5，分支 vmware-port（多连接分段下载、换掉断流的 CDN 节点、认 Windows 系统代理等）。
+#   reims-util：上游 master 09b5153（nightly-2026-12-29.09b5153），分支 vmware-port（下载的连接数可选、换掉断流的 CDN
+#     节点、认 Windows 系统代理等；多连接下载已进上游，上游固定 4 个连接、去掉了 --connections，我方加回来给向导用）。
 # - 原样使用的：Detours（宿主注入，host/vmx-common/detours.vcxproj 编它）。
 #
 # 已有的克隆不动，只核对锁定版本是不是当前 HEAD 的祖先。只读参考的源码（OC4VM、open-vm-tools、Mesa 的 svga 驱动、
 # Linux 的 vmwgfx）不再克隆，链接见 README.md。
 $repos = [ordered]@{
     'reims-vgpu'   = @{ Upstream = 'steelbrain/reims-vgpu'; Fork = 'sonyps5201314/reims-vgpu'
-                        Branch = 'vmware-port-master'; Pin = 'ce1b4486c7b3533fa924ef9819480ba67c694432'
-                        Head = '4c83bcd4cfc4adb017961500143d097f1c252df8' }
+                        Branch = 'vmware-port-master'; Pin = 'b61e06a023421cbef73e50c880bd8cff18d3d266'
+                        Head = '6020540e423bcfaa02c28a099b325f6049e99614' }
     'metal2vulkan' = @{ Upstream = 'steelbrain/metal2vulkan'; Fork = 'sonyps5201314/metal2vulkan'
-                        Branch = 'vmware-port'; Pin = 'a5c16bbef97d5391380fa1257379181f087ac609'
-                        Head = 'da9fcafd35e00ab6ee6023576590822c4944cedf' }
+                        Branch = 'vmware-port'; Pin = '8c7990d6326332ca04e0de436bc8971fb6aa9016'
+                        Head = '6766504b6c4a26eed42a0d9bfc33f9a46b7ab643' }
     'VoodooHDA'    = @{ Upstream = 'CloverHackyColor/VoodooHDA'; Fork = 'sonyps5201314/VoodooHDA'
                         Branch = 'vmware-port'; Pin = 'd9e642d033812f2200050d5a67a940e3285bd415'
                         Head = 'e7eb2b49bae1bb0068de94a97a0ffeb33e64d8f6' }
     'reims-util'   = @{ Upstream = 'steelbrain/reims-util'; Fork = 'sonyps5201314/reims-util'
-                        Branch = 'vmware-port'; Pin = '03cc8f5d2b0cadef7194bbbd1834c44615fff115'
-                        Head = '45d49ddb2aeca9ebc107e5463a2f1bc7f7254d79' }
+                        Branch = 'vmware-port'; Pin = '09b5153b8d358d58bf289a4e460ce1a48685c07d'
+                        Head = '83918d4052aadddc21ba02fa1b6622e259154d11' }
     'Detours'      = @{ Upstream = 'microsoft/Detours'; Pin = '8ec477064c39a260fb6d9916c3e602168e63c0a4' }
 }
 

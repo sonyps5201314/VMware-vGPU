@@ -31,6 +31,8 @@ pub struct GraphicsCallbacks {
     pub pool_add: Unused,
     pub pool_remove: Unused,
     pub scanout_written: Unused,
+    /// 客体驱动说它在虚拟机停过之后自己校墙上时钟：只有 arm64 客体会这么报，本程序不用。
+    pub guest_sets_clock: Unused,
 }
 
 /// RvgDisplayCoord：像素位置或尺寸。
@@ -114,14 +116,17 @@ pub struct GraphicsDeviceConfig {
     /// 宿主在客体运行前是否先载入快照：本程序不用，恒 0。它占的是 `connected_displays` 后原来的
     /// 填充，结构体大小不变，所以不带此字段编出来的宿主会把未定义的填充字节交给库。
     pub loads_snapshot: u32,
+    /// 客体 CPU 是不是模拟的（QEMU 的 TCG）：VMware 上是宿主自己的 CPU，恒 0。
+    pub guest_cpu_emulated: u32,
     pub region_memory: *mut c_void,
 }
 
 // 库要求 struct_size 与它编出来的一致：头文件的布局。
-const _: () = assert!(size_of::<GraphicsDeviceConfig>() == 104);
+const _: () = assert!(size_of::<GraphicsDeviceConfig>() == 112);
 const _: () = assert!(std::mem::offset_of!(GraphicsDeviceConfig, loads_snapshot) == 92);
-const _: () = assert!(std::mem::offset_of!(GraphicsDeviceConfig, region_memory) == 96);
-const _: () = assert!(size_of::<GraphicsCallbacks>() == 80);
+const _: () = assert!(std::mem::offset_of!(GraphicsDeviceConfig, guest_cpu_emulated) == 96);
+const _: () = assert!(std::mem::offset_of!(GraphicsDeviceConfig, region_memory) == 104);
+const _: () = assert!(size_of::<GraphicsCallbacks>() == 88);
 const _: () = assert!(size_of::<WindowCallbacks>() == 56);
 const _: () = assert!(size_of::<CursorGlyph>() == 32);
 

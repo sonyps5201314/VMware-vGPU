@@ -1,0 +1,124 @@
+上游同步到 reims-vgpu master b61e06a02（metal2vulkan 8c7990d63、reims-util 09b5153），修好核显上 Managed 缓冲区的地址
+==============================================================================================================
+
+环境：客体 macOS 26.7.5（25G450，VMware Workstation 26.5.0，1 插槽 8 核 / 8 GiB，SIP 开）；宿主 Windows 11 Pro 23H2，
+  RTX 4060 Laptop + Intel RaptorLake-S 核显（8086:a788）。
+起因：用户（12-29）：reims-util 的 PR 上游都合并了，又有新修改，把所有上游再拉一遍；v0.3.2 发布说明里"核显上九项
+  gpuAddress 检查有一项（managed 缓冲区）读到错的数据"能不能修，上游修好了就不用；然后重测、发新版。
+这是改用 merge 之后的第一次同步。上次停在 reims ce1b4486c / metal2vulkan a5c16bbef / reims-util 03cc8f5
+  （evidence/2026-12-27/upstream-sync/master-ce1b448.txt）。
+
+一、上游变化（只列与 VMware 移植相关的）
+---------------------------------------
+reims-vgpu：ce1b4486c → b61e06a02（12-29），554 个提交（first-parent 524），655 个文件（+65630/-6684）；最新 tag
+  nightly-2026-12-29.18e7a27 在它前面 21 个提交。
+  - C API（5 个文件，+168/-23）：回调表末尾加 guest_sets_clock（客体说自己校时，只有 arm64 客体会报），设备配置加
+    guest_cpu_emulated（客体 CPU 是不是模拟的），新函数 rvg_graphics_device_disk_waits。库要求 struct_size 与自己编出来的
+    一致，所以 host/reims-vmware-host 的两个结构体跟着改：配置 104 → 112 字节，回调 80 → 88 字节，新字段填 0 / 空。
+  - 客体 148 个文件（+10085/-1349，含预编译的 kext）。x86-64 客体可以有自己的触控板（9082628b0），要宿主把触摸板接给它；
+    本项目没接，客体 ioreg 里 RgfxTrackpadDevice 的实例数是 0。
+  - 宿主：Windows 上区域的每一块只导入一次、开头几块提前导入（ab685a0b2、82ac42349），导入完才往区域里写（d2d9ea706）；
+    压在 CPU 写的字节上的纹理要等它建好才用（8b4e4f978、a2e153612）；视频会话在暂停、驱动丢上下文、关显示器时的一串修正。
+metal2vulkan：a5c16bbef → 8c7990d63（b61e06a02 的 Cargo.toml 指定的 rev），349 个提交（first-parent 341），
+  SEMANTICS_VERSION 2640 → 2725，RUNTIME_VERSION 2714 → 2715。新增"接着画"（joined.rs）：编码器之间隔着小的缓冲区拷贝时
+  不结束渲染，见六。
+reims-util：03cc8f5 → 09b5153，24 个提交（first-parent 16），17 个文件（+2082/-44）。合并了我方 #8 到 #15 八个 PR，又自己加了
+  几处：下载按拿到的连接数继续、绕过只给一种协议设的代理、--add-dir 与 --package 遇到做不了的直接拒绝；去掉了
+  --connections，固定 4 个连接。
+VoodooHDA main 与 Detours 没有新提交。
+
+二、合并
+--------
+三个 fork 都是 merge，不改写历史；合并前的 head 各打一个标签。
+  reims-vgpu    vmware-port-master  标签 vmware-port-master-before-merge-b61e06a = 4c83bcd4c
+    428c0628f  合并 b61e06a02。冲突都是两边在同一处各加一项（C API 的函数、头文件、C harness、crate 的导出、显示器的测试），
+               两边都留、上游的在前；导出函数共 57 个。
+    6020540e4  三里的修复。
+  metal2vulkan  vmware-port         标签 vmware-port-before-merge-8c7990d = da9fcafd3
+    1adf1baae  合并 8c7990d63。DeviceProfile 两边都加了成员（上游的驱动缺陷表、我方的"拉取全部顶点属性"）：都留，指纹里上游的
+               标签在前、我方的在后。runtime-sources.sha256 对合并后的源码重算；同一脚本对上游的树算出上游自己的值。
+    6766504b6  四例设备测试按"拉取全部属性的设备"改断言，见四。
+  reims-util    vmware-port         标签 vmware-port-before-merge-09b5153 = 45d49dd
+    4ab747b    合并 09b5153。同一处两边都改的取上游的（我方提交与 PR 是同样的改动）；留下从没提过 PR 的 .vmdk 镜像与
+               --merge-config，以及重做镜像时保留 GUID 的 .vmdk 情形。
+    83918d4    把 --connections 加回来：向导按 8 个连接下载（2c8b4c7，本机线路上单个连接常低于 1 MiB/s，4 个很少跑满）。
+               缺省仍是 4，断开的连接怎么处理照上游。
+父项目 scripts/bootstrap.ps1 的 Pin / Head 同步更新。
+
+三、核显上 Managed 缓冲区读错：原因与修法（reims-vgpu 6020540e4）
+---------------------------------------------------------------
+合并后先不改、只换上合并出来的库，在核显上跑：managed 仍是 4095 of 4096 错，所以上游没有修。
+原因：GPU 与 CPU 共用内存时，Managed 缓冲区就是它 CPU 副本的那些字节，地址也是副本的地址。宿主用 MANAGED_AT_COPY 告诉客体
+  这件事，但只在提供 Shared pool 时才说。VMware 不能把宿主内存映射给客体，没有 pool，于是客体给每个 Managed 缓冲区另挑一个
+  地址；这个地址宿主没有登记，着色器经 gpuAddress 去读，读到的是别的字节。
+  这是上游的条件没有覆盖"没有 pool 的宿主"，只有 VMware 这样的宿主碰得到；v0.3.2 说明里写成"上游在共用内存的显卡上的
+  问题"，说得太宽。
+修法：没有 pool 时，这些副本在区域的块里。Windows 上每块是整块导入的（decode::Unit::Block），平台认得这块内存，副本地址
+  本来就保得住，所以这种情况也报 MANAGED_AT_COPY。Linux 上区域是一段一段导入的，不变。客体的 kext 与 bundle 早就认识这一位，
+  只改了一处头文件注释。
+实测（客体 ~/m2vtools/metal_gpu_address，每种 4096 个字，各跑两遍，两遍一样）：
+                              managed                                      其余八种
+  核显，只合并、没有修复      4095 of 4096 错（地址 0xffffb8020add8000）   都是 0 错
+  核显，加上修复              0 错（地址 0xffff800608746000）              都是 0 错
+  RTX 4060，加上修复          0 错                                         都是 0 错
+  （RTX 4060 有自己的内存，不报这一位，行为不变。）
+加了一例测试：在共用内存的设备上，往区域的 slab 里放一个副本、在上面建 Managed 缓冲区，断言它在副本的地址上、没有丢掉的
+  登记；核显上通过。
+
+四、宿主测试
+------------
+  reims-util     cargo test：92 例全过。
+  metal2vulkan   lib 测试（nextest，12 路并行，22 分钟）：3122 例全过，18 例跳过。
+  reims-vgpu-c   63 例全过。        reims-vgpu-graphics  405 例全过，2 例跳过。
+  reims-vgpu     1947 例：1946 过、1 败、42 跳过。败的是 graphics::gpu_check 的
+                 on_rt_every_check_is_right_and_one_altered_word_shows，错的是四项视频检查（video-h264、video-hevc、
+                 video-hevc-10-bit、video-hevc-10-bit-240x240）。纯上游（b61e06a02 + 8c7990d63）上错的是同样四项。
+  Managed / 区域相关的 63 例指定在核显上跑（MESA_VK_DEVICE_SELECT=8086:a788）：62 过、1 败，败的是
+                 on_vulkan_a_managed_texture_lies_over_its_cpu_copy_only_where_in_place（"none in place"），纯上游上同样败；
+                 指定 RTX 4060 时 63 例全过。
+  宿主 crate     reims-vmware-host 6 例全过。
+metal2vulkan 的设备测试（scripts/m2v-device-tests.sh，两块 GPU，没有验证层）共 2440 例：
+  - 第一遍 2320 过、94 跳过、26 败。
+  - 26 例里 21 例在机器空闲些时重跑：2 例过了（第一遍是超时），19 例仍败。同样 21 例在纯上游 8c7990d63 上败 15 例，按用例名
+    正好是那 19 例里的 15 例（只比了用例名，没有逐条比错误信息）：host_in_place 4、multisample_colour_bytes 3、surface 3、
+    line_bytes、linear_planes、provoking_vertex、resolve（3D 纹理）、storage_element 各 1。
+  - 只有我方败的 4 例（pass_join 3、small_draws 1）：测试数的是"接着画"接上了几次，而我方在没有统一内存的设备上拉取全部顶点
+    属性，数目不同，像素都对。断言按设备改了（6766504b6），这两组 26 例全过。
+  - 其余 5 例没有重跑、也没有与上游对照：rows_attend 4 例，opencl_arguments 的
+    hundreds_of_buffers_are_read_right_beside_other_queues_commits 1 例。它们会占住核显，而用户正在用核显接的屏幕。第一遍里
+    rows_attend 有 3 例 10 秒没跑完、one_simd_group 结果不对；这 4 例 12-23 在纯上游上也败。hundreds_of_buffers 的主线程
+    panic 之后别的线程一直在转，进程不退出，是手动结束的。6766504b6 的提交说明里写"四例会卡住核显驱动"不准确，以这里为准。
+  - 94 例跳过的没有逐例看原因。
+纯上游对照用的是 artifacts/tmp/up-reims、up-m2v 两个 worktree。
+
+五、客体测试与部署（主测试机，~/sync-b61e06a）
+----------------------------------------------
+kext、RgfxGate、wlan 的测试全过（wlan 的 kc-signing.py 用了 Python 3.10 的写法，客体是 3.9，在临时副本里加了一行
+  from __future__ import annotations）。make set 成功；nub `make check`："every symbol is the kernel's, IOPCIFamily's or
+  Graft's"。
+bundle 的 `make -k test` 停在 19 个 .metallib 上（客体没有 Metal 编译器），测试程序编了却没有运行，看日志不容易发现；
+  这次逐个手动跑：serializer 128744 项 OK；video_h264 816、video_h265 9844、video_driver 1966 项通过；inherited、
+  protocol_members 0 败；exit、files、sync、log、autorelease、copy_reserve 各检查 OK；metal_tools 6 例过 5 例，第 6 例要
+  metallib。没有跑的：air_arguments_test、shell_tests（要 Metal 编译器）、gl_lowering_sources_check。
+源码与符号检查：divisors.py 通过；guest-names-test 通过；guest-names.py check："all 6995 uses of macOS's names are held to
+  10 releases"（只查了 x86-64 的 bundle，没有编 arm64e 的）。
+kext 二进制（sha256 前 16 位）：
+  ReimsGraphics   351b66bc4e3ece3e → ae9dcc8aa35ac92a
+  RgfxGate        94abb7e6498013ed → f813e09bd8df7918
+  ReimsVmwarePci  b458a3443ed717ba → cd1ac40fb67a2151
+  Graft 62b66224f8994f8b、VoodooHDA d8148a12feec098e 不变。
+重做 OpenCore 盘后开机（旧盘备份在虚拟机目录的 before-b61e06a\）。核显、RTX 4060 各开机验证：
+  - metal_gpu_address 见三；metal_check compute 0 of 1048576 错；gl_check ok；mps_check 0 of 5 错；metal_frameworks 全部 ok；
+  - Metal 3；"关于本机"的图形卡是 RaptorLake-S Mobile Graphics Controller / GeForce RTX 4060 Laptop GPU（不带厂商词）；
+  - 核显上登录界面与桌面两边没有黑边；默认音频输出在；
+  - 载入的第三方 kext：graft、ReimsVmwarePci、RgfxGate、VoodooHDA 3.7.2、ReimsGraphics、vmhgfs。
+
+六、留给以后的
+--------------
+- "接着画"在 RTX 4060 上只起一部分作用：我方在没有统一内存的设备上拉取全部顶点属性（c0d64a359，为性能），一次绘制读到顶点
+  缓冲区的哪一段就说不准，整个缓冲区都算读过；之后往同一个缓冲区别处拷贝仍要结束渲染，往别的缓冲区拷贝不受影响。结果都对，
+  与 v0.3.2 相比不是退步（那时没有这项优化）。要用足它，得让 render_encoder.rs 的 list_draw 按 vertex_input.pulled 的步长与
+  偏移算出范围，前提是编译产物说明顶点函数自己有没有也读那个槽（Reach::Own / Reach::Shared），现在没有记。
+- 同步期间上游继续前进：到 12-29 20:00，reims master 是 fff4a0656（多 64 个提交），metal2vulkan 是 34a625cfc（多 11 个）。
+  这版停在测过的 b61e06a02，下次合并再取。与本项目有关的：8910b360b（应用提前收回 no-copy 缓冲区的内存时不再崩溃）、
+  c28a0a339（只读 Managed 内存不在每次提交时复制）、metal2vulkan dd90311ad（先排队后提交的命令缓冲区）。
