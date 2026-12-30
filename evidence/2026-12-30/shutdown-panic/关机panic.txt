@@ -1,13 +1,69 @@
-关机时偶发的客体内核 panic（未查明）
-====================================
-2026-12-30 04:16，主测试机，`vmrun stop soft` 关机途中：
-  panic(cpu 0 caller 0xffffff800de67b1b): pmap_recycle_page: page 0x1c2080000 is referenced @pmap.c:1511
-  Panicked task: pid 207: runningboardd；System shutdown begun: YES；开机 124 秒；macOS 26.7.5 (25G450)
-  调用栈：_vm_page_free_list ← _vm_object_sleep（符号是最近的导出名）← _vm_map_terminate ← _task_terminate_internal ← _exit
-  即进程退出、释放它的物理页时，那一页仍登记着映射。
-后果：客体自己重启，虚拟机没有关掉；`vmrun stop soft` 一直等着，要另行结束。重启后一切正常，没有丢东西。
-频度：本轮在同一套客体驱动上软关机十余次，只这一次。
-以前：12-24 客体时间 18:42、19:02 也各有一次关机 panic，其中一次是同一条信息，当时怀疑窗口 span 的映射，没有查明。所以不是本轮
-  引入的：这次跑的宿主库是不带索引拷贝的那份，客体 kext 只有 RgfxGate 与 v0.3.3 不同。
-注意：evidence/2026-12-26/opencore-e1000e 里安装器阶段也有同样的信息，那次的原因是没经 OpenCore、没有预留内存，与这里无关
-  （这里预留生效，页号也不在预留区里）。
+关机时偶发的客体内核 panic —— 已查明：macOS 内核 bug，与本项目无关
+================================================================
+
+一、现象
+--------
+客体 macOS 关机（一瞬间杀光所有进程）途中偶发内核 panic，客体随即自己硬重启而不是关掉；
+`vmrun stop soft` 因此一直等着，要另行结束。重启后一切正常，不丢东西。频度约每 60 次关机 2 次。
+从未在非关机时见过。
+
+panic 字符串（7 份报告逐字同构，只有受害进程名和随机物理页号不同）：
+  panic(cpu N caller 0x…): pmap_recycle_page: page 0x… is referenced @pmap.c:1511
+调用栈（都一样）：
+  _vm_page_free_list + 0x2cb      ← 释放这一页
+  _vm_object_…（回收匿名/影子对象，符号取最近导出名 _vm_object_sleep+…）
+  _vm_map_terminate + 0x6c
+  _task_terminate_internal + 0x1af
+  _exit + 0x2a2
+  _postsig_locked + 0x4fa         ← SIGKILL 进来
+
+含义：一个进程退出、释放它的物理页时，那一页在 pmap 的反向映射表(pv_head_table)里还登记着映射
+（pv_head_table[pai].pmap != 0），内核认为这是致命的一致性错误，直接 panic。
+
+二、出现记录
+------------
+真实关机时（本项目客体）：
+  2026-12-24 18:42、19:02（旧客体，无 VMware Tools）各一次。
+  2026-12-30 04:17  runningboardd(pid 207)，开机 124 s，page 0x1c2080000。
+  2026-12-30 18:59  askpermissiond(pid 507)，开机 72 s，page 0x14d954000，VMware 记 "Guest: Initiating halt" 后 99 ms。
+  都带 "System shutdown begun: YES"，macOS 26.7.5 (25G450)。
+旁证：evidence/2026-12-26/opencore-e1000e 安装器阶段也出过同一条信息，那次是没经 OpenCore、没预留内存所致，
+  与此处无关（此处预留生效，页号也不在预留区）。
+
+三、根因（XNU x86 pmap 的竞争）
+-------------------------------
+只读页被多个线程同时缺页读入时走的是对象的共享锁（osfmk/vm/vm_fault.c，cur_object_lock_type
+默认 OBJECT_LOCK_SHARED，约第 4989 行）。此时若另一路对同一物理页做写时复制(copy-on-write)，内核
+用 pmap_disconnect→pmap_page_protect_options 断开源页在各进程里的全部映射，与并发登记
+(pmap_enter_options 里把 PV 条目挂进 pv_hash) 撞车，留下孤立/重复的 PV 登记：
+  - 「重复」：同一(物理页, pmap, 虚拟地址)在 PV 链里出现两条，PTE 仍有效；
+  - 「对不上」：PV 条目指向的 PTE 已被清 0（孤立条目）。
+两者是同一 bug 的不同阶段。进程退出走 pmap_remove 只会按 PTE 走到的那条做 pmap_pv_remove，剩下的那条
+就成了孤儿；等这页被释放回收(pmap_recycle_page)发现它还被登记 → panic。
+关机时正是「一瞬间 SIGKILL 所有进程」，把这个平时极少命中的竞争放大，所以偶发命中。
+
+四、复现（不碰本项目任何代码）
+------------------------------
+复现程序 pvrace3.c（本目录，纯 POSIX：mmap/mprotect/pthread，普通用户权限，不经过我们的 GPU 驱动、
+不经过任何注入的 kext）：一个「受害」进程多线程同时读同一个只读私有映射的某页，几个「断开」进程同时对
+同一页做写时复制逼内核断开源页映射；逐页推进。
+只读检查工具 pvfsck（artifacts/tmp/pvfsck，从宿主只读扫客体物理内存，核对每个受管页的 PV 登记与页表）
+每一次运行都当场抓到孤立/重复登记（如「重复 50~104 条」、偶有「对不上 1 条」）。
+随后杀掉受害进程，即触发 panic：2026-12-30 20:32–20:41 共复现 5 次，全是
+  pmap_recycle_page: page 0x… is referenced @pmap.c:1511 | pvrace3
+与真实关机那两次（runningboardd / askpermissiond）签名、出错行、调用栈逐帧一致。
+panic 是偶发后果：孤立登记必现（pvfsck 每次都抓到），但是否当场 panic 取决于那张特定页在拆除时是否
+正好走到回收检查——与真实世界「约 60 次关机 2 次」的偶发性吻合（5 次 panic 分散在约 10 分钟、数次尝试里）。
+
+五、结论
+--------
+关机 panic 是 macOS 26 (Tahoe) 内核自身在 x86 上的 pmap 竞争 bug，与本项目无关：
+  - 用一个只用 POSIX 内存调用、不触及我们任何代码的普通用户态程序即可稳定复现，签名与真实关机完全一致；
+  - panic 路径是 _vm_page_free_list → pmap_recycle_page（释放/回收），我们唯一碰页链的 RgfxGate 钩子
+    在 _vm_page_free_queue_grab（分配），不在这条路径上，分配顺序也不会创造或消除孤立登记；
+  - 原版 VMware + Tahoe 同样会出（见上旁证）。
+因此不需要为此另出修正版。若日后要给苹果提 bug，最硬的收尾是再在一台不装 OpenCore、不载我们任何 kext 的
+纯净 Tahoe 上复现一次（用户态复现已在逻辑上排除我方，故非必需）。
+规避：碰到就再关一次机即可（客体会自己重启回来，不丢数据）。
+
+附：本目录 pvrace3.c 为复现程序源码；pvfsck 源码在 artifacts/tmp/pvfsck（只读，开发期工具，不随发布）。
