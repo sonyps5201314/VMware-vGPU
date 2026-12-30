@@ -1,0 +1,50 @@
+上游同步到 reims-vgpu master 80f07abc2（metal2vulkan 0cc00d61a、reims-util 18fa104；VoodooHDA、Detours 没有新东西）
+==================================================================================================
+环境：客体 macOS 26.7.5（25G450，VMware Workstation 26.5.0，1 插槽 8 核 / 8 GiB，SIP 开）；宿主 Windows 11 Pro 23H2，
+  RTX 4060 Laptop（581.57）+ Intel RaptorLake-S 核显（8086:a788）。上次停在 1893b4619 / ad56a5445
+  （evidence/2026-12-30/upstream-sync/master-1893b46.txt）。
+
+一、上游变化（只列与 VMware 移植相关的）
+  reims-vgpu：1893b4619 → 80f07abc2（12-30），104 个提交（first-parent 95），168 个文件（+10521/-1075）；客体与头文件 22 个
+    文件（+1848/-82）。大半是 arm64 虚拟机（Rootstock）、QEMU、Linux 触摸板与文档。与我们有关的：
+    - GPU 写过、CPU 又改了同一个字里别的字节时，按字节合并，不再可能丢掉 GPU 写的那几个字节（5750b0922）。
+    - 只读页的拷贝逐页比较时一次比 64 字节（#434）；一段拷贝不跨过映射的末尾（#437）；画面拷贝只拷它读的那几行（#438）。
+    只登记、没有采用的：#435（跑在 GPU 前面的队列限速）、#440（Windows 上先还掉闲置的导入）。上游合并时写明了不取它们的改动。
+    用不上的：驻留集（residency set）里的缓冲、纹理的几处修正，只在 arm64 客体的编码路径上；呈现排在写它的那份活后面画
+      （4358ce833、857a70bd9），只用于 Reims 自己的窗口，我们经 SVGA 镜像显示。
+  metal2vulkan：ad56a5445 → 0cc00d61a（80f07abc2 的 Cargo.toml 指定的 rev），35 个提交；SEMANTICS_VERSION 2734，
+    RUNTIME_VERSION 2715。`bool` 顶点属性接受 Metal 接受的全部格式、模板值由片元函数写出、AMD（RADV）上的两处修正。
+  reims-util：09b5153 → 18fa104，5 个提交：我方的 #16（节点断流就换到 Apple 用的另外几家 CDN）已合进上游，上游在上面又改了
+    三处（只有解析结果在国内时才去国内节点；不为别家 CDN 的域名耽误下载；别家节点拒绝这个文件就再换）。
+
+二、合并（都是 merge，不改写历史；合并前的 head 打了标签）
+  reims-vgpu    vmware-port-master  06225bff7，标签 vmware-port-master-before-merge-b918795。没有冲突。
+  metal2vulkan  vmware-port         28f0d5f55，标签 vmware-port-before-merge-25e9dad
+    冲突一处（顶点接口里拉取的属性）：我方“没有统一内存的显卡上拉取全部属性”加上上游新的格式分类。runtime-sources.sha256
+    重算（scripts/m2v-runtime-sources-hash.py，对上游的树算出上游的值）。
+  reims-util    vmware-port         db49c3805，标签 vmware-port-before-merge-1209d7d。换 CDN 的那个文件现在与上游相同。
+  C API 与头文件没变，宿主 crate 不用改。
+
+三、宿主测试
+  reims-util    100 例全过。
+  metal2vulkan  lib 测试 3179 例全过，18 例跳过。
+    运行时设备测试（两块 GPU，没有验证层）2524 例：过 2412、跳过 96、败 16。没跑 rows_attend 与 hundreds_of_buffers。
+      15 例上次也败；1 例是上游新加的 stencil_values 的 every_device_stores_what_each_face_replaces，只在核显上败
+      （“the front alone: the samples counted”，256 对 128），拿纯上游 0cc00d61a 的树跑也一样败，不是合并带来的。
+      上次败的 layouts 两例这次过了。each_pixel 两例要用 spirv-val：不在 PATH 里时会败，加上 artifacts/tools/spirv-tools 就过。
+  reims-vgpu-c 63 例全过；reims-vgpu-graphics 409 例全过，2 例跳过。
+  reims-vgpu    1997 例：1996 过、1 败、42 跳过。败的是 gpu_check 的 on_rt_every_check_is_right…，错的还是那四项视频检查
+                （h264、hevc、hevc-10-bit、240x240），以前在纯上游上也错，这次没有再拿纯上游对照。
+  宿主 crate    6 例全过。
+
+四、客体
+  kext 在主测试机上重编：只有 RgfxGate 变了（4fc99645a4193d30 → 6141a283ff647169），ReimsGraphics ae9dcc8aa35ac92a、
+    ReimsVmwarePci cd1ac40fb67a2151、Graft 62b66224f8994f8b、VoodooHDA 不变。
+  bundle 的测试逐个手动跑：serializer 146734 项 OK；video_h264 816、video_h265 9844、video_driver 1966 项通过；inherited、
+    protocol_members 0 败；exit、files、sync、log、autorelease、copy_reserve OK；kext 的 make test 过；除数检查（divisors.py，参数是
+    kext/src rgfxgate/src wlan/src）过。没有跑的：要 Metal 编译器的几项；metal_tools 第 6 例要 metallib。
+  两块显卡各开机验证（合并后的库和客体集，没有开 VMware 窗口）：Metal 3；metal_gpu_address 九种全 0 错；metal_check
+    1048576 个 0 错；gl_check ok；mps_check 0 of 5 错；metal_frameworks 四项 ok；SceneKit 1000 个节点正常；Chrome 的 Aquarium
+    五千条 60 帧/秒（没有窗口时显示器不报刷新率，按 60 走；核显上有一段 51 帧/秒）。
+  绘制的开销没有变：RTX 4060 上只换库，新、旧、新各开一次机，metal_fishes 每次绘制都是 0.55～0.58 µs（索引在显存里时
+    0.03～0.05 µs）。头一遍验证里曾量到 1.20 µs，那时没记显卡频率；三次对照都记了频率（P0/P3、核心 1890 MHz 以上），没有再出现。
