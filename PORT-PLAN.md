@@ -385,7 +385,7 @@ EXECUTION_SPEED | IGNORE_TIMER_RESOLUTION、state 0（两类都不节流），�
 
 ## 6. 待确认/风险
 
-已了结：上游跟踪（第 1、4 节，12-27 最后一次变基到 master ce1b4486c，此后一律 merge，12-30 合到 a6a2788b2）；虚拟机访问改为密钥 ssh、sudo 口令经 stdin 传、不落盘；
+已了结：上游跟踪（第 1、4 节，12-27 最后一次变基到 master ce1b4486c，此后一律 merge，12-30 合到 1893b4619）；虚拟机访问改为密钥 ssh、sudo 口令经 stdin 传、不落盘；
 BAR2 共享区直接用 vmx 的客体 RAM section 零拷贝（5b，取代 TCP 中转）；JK 自研代码已退役（第 3 节）；
 顶点属性经宿主内存抓取慢（5c 第 4 条，已改为着色器拉取）；信箱轮询延迟（5c 第 5 条：客体一直自旋帧率不升，
 Aquarium 受客体 CPU 限制，可省的约 1.6% 在噪声内，不做）；Shared 缓冲的 gpuAddress（5c 第 6 条）；
@@ -450,6 +450,10 @@ timeBeginPeriod(1)，整屏动画 52–56 帧/s，库读一帧 8.6 → 5–7 ms�
   `rt-unbuilt-render-command`），客体建 mesh 管线得到 NSError，`guest/tools/metal_mesh.swift` 实测 "the device
   refused the pipeline"；到变基的 master 1b38f5461 仍没有。metal2vulkan 运行时这层在本机 RTX 4060 上已画对；
   等上游接上、随定期合并进来后用 metal_mesh 在客体上验。Intel Mac 上用 mesh 着色器的应用少，不自己接。
+- **应用内存导入显卡时停不住客体**：Windows 内核在驱动按指针导入应用内存时，会把每页第一个字节读出再写回，客体
+  正好在这中间写的那个字节会丢；核显在这种内存上铺纹理时也有同样的一步。上游 d96b474de（12-24）起库请宿主这时停住
+  全部 vCPU（`guest_hold`）。没有找到停住 VMware vCPU 的办法，留空，和之前一样，库在日志里记一次 `guest-not-held`。
+  上游没有见过程序因此出错。
 - **OpenGL 的粗线**（5c 第 9 条）：GL 报告线宽 1..16，实际只画 1 像素。GL 渲染器经 setLineWidth:（SPI）设线宽，
   Reims 宿主平台不转发，上游 rt 也只画 1 像素宽的线（Vulkan 宽线是 wideLines 特性，上游底线不要求，也不另建形式）。
   要补得在 metal2vulkan fork 里按 wideLines 查询加第二种形式（管线加动态线宽、encoder 设宽度），再让平台转发；
@@ -482,7 +486,8 @@ timeBeginPeriod(1)，整屏动画 52–56 帧/s，库读一帧 8.6 → 5–7 ms�
   中断后不必自旋（自动定为 0）；满屏动画时 VMware 窗口约 59.8 帧/s，与客体帧数持平（独立宿主时 52–56）；关机
   静默 0.2–0.5 s、vmx 退出码 0；空闲时我们在 vmx 里的线程合计每秒约 130 次唤醒。踩过的坑：vmx 给 winmm 的
   timeBeginPeriod/timeEndPeriod 装了包装（第三方再设即 PANIC；关机后锁已释放，NVIDIA 拆设备时调 end 访问违例），
-  两个都中和；backdoor 表项名字须是 UCRT `_strdup` 的（vmx 拆表时逐项 free）；进程内也要解 vmx 的电源节流（否则
+  两个都中和（12-30 起从 kernel32、winmm 入口上的跳转找到包装，不靠写死的地址，VMware 换了构建也有效；其余快路径在
+  不认识的构建上停用、退回轮询，`evidence/2026-12-30/unknown-vmx-build`）；backdoor 表项名字须是 UCRT `_strdup` 的（vmx 拆表时逐项 free）；进程内也要解 vmx 的电源节流（否则
   没人碰窗口时计时器按 15.6 ms 走）；vmx 的标准句柄是 NULL（日志一律 say!）。
 - **挂起/恢复仍不支持**：VMware 原生 3D 靠句柄间接（guest-backed objects：客体只用 id + 客体 RAM 里的 MOB，
   不碰宿主 GPU 地址）绕开地址还原；Reims 把真实 GPU 地址交给客体，本机 NVIDIA 不能按址还原显存，架构差异，

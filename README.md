@@ -41,7 +41,9 @@ hosts and macOS versions have not been tested.
 
 - 64-bit Windows 11. Windows 10 has not been tested.
 - VMware Workstation Pro, tested with 26.5.0. VMware-vGPU unlocks macOS guests in it with
-  [unlocker](https://github.com/sonyps5201314/unlocker).
+  [unlocker](https://github.com/sonyps5201314/unlocker). On a VMware build that VMware-vGPU doesn't know
+  yet, such as a later update, graphics use a slightly slower path; we tested that with the statistics
+  build that comes with 26.5.0.
 - A GPU whose Vulkan driver Reims supports. On a PC with two GPUs, the discrete one is used unless you
   [choose another](#choosing-the-gpu).
 - About 60 GB of free disk space for the VM (its disk can grow to 128 GB), and about 20 GB for the

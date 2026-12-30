@@ -1,6 +1,6 @@
 //! 进程内入口：host/vmx-loader（或 vmx-shim）在 vmware-vmx 的入口钩子里加载 reims_vmx.dll、调
 //! [`reims_vmx_start`]——此时在 vmx 主线程上、vmx 自己的代码还一行没跑，所以这里对 vmx 映像打的补丁
-//! （退出钩子、时钟 PANIC、SVGA MSI）都先于 vmx 执行到它们，不与 vmx 赛跑。随后起一条服务线程，在 vmx 进程内
+//! （退出钩子、SVGA MSI）都先于 vmx 执行到它们，不与 vmx 赛跑。随后起一条服务线程，在 vmx 进程内
 //! 把客体 RAM 交给 Reims 库当设备（serve::run 的 InProcess 落法）。导出 C 符号，以 vmx 主线程少阻塞为要：
 //! 补丁打完、起好线程即返回，vmx 照常引导虚拟机。
 
@@ -74,8 +74,6 @@ pub unsafe extern "C" fn reims_vmx_start(
     say!("进程内：reims_vmx_start（vmx={}，spin={spin}）", vmx_path.display());
     // 退出钩子先挂：vmx 退出前要停服务、等库撤设备静默，否则带活设备拆进程会在 NVIDIA 驱动里崩。
     vmx::hook_exits();
-    // 建设备前中和 vmx 的"第三方时钟频率"PANIC：NVIDIA 驱动初始化会调 timeBeginPeriod，否则 vmx 自崩。
-    vmx::defuse_clock_guard();
     // vmx 建 SVGA 设备（PowerOn）之前让 SVGA II 呈现 MSI 能力，客体才能登记消息中断收宿主的真中断。
     vmx::expose_svga_msi();
     let spawned = std::thread::Builder::new().name("reims-vmx".into()).spawn(move || {

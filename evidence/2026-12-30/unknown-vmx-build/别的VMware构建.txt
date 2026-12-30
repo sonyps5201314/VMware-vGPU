@@ -1,0 +1,40 @@
+VMware 换了构建（升级）以后，宿主有 NVIDIA 显卡时虚拟机一建显卡设备就崩：查明并修好
+==================================================================================
+环境：VMware Workstation 26.5.0 build 25993741；RTX 4060 Laptop（驱动 581.57）；客体 macOS 26.7.5。
+起因：以后发版会变慢，查 VMware 自己升级后哪些东西会失效。vmx.rs 按构建时间戳认 vmware-vmx.exe，只认 26.5.0 这一个。
+
+一、怎么得到一个"不认识的构建"
+  .vmx 里写 vmx.buildType = "stats"，VMware 改用同一安装里的 vmware-vmx-stats.exe：版本一样，代码地址和时间戳
+  （0x6b16fad5）都不同，对本项目来说就是另一个构建。启动器对三种 vmx 都登记了映像劫持，照常接管。
+
+二、v0.4.0 在它上面
+  开机约 28 秒、建显卡设备时 vmx 退出：
+    vmware-vmx-stats.exe [threadName="host-33144"] PANIC: Third party host clock rate has already been set.
+  原因是旧知识（PORT-PLAN、evidence/2026-12-24/in-process-transport）：vmx 给 timeBeginPeriod / timeEndPeriod 装了包装，
+  第三方设第二次就 PANIC，而 NVIDIA 驱动初始化时会调。我方原来按写死的地址中和这两个包装，换了构建地址对不上，没有中和。
+
+三、VMware 怎么装包装（26.5.0 的 sub_1400A2260 → sub_140354F70 "TrapAPI_Trap" → sub_140354B90 "InsertJumpStub64"）
+  表里是：KERNEL32、ADVAPI32、KERNELBASE 的 RegOpenUserClassesRoot；KERNEL32 和 Winmm 的 timeBeginPeriod、timeEndPeriod。
+  每个函数的入口写一条 6 字节的 FF 25（jmp [rip+disp]），目标是主映像里的包装；装上以后没有拆除的代码。
+  本机三台正在运行的虚拟机里都看得到，例如 WINMM!timeBeginPeriod：ff 25 e9 ff ff ff → vmware-vmx.exe+0xa3080。
+
+四、改法
+  先试过只改 winmm 的两个入口：能开机，但关机时等库静默等满 12 秒。cdb 抓到服务线程在
+    vkDestroyDevice → nvoglv64 → vmware_vmx_stats 的 timeEndPeriod 包装 → 空指针（包装用的锁在关机时已释放）
+  驱动走的是 KERNEL32 的那一对，漏了。
+  最后的做法：建设备之前，从 KERNEL32 和 winmm 的入口跟着 FF 25 找到落在主映像里的包装，把包装本身改成返回成功。
+  两条路都盖住，不用任何版本相关的地址。26.5.0 也改走这一套（找到的正是原来写死的 +0xA3080、+0xA30C0），平时就在用，
+  不会等 VMware 升级了才第一次跑到。原来那两段特征和地址删掉。
+
+五、测试
+  stats 版 + 新库：开机、桌面加速；metal_gpu_address 九种 0 错，metal_check、gl_check、mps_check、metal_frameworks 全对；
+    Chrome 的 Aquarium 五千条约 60 帧/秒；关机静默 0.26 秒，没有 PANIC。
+  别的快路径（backdoor 命令、借 SVGA 的 MSI）在不认识的构建上照旧停用，退回信箱槽轮询。代价多大：把 DLL 里认的时间戳改错，
+    在正常构建上跑退回后的路径，Aquarium 三万条 41～50 帧/秒，GPU 87～91%；同一下午快路径 44～50 帧/秒，GPU 89～91%。
+    stats 版上只有 26～33 帧/秒，是这个构建自己慢，不是轮询。
+  正常构建 + 新库：开机、关机（静默 0.3～0.4 秒）、整套验证照旧。
+
+六、没有做的
+  不在不认识的构建上猜快路径的地址。用特征在六个文件里找过（26.5.0 与 26.0.1 的 release、stats、debug）：set_level 有两处命中，
+  建 MSI 的那段在 26.0.1 上对不上，猜错会让虚拟机崩，而退回轮询慢得不多。
+  没有真的在别的 VMware 版本上跑过；26.0.1 只看了文件，两个包装在它里面也有。

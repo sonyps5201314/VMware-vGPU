@@ -6,8 +6,8 @@ $ErrorActionPreference = 'Stop'
 #   已有的克隆不一致只提醒，不动检出；fork 上有了新提交并验证过，就改这里的 Head。
 #   fork 分支已公开：12-27 最后一次变基之后与上游同步一律 merge，不再改写历史。之前发布版锁定的旧提交留在
 #   fork 的 tag vmware-vgpu-v0.1.0、vmware-vgpu-v0.2.0 上（克隆带全部 tag，旧版本照样能检出）。
-#   reims-vgpu：上游 master a6a2788b2（12-29；最新 tag nightly-2026-12-29.18e7a27 在它之前），分支 vmware-port-master。
-#   metal2vulkan：reims-vgpu 的 Cargo.toml 指定的 rev cc13f0f9f，分支 vmware-port（两者配套）。
+#   reims-vgpu：上游 master 1893b4619（12-29；最新 tag nightly-2026-12-30.383581f 在它之前），分支 vmware-port-master。
+#   metal2vulkan：reims-vgpu 的 Cargo.toml 指定的 rev ad56a5445，分支 vmware-port（两者配套）。
 #   VoodooHDA：上游 main d9e642d（v3.7.1-alpha，起有给引导器注入的版本：IOAudioFamily 编在 kext 里，OpenCore 能注入、
 #   不用批准），客体声卡驱动，分支 vmware-port（之前基于 Release368，12-27 合并上游 main）。
 #   reims-util：上游 master 09b5153（nightly-2026-12-29.09b5153），分支 vmware-port（在上游之上还有：VMware 的
@@ -18,11 +18,11 @@ $ErrorActionPreference = 'Stop'
 # Linux 的 vmwgfx）不再克隆，链接见 README.md。
 $repos = [ordered]@{
     'reims-vgpu'   = @{ Upstream = 'steelbrain/reims-vgpu'; Fork = 'sonyps5201314/reims-vgpu'
-                        Branch = 'vmware-port-master'; Pin = 'a6a2788b21a5da90d76e3bcd11024c57578b3c82'
-                        Head = '253993226f52fe4a1bfab2f6649f924675855998' }
+                        Branch = 'vmware-port-master'; Pin = '1893b46190fa96b6d57fcea2f0beeb0733b6c38a'
+                        Head = 'b918795fc2c1454a25e68f63692f07262fc91588' }
     'metal2vulkan' = @{ Upstream = 'steelbrain/metal2vulkan'; Fork = 'sonyps5201314/metal2vulkan'
-                        Branch = 'vmware-port'; Pin = 'cc13f0f9f0e6429577fb83c6212e53f2cc8d82f4'
-                        Head = '0288b06b97c374d1c5a2a0b128d6ca5be6f884ea' }
+                        Branch = 'vmware-port'; Pin = 'ad56a544595c967b7412cd4155b6da60d037c248'
+                        Head = '25e9dad4bcb3882c84071ed4dc947bf2a0c253a8' }
     'VoodooHDA'    = @{ Upstream = 'CloverHackyColor/VoodooHDA'; Fork = 'sonyps5201314/VoodooHDA'
                         Branch = 'vmware-port'; Pin = 'd9e642d033812f2200050d5a67a940e3285bd415'
                         Head = 'e7eb2b49bae1bb0068de94a97a0ffeb33e64d8f6' }

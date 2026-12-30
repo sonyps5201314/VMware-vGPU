@@ -33,6 +33,10 @@ pub struct GraphicsCallbacks {
     pub scanout_written: Unused,
     /// 客体驱动说它在虚拟机停过之后自己校墙上时钟：只有 arm64 客体会这么报，本程序不用。
     pub guest_sets_clock: Unused,
+    /// 让客体停一下（停住全部虚拟 CPU）：库把程序自己的内存导入给显卡时用，Windows 的内核在导入时会把每页第一个字节
+    /// 读出来再写回去，客体在这中间写的那个字节会丢。本程序没有停住 VMware 虚拟 CPU 的办法，留空；上游说没有见过
+    /// 程序因此出错，库只在日志里记一次 guest-not-held。
+    pub guest_hold: Unused,
 }
 
 /// RvgDisplayCoord：像素位置或尺寸。
@@ -126,7 +130,7 @@ const _: () = assert!(size_of::<GraphicsDeviceConfig>() == 112);
 const _: () = assert!(std::mem::offset_of!(GraphicsDeviceConfig, loads_snapshot) == 92);
 const _: () = assert!(std::mem::offset_of!(GraphicsDeviceConfig, guest_cpu_emulated) == 96);
 const _: () = assert!(std::mem::offset_of!(GraphicsDeviceConfig, region_memory) == 104);
-const _: () = assert!(size_of::<GraphicsCallbacks>() == 88);
+const _: () = assert!(size_of::<GraphicsCallbacks>() == 96);
 const _: () = assert!(size_of::<WindowCallbacks>() == 56);
 const _: () = assert!(size_of::<CursorGlyph>() == 32);
 

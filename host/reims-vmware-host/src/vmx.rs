@@ -23,9 +23,10 @@ use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows_sys::Win32::System::Memory::{PAGE_EXECUTE_READWRITE, PAGE_PROTECTION_FLAGS, VirtualProtect};
 use windows_sys::Win32::System::Threading::GetCurrentProcess;
+use windows_sys::core::w;
 
 #[link(name = "kernel32")]
 unsafe extern "system" {
@@ -80,11 +81,6 @@ const RVA_SET_LEVEL_TARGET: usize = 0x611960; // set_level 的 E9 跳转目标
 const RVA_TABLE: usize = 0x1417DF8; // 命令表（0x6C 项 × 0x28 字节）
 const RVA_SVGA_DEV_PTR: usize = 0x140B5C0; // 存 SVGA 设备结构指针的位置
 const RVA_SVGA_SIG: usize = 0x50A341; // 核对字节的点（引用上面的指针）
-/// vmx 给本进程装的 timeBeginPeriod 包装（bora\vmx\main\hostWin32.c）：记录"第三方时钟频率"，
-/// 同类再设一次就 PANIC。进程内后端建设备前把它中和（见 [`defuse_clock_guard`]）。
-const RVA_CLOCK_GUARD: usize = 0xA3080;
-/// 配对的 timeEndPeriod 包装：清第三方那格，锁在 vmx 关机后已释放（见 [`defuse_clock_guard`]）。
-const RVA_CLOCK_GUARD_END: usize = 0xA30C0;
 /// SVGA 设备 PCI 配置空间初始化（sub_140509530，bora\devices\svga\pciSvga.c）里建 MSI/MSI-X 的一段。
 /// vmx 只给设备类型 3（SVGA3，PCI 0x0406）建这两个能力，类型 2（SVGA II，0x0405）走 +0x17 的 jnz 把两者
 /// 清零；而 x86 版从不选类型 3（sub_1404CE6C0 读了 svga.allowSVGA3 又丢掉，类型只在 vgaOnly 的 1 与 2
@@ -164,18 +160,6 @@ const SIG_REG_WRITE: Sig = &[
 const SIG_SET_LEVEL: Sig = &[0x44, 0x8B, 0xC2, 0x45, 0x33, 0xC9, 0x33, 0xD2, 0xE9, -1, -1, -1, -1];
 const SIG_SVGA: Sig = &[
     0x48, 0x8B, 0x0D, -1, -1, -1, -1, 0x48, 0x81, 0xC1, 0x30, 0x08, 0x00, 0x00, 0x48, 0x03, 0xCB, 0xE8,
-];
-/// sub_1400A3080 入口（唯一命中）：sub rsp,28h; xor edx,edx; mov eax,3E8h; div ecx; xor r8d,r8d;
-/// mov ecx,2; mov edx,eax; call …（1000/period 换算频率、按 cmd=2 记录）。
-const SIG_CLOCK_GUARD: Sig = &[
-    0x48, 0x83, 0xEC, 0x28, 0x33, 0xD2, 0xB8, 0xE8, 0x03, 0x00, 0x00, 0xF7, 0xF1, 0x45, 0x33, 0xC0, 0xB9, 0x02, 0x00,
-    0x00, 0x00, 0x8B, 0xD0, 0xE8,
-];
-/// sub_1400A30C0 整个函数：sub rsp,28h; mov r8b,1; xor edx,edx; mov ecx,2; call …（清 cmd=2 那格、强制）；
-/// xor eax,eax; add rsp,28h; ret。
-const SIG_CLOCK_GUARD_END: Sig = &[
-    0x48, 0x83, 0xEC, 0x28, 0x41, 0xB0, 0x01, 0x33, 0xD2, 0xB9, 0x02, 0x00, 0x00, 0x00, 0xE8, -1, -1, -1, -1, 0x33, 0xC0,
-    0x48, 0x83, 0xC4, 0x28, 0xC3,
 ];
 /// RVA_SVGA_CFG_MSI 起的整段（到 sub_140509530 的尾声前），rbx = 配置空间结构，rsi = 上一个能力的
 /// next 字节，dil = 下一个能力的偏移。
@@ -596,8 +580,8 @@ pub fn mark_quiesced() {
     QUIESCED.store(true, Release);
 }
 
-/// 中和 vmx 的"第三方时钟频率"保护。vmx 起步时（sub_1400A2260 经 sub_140354F70）把进程里的
-/// winmm timeBeginPeriod / timeEndPeriod 换成两个包装（bora\vmx\main\hostWin32.c）：
+/// 中和 vmx 的"第三方时钟频率"保护。vmx 起步时（sub_1400A2260 经 sub_140354F70，"TrapAPI_Trap"）把 kernel32 与
+/// winmm 的 timeBeginPeriod / timeEndPeriod 都接到自己的两个包装上（bora\vmx\main\hostWin32.c）：
 /// - begin（sub_1400A3080）按 1000/period 记进第三方那格，已有值再设就 PANIC（"Third party host clock
 ///   rate has already been set."，见 evidence/2026-12-24/in-process-transport/phaseA-crash.txt）。
 ///   NVIDIA 驱动初始化设备时会调 timeBeginPeriod，vmx 于是自崩。
@@ -606,41 +590,52 @@ pub fn mark_quiesced() {
 ///   exit 之后才释放设备，NVIDIA 驱动拆设备时调 timeEndPeriod 正撞上（有进程级未处理异常过滤器时就停在那，
 ///   如 SocksCapEx 的弹框）。
 ///
-/// 进程内后端在 vmx 入口前把两个包装入口都改成 `xor eax,eax; ret`：对所有调用者静默返回成功
-/// （TIMERR_NOERROR），不记录、不锁、不 PANIC。第三方那格从此一直是 0，vmx 自己按需设的分辨率照旧。
-/// 核对不过的那个就不动（可能仍 PANIC / 关机时崩，但不会误伤别的构建）。只在进程内调（inproc）。
+/// 把两个包装的入口改成 `xor eax,eax; ret`：对所有调用者静默返回成功（TIMERR_NOERROR），不记录、不锁、不
+/// PANIC；vmx 自己按需设的分辨率照旧（它调原函数走另存的跳板，不经入口）。
+///
+/// 包装在哪从那几个 API 的入口读出来，不靠 vmx 的版本：vmx 在入口写一条 `jmp [rip+disp]`（FF 25，
+/// sub_140354B90，"InsertJumpStub64"），目标落在主映像里的就是包装。认不出的构建（VMware 升级后，
+/// [`resolve`] 停用快路径）上也得有这一步，否则有 NVIDIA 显卡的宿主一建设备虚拟机就崩（见
+/// evidence/2026-12-30/unknown-vmx-build）。vmx 装上跳转后不再拆；每次建设备之前调，已中和的不重复。
 pub fn defuse_clock_guard() {
-    // SAFETY: GetModuleHandleW(NULL) 返回本进程主映像（vmware-vmx.exe）基址。
-    let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
-    if base == 0 {
-        return;
-    }
-    for (rva, sig, api) in [
-        (RVA_CLOCK_GUARD, SIG_CLOCK_GUARD, "timeBeginPeriod"),
-        (RVA_CLOCK_GUARD_END, SIG_CLOCK_GUARD_END, "timeEndPeriod"),
-    ] {
-        let at = base + rva;
-        let patch = [0x33u8, 0xC0, 0xC3]; // xor eax,eax; ret
-        // SAFETY: 主映像内的代码，可读；在 vmx 入口前改，此时没有线程在执行它（vmx 尚未装上包装）。
-        unsafe {
-            if std::slice::from_raw_parts(at as *const u8, patch.len()) == patch {
-                continue; // 已中和
-            }
-            if !sig_ok(at, sig) {
-                say!("进程内：{api} 包装核对不过，未中和（建设备可能 PANIC、关机时可能崩）");
-                continue;
-            }
-            if patch_image(at, &patch) {
-                say!("进程内：已中和 vmx 的 {api} 包装（@ {at:#x} → 直接返回成功）");
+    const RETURN_OK: [u8; 3] = [0x33, 0xC0, 0xC3]; // xor eax,eax; ret
+    let mut found = false;
+    // SAFETY: 主映像与这两个系统 DLL 在进程存活期一直映射；API 入口是代码，FF 25 后面 4 字节的位移与它指向的
+    // 8 字节地址都可读；目标落在主映像里才当作函数入口读、改。
+    unsafe {
+        let exe = GetModuleHandleW(std::ptr::null()) as usize;
+        let nt = exe + *((exe + 0x3C) as *const u32) as usize;
+        let image = exe..exe + *((nt + 0x50) as *const u32) as usize;
+        for module in [w!("kernel32.dll"), w!("winmm.dll")] {
+            let module = GetModuleHandleW(module);
+            for api in [c"timeBeginPeriod", c"timeEndPeriod"] {
+                let Some(entry) = GetProcAddress(module, api.as_ptr().cast()) else { continue };
+                let entry = entry as usize;
+                if *(entry as *const [u8; 2]) != [0xFF, 0x25] {
+                    continue;
+                }
+                let disp = ((entry + 2) as *const i32).read_unaligned() as isize;
+                let wrapper = ((entry + 6).wrapping_add_signed(disp) as *const usize).read_unaligned();
+                if !image.contains(&wrapper) {
+                    continue;
+                }
+                found = true;
+                if *(wrapper as *const [u8; 3]) != RETURN_OK && patch_image(wrapper, &RETURN_OK) {
+                    say!("进程内：已中和 vmx 的 {} 包装（@ {wrapper:#x} → 直接返回成功）", api.to_string_lossy());
+                }
             }
         }
     }
+    if !found {
+        say!("进程内：没找到 vmx 的 timeBeginPeriod/timeEndPeriod 包装，未中和（NVIDIA 显卡上建设备可能 PANIC）");
+    }
 }
 
-/// 改本进程主映像里一段只读字节（代码或 .rdata）：放开保护、写、复原、刷指令缓存。返回是否写成。
+/// 改本进程主映像里一段只读字节（代码或 .rdata）：放开保护、写、复原、刷指令缓存。返回是否写成。落在同一个
+/// 8 字节对齐字里的改动一次写成，vmx 已在跑时别的线程取到的不是旧的就是新的。
 ///
 /// # Safety
-/// `at..at+bytes.len()` 在主映像内；改的时候没有线程在执行或读这几个字节。
+/// `at..at+bytes.len()` 在主映像内；改的时候没有线程正执行到这几个字节中间。
 unsafe fn patch_image(at: usize, bytes: &[u8]) -> bool {
     let mut old: PAGE_PROTECTION_FLAGS = 0;
     // SAFETY: 见函数契约。
@@ -649,7 +644,15 @@ unsafe fn patch_image(at: usize, bytes: &[u8]) -> bool {
             say!("进程内：改 vmx 映像 @ {at:#x} 的保护失败：{}", std::io::Error::last_os_error());
             return false;
         }
-        std::ptr::copy_nonoverlapping(bytes.as_ptr(), at as *mut u8, bytes.len());
+        let word = at & !7;
+        if at + bytes.len() <= word + 8 {
+            let word = &*(word as *const AtomicU64);
+            let mut new = word.load(Relaxed).to_ne_bytes();
+            new[at & 7..][..bytes.len()].copy_from_slice(bytes);
+            word.store(u64::from_ne_bytes(new), Release);
+        } else {
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), at as *mut u8, bytes.len());
+        }
         let mut discard: PAGE_PROTECTION_FLAGS = 0;
         VirtualProtect(at as *mut c_void, bytes.len(), old, &mut discard);
         FlushInstructionCache(GetCurrentProcess(), at as *const c_void, bytes.len());

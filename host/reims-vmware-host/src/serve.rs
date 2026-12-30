@@ -258,6 +258,7 @@ pub fn run(a: Args) -> io::Result<bool> {
         pool_remove: None,
         scanout_written: None,
         guest_sets_clock: None,
+        guest_hold: None,
     };
     let window_callbacks = rvg::WindowCallbacks {
         struct_size: size_of::<rvg::WindowCallbacks>() as u32,
@@ -371,6 +372,10 @@ pub fn run(a: Args) -> io::Result<bool> {
                     Some((w, h)) => say!("VMware 控制台 {w}x{h}：显示器从它起步"),
                     None => say!("没找到 VMware 控制台视图（不可见或最小化）：显示器从缺省模式起步"),
                 }
+            }
+            if !remote {
+                // NVIDIA 驱动初始化会调 timeBeginPeriod，不先中和 vmx 的包装，vmx 就 PANIC。
+                vmx::defuse_clock_guard();
             }
             gpu.apply();
             let started = Instant::now();

@@ -1,0 +1,48 @@
+上游同步到 reims-vgpu master 1893b4619（metal2vulkan ad56a5445；reims-util、VoodooHDA、Detours 没有新东西）
+================================================================================================
+环境：客体 macOS 26.7.5（25G450，VMware Workstation 26.5.0，1 插槽 8 核 / 8 GiB，SIP 开）；宿主 Windows 11 Pro 23H2，
+  RTX 4060 Laptop（581.57）+ Intel RaptorLake-S 核显（8086:a788）。上次停在 a6a2788b2 / cc13f0f9f（master-a6a2788.txt）。
+
+一、上游变化（只列与 VMware 移植相关的）
+  reims-vgpu：a6a2788b2 → 1893b4619（12-29），122 个提交（first-parent 116），157 个文件（+10839/-883）；客体与头文件 44 个
+    文件（+4321/-192），大半是测试。选它是因为它的 CI 全绿，之后到 70e4c2878 只有 Linux 触摸板的改动。与我们有关的：
+    - #431（348550dd1）是我方提的：重新认出 Chrome 152 起的 ANGLE。
+    - 程序在 GPU 上画进 IOSurface、等完成后用 CPU 读，极少数情况下读到画之前的内容。现在先登记写入再告诉程序
+      （67a35c6fe、cb5d15490）。
+    - 新建的 Private 堆里会留着别的程序的旧字节，现在建的时候清零（1d1b47e35）。
+    - 应用内存导入显卡时请宿主停住全部 vCPU（d96b474de，新回调 guest_hold）。VMware 停不住 vCPU，留空，和以前一样
+      （PORT-PLAN 第 6 节）。
+    - NVIDIA 580 起的驱动、没开 resizable BAR 时，缓冲和堆不再分两种块放，省显存（82659f758）。
+    用不上的：没人读的 Shared 堆放进显存（18af4abe7，macOS 27 的 MPSGraph 才这样用）；Shared pool 的块改在客体不画时做
+    （e5f5cf244，VMware 没有 Shared pool）。
+  metal2vulkan：cc13f0f9f → ad56a5445（1893b4619 的 Cargo.toml 指定的 rev），51 个提交；SEMANTICS_VERSION 2733，
+    RUNTIME_VERSION 2715。4:2:2 与 10 位 4:4:4 的双平面纹理、XR10 混合、反射的几处细节。
+
+二、合并（都是 merge，不改写历史；合并前的 head 打了标签）
+  reims-vgpu    vmware-port-master  b918795fc，标签 vmware-port-master-before-merge-2539932
+    冲突：两处导入表两边都留（guest_hold 与我方的 region_memory）；RgfxAngleCaller.hpp 取上游的，那几个文件现在与上游相同。
+  metal2vulkan  vmware-port         25e9dad4b，标签 vmware-port-before-merge-0288b06
+    冲突：runtime 的 README 两边都留；runtime-sources.sha256 重算（scripts/m2v-runtime-sources-hash.py，对上游的树算出上游的值）。
+  宿主：GraphicsCallbacks 末尾加 guest_hold（空），结构 88 → 96 字节。reims_vmx.dll 与 reims_vgpu_c.dll 因此要一起换，
+    新库配旧的 reims_vmx.dll 建不了设备。
+
+三、宿主测试
+  metal2vulkan  lib 测试 3170 例全过，18 例跳过；接口签名表与源码一致（11118 条）。
+    运行时设备测试（两块 GPU，没有验证层）2505 例：过 2392、跳过 96、败 17。没跑 rows_attend 与 hundreds_of_buffers（会占住核显）。
+      16 例上次也败；1 例（layouts 的 a_whole_copy_in_moves…，核显）是机器忙时重试了一遍才败的，单独跑三次都过。
+      上次败的 command 两例、gpu_span、pass_barriers 这次过了。
+  reims-vgpu-c 63 例全过；reims-vgpu-graphics 409 例全过，2 例跳过。
+  reims-vgpu    1972 例：1971 过、1 败、42 跳过。败的是 gpu_check 的 on_rt_every_check_is_right…，错的还是那四项视频检查
+                （h264、hevc、hevc-10-bit、240x240），以前在纯上游上也错，这次没有再拿纯上游对照。
+  宿主 crate    6 例全过。
+
+四、客体
+  kext 在主测试机上重编：只有 RgfxGate 变了（64d113152483a48b → 4fc99645a4193d30），ReimsGraphics ae9dcc8aa35ac92a、
+    ReimsVmwarePci cd1ac40fb67a2151、Graft 62b66224f8994f8b、VoodooHDA d8148a12feec098e 不变。
+  bundle 的测试逐个手动跑：serializer 146623 项 OK；video_h264 816、video_h265 9844、video_driver 1966 项通过；inherited、
+    protocol_members 0 败；exit、files、sync、log、autorelease、copy_reserve OK；kext 的 make test 过。没有跑的：要 Metal 编译器的
+    几项；divisors 报 "no sources"；metal_tools 第 6 例要 metallib。
+  两块显卡各开机验证（合并后的库和客体集，没有开 VMware 窗口）：Metal 3；metal_gpu_address 九种全 0 错；metal_check
+    1048576 个 0 错；gl_check ok；mps_check 0 of 5 错；metal_frameworks 四项 ok；Chrome 的 Aquarium 五千条 60 帧/秒（没有窗口时
+    显示器不报刷新率，按 60 走）；画的同时改缓冲的比对（guest/tools/webgl）WebGL、WebGPU 各 409600 次绘制 0 错；
+    104 MB 静态网格页 60 帧/秒；SceneKit 1000 个节点逐个核对都画了。关机静默 0.3～0.4 秒，没有 PANIC。

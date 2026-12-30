@@ -35,7 +35,8 @@ Intel 版 macOS Tahoe 26.7。
 
 - 64 位 Windows 11。Windows 10 没有测过。
 - VMware Workstation Pro，测试用的是 26.5.0。VMware-vGPU 会用 [unlocker](https://github.com/sonyps5201314/unlocker)
-  在其中解锁 macOS 客体。
+  在其中解锁 macOS 客体。换成 VMware-vGPU 还不认识的 VMware 构建（比如以后升级了）时，图形改走一条稍慢的路，用 26.5.0
+  自带的统计版试过。
 - Reims 支持其 Vulkan 驱动的显卡。有两块显卡的电脑默认用独立显卡，也可以[换成另一块](#切换显卡)。
 - 约 60 GB 空闲磁盘空间给虚拟机（虚拟磁盘最大可涨到 128 GB），另约 20 GB 给它做的安装盘镜像。
 - 16 GB 或更多内存：虚拟机占 8 GB。

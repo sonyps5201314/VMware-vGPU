@@ -276,12 +276,17 @@
        - 向导把新虚拟机的时区设成和宿主一样（evidence/2026-12-30/time-zone）。
        - CI 的 macOS 作业三次排不上机器，照 v0.3.2 的办法本地组装；两块显卡、新装一台都测过
          （evidence/2026-12-30/release-v0.4.0）。
-- [ ] 18. 以后（没定版本）：
-       - 已进 fork、等下一版带上：客体的 bundle 重新认出 Chrome 152 起的 ANGLE（Chrome、Edge、新的 Electron），静态网格的顶点和
-         索引都从显存画。RTX 4060 上和 v0.4.0 比：104 MB 静态网格每帧 GPU 14.4 → 2.1 ms，占用 100% → 31%，功耗 22 → 10 W；
-         Aquarium 三万条持平（55.5 与 53.9 帧/秒，两次开机之间的差别更大），那里 v0.4.0 的索引拷贝已经起作用
+- [ ] 18. v0.4.1（12-30，用户定：要做的不多了、以后维护会变慢，现在发）：
+       - 客体的 bundle 重新认出 Chrome 152 起的 ANGLE（Chrome、Edge、新的 Electron），静态网格的顶点和索引都从显存画。
+         RTX 4060 上和 v0.4.0 比：104 MB 静态网格每帧 GPU 14.4 → 2.1 ms，占用 100% → 31%，功耗 22 → 10 W；Aquarium 三万条持平（55.5 与 53.9 帧/秒，两次开机之间的差别更大），那里 v0.4.0 的索引拷贝已经起作用
          （evidence/2026-12-30/chrome-angle；steelbrain/reims-vgpu#431 同日合进上游）。有了它，那份索引拷贝在 Chrome 里没有
-         额外好处，已从 fork 撤掉。客体的 RgfxGate 变了，发版时客体部分要重新编。
+         额外好处，已从 fork 撤掉。
+       - VMware 换了构建（升级）后，有 NVIDIA 显卡的宿主上虚拟机不再一建显卡设备就崩：vmx 的时钟包装改从系统函数入口上的
+         跳转去找，不靠写死的地址；其余快路径在不认识的构建上停用、退回轮询，慢得不多。维护变慢以后这一条最要紧
+         （evidence/2026-12-30/unknown-vmx-build）。
+       - 同步上游（evidence/2026-12-30/upstream-sync/master-1893b46.txt）：reims-vgpu 1893b4619、metal2vulkan ad56a5445。
+         客体 kext 只有 RgfxGate 变了。
+- [ ] 19. 以后（没定版本）：
        - 客体关机时偶发内核 panic（pmap_recycle_page，12-24 两次、12-30 一次），客体会自己重启、没有关掉。没有查明
          （evidence/2026-12-30/shutdown-panic）。
        - metal2vulkan 新的「接着画」（编码器之间隔着小拷贝时不结束渲染）在独显上只起一部分作用：我方在那里拉取全部顶点
