@@ -212,6 +212,14 @@ try {
                 Expand-Archive -LiteralPath $Guest -DestinationPath $out -Force
             }
             if (-not (Test-Path "$out\guest\SHA256SUMS")) { throw "$Guest 不像客体包（没有 guest\SHA256SUMS）" }
+            # 客体包里多带了宿主包也有的文件（opencore\、vmware-setup\），会把它们换成另一份：更新程序按两份清单逐个核对
+            # （upd::VerifyTree），对不上就不装，所以在这里先核对。
+            foreach ($dir in $out, "$out\guest") {
+                foreach ($line in Get-Content -LiteralPath "$dir\SHA256SUMS") {
+                    $sha, $rel = $line -split ' [ *](?:\./)?', 2
+                    if ((Get-FileHash -Algorithm SHA256 -LiteralPath "$dir\$rel").Hash -ne $sha) { throw "$dir\$rel 与 SHA256SUMS 不符" }
+                }
+            }
             Compress-Archive -Path $out -DestinationPath $zip
             $setupOut = Join-Path $root "artifacts\dist\VMware-vGPU-$version-setup.exe"
             Invoke-Tool $setupExe @('--make-setup', '--zip', $zip, '--out', $setupOut, '--version', $version)
