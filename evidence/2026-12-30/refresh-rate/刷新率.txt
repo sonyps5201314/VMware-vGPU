@@ -13,7 +13,7 @@
   录的时候 VMware 窗口必须在最前面：第一次窗口被别的窗口挡住，DWM 只有 12 次和 795 次，作废。
 
 二、做法
-  reims-vgpu fork 加 rvg_graphics_device_set_headless_rates：没有窗口的显示器由宿主告诉它刷新率。
+  reims-vgpu fork 加 rvg_graphics_device_set_headless_refresh：没有窗口的显示器由宿主告诉它刷新率。
   host/reims-vmware-host/src/console.rs 看 VMware 控制台所在的那块屏幕，取它的刷新率，夹在 60 到 120 之间；窗口挪到另一块
   屏幕就跟着改。送帧的间隔随刷新率走（svga.rs 的 frame_gap）。日志一行，例如：
     VMware 控制台所在的屏幕是 240 Hz：显示器按 120 Hz 刷新

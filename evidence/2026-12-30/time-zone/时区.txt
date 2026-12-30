@@ -7,6 +7,6 @@
     函数，用 WinRT 的 Windows.Globalization.Calendar.GetTimeZone()。
   - systemsetup 要过一两秒才改好，所以读回时最多等 5 秒。
   - Windows 能给出的 IANA 名里有十个不在 systemsetup 的列表里（Etc/UTC、America/Buenos_Aires、America/Indianapolis、
-    Etc/GMT±n），但 /usr/share/zoneinfo 里都有，改为直接把 /etc/localtime 指过去。
+    Etc/GMT±n），但 /var/db/timezone/zoneinfo 里都有，改为直接把 /etc/localtime 指过去。
 实测（主测试机，PowerShell 5.1 与 7 各一遍）：Etc/UTC、America/Buenos_Aires、Asia/Singapore 都设上并读回一致。
 经整个向导的检查见发布包测试。

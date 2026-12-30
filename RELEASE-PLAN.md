@@ -272,11 +272,15 @@
          （evidence/2026-12-30/refresh-rate）。
        - 独显上多次绘制共用的 Shared 索引改从显存里读：Chrome 的 Aquarium 两万条 53～67 → 67～78 帧/秒，GPU 占用 74～85% →
          36～38%；Safari 用 Managed 索引，没有变化（evidence/2026-12-30/index-copies）。与上游"Metal 不会拷的就不拷"的规则
-         冲突，提了 steelbrain/metal2vulkan#159 请上游决定，不收就留在 fork。
+         冲突，提了 steelbrain/metal2vulkan#159 请上游决定，不收就留在 fork。（同日下午撤掉并关了 #159，原因见第 18 条。）
        - 向导把新虚拟机的时区设成和宿主一样（evidence/2026-12-30/time-zone）。
        - CI 的 macOS 作业三次排不上机器，照 v0.3.2 的办法本地组装；两块显卡、新装一台都测过
          （evidence/2026-12-30/release-v0.4.0）。
 - [ ] 18. 以后（没定版本）：
+       - 已进 fork、等下一版带上：客体的 bundle 重新认出 Chrome 152 起的 ANGLE（Chrome、Edge、新的 Electron），静态网格的顶点和
+         索引都从显存画。RTX 4060 上 104 MB 静态网格每帧 GPU 14.4 → 2.1 ms；Aquarium 三万条 43 → 48 帧/秒，GPU 占用 85% → 26%、
+         功耗 24 → 10 W（evidence/2026-12-30/chrome-angle，上游 PR steelbrain/reims-vgpu#431）。有了它，v0.4.0 的索引拷贝在
+         Chrome 里没有额外好处，已从 fork 撤掉。客体的 RgfxGate 变了，发版时客体部分要重新编。
        - 客体关机时偶发内核 panic（pmap_recycle_page，12-24 两次、12-30 一次），客体会自己重启、没有关掉。没有查明
          （evidence/2026-12-30/shutdown-panic）。
        - metal2vulkan 新的「接着画」（编码器之间隔着小拷贝时不结束渲染）在独显上只起一部分作用：我方在那里拉取全部顶点

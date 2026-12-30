@@ -1,0 +1,35 @@
+<!doctype html><meta charset=utf-8><title>webgl-like stress on WebGPU</title><pre id=o></pre><script>
+// As stress.html, on WebGPU (Dawn): meshes of quads that fill one cell each, changed by writeBuffer, by a copy out of a
+// mapped staging buffer, by a compute shader, or made anew mapped at creation, and each frame read back and compared.
+const Q = new URLSearchParams(location.search), FRAMES = +(Q.get('frames') || 400); let s = +(Q.get('seed') || 1) >>> 0;
+const rnd = () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }, int = (a, b) => a + Math.floor(rnd() * (b - a + 1));
+const colour = () => (0xff000000 | int(1, 0xffffff)) >>> 0;
+(async () => {
+  const ad = await navigator.gpu?.requestAdapter(); if (!ad) return window.result = 'no adapter'; const d = await ad.requestDevice(), errors = []; d.onuncapturederror = e => errors.push(e.error.message.slice(0, 200));
+  const U = GPUBufferUsage, info = ad.info ? `${ad.info.vendor}/${ad.info.architecture}/${ad.info.device}/${ad.info.description}` : '';
+  const m = d.createShaderModule({code: `struct V { @builtin(position) p: vec4f, @location(0) c: vec4f }
+    @vertex fn vs(@location(0) a: vec2f, @location(1) c: vec4f, @builtin(instance_index) i: u32) -> V { return V(vec4f((vec2f(f32(i % 32), f32(i / 32)) + a) / 16.0 - 1.0, 0, 1), c); }
+    @fragment fn fs(v: V) -> @location(0) vec4f { return v.c; }`}), cm = d.createShaderModule({code: `@group(0) @binding(0) var<storage, read_write> b: array<u32>; struct A { at: u32, c: u32 } @group(0) @binding(1) var<uniform> a: A;
+    @compute @workgroup_size(4) fn main(@builtin(local_invocation_index) i: u32) { b[a.at + i * 3 + 2] = a.c; }`});
+  const pipe = d.createRenderPipeline({layout: 'auto', vertex: {module: m, buffers: [{arrayStride: 12, attributes: [{shaderLocation: 0, offset: 0, format: 'float32x2'}, {shaderLocation: 1, offset: 8, format: 'unorm8x4'}]}]}, fragment: {module: m, targets: [{format: 'rgba8unorm'}]}, primitive: {topology: 'triangle-list'}}), comp = d.createComputePipeline({layout: 'auto', compute: {module: cm, entryPoint: 'main'}});
+  const quad = (dst, at, c) => { for (let v = 0; v < 4; v++) { dst.setFloat32(at + v * 12, v & 1, true); dst.setFloat32(at + v * 12 + 4, v >> 1, true); dst.setUint32(at + v * 12 + 8, c, true); } };
+  const vbytes = x => { const v = new DataView(new ArrayBuffer(x.colours.length * 48)); x.colours.forEach((c, q) => quad(v, q * 48, c)); return new Uint8Array(v.buffer); }, ibytes = x => { const a = new Uint32Array(x.order.length * 6); x.order.forEach((q, i) => [0, 1, 2, 2, 1, 3].forEach((k, j) => a[i * 6 + j] = q * 4 + k)); return new Uint8Array(a.buffer); };
+  const one = c => { const v = new DataView(new ArrayBuffer(48)); quad(v, 0, c); return new Uint8Array(v.buffer); };
+  const buffer = (bytes, usage) => { const b = d.createBuffer({size: bytes.length, usage, mappedAtCreation: true}); new Uint8Array(b.getMappedRange()).set(bytes); b.unmap(); return b; };
+  let created = 0; const make = cell => { const n = rnd() < 0.1 ? int(500, 1500) : int(3, 60), x = {cell, age: 0, at: int(9, 14), colours: Array.from({length: n}, colour)}; x.end = x.at + int(1, 4); x.order = Array.from({length: Math.min(n, 40)}, () => int(0, n - 1)); x.vb = buffer(vbytes(x), U.VERTEX | U.COPY_DST | U.STORAGE); x.ib = buffer(ibytes(x), U.INDEX | U.COPY_DST); created += 2; return x; };
+  const kinds = ['writeVertex', 'writeIndex', 'staging', 'compute', 'anew'], did = Object.fromEntries(kinds.map(k => [k, 0]));
+  const mutate = (x, enc) => { const kind = kinds[int(0, 4)], last = x.order[x.order.length - 1]; did[kind]++; x.kind = kind;
+    if (kind == 'writeVertex') { x.colours[last] = colour(); d.queue.writeBuffer(x.vb, last * 48, one(x.colours[last])); }
+    else if (kind == 'writeIndex') { x.order[x.order.length - 1] = int(0, x.colours.length - 1); const a = ibytes(x); d.queue.writeBuffer(x.ib, a.length - 24, a, a.length - 24); }
+    else if (kind == 'staging') { x.colours[last] = colour(); const b = buffer(one(x.colours[last]), U.MAP_WRITE | U.COPY_SRC); enc.copyBufferToBuffer(b, 0, x.vb, last * 48, 48); }
+    else if (kind == 'compute') { x.colours[last] = colour(); const u = buffer(new Uint8Array(new Uint32Array([last * 12, x.colours[last], 0, 0]).buffer), U.UNIFORM), p = enc.beginComputePass(); p.setPipeline(comp); p.setBindGroup(0, d.createBindGroup({layout: comp.getBindGroupLayout(0), entries: [{binding: 0, resource: {buffer: x.vb}}, {binding: 1, resource: {buffer: u}}]})); p.dispatchWorkgroups(1); p.end(); }
+    else { x.colours = x.colours.map(colour); x.vb.destroy(); x.vb = buffer(vbytes(x), U.VERTEX | U.COPY_DST | U.STORAGE); } };
+  const shown = x => x.colours[x.order[x.order.length - 1]], tex = d.createTexture({size: [512, 512], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC}), view = tex.createView(), back = d.createBuffer({size: 512 * 512 * 4, usage: U.MAP_READ | U.COPY_DST});
+  const meshes = Array.from({length: 512}, (_, i) => make(i)); let bad = 0, first = null, draws = 0; const t0 = performance.now(), old = [];
+  for (let f = 0; f < FRAMES; f++) { const want = new Uint32Array(1024), pass = (enc, half, load) => { const p = enc.beginRenderPass({colorAttachments: [{view, loadOp: load, storeOp: 'store'}]}); p.setPipeline(pipe); for (const x of meshes) { p.setVertexBuffer(0, x.vb); p.setIndexBuffer(x.ib, 'uint32'); p.drawIndexed(x.order.length * 6, 1, 0, 0, x.cell * 2 + half); want[x.cell * 2 + half] = shown(x); draws++; } p.end(); };
+    let enc = d.createCommandEncoder(); pass(enc, 0, 'clear'); d.queue.submit([enc.finish()]); enc = d.createCommandEncoder(); for (const x of meshes) { x.kind = null; if (++x.age == x.at) mutate(x, enc); } pass(enc, 1, 'load'); enc.copyTextureToBuffer({texture: tex}, {buffer: back, bytesPerRow: 2048}, [512, 512]); d.queue.submit([enc.finish()]);
+    await back.mapAsync(GPUMapMode.READ); const px = new Uint32Array(back.getMappedRange()); for (let i = 0; i < 1024; i++) { const got = px[(511 - ((i >> 5) * 16 + 8)) * 512 + (i & 31) * 16 + 8]; if (got != want[i]) { bad++; first ??= {f, i, got: got.toString(16), want: want[i].toString(16), kind: meshes[i >> 1].kind}; } } back.unmap();
+    for (const x of meshes) if (x.age >= x.end) { x.vb.destroy(); x.ib.destroy(); meshes[x.cell] = make(x.cell); } }
+  window.result = JSON.stringify({info, frames: FRAMES, draws, created, did, bad, first, errors: errors.slice(0, 2), s: ((performance.now() - t0) / 1000).toFixed(1)});
+})().catch(e => window.result = 'failed: ' + e);
+</script>

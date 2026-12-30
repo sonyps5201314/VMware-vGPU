@@ -431,7 +431,8 @@ timeBeginPeriod(1)，整屏动画 52–56 帧/s，库读一帧 8.6 → 5–7 ms�
   shell_tests 注释里也提到）；bundle 只按对象 id 用它们，应用拿不到地址，无害，只是计数。
 - **索引经宿主内存抓取慢**（5c 第 4 条）：段首把绘制读到的宿主内存索引区间拷进显存（复用运行时 overs 的
   段首拷贝与写入跟踪），或对列表拓扑的小绘制用去索引形式；两者都要在 metal2vulkan 运行时动刀。实验表明
-  Aquarium 现在不受 GPU 限制，优先级低。
+  Aquarium 现在不受 GPU 限制，优先级低。（12-30：Chrome 与 Safari 都由客体 bundle 的 Managed 副本解决，顶点索引一起，
+  见 evidence/2026-12-30/chrome-angle；不走 ANGLE 的程序仍是这样，与真 Mac 的独显相同，不做。）
 - **rt 只有一条 VkQueue**：重负载进程会拖慢其他进程（包括 WindowServer）的往返，属上游设计，先记下。
 - **WebGPU 的 render bundle 与 timestamp query**（5c 第 7 条）：第三次合并带来上游 CPU 编码、命令自带管线的 ICB
   （metal2vulkan 3ad340837、345157917）后，textRenderingMsdf 不再报错但缺文字（rt 的 ICB 只画三角形列表，文字是
