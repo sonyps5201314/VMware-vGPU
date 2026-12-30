@@ -32,6 +32,9 @@ if [[ ! -f $METAL2VULKAN_LLVM_AS ]]; then
   echo "缺 llvm-as（$METAL2VULKAN_LLVM_AS）：rustup component add llvm-tools（在 metal2vulkan 目录下执行）" >&2
   exit 1
 fi
+# tests::each_pixel 从 PATH 里找 spirv-val，找不到就败。本机没装 SPIRV-Tools，用 artifacts/tools 里的那份。
+spirv=$root/artifacts/tools/spirv-tools
+command -v spirv-val > /dev/null || { [[ -x $spirv/spirv-val.exe ]] && PATH=$spirv:$PATH; }
 export RUSTC_WRAPPER= RUSTFLAGS='--cfg m2v_gpu' CARGO_TARGET_DIR=target/gpucfg
 export METAL2VULKAN_TEST_UNVALIDATED=1
 build=$(cargo test -p metal2vulkan-runtime --lib --no-run 2>&1)
