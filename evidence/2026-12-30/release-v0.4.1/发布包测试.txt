@@ -1,0 +1,37 @@
+v0.4.1 发布包测试（2026-12-30）
+宿主同前：Windows 11 Pro 23H2、i9-13900HX、RTX 4060 Laptop（581.57）+ Intel 核显（8086:a788）、VMware Workstation 26.5.0。
+
+一、产物（CI 自己出的包）
+- 标签 v0.4.1 = 51dc0e8，CI run 52732804716：三个 Windows 作业与 macOS 客体 kext 作业都成功，release 作业自己建的草稿。
+  v0.3.2 与 v0.4.0 的 macOS 作业都排不上机器，这次排上了。
+- 102 个文件，文件名与 v0.4.0 相同，34 个内容有变。附件：
+  - VMware-vGPU-v0.4.1-setup.exe（38,223,140 字节，
+    sha256 3f782c257bedae9b8d1c49c6917f13b98d19ca6cedd0cdcce07266776c34e6f9）；
+  - VMware-vGPU-v0.4.1-windows-x64.zip（37,863,148 字节，
+    sha256 c23d87df113299d1a65d1bf21561a55f38e7aabf7651ad307859f15b5d52ba20）；
+  - SHA256SUMS。
+- 客体 kext 与在主测试机里编的那份字节不同，只因为 Xcode 版本不同（guest\sources.txt 相同）。下面全部用 CI 的包测。
+
+二、覆盖安装 v0.4.0
+- setup.exe --install：退出码 0，3 秒；换掉 31 个文件，68 个没变；装好的 102 个文件与包里逐一相同。
+- 装的时候用户另有两台虚拟机开着，没有受影响：用着的启动器改名成 vmx-launcher.exe.vgpu-old-…，新的放在原名上。
+
+三、已有的虚拟机（主测试机，macOS 26.7.5）
+- 第一次开机时引导盘由 v0.4.0 重做成 v0.4.1，1.8 秒；20 秒后能 ssh。
+- RTX 4060：Metal 3；6 个 kext 都加载；SIP 开；metal_gpu_address 九种各 4096 个数全对；metal_check 1048576 个 0 错；
+  gl_check ok；mps_check 5 项 0 错；metal_frameworks 四项 ok；SceneKit 1000 个节点正常。
+  Chrome 里的压力页种子 1、2 与 WebGPU 种子 1（各 409600 次绘制）0 错。
+  104 MB 静态网格的页面 60 帧/秒，每帧 GPU 2.12 ms，占用 32%，9.9 W；Aquarium 五千条 60 帧/秒，占用 33%，15.2 W。
+  在 macOS 里重启一次（26 秒后能 ssh），同样的检查再做一遍，全对。
+- Intel 核显：同样的检查全对；压力页与 WebGPU 0 错；静态网格页 60 帧/秒，每帧 GPU 6.68 ms；Aquarium 五千条 59.4～60.2 帧/秒。
+- 当作不认识的构建（vmx.buildType = "stats"，跑 vmware-vmx-stats.exe）：能开机（23 秒后能 ssh），检查全对，关机时宿主库
+  0.266 秒静默完，日志里没有 PANIC。
+- 这一轮碰到一次客体关机时的内核 panic（见 ../shutdown-panic）。
+
+四、发布
+- 12-30 19:12 公开：https://github.com/sonyps5201314/VMware-vGPU/releases/tag/v0.4.1 ，标为 Latest。公开地址重新下载一次，
+  sha256sum -c 通过，与草稿相同。
+- vgpu-update --check：装着 v0.4.1 的报已是最新，v0.4.0 的绿色版报有新版。
+
+五、没有改动所以没测
+- 新虚拟机向导、下载、120 Hz 显示、程序内更新的安装。
