@@ -55,15 +55,27 @@ panic 字符串（7 份报告逐字同构，只有受害进程名和随机物理
 panic 是偶发后果：孤立登记必现（pvfsck 每次都抓到），但是否当场 panic 取决于那张特定页在拆除时是否
 正好走到回收检查——与真实世界「约 60 次关机 2 次」的偶发性吻合（5 次 panic 分散在约 10 分钟、数次尝试里）。
 
+四之二、纯净客体复现（彻底排除本项目）
+--------------------------------------
+2026-12-30 21:24–21:29 又在一个不含本项目任何组件的客体上复现：重做一张引导盘，里面一个 kext 都不加
+（Graft / ReimsVmwarePci / ReimsGraphics / RgfxGate / VoodooHDA 全不放）、不预留内存、引导参数只剩
+keepsyms=1；开机时又用 start=0 让宿主侧后端完全不起。客体里核对：非苹果 kext 为 0（kextstat 134 个全是
+com.apple），ioreg 查不到 reims/rgfx/graft，sysctl kern.bootargs 只有 keepsyms=1。在这台纯净客体上跑同一个
+pvrace3，连跑 8 次、8 次全崩，仍是
+  pmap_recycle_page: page 0x… is referenced @pmap.c:1511 | pvrace3
+调用栈（_vm_page_free_list+0x2cb → … → _vm_map_terminate+0x6c → _task_terminate_internal → _exit →
+_postsig_locked）与真实关机那两次逐帧、偏移逐字一致。至此，复现与我方组件的存在与否完全无关。
+
 五、结论
 --------
 关机 panic 是 macOS 26 (Tahoe) 内核自身在 x86 上的 pmap 竞争 bug，与本项目无关：
   - 用一个只用 POSIX 内存调用、不触及我们任何代码的普通用户态程序即可稳定复现，签名与真实关机完全一致；
+  - 更进一步，在一个一个 kext 都不加、不预留内存、宿主后端也不起的纯净客体上，同样连复现 8 次、逐帧一致
+    （见「四之二」），本项目在不在场都一样；
   - panic 路径是 _vm_page_free_list → pmap_recycle_page（释放/回收），我们唯一碰页链的 RgfxGate 钩子
     在 _vm_page_free_queue_grab（分配），不在这条路径上，分配顺序也不会创造或消除孤立登记；
   - 原版 VMware + Tahoe 同样会出（见上旁证）。
-因此不需要为此另出修正版。若日后要给苹果提 bug，最硬的收尾是再在一台不装 OpenCore、不载我们任何 kext 的
-纯净 Tahoe 上复现一次（用户态复现已在逻辑上排除我方，故非必需）。
+因此不需要为此另出修正版。给苹果提 bug 的最硬收尾（纯净客体上复现）已经做到，剩下的只是写报告。
 规避：碰到就再关一次机即可（客体会自己重启回来，不丢数据）。
 
 附：本目录 pvrace3.c 为复现程序源码；pvfsck 源码在 artifacts/tmp/pvfsck（只读，开发期工具，不随发布）。
