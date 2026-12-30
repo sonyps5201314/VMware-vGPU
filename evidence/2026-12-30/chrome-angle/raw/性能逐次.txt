@@ -23,3 +23,17 @@ app-edge-off-1    55.3 59.9 60.2 gpu ms median 14.46              GPU 21% @ 1127
 app-edge-off-2    60.4 60.1 60.2 gpu ms median 14.46              GPU 100% @ 2505 MHz 23.3 W (24 次采样)
 app-edge-on-1     60.3 60.2 60.2 gpu ms median 2.18               GPU 33% @ 1111 MHz 8.8 W (24 次采样)
 app-edge-on-2     60.3 60.2 60.2 gpu ms median 2.18               GPU 34% @ 1116 MHz 9.1 W (24 次采样)
+
+已发布的 v0.4.0 原样，网格页
+v040-mesh-1          60.2 60.2 60.2 gpu ms median 14.38           GPU 100% @ 2505 MHz 22.0 W (24 次采样)
+v040-mesh-2          60.3 60.2 60.2 gpu ms median 14.42           GPU 100% @ 2505 MHz 22.0 W (24 次采样)
+
+和 v0.4.0 直接比，Aquarium 30000 条：v040/next 是宿主库（带旧索引拷贝/不带），off/on 是 bundle 的旧/新规则，按运行的先后排
+v040-on-1            47.5 50.7 52.3                               GPU 31% @ 1826 MHz 15.1 W (24 次采样)
+v040-off-1           56.1 55.8 60.3                               GPU 33% @ 1637 MHz 13.4 W (24 次采样)
+next-on-1            52.3 52.4 52.0                               GPU 30% @ 1426 MHz 11.1 W (24 次采样)
+next-off-1           26.3 44.5 45.0                               GPU 79% @ 2505 MHz 23.6 W (24 次采样)
+v040-off-2           58.2 48.4 54.1                               GPU 32% @ 1350 MHz 10.3 W (24 次采样)
+v040-on-2            43.1 49.6 51.8                               GPU 30% @ 1426 MHz 10.6 W (24 次采样)
+next-off-2           40.8 43.5 45.0                               GPU 88% @ 2505 MHz 23.7 W (24 次采样)
+next-on-2            57.8 56.2 52.7                               GPU 30% @ 1397 MHz 11.0 W (24 次采样)
