@@ -35,7 +35,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 
-# vgpu-setup / vgpu-update 是窗口程序：经管道才会等它退出、拿到它的输出与退出码。
+# vgpu-setup 是窗口程序：经管道才会等它退出、拿到它的输出与退出码。
 function Invoke-Tool([string]$exe, [string[]]$toolArgs) {
     $text = & $exe @toolArgs 2>&1 | Out-String
     if ($text.Trim()) { Write-Host $text.Trim() }
@@ -111,7 +111,7 @@ try {
         $unlockerJob = Start-Background 'unlocker' "& '$PSScriptRoot\unlocker.ps1' -Build"
     }
 
-    # 解决方案：Detours、vmx-launcher、gpu-select、vgpu-update、vgpu-setup、new-macos-vm、vmx-loader、vmx-shim（MSBuild 增量，/MP），
+    # 解决方案：Detours、vmx-launcher、gpu-select、vgpu-setup、new-macos-vm、vmx-loader、vmx-shim（MSBuild 增量，/MP），
     # reims-vgpu-c 与 reims-vmware-host（cargo 增量），各工程并行。-Dist 时那两个 Rust 工程什么都不做（VGPU_BUILD_DIST，
     # 见它们的 vcxproj），由上面的后台构建编那一遍。
     $buildLog = 'artifacts\tmp\build-slnx.log'
@@ -123,9 +123,8 @@ try {
 
     if ($Test) { & "$PSScriptRoot\test-reims.ps1" -Profile $TestProfile }
     if ($Test -or $SelfTest) {
-        # 更新程序自测（版本比较、发布信息与清单解析、就地替换与失败倒回）；
-        # 安装程序自测（参数转义、记录协议、安装包的打包与解包核对）。
-        Invoke-Tool "$root\target\vmx-launcher\vgpu-update.exe" @('--self-test')
+        # 安装与设置程序自测（参数转义、记录协议、安装包的打包与解包核对；更新的版本比较、发布信息与清单解析、就地替换与
+        # 失败倒回）。
         Invoke-Tool "$root\target\vmx-launcher\vgpu-setup.exe" @('--self-test')
         # 新建虚拟机向导自测（认 VMware 向导的那行字、版本列表、脚本的参数、重试从哪步接着做、子进程的输出与输入）。
         Invoke-Tool "$root\target\vmx-launcher\new-macos-vm.exe" @('--self-test')
@@ -148,7 +147,6 @@ try {
             'target\vmx-launcher\vmx-launcher.exe'              = '.'
             'target\vmx-launcher\vmx-loader.dll'                = '.'
             'target\vmx-launcher\gpu-select.exe'                = '.'
-            'target\vmx-launcher\vgpu-update.exe'               = '.'
             'target\vmx-launcher\vgpu-setup.exe'                = '.'
             'target\vmx-launcher\new-macos-vm.exe'              = '.'
             'target\vmware-host-dist\release\reims_vmx.dll'     = '.'
@@ -189,7 +187,7 @@ try {
         }
         Copy-Item "$unlockerDir\LICENSE" "$out\third-party-licenses\unlocker-LICENSE"
         Copy-Item -Recurse reims-util\LICENSES "$out\third-party-licenses\reims-util-LICENSES"
-        # 版本：标签构建是 vX.Y.Z，vgpu-update 只认这种包为发布包、才更新它；别的（git describe 带提交号）不更新。
+        # 版本：标签构建是 vX.Y.Z，vgpu-setup 只认这种包为发布包、才更新它；别的（git describe 带提交号）不更新。
         # 也是启动器判断虚拟机引导盘是否该按本包重做的依据（OpenCore.stamp）。
         [IO.File]::WriteAllText("$out\VERSION", "$version`r`n", [Text.UTF8Encoding]::new($false))
         $sums = Get-ChildItem -Recurse -File $out | Sort-Object FullName | ForEach-Object {

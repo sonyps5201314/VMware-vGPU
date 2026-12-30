@@ -1,4 +1,4 @@
-// update_core.h：更新的核心，与界面无关（vgpu_update.cpp 的界面、后台与命令行都用它）。
+// update_core.h：更新的核心，与界面无关（vgpu-setup 的窗口、后台检查与命令行都用它）。
 //
 // 发布包里有 VERSION（标签，如 v0.3.0）、SHA256SUMS（宿主文件，scripts\build.ps1 -Dist 生成）与
 // guest\SHA256SUMS（客体 kext，CI 的 macOS 作业生成，路径带 "./"、相对 guest\）。有 VERSION 且是 vX.Y.Z 的才算

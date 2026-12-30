@@ -3,10 +3,16 @@
 // 同一个程序三种身份：
 //  - setup.exe（vgpu-setup.exe 后面接着发布包，见 setup_core.h）：不带参数是安装向导。
 //  - 包目录里的 vgpu-setup.exe（开始菜单的「VMware-vGPU 设置」）：不带参数是设置窗口——登记启动器、解锁 VMware、开始菜单、
-//    开机项、核心停放与更新方式；安装版还能卸载（「应用和功能」里的卸载也调它：`vgpu-setup.exe --uninstall`）。
-//  - 命令行：绿色版（zip）、脚本（scripts\new-vm.ps1 用 --unlock）与更新程序（--register、--status）用，见 Usage。
+//    开机项、核心停放、更新方式与检查更新；安装版还能卸载（「应用和功能」里的卸载也调它：`vgpu-setup.exe --uninstall`）。
+//  - 命令行：绿色版（zip）、脚本（scripts\new-vm.ps1 用 --unlock）与更新（--register、--status）用，见 Usage。
 //
-// 安装、登记、解锁、卸载只有命令行这一套做法：向导与设置窗口只收集选择、显示进度，真正的工作交给本程序的命令行——
+// 启动器（vmx-launcher）在 macOS 虚拟机开机时还会这样起它：
+//  - `--background <.vmx>`：在后台检查更新（updater.h）；
+//  - `--ask-unlock <.vmx> --launcher <pid>`：VMware 没解锁（升级、重装之后），问用户要不要先解锁。同意就另起一份
+//    `--unlock-and-start <.vmx>`（关掉 VMware 的窗口、解锁、再把这台虚拟机开起来）并返回 0，启动器这次就不启动它了；
+//    返回别的，启动器照常启动。
+//
+// 安装、登记、解锁、更新、卸载只有命令行这一套做法：窗口只收集选择、显示进度，真正的工作交给本程序的命令行——
 // 以管理员身份再起自己（不是管理员时弹一次 UAC），经一个日志文件逐行取回它的输出、警告与错误（--log，见 Rec）。
 // 命令行在普通权限下遇到要管理员的命令时也这样再起自己，把取回的输出转到控制台。
 #define WIN32_LEAN_AND_MEAN
@@ -16,20 +22,22 @@
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shobjidl.h>
+#include <tlhelp32.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <cwchar>
 #include <deque>
 #include <functional>
-#include <initializer_list>
 #include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include "setup_core.h"
+#include "updater.h"
 #include "wizard_ui.h"
 
 #pragma comment(lib, "comctl32.lib")
@@ -38,6 +46,7 @@
 
 namespace {
 
+using setup::Fill;
 using setup::Level;
 
 constexpr int kExitOk = 0, kExitFail = 1, kExitUsage = 2, kExitNotCurrent = 3;
@@ -88,6 +97,20 @@ struct Text {
     const wchar_t* optWatcherDesc;
     const wchar_t* policyBox;
     const wchar_t* policies[3];
+    // 更新
+    const wchar_t* updDev;              // 不是发布包
+    const wchar_t* updNotChecked;
+    const wchar_t* updChecking;
+    const wchar_t* updLatest;           // {} 版本
+    const wchar_t* updAvailable;        // {} 版本、{} 发布日期
+    const wchar_t* updAvailableNoDate;  // {} 版本
+    const wchar_t* updFailed;           // {} 原因
+    const wchar_t* updOther;            // {} 最新版本、{} 要的版本
+    const wchar_t* updRegister;
+    const wchar_t* updated;             // {} 版本
+    const wchar_t* btnCheck;
+    const wchar_t* btnUpdate;           // {} 版本
+    const wchar_t* btnNotes;
     const wchar_t* closeVmware;  // {} 说明
     const wchar_t* badDir;
     // 进度
@@ -100,7 +123,6 @@ struct Text {
     const wchar_t* exitCode;  // {} 退出码
     const wchar_t* warnPrefix;
     const wchar_t* errorPrefix;
-    const wchar_t* stCopy;
     // 完成
     const wchar_t* doneHead;
     const wchar_t* doneBody;  // {} 版本、{} 目录
@@ -126,6 +148,20 @@ struct Text {
     const wchar_t* saved;  // {} 策略
     const wchar_t* actionDone;
     const wchar_t* parkedByOther;
+    // 启动 macOS 虚拟机时 VMware 没解锁
+    const wchar_t* askHead;
+    const wchar_t* askBody;         // {} VMware 的版本、{} 虚拟机
+    const wchar_t* askYes;          // 按钮，换行后是说明
+    const wchar_t* askNo;
+    const wchar_t* askOthers;       // {} 别的虚拟机
+    const wchar_t* unlockTitle;
+    const wchar_t* unlockHead;      // {} 虚拟机
+    const wchar_t* othersRunning;   // {} 别的虚拟机
+    const wchar_t* waitVms;         // {} 说明
+    const wchar_t* closingVmware;
+    const wchar_t* waitVmware;      // {} 说明
+    const wchar_t* unlockStarting;  // {} 虚拟机
+    const wchar_t* retry;
     // 卸载
     const wchar_t* uninstHead;  // {} 版本
     const wchar_t* uninstBody;  // {} 目录
@@ -175,7 +211,7 @@ const Text kChinese = {
     L"升级时位置不变；要换位置，先在「设置 > 应用」里卸载。",
     L"解锁 VMware 的 macOS 支持",
     L"用 unlocker 给 VMware 打补丁，macOS 虚拟机才能启动。解锁时 VMware 的窗口与所有虚拟机都要关着，它的服务会短暂"
-    L"停止。VMware 升级后要重新解锁（新建 macOS 虚拟机时也会自动解锁）。",
+    L"停止。VMware 升级后要重新解锁：启动 macOS 虚拟机时会提示，新建时会自动做。",
     L"VMware 已解锁",
     L"没找到 VMware Workstation，装好它后再解锁（新建 macOS 虚拟机时会自动解锁）。",
     L"插着电源时不停放 CPU 核心（推荐）",
@@ -183,14 +219,27 @@ const Text kChinese = {
     L"电源」时的设置，耗电略多；卸载时可以还原。",
     L"插着电源时已不停放 CPU 核心",
     L"在开始菜单放快捷方式",
-    L"开始菜单的 VMware-vGPU 文件夹：显卡切换（选 macOS 虚拟机用哪块显卡）、更新、设置（登记、解锁与卸载）。",
-    L"开始菜单的 VMware-vGPU 文件夹：新建 macOS 虚拟机、显卡切换（选 macOS 虚拟机用哪块显卡）、更新、设置（登记、解锁与"
+    L"开始菜单的 VMware-vGPU 文件夹：显卡切换（选 macOS 虚拟机用哪块显卡）、设置（更新、登记、解锁与卸载）。",
+    L"开始菜单的 VMware-vGPU 文件夹：新建 macOS 虚拟机、显卡切换（选 macOS 虚拟机用哪块显卡）、设置（更新、登记、解锁与"
     L"卸载）。",
     L"用 VMware 自带的向导装 macOS 时提醒我",
     L"登录后在后台运行一个小程序：你在 VMware 的「新建虚拟机向导」里选了 macOS 的安装镜像时，它提示那样建的虚拟机"
     L"没有显卡加速，可以改用本项目的向导。",
-    L"更新方式（每次启动 macOS 虚拟机时在后台检查）",
+    L"更新（每次启动 macOS 虚拟机时在后台检查）",
     {L"检查到新版本时通知我，我同意后再安装（推荐）", L"自动安装新版本，安装时通知我", L"不检查更新"},
+    L"这是开发构建（没有发布包的 VERSION 文件），不检查更新。",
+    L"最新版本：还没有检查。",
+    L"正在检查新版本……",
+    L"已是最新版本（{}）。",
+    L"有新版本 {}（{} 发布）。更新不影响正在运行的虚拟机。",
+    L"有新版本 {}。更新不影响正在运行的虚拟机。",
+    L"检查失败：{}",
+    L"最新版本现在是 {}，不是 {}：请再检查一次",
+    L"新版要更新登记的内容：以管理员身份运行 vgpu-setup --register，或在「VMware-vGPU 设置」里点「登记」",
+    L"已更新到 {}。虚拟机下次启动时用新版，要重做引导盘的会自动重做。",
+    L"检查更新(&C)",
+    L"安装 {}(&I)",
+    L"更新内容(&N)",
     L"解锁前要关掉 VMware：{}。\n\n关掉 VMware Workstation 的窗口与所有虚拟机后点「重试」；或点「取消」回去，不勾选"
     L"「解锁」。",
     L"安装位置要是一个完整的路径，例如 C:\\Program Files\\VMware-vGPU。",
@@ -203,7 +252,6 @@ const Text kChinese = {
     L"退出码 {}",
     L"警告：",
     L"错误：",
-    L"正在复制文件",
     L"安装完成",
     L"VMware-vGPU {} 已安装到 {}。本项目建的 macOS 虚拟机开机时用显卡加速；正在运行的虚拟机下次开机生效。",
     L"注意：",
@@ -227,6 +275,20 @@ const Text kChinese = {
     L"已保存：{}",
     L"完成。",
     L"插着电源时已不停放 CPU 核心（不是本程序改的）",
+    L"先解锁 VMware，macOS 虚拟机才能启动",
+    L"VMware Workstation {} 没有解锁 macOS 支持。VMware 升级或重装以后都要重新解锁一次。\n\n不解锁的话，「{}」启动不了，会反复"
+    L"崩溃、重启。",
+    L"解锁，再启动这台虚拟机\n关掉 VMware Workstation 的窗口，请求一次管理员权限；解锁完自动重新打开",
+    L"不解锁，照常启动\n下次启动 macOS 虚拟机时再提示",
+    L"还有虚拟机开着：{}。解锁前要把它们关机或挂起。",
+    L"解锁 VMware",
+    L"解锁 VMware，再启动「{}」",
+    L"还有虚拟机开着：{}",
+    L"{}。请把它们关机或挂起，之后会自动继续。",
+    L"正在关闭 VMware Workstation 的窗口……",
+    L"{}。请把它关掉，之后会自动继续。",
+    L"已解锁，正在启动「{}」……",
+    L"重试(&R)",
     L"卸载 VMware-vGPU {}",
     L"将删除 {} 里本程序的文件，撤销启动器的登记、开始菜单与开机项。你建的虚拟机不会被删除，但之后开机不再有显卡"
     L"加速。",
@@ -252,6 +314,10 @@ const Text kChinese = {
     L"  --relock           去掉 unlocker 的补丁\n"
     L"  --unpark           插电时不停放 CPU 核心（防止虚拟机的声音撕裂）\n"
     L"  --restore-parking  还原本程序改过的核心停放设置\n"
+    L"  --check-update     检查更新；已是最新返回 0，有新版本返回 3\n"
+    L"  --update [<版本>]  现在更新到最新版（给了版本就要求最新版正是它）\n"
+    L"  --policy prompt|auto|off\n"
+    L"                     更新方式：有新版本时通知、自动安装、不检查\n"
     L"  --uninstall [--quiet] [--dir <目录>] [--relock] [--remove-settings] [--keep-parking]\n"
     L"                     卸载（不带 --quiet 是确认窗口）\n"
     L"  --status           版本、登记、VMware 与核心停放；登记与本包应有的一致返回 0，否则 3\n"
@@ -294,8 +360,8 @@ const Text kEnglish = {
     L"An upgrade keeps the folder. To move it, uninstall first in Settings > Apps.",
     L"Unlock macOS support in VMware",
     L"unlocker patches VMware so that macOS virtual machines can start. VMware's window and all virtual machines must be "
-    L"closed while it runs, and VMware's services stop briefly. After a VMware upgrade, unlock again (creating a macOS "
-    L"virtual machine also does it).",
+    L"closed while it runs, and VMware's services stop briefly. A VMware upgrade undoes it: starting a macOS virtual machine "
+    L"then offers to unlock again, and creating one does it by itself.",
     L"VMware is unlocked",
     L"VMware Workstation was not found: unlock after installing it (creating a macOS virtual machine also does it).",
     L"Keep CPU cores unparked on AC power (recommended)",
@@ -304,10 +370,10 @@ const Text kEnglish = {
     L"restore it.",
     L"CPU cores are already kept unparked on AC power",
     L"Add Start menu shortcuts",
-    L"A VMware-vGPU folder in the Start menu: GPU Selection (which GPU macOS virtual machines use), Updates, and Setup "
-    L"(registration, unlocking, uninstalling).",
-    L"A VMware-vGPU folder in the Start menu: New macOS VM, GPU Selection (which GPU macOS virtual machines use), Updates, "
-    L"and Setup (registration, unlocking, uninstalling).",
+    L"A VMware-vGPU folder in the Start menu: GPU Selection (which GPU macOS virtual machines use) and Settings (updates, "
+    L"registration, unlocking, uninstalling).",
+    L"A VMware-vGPU folder in the Start menu: New macOS VM, GPU Selection (which GPU macOS virtual machines use) and Settings "
+    L"(updates, registration, unlocking, uninstalling).",
     L"Remind me when VMware's own wizard installs macOS",
     L"A small program runs in the background after you sign in. When you pick a macOS installer image in VMware's New "
     L"Virtual Machine Wizard, it tells you that such a virtual machine has no GPU acceleration and offers this project's "
@@ -315,6 +381,20 @@ const Text kEnglish = {
     L"Updates (checked in the background each time a macOS virtual machine starts)",
     {L"Tell me when there is a new version, and install it when I agree (recommended)",
      L"Install new versions automatically, and tell me while installing", L"Don't check for updates"},
+    L"This is a development build (it has no VERSION file from a release), so it is not updated.",
+    L"Latest version: not checked yet.",
+    L"Checking for a new version…",
+    L"Up to date ({}).",
+    L"{} is available (released {}). Updating does not affect running virtual machines.",
+    L"{} is available. Updating does not affect running virtual machines.",
+    L"Check failed: {}",
+    L"The latest version is now {}, not {}: check again",
+    L"The new version changes what VMware-vGPU registers: run vgpu-setup --register as administrator, or click Register in "
+    L"VMware-vGPU Settings",
+    L"Updated to {}. Virtual machines use it from their next start; those that need a new boot disk get one then.",
+    L"&Check for updates",
+    L"&Install {}",
+    L"What's &new",
     L"VMware must be closed before unlocking: {}.\n\nClose VMware Workstation and all virtual machines, then click "
     L"Retry; or click Cancel to go back and clear \"Unlock\".",
     L"The install folder must be a full path, such as C:\\Program Files\\VMware-vGPU.",
@@ -327,7 +407,6 @@ const Text kEnglish = {
     L"exit code {}",
     L"Warning: ",
     L"Error: ",
-    L"Copying files",
     L"Setup complete",
     L"VMware-vGPU {} is installed in {}. macOS virtual machines made by this project use GPU acceleration when they start; "
     L"running ones use it from their next start.",
@@ -352,6 +431,21 @@ const Text kEnglish = {
     L"Saved: {}",
     L"Done.",
     L"CPU cores are kept unparked on AC power (not changed by VMware-vGPU)",
+    L"Unlock VMware so that macOS virtual machines can start",
+    L"macOS support is not unlocked in VMware Workstation {}. It has to be unlocked again after each VMware upgrade or "
+    L"reinstall.\n\nWithout it, \"{}\" cannot start: it crashes and restarts over and over.",
+    L"Unlock, then start this virtual machine\nCloses VMware Workstation's window, asks for administrator rights, and opens it "
+    L"again when done",
+    L"Start without unlocking\nAsks again the next time a macOS virtual machine starts",
+    L"Other virtual machines are running: {}. They must be shut down or suspended before unlocking.",
+    L"Unlock VMware",
+    L"Unlock VMware, then start \"{}\"",
+    L"Virtual machines are running: {}",
+    L"{}. Shut them down or suspend them, and this continues by itself.",
+    L"Closing VMware Workstation's window…",
+    L"{}. Close it, and this continues by itself.",
+    L"Unlocked. Starting \"{}\"…",
+    L"&Retry",
     L"Uninstall VMware-vGPU {}",
     L"VMware-vGPU's files in {} are removed, and its launcher registration, Start menu entries and startup entry are "
     L"undone. Your virtual machines are kept, but they no longer start with GPU acceleration.",
@@ -379,6 +473,11 @@ const Text kEnglish = {
     L"  --relock           remove the unlocker patches\n"
     L"  --unpark           keep CPU cores unparked on AC power (stops sound tearing in virtual machines)\n"
     L"  --restore-parking  restore the core parking settings VMware-vGPU changed\n"
+    L"  --check-update     check for a new version; exit code 0 if up to date, 3 if there is one\n"
+    L"  --update [<version>]\n"
+    L"                     update to the latest version now (if a version is given, the latest must be that one)\n"
+    L"  --policy prompt|auto|off\n"
+    L"                     updates: tell me about new versions, install them automatically, or don't check\n"
     L"  --uninstall [--quiet] [--dir <folder>] [--relock] [--remove-settings] [--keep-parking]\n"
     L"                     uninstall (without --quiet, a confirmation window opens)\n"
     L"  --status           version, registration, VMware and core parking; exit code 0 if the registration is what\n"
@@ -393,20 +492,6 @@ const Text kEnglish = {
 };
 
 const Text* T = &kEnglish;
-
-std::wstring Fill(const wchar_t* fmt, std::initializer_list<std::wstring> args) {
-    std::wstring out;
-    auto it = args.begin();
-    for (const wchar_t* p = fmt; *p; ++p) {
-        if (p[0] == L'{' && p[1] == L'}' && it != args.end()) {
-            out += *it++;
-            ++p;
-        } else {
-            out += *p;
-        }
-    }
-    return out;
-}
 
 std::wstring Join(const std::vector<std::wstring>& v, const wchar_t* sep) {
     std::wstring s;
@@ -460,14 +545,12 @@ Rec Decode(const std::wstring& line) {
     return r;
 }
 
-std::wstring StageText(const std::wstring& stage) { return stage == L"copy" ? T->stCopy : stage; }
-
 std::wstring Human(const Rec& r) {
     switch (r.kind) {
         case L'W': return T->warnPrefix + r.text;
         case L'E': return T->errorPrefix + r.text;
         case L'P':
-            return L"  " + StageText(r.text) + (r.total ? L" " + std::to_wstring(r.done * 100 / r.total) + L"%" : std::wstring());
+            return L"  " + updater::StageText(r.text) + (r.total ? L" " + std::to_wstring(r.done * 100 / r.total) + L"%" : std::wstring());
         default: return r.text;
     }
 }
@@ -508,6 +591,7 @@ struct Sink {
     HANDLE log = INVALID_HANDLE_VALUE;
     int warnings = 0, errors = 0;
     int lastPct = -1;
+    std::wstring lastStage;
 
     void Emit(const Rec& r) {
         if (r.kind == L'W') ++warnings;
@@ -531,7 +615,15 @@ struct Sink {
     upd::Progress Progress() {
         upd::Progress p;
         p.report = [this](const wchar_t* stage, uint64_t done, uint64_t total) {
-            if (!total) return;
+            const bool next = lastStage != stage;
+            if (next) {
+                lastStage = stage;
+                lastPct = -1;
+            }
+            if (!total) {  // 说不出做了多少（校验、解包）：只报一次在做什么
+                if (next) Say(L'S', updater::StageText(stage) + L"……");
+                return;
+            }
             const int pct = static_cast<int>(done * 100 / total);
             // 记录给界面的进度条：每个百分点一条；控制台每 10%。
             if (pct == lastPct || (log == INVALID_HANDLE_VALUE && pct % 10 != 0)) return;
@@ -567,8 +659,8 @@ struct Args {
     }
 };
 
-// 以管理员身份（已是管理员就直接）起 exe 的命令行 args，逐条把它的记录交给 sink；返回它的退出码。
-int Relay(const std::wstring& exe, const std::wstring& args, HWND owner, const std::function<void(const Rec&)>& sink) {
+// 起 exe 的命令行 args，逐条把它的记录交给 sink；返回它的退出码。admin 为真时以管理员身份起（已是管理员就直接起）。
+int Relay(const std::wstring& exe, const std::wstring& args, HWND owner, const std::function<void(const Rec&)>& sink, bool admin = true) {
     const std::wstring logPath = setup::TempWork(L"log") + L"-" + std::to_wstring(GetTickCount64()) + L".log";
     const HANDLE create = CreateFileW(logPath.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
                                       CREATE_ALWAYS, 0, nullptr);
@@ -577,14 +669,14 @@ int Relay(const std::wstring& exe, const std::wstring& args, HWND owner, const s
         return kExitFail;
     }
     CloseHandle(create);
-    const bool elevated = upd::IsElevated();
-    if (!elevated) sink(Rec{L'S', T->elevating});
+    const bool ask = admin && !upd::IsElevated();
+    if (ask) sink(Rec{L'S', T->elevating});
     const std::wstring params = args + L" --log " + setup::Quote(logPath);
     SHELLEXECUTEINFOW sei{};
     sei.cbSize = sizeof sei;
     sei.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
     sei.hwnd = owner;
-    sei.lpVerb = elevated ? L"open" : L"runas";
+    sei.lpVerb = ask ? L"runas" : L"open";
     sei.lpFile = exe.c_str();
     sei.lpParameters = params.c_str();
     sei.nShow = SW_HIDE;
@@ -660,6 +752,55 @@ int Status(Sink& out) {
     return current ? kExitOk : kExitNotCurrent;
 }
 
+// 检查的结果说成一句话。
+std::wstring LatestText(const updater::Latest& l) {
+    if (!l.ok) return Fill(T->updFailed, {l.err});
+    if (!l.newer) return Fill(T->updLatest, {l.release.tag});
+    // 经发布页的跳转取到的（API 不成时）没有发布日期。
+    if (l.release.published.size() < 10) return Fill(T->updAvailableNoDate, {l.release.tag});
+    return Fill(T->updAvailable, {l.release.tag, l.release.published.substr(0, 10)});
+}
+
+// 现在更新到最新版；--update 后面给了版本就要求最新版正是它。
+int Update(const Args& a, Sink& out) {
+    const std::wstring dir = upd::SelfDir();
+    if (!upd::IsReleasePackage(dir)) {
+        out.Say(L'E', T->updDev);
+        return kExitFail;
+    }
+    if (!upd::IsElevated() && !upd::CanWrite(dir) && out.log == INVALID_HANDLE_VALUE) {
+        return Relay(setup::SelfPath(), a.Line(), nullptr, [&](const Rec& r) { out.Emit(r); });
+    }
+    const updater::Latest l = updater::Check(dir);
+    if (!l.ok) {
+        out.Say(L'E', LatestText(l));
+        return kExitFail;
+    }
+    const std::wstring want = a.Value(L"--update"), &tag = l.release.tag;
+    if (!want.empty() && want[0] != L'-' && _wcsicmp(want.c_str(), tag.c_str()) != 0) {
+        out.Say(L'E', Fill(T->updOther, {tag, want}));
+        return kExitFail;
+    }
+    if (!l.newer) {
+        out.Say(L'I', LatestText(l));
+        return kExitOk;
+    }
+    if (a.Has(L"--toast")) return updater::InstallWithToast(l.release);
+    const upd::Progress p = out.Progress();
+    upd::ApplyResult res;
+    std::wstring err;
+    if (!updater::Install(l.release, &p, res, err)) {
+        out.Say(L'E', err);
+        return kExitFail;
+    }
+    if (updater::NeedsRegister(dir)) {
+        if (!upd::IsElevated()) out.Say(L'W', T->updRegister);
+        else if (!updater::Reregister(err)) out.Say(L'W', err);
+    }
+    out.Say(L'S', Fill(T->updated, {tag}));
+    return kExitOk;
+}
+
 int SelfTest(Sink& out);
 
 int Cli(const Args& a, Sink& out) {
@@ -676,6 +817,45 @@ int Cli(const Args& a, Sink& out) {
             return kExitFail;
         }
         out.Say(L'I', a.Value(L"--out"));
+        return kExitOk;
+    }
+    if (a.Has(L"--background")) {
+        updater::OpenLog();
+        const std::wstring vmx = a.Value(L"--background"), delay = a.Value(L"--delay");
+        return updater::Background(!vmx.empty() && vmx[0] == L'-' ? std::wstring() : vmx, delay.empty() ? 10000 : _wtoi(delay.c_str()) * 1000);
+    }
+    if (a.Has(L"--check-update")) {
+        const updater::Latest l = updater::Check(upd::SelfDir());
+        out.Say(l.ok ? L'I' : L'E', LatestText(l));
+        if (l.ok && !upd::IsReleasePackage(upd::SelfDir())) out.Say(L'I', T->updDev);
+        return !l.ok ? kExitFail : l.newer ? kExitNotCurrent : kExitOk;
+    }
+    if (a.Has(L"--update")) {
+        updater::OpenLog();
+        return Update(a, out);
+    }
+    if (a.Has(L"--policy") && !a.Has(L"--install")) {
+        upd::Policy policy;
+        if (!upd::ParsePolicy(a.Value(L"--policy"), policy)) {
+            Out(T->usage);
+            return kExitUsage;
+        }
+        if (!upd::SavePolicy(policy)) return kExitFail;
+        out.Say(L'I', Fill(T->saved, {T->policies[static_cast<int>(policy)]}));
+        return kExitOk;
+    }
+    // 测试用：不联网，把一个已解开的发布包就地换进本包（或 --to 给的目录）。
+    if (const std::wstring from = a.Value(L"--apply"); !from.empty()) {
+        const std::wstring to = a.Has(L"--to") ? a.Value(L"--to") : upd::SelfDir();
+        std::wstring err;
+        upd::ApplyResult res;
+        if (!upd::VerifyTree(from, err) || !upd::Apply(from, to, res, nullptr, err)) {
+            out.Say(L'E', err);
+            return kExitFail;
+        }
+        out.Say(L'I', L"applied " + upd::InstalledVersion(to) + L" replaced " + std::to_wstring(res.replaced) + L" added " +
+                          std::to_wstring(res.added) + L" removed " + std::to_wstring(res.removed) + L" unchanged " +
+                          std::to_wstring(res.unchanged) + (res.guestChanged ? L" guest-changed" : L""));
         return kExitOk;
     }
     const setup::Vmware vm = setup::FindVmware();
@@ -797,6 +977,7 @@ int SelfTest(Sink& out) {
     const Rec w = Decode(Encode(Rec{L'W', L"two\nlines"}));
     check(w.kind == L'W' && w.text == L"two lines", L"warning record");
     check(Decode(L"no kind").text == L"no kind", L"plain line");
+    updater::SelfTest(check);
 
     // 附带的包：一个小发布包（VERSION、文件、两份清单）打成 zip，拼在本程序后面，再读出来、解开、核对。
     const std::wstring root = setup::TempWork(L"selftest");
@@ -867,10 +1048,11 @@ int SelfTest(Sink& out) {
 // 窗口：安装向导、设置、卸载
 
 enum Page { kWelcome, kOptions, kWork, kDone, kConfig, kConfirm, kPageCount };
-enum class Mode { Install, Configure, Uninstall };
-enum class Action { None, Install, Uninstall, Config };
-enum : UINT { kRecMsg = WM_APP + 1, kRunDone };
-enum : int { kIdBrowse = 300, kIdBack, kIdRegister, kIdUnlock, kIdUnregister, kIdUninstall, kIdChecks = 400, kIdRadio = 500 };
+enum class Mode { Install, Configure, Uninstall, Unlock };
+enum class Action { None, Install, Uninstall, Config, Update, Unlock };
+enum : UINT { kRecMsg = WM_APP + 1, kRunDone, kChecked, kWaiting };
+enum : int { kIdBrowse = 300, kIdBack, kIdRegister, kIdUnlock, kIdUnregister, kIdUninstall, kIdCheckUpdate, kIdUpdate, kIdNotes,
+             kIdChecks = 400, kIdRadio = 500 };
 
 using wui::Checked;
 using wui::Item;
@@ -888,13 +1070,25 @@ struct Ui {
     setup::PayloadInfo payload;
     std::wstring pkg;  // 设置：本包；卸载：要卸的目录；安装：装到的目录
     bool fromTemp = false;
-    bool launchUninstall = false;
+    std::wstring relaunch;  // 窗口关了以后再起本程序的参数（卸载、更新后换成新版）
     bool hasNewVm = false, hasWatcher = false;
+    bool updated = false;   // 刚更新完，由旧版起来的
+    // 解锁后启动
+    std::wstring vmx;
+    bool vmWindow = false;       // 虚拟机是从 VMware 的窗口里启动的
+    bool reopenVmware = false;   // 解锁前 VMware 的窗口开着
+    bool waiting = false;        // 在等用户关掉虚拟机、VMware：这时可以关窗口
+    std::atomic<bool> cancel{false};
+    // 更新
+    bool release = false;   // 本包是发布包，能更新
+    bool checking = false;
+    updater::Latest latest;
     // 控件
     HWND welcomeHead{}, welcomeText{}, welcomeInfo{}, welcomeLicense{};
     HWND optHead{}, dirLabel{}, dirEdit{}, dirBrowse{}, dirNote{};
     HWND chkUnlock{}, descUnlock{}, chkUnpark{}, descUnpark{}, chkShortcuts{}, descShortcuts{}, chkWatcher{}, descWatcher{};
     HWND policyBox{}, radios[3]{};
+    HWND updInfo{}, btnCheck{}, btnUpdate{}, btnNotes{};
     HWND workHead{}, status{}, bar{}, log{};
     HWND doneHead{}, doneText{}, chkNewVm{};
     HWND cfgHead{}, cfgInfo{}, cfgStatus{};
@@ -925,6 +1119,7 @@ std::vector<int> PagesOf(Mode m) {
     switch (m) {
         case Mode::Install: return {kWelcome, kOptions, kWork, kDone};
         case Mode::Configure: return {kConfig};
+        case Mode::Unlock: return {kWork};
         default: return {kConfirm, kWork, kDone};
     }
 }
@@ -997,6 +1192,39 @@ void RefreshConfig() {
     Relayout();
 }
 
+// ---- 更新（设置页） ----
+
+// 更新那几个按钮：有新版本才有「安装」，查到了才有「更新内容」；不是发布包时一个也没有。
+void ShowUpdateButtons() {
+    SetShow(kConfig, g.btnCheck, g.release);
+    SetShow(kConfig, g.btnUpdate, g.latest.newer);
+    SetShow(kConfig, g.btnNotes, g.latest.ok && !g.latest.release.page.empty());
+    if (g.latest.newer) SetWindowTextW(g.btnUpdate, Fill(T->btnUpdate, {g.latest.release.tag}).c_str());
+    EnableWindow(g.btnCheck, !g.busy && !g.checking);
+    EnableWindow(g.btnUpdate, !g.busy && !g.checking);
+}
+
+void CheckUpdate() {
+    if (!g.release || g.checking || g.busy) return;
+    g.checking = true;
+    SetWindowTextW(g.updInfo, T->updChecking);
+    ShowUpdateButtons();
+    Relayout();
+    std::thread([wnd = g.wnd, dir = g.pkg] {
+        auto* l = new updater::Latest(updater::Check(dir));
+        if (!PostMessageW(wnd, kChecked, 0, reinterpret_cast<LPARAM>(l))) delete l;
+    }).detach();
+}
+
+void OnChecked(updater::Latest* l) {
+    g.checking = false;
+    g.latest = *l;
+    delete l;
+    SetWindowTextW(g.updInfo, LatestText(g.latest).c_str());
+    ShowUpdateButtons();
+    Relayout();
+}
+
 // ---- 工作 ----
 
 void Enqueue(const Rec& r) {
@@ -1011,26 +1239,29 @@ void EnableButtons(bool on) {
     for (HWND b : {g.btnRegister, g.btnUnlock, g.btnUnregister, g.btnUninstall, g.btnCfgClose, g.btnWorkClose, g.btnWorkBack}) {
         if (b) EnableWindow(b, on);
     }
+    if (g.btnCheck) ShowUpdateButtons();
 }
 
-void Run(Action action, const std::wstring& args) {
+// 在工作线程里做 job（返回退出码），做完发 kRunDone；它经 Enqueue 报进展。
+void Run(Action action, const std::function<int(HWND owner)>& job) {
     g.busy = true;
     g.action = action;
-    g.args = args;
     g.warns.clear();
     g.errors.clear();
     if (action != Action::Config) SetWindowTextW(g.log, L"");
     SetWindowTextW(g.status, L"");
+    SendMessageW(g.bar, PBM_SETPOS, 0, 0);
     SetMarquee(true);
     EnableButtons(false);
     SetShow(kWork, g.btnWorkBack, false);
     Relayout();
-    const HWND owner = g.wnd;
-    const std::wstring exe = setup::SelfPath();
-    std::thread([exe, args, owner] {
-        const int code = Relay(exe, args, owner, [](const Rec& r) { Enqueue(r); });
-        PostMessageW(owner, kRunDone, static_cast<WPARAM>(code), 0);
-    }).detach();
+    std::thread([job, owner = g.wnd] { PostMessageW(owner, kRunDone, static_cast<WPARAM>(job(owner)), 0); }).detach();
+}
+
+// 把活交给本程序的命令行；admin 为真时以管理员身份。
+void Run(Action action, const std::wstring& args, bool admin = true) {
+    g.args = args;
+    Run(action, [args, admin](HWND owner) { return Relay(setup::SelfPath(), args, owner, Enqueue, admin); });
 }
 
 void OnRecords() {
@@ -1039,20 +1270,22 @@ void OnRecords() {
         std::lock_guard<std::mutex> l(g.m);
         batch.swap(g.queue);
     }
-    const HWND status = g.mode == Mode::Configure ? g.cfgStatus : g.status;
+    const HWND status = g.mode != Mode::Configure ? g.status : g.action == Action::Update ? g.updInfo : g.cfgStatus;
+    bool relayout = false;
     for (const Rec& r : batch) {
         switch (r.kind) {
             case L'P':
                 if (r.total) {
                     SetMarquee(false);
                     SendMessageW(g.bar, PBM_SETPOS, static_cast<WPARAM>(r.done * 1000 / r.total), 0);
-                    SetWindowTextW(status, (StageText(r.text) + L" " + std::to_wstring(r.done) + L" / " + std::to_wstring(r.total)).c_str());
+                    SetWindowTextW(status, (updater::StageText(r.text) + L" " + updater::StageAmount(r.text, r.done, r.total)).c_str());
                 }
                 break;
             case L'S':
                 SetMarquee(true);
                 SetWindowTextW(status, r.text.c_str());
                 AppendLog(r.text);
+                relayout = g.mode == Mode::Unlock;  // 等用户关虚拟机的那几句可能有几行
                 break;
             case L'W':
                 g.warns.push_back(r.text);
@@ -1066,6 +1299,7 @@ void OnRecords() {
                 AppendLog(r.text);
         }
     }
+    if (relayout) Relayout();
 }
 
 std::wstring FailureText(int code) {
@@ -1123,6 +1357,32 @@ void OnRunDone(int code) {
             SetWindowTextW(g.cfgStatus, (ok ? std::wstring(T->actionDone) : FailureText(code)).c_str());
             Relayout();
             break;
+        case Action::Update:
+            // 本程序的文件已经换成新版（正在运行的这份改名挪开了）：关掉窗口，由新版重新打开。
+            if (ok) {
+                g.relaunch = L"--updated";
+                DestroyWindow(g.wnd);
+                return;
+            }
+            SetShow(kConfig, g.bar, false);
+            RefreshConfig();
+            SetWindowTextW(g.updInfo, FailureText(code).c_str());
+            Relayout();
+            break;
+        case Action::Unlock:
+            if (g.cancel) {
+                DestroyWindow(g.wnd);
+                return;
+            }
+            if (ok) {
+                EnableWindow(g.btnWorkClose, TRUE);
+                SetTimer(g.wnd, 1, 3000, nullptr);  // 让人看一眼结果，自己关掉
+            } else {
+                SetWindowTextW(g.status, FailureText(code).c_str());
+                SetShow(kWork, g.btnWorkBack, true);
+                Relayout();
+            }
+            break;
         default:
             break;
     }
@@ -1178,6 +1438,61 @@ void StartConfig(const std::wstring& args) {
     SetShow(kConfig, g.log, true);
     Relayout();
     Run(Action::Config, args);
+}
+
+void StartUpdate() {
+    if (!g.latest.newer) return;
+    SetShow(kConfig, g.bar, true);
+    Run(Action::Update, L"--update " + g.latest.release.tag, !upd::CanWrite(g.pkg));
+}
+
+// 解锁 VMware，再把 vmx 这台虚拟机开起来（工作线程）。虚拟机一台也不替用户关，VMware 的窗口只请它关、不强行结束。
+int UnlockAndStart(const std::wstring& vmx, bool window, bool reopen, HWND owner) {
+    const auto step = [](const std::wstring& t) { Enqueue(Rec{L'S', t}); };
+    const setup::Vmware vm = setup::FindVmware();
+    std::wstring shown;
+    int closed = 0, leaving = 0;  // 请它关了几次；窗口没了、进程还在退出，等了几秒
+    for (int round = 0;; ++round) {
+        if (g.cancel) return kExitCancelled;
+        const std::wstring busy = setup::VmwareBusy();
+        if (busy.empty()) break;
+        std::wstring now = shown;
+        if (setup::VmRunning()) {
+            if (round % 5 == 0 || shown.empty()) {
+                std::vector<std::wstring> names;
+                for (const std::wstring& other : setup::RunningVms(vm)) names.push_back(setup::VmName(other));
+                now = Fill(T->waitVms, {names.empty() ? busy : Fill(T->othersRunning, {Join(names, setup::Chinese() ? L"、" : L", ")})});
+            }
+        } else if (closed < 3 && setup::CloseVmwareWindow()) {
+            ++closed;
+            now = T->closingVmware;
+        } else if (closed && !setup::VmwareWindowOpen() && ++leaving < 10) {
+            now = T->closingVmware;
+        } else {
+            now = Fill(T->waitVmware, {busy});
+        }
+        if (now != shown) step(shown = now);
+        PostMessageW(owner, kWaiting, TRUE, 0);
+        Sleep(1000);
+    }
+    PostMessageW(owner, kWaiting, FALSE, 0);
+    // 已经解锁了（重试，或等的时候用别的办法解锁的）就不再要管理员权限。
+    std::wstring err;
+    if (setup::UnlockState(vm, err) != 1) {
+        if (const int code = Relay(setup::SelfPath(), L"--unlock", owner, Enqueue); code != kExitOk) return code;
+    }
+    step(Fill(T->unlockStarting, {setup::VmName(vmx)}));
+    const setup::Reporter r = [](Level l, const std::wstring& t) { Enqueue(Rec{KindOf(l), t}); };
+    const bool ok = setup::StartVm(vm, vmx, window, r);
+    // 虚拟机是在后台启动的（vmrun … nogui），而 VMware 的窗口刚才开着：窗口也还给用户。
+    if (!window && reopen) ShellExecuteW(nullptr, L"open", upd::Join(vm.dir, L"vmware.exe").c_str(), nullptr, vm.dir.c_str(), SW_SHOWNOACTIVATE);
+    return ok ? kExitOk : kExitFail;
+}
+
+void StartUnlock() {
+    Run(Action::Unlock, [vmx = g.vmx, window = g.vmWindow, reopen = g.reopenVmware](HWND owner) {
+        return UnlockAndStart(vmx, window, reopen, owner);
+    });
 }
 
 void Browse() {
@@ -1334,7 +1649,7 @@ void BuildWorkAndDone() {
     AddItem(kWork, Item::Head, g.workHead);
     AddItem(kWork, Item::Text, g.status);
     AddItem(kWork, Item::Bar, g.bar);
-    g.f.AddBlock(kWork, g.log, 230);
+    g.f.AddBlock(kWork, g.log, g.mode == Mode::Unlock ? 110 : 230);
     g.btnWorkBack = Button(T->back, kIdBack);
     g.btnWorkClose = Button(T->close, IDCANCEL);
     AddButton(kWork, g.btnWorkBack, false);
@@ -1349,7 +1664,12 @@ void BuildWorkAndDone() {
 void BuildConfig() {
     g.cfgHead = Label(T->configHead);
     g.cfgInfo = Label(L"");
-    g.cfgStatus = Label(L"");
+    g.cfgStatus = Label(g.updated ? Fill(T->updated, {upd::InstalledVersion(g.pkg)}) : std::wstring());
+    const std::wstring last = updater::LastCheckText();
+    g.updInfo = Label(!g.release ? T->updDev : last.empty() ? T->updNotChecked : last);
+    g.btnCheck = Button(T->btnCheck, kIdCheckUpdate);
+    g.btnUpdate = Button(L"", kIdUpdate);
+    g.btnNotes = Button(T->btnNotes, kIdNotes);
     AddItem(kConfig, Item::Head, g.cfgHead);
     AddItem(kConfig, Item::Text, g.cfgInfo);
     AddItem(kConfig, Item::Check, g.chkUnpark);
@@ -1360,6 +1680,9 @@ void BuildConfig() {
     AddItem(kConfig, Item::Desc, g.descWatcher, g.hasWatcher);
     AddItem(kConfig, Item::GroupBegin, nullptr);
     for (HWND r : g.radios) AddItem(kConfig, Item::Radio, r);
+    AddItem(kConfig, Item::Text, g.updInfo);
+    for (HWND b : {g.btnCheck, g.btnUpdate, g.btnNotes}) AddItem(kConfig, Item::Inline, b, false);
+    AddItem(kConfig, Item::Bar, g.bar, false);
     AddItem(kConfig, Item::GroupEnd, g.policyBox);
     AddItem(kConfig, Item::Text, g.cfgStatus);
     g.f.AddBlock(kConfig, g.log, 230).show = false;
@@ -1373,6 +1696,12 @@ void BuildConfig() {
     AddButton(kConfig, g.btnUnlock, false);
     AddButton(kConfig, g.btnRegister);
     AddButton(kConfig, g.btnCfgClose);
+}
+
+void BuildUnlock() {
+    BuildWorkAndDone();
+    SetWindowTextW(g.workHead, Fill(T->unlockHead, {setup::VmName(g.vmx)}).c_str());
+    SetWindowTextW(g.btnWorkBack, T->retry);
 }
 
 void BuildConfirm() {
@@ -1401,6 +1730,7 @@ void BuildConfirm() {
 
 void OnCommand(int id, int code) {
     if (id == IDCANCEL) {
+        if (g.busy && g.waiting) g.cancel = true;
         if (g.busy) return;
         if (CurrentPage() == kDone) Finish();
         else DestroyWindow(g.wnd);
@@ -1418,6 +1748,7 @@ void OnCommand(int id, int code) {
         case kIdBack:
             if (CurrentPage() == kOptions) Go(kWelcome);
             else if (CurrentPage() == kWork && g.mode == Mode::Install) Go(kOptions);
+            else if (CurrentPage() == kWork && g.mode == Mode::Unlock) StartUnlock();
             break;
         case kIdBrowse: Browse(); break;
         case kIdRegister: {
@@ -1436,10 +1767,12 @@ void OnCommand(int id, int code) {
             break;
         case kIdUnregister: StartConfig(L"--unregister"); break;
         case kIdUninstall:
-            // 窗口关了、单实例的互斥量放了之后再起卸载（见 Gui 的结尾）。
-            g.launchUninstall = true;
+            g.relaunch = L"--uninstall";
             DestroyWindow(g.wnd);
             break;
+        case kIdCheckUpdate: CheckUpdate(); break;
+        case kIdUpdate: StartUpdate(); break;
+        case kIdNotes: updater::OpenUrl(g.latest.release.page); break;
         default:
             if (id >= kIdRadio && id < kIdRadio + 3 && code == BN_CLICKED && g.mode == Mode::Configure) {
                 const auto p = static_cast<upd::Policy>(id - kIdRadio);
@@ -1456,6 +1789,12 @@ LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_COMMAND: OnCommand(LOWORD(wp), HIWORD(wp)); return 0;
         case kRecMsg: OnRecords(); return 0;
         case kRunDone: OnRunDone(static_cast<int>(wp)); return 0;
+        case kChecked: OnChecked(reinterpret_cast<updater::Latest*>(lp)); return 0;
+        case kWaiting:
+            g.waiting = wp != 0;
+            EnableWindow(g.btnWorkClose, g.waiting);
+            return 0;
+        case WM_TIMER: DestroyWindow(wnd); return 0;
         case WM_DPICHANGED: {
             g.f.OnDpiChanged(wp, lp);
             return 0;
@@ -1470,6 +1809,7 @@ LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         case WM_CLOSE:
             if (!g.busy) DestroyWindow(wnd);
+            else if (g.waiting) g.cancel = true;
             return 0;
         case WM_DESTROY:
             PostQuitMessage(0);
@@ -1479,9 +1819,10 @@ LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp) {
 }
 
 int Gui(Mode mode, HINSTANCE instance, int show) {
-    const HANDLE one = CreateMutexW(nullptr, FALSE, L"Local\\VMware-vGPU-setup-ui");
+    // 解锁窗口与别的窗口不互斥：设置开着时也要能解锁。
+    const HANDLE one = CreateMutexW(nullptr, FALSE, mode == Mode::Unlock ? L"Local\\VMware-vGPU-unlock-ui" : L"Local\\VMware-vGPU-setup-ui");
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
-        if (const HWND other = FindWindowW(kClass, nullptr)) {
+        if (const HWND other = FindWindowW(kClass, mode == Mode::Unlock ? T->unlockTitle : nullptr)) {
             ShowWindow(other, SW_RESTORE);
             SetForegroundWindow(other);
         }
@@ -1499,6 +1840,7 @@ int Gui(Mode mode, HINSTANCE instance, int show) {
     } else {
         g.hasNewVm = upd::Exists(upd::Join(g.pkg, L"new-macos-vm.exe"));
         g.hasWatcher = g.hasNewVm;
+        g.release = mode == Mode::Configure && upd::IsReleasePackage(g.pkg);
     }
 
     WNDCLASSEXW wc{};
@@ -1514,7 +1856,10 @@ int Gui(Mode mode, HINSTANCE instance, int show) {
     MONITORINFO mi{};
     mi.cbSize = sizeof mi;
     GetMonitorInfoW(MonitorFromPoint(cursor, MONITOR_DEFAULTTOPRIMARY), &mi);
-    const wchar_t* title = mode == Mode::Install ? T->setupTitle : mode == Mode::Configure ? T->configTitle : T->uninstallTitle;
+    const wchar_t* title = mode == Mode::Install     ? T->setupTitle
+                           : mode == Mode::Configure ? T->configTitle
+                           : mode == Mode::Unlock    ? T->unlockTitle
+                                                     : T->uninstallTitle;
     g.wnd = CreateWindowExW(0, kClass, title, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, mi.rcWork.left + 64,
                             mi.rcWork.top + 64, 320, 240, nullptr, nullptr, instance, nullptr);
     if (!g.wnd) return kExitFail;
@@ -1536,14 +1881,27 @@ int Gui(Mode mode, HINSTANCE instance, int show) {
             BuildWorkAndDone();
             g.f.page = kConfirm;
             break;
+        case Mode::Unlock:
+            BuildUnlock();
+            g.f.page = kWork;
+            break;
     }
     for (HWND h : {g.welcomeHead, g.optHead, g.workHead, g.doneHead, g.cfgHead, g.confHead}) {
         if (h) g.f.heads.push_back(h);
     }
     g.f.UseFontsAndIcon();
-    if (mode == Mode::Configure) RefreshConfig();
+    if (mode == Mode::Configure) {
+        RefreshConfig();
+        ShowUpdateButtons();
+    }
     Go(CurrentPage());
     ShowWindow(g.wnd, show);
+    // 打开设置就看看有没有新版本；选了「不检查更新」的只在点「检查更新」时查。
+    if (mode == Mode::Configure && !g.updated && upd::ReadPolicy() != upd::Policy::Off) CheckUpdate();
+    if (mode == Mode::Unlock) {
+        g.reopenVmware = setup::VmwareWindowOpen();
+        StartUnlock();
+    }
 
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
@@ -1553,7 +1911,8 @@ int Gui(Mode mode, HINSTANCE instance, int show) {
         }
     }
     if (one) CloseHandle(one);
-    if (g.launchUninstall) ShellExecuteW(nullptr, L"open", setup::SelfPath().c_str(), L"--uninstall", nullptr, SW_SHOWNORMAL);
+    // 单实例的互斥量放了之后再起。
+    if (!g.relaunch.empty()) ShellExecuteW(nullptr, L"open", setup::SelfPath().c_str(), g.relaunch.c_str(), nullptr, SW_SHOWNORMAL);
     // 从临时目录起的卸载窗口：退出后删掉那份临时的拷贝。
     if (g.fromTemp) {
         const std::wstring dir = upd::SelfDir();
@@ -1597,6 +1956,81 @@ int UninstallGui(const Args& a, HINSTANCE instance, int show) {
     return Gui(Mode::Uninstall, instance, show);
 }
 
+// ---------------------------------------------------------------------------------------------
+// 启动 macOS 虚拟机时 VMware 没解锁：启动器停下来，等这里的回答
+
+// pid 这个进程的父进程的程序名（小写），查不到为空。
+std::wstring ParentName(DWORD pid) {
+    const HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) return {};
+    std::vector<PROCESSENTRY32W> all;
+    PROCESSENTRY32W pe{};
+    pe.dwSize = sizeof pe;
+    for (BOOL ok = Process32FirstW(snap, &pe); ok; ok = Process32NextW(snap, &pe)) all.push_back(pe);
+    CloseHandle(snap);
+    for (const PROCESSENTRY32W& p : all) {
+        if (p.th32ProcessID != pid) continue;
+        for (const PROCESSENTRY32W& q : all) {
+            if (q.th32ProcessID == p.th32ParentProcessID) return upd::Lower(q.szExeFile);
+        }
+    }
+    return {};
+}
+
+// 对话框置顶、到前台；启动器没了（VMware 不等了、用户在 VMware 里取消了启动）就自己收掉。
+HRESULT CALLBACK AskCallback(HWND h, UINT n, WPARAM, LPARAM, LONG_PTR launcher) {
+    if (n == TDN_CREATED) {
+        SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+        SetForegroundWindow(h);
+    }
+    if (n == TDN_TIMER && launcher && WaitForSingleObject(reinterpret_cast<HANDLE>(launcher), 0) == WAIT_OBJECT_0) {
+        SendMessageW(h, TDM_CLICK_BUTTON, IDCANCEL, 0);
+    }
+    return S_OK;
+}
+
+// 返回 0：用户同意解锁，已另起 --unlock-and-start，启动器不必再启动这台虚拟机；别的：照常启动。
+int AskUnlock(const Args& a) {
+    const std::wstring vmx = a.Value(L"--ask-unlock");
+    // 服务起的虚拟机（开机自启）不在用户的桌面上，问了也没人看得见。
+    USEROBJECTFLAGS f{};
+    DWORD n = 0;
+    if (!GetUserObjectInformationW(GetProcessWindowStation(), UOI_FLAGS, &f, sizeof f, &n) || !(f.dwFlags & WSF_VISIBLE)) return kExitCancelled;
+
+    const DWORD pid = wcstoul(a.Value(L"--launcher").c_str(), nullptr, 10);
+    const HANDLE launcher = pid ? OpenProcess(SYNCHRONIZE, FALSE, pid) : nullptr;
+    const setup::Vmware vm = setup::FindVmware();
+    std::vector<std::wstring> others;
+    if (setup::VmRunning()) {
+        for (const std::wstring& other : setup::RunningVms(vm)) others.push_back(setup::VmName(other));
+    }
+    const std::wstring body = Fill(T->askBody, {vm.version, setup::VmName(vmx)});
+    const std::wstring footer = others.empty() ? std::wstring() : Fill(T->askOthers, {Join(others, setup::Chinese() ? L"、" : L", ")});
+    const TASKDIALOG_BUTTON buttons[] = {{1001, T->askYes}, {1002, T->askNo}};
+    TASKDIALOGCONFIG c{};
+    c.cbSize = sizeof c;
+    c.dwFlags = TDF_USE_COMMAND_LINKS | TDF_ALLOW_DIALOG_CANCELLATION | TDF_CALLBACK_TIMER;
+    c.pszWindowTitle = setup::kProduct;
+    c.pszMainIcon = TD_WARNING_ICON;
+    c.pszMainInstruction = T->askHead;
+    c.pszContent = body.c_str();
+    c.pButtons = buttons;
+    c.cButtons = ARRAYSIZE(buttons);
+    c.nDefaultButton = 1001;
+    if (!footer.empty()) {
+        c.pszFooter = footer.c_str();
+        c.pszFooterIcon = TD_INFORMATION_ICON;
+    }
+    c.pfCallback = AskCallback;
+    c.lpCallbackData = reinterpret_cast<LONG_PTR>(launcher);
+    int button = 0;
+    if (FAILED(TaskDialogIndirect(&c, &button, nullptr, nullptr)) || button != 1001) return kExitCancelled;
+    // 从 VMware 的窗口里启动的，解锁后也回到窗口里启动。
+    const std::wstring args = L"--unlock-and-start " + setup::Quote(vmx) + (ParentName(pid) == L"vmware.exe" ? L" --window" : L"");
+    const HINSTANCE started = ShellExecuteW(nullptr, L"open", setup::SelfPath().c_str(), args.c_str(), nullptr, SW_SHOWNORMAL);
+    return reinterpret_cast<INT_PTR>(started) > 32 ? kExitOk : kExitFail;
+}
+
 }  // namespace
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
@@ -1606,10 +2040,18 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     Args a;
     for (int i = 1; argv && i < argc; ++i) a.v.push_back(argv[i]);
     if (argv) LocalFree(argv);
-    if (a.v.empty()) {
-        if (setup::HasPayload()) return Gui(Mode::Install, instance, show);
+    if (a.v.empty() && setup::HasPayload()) return Gui(Mode::Install, instance, show);
+    if (a.v.empty() || a.Has(L"--updated")) {
         g.pkg = upd::SelfDir();
+        g.updated = a.Has(L"--updated");
         return Gui(Mode::Configure, instance, show);
+    }
+    if (a.Has(L"--ask-unlock")) return AskUnlock(a);
+    if (a.Has(L"--unlock-and-start")) {
+        g.pkg = upd::SelfDir();
+        g.vmx = a.Value(L"--unlock-and-start");
+        g.vmWindow = a.Has(L"--window");
+        return Gui(Mode::Unlock, instance, show);
     }
     if (a.Has(L"--uninstall") && !a.Has(L"--quiet")) return UninstallGui(a, instance, show);
     Sink out;

@@ -7,7 +7,6 @@
     <Project Path="host/vmx-common/detours.vcxproj" Id="13660543-4cdc-48fc-897b-6b21a9f2aba0" />
     <Project Path="host/vmx-launcher/vmx-launcher.vcxproj" Id="70eb9a62-1244-4f96-92cd-7b174675eff1" />
     <Project Path="host/gpu-select/gpu-select.vcxproj" Id="3fed3a44-f595-4b88-85e4-07843515d3cc" />
-    <Project Path="host/vgpu-update/vgpu-update.vcxproj" Id="e6e2046f-2cc3-4d39-86f6-a08fc676f276" />
     <Project Path="host/setup/vgpu-setup.vcxproj" Id="20069e84-795d-48bf-98fb-f2374ff37828" />
     <Project Path="host/new-vm/new-macos-vm.vcxproj" Id="5c7df5f7-8877-484c-9a54-b3a6c2fac11a" />
     <Project Path="host/vmx-loader/vmx-loader.vcxproj" Id="20deb035-6c18-460f-96ed-44d866a6f0da" />

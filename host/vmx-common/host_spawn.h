@@ -28,6 +28,8 @@
 #include <string.h>
 #include <wchar.h>
 
+#include "vmx_info.h"
+
 namespace vmxhost {
 
 using LogFn = void (*)(const wchar_t *fmt, ...);
@@ -79,47 +81,6 @@ inline bool VmxPath(const wchar_t *cmd, wchar_t *out, size_t n) {
 		}
 	}
 	return found;
-}
-
-// .vmx 里 guestOS 的值以 darwin 开头（VMware 给 macOS 客体的写法，如 darwin24-64）。读不出当不是。
-inline bool IsMacGuest(const wchar_t *vmx) {
-	HANDLE f = CreateFileW(vmx, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-	                       OPEN_EXISTING, 0, nullptr);
-	if (f == INVALID_HANDLE_VALUE) {
-		return false;
-	}
-	static char buf[256 * 1024];
-	DWORD got = 0;
-	BOOL ok = ReadFile(f, buf, sizeof(buf) - 1, &got, nullptr);
-	CloseHandle(f);
-	if (!ok) {
-		return false;
-	}
-	buf[got] = 0;
-	for (char *line = buf; line && *line;) {
-		char *next = strchr(line, '\n');
-		if (next) {
-			*next++ = 0;
-		}
-		while (*line == ' ' || *line == '\t') {
-			++line;
-		}
-		if (_strnicmp(line, "guestOS", 7) == 0) {
-			char *v = line + 7;
-			while (*v == ' ' || *v == '\t') {
-				++v;
-			}
-			if (*v == '=') { // 不是 guestOS.detailed.data 之类
-				++v;
-				while (*v == ' ' || *v == '\t' || *v == '"') {
-					++v;
-				}
-				return _strnicmp(v, "darwin", 6) == 0;
-			}
-		}
-		line = next;
-	}
-	return false;
 }
 
 inline bool Exists(const wchar_t *p) {

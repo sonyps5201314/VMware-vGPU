@@ -28,6 +28,7 @@ struct Item {
         GroupEnd,
         Bar,         // 进度条
         Block,       // 占满宽度、固定高度的控件（日志框、列表）
+        Inline,      // 靠左的按钮：连着的几个排在一行，放不下就换行
     };
     Kind kind = Text;
     HWND h = nullptr;

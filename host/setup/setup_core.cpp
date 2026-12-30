@@ -5,6 +5,7 @@
 
 #include <objbase.h>
 #include <powrprof.h>
+#include <shellapi.h>
 #include <shlobj.h>
 #include <shobjidl.h>
 #include <tlhelp32.h>
@@ -13,12 +14,15 @@
 #include <cwchar>
 #include <map>
 
+#include "../vmx-common/vmx_info.h"
+
 #pragma comment(lib, "version.lib")
 #pragma comment(lib, "powrprof.lib")
 #pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "advapi32.lib")
 #pragma comment(lib, "uuid.lib")
+#pragma comment(lib, "user32.lib")
 
 namespace setup {
 
@@ -49,10 +53,8 @@ constexpr Shortcut kShortcuts[] = {
      L"下载 macOS，新建一台用显卡加速的虚拟机并自动装好", L"Download macOS and set up a GPU-accelerated virtual machine"},
     {L"gpu-select.exe", L"VMware-vGPU 显卡切换", L"VMware-vGPU GPU Selection", L"选 macOS 虚拟机用哪块显卡加速",
      L"Choose the GPU that accelerates macOS virtual machines"},
-    {L"vgpu-update.exe", L"VMware-vGPU 更新", L"VMware-vGPU Updates", L"选更新方式，检查并安装 VMware-vGPU 的新版本",
-     L"Choose how VMware-vGPU updates, and check for a new version"},
-    {L"vgpu-setup.exe", L"VMware-vGPU 设置", L"VMware-vGPU Settings", L"登记、解锁 VMware、开始菜单与开机项，卸载",
-     L"Registration, VMware unlocking, Start menu and startup entries, uninstall"},
+    {L"vgpu-setup.exe", L"VMware-vGPU 设置", L"VMware-vGPU Settings", L"更新、登记、解锁 VMware、开始菜单与开机项，卸载",
+     L"Updates, registration, VMware unlocking, Start menu and startup entries, uninstall"},
 };
 
 std::wstring ReadReg(HKEY root, const wchar_t* key, const wchar_t* name, DWORD flags = 0) {
@@ -283,6 +285,20 @@ std::wstring Quote(const std::wstring& arg) {
     return out;
 }
 
+std::wstring Fill(const wchar_t* fmt, std::initializer_list<std::wstring> args) {
+    std::wstring out;
+    auto it = args.begin();
+    for (const wchar_t* p = fmt; *p; ++p) {
+        if (p[0] == L'{' && p[1] == L'}' && it != args.end()) {
+            out += *it++;
+            ++p;
+        } else {
+            out += *p;
+        }
+    }
+    return out;
+}
+
 int RunCapture(const std::wstring& exe, const std::wstring& args, const std::vector<std::wstring>& env,
                const std::function<void(const std::wstring&)>& line) {
     SECURITY_ATTRIBUTES sa{sizeof sa, nullptr, TRUE};
@@ -417,16 +433,9 @@ int UnlockState(const Vmware& v, std::wstring& err) {
         return -1;
     }
     const std::wstring vmx = Join(v.dir, L"x64\\vmware-vmx.exe");
-    std::string bytes;
-    if (!upd::ReadFileBytes(vmx, bytes)) {
-        err = (Chinese() ? L"读不了 " : L"Cannot read ") + vmx;
-        return -1;
-    }
-    // unlocker 往 vmware-vmx 里补上的 Apple SMC OSK 的两半。
-    return bytes.find("ourhardworkbythesewordsguardedpl") != std::string::npos &&
-                   bytes.find("easedontsteal(c)AppleComputerInc") != std::string::npos
-               ? 1
-               : 0;
+    const int state = vmxhost::VmxUnlocked(vmx.c_str());
+    if (state < 0) err = (Chinese() ? L"读不了 " : L"Cannot read ") + vmx;
+    return state;
 }
 
 std::wstring VmwareBusy() {
@@ -456,6 +465,80 @@ bool VmRunning() {
         found = upd::Lower(pe.szExeFile).rfind(L"vmware-vmx", 0) == 0;
     CloseHandle(snap);
     return found;
+}
+
+std::vector<std::wstring> RunningVms(const Vmware& v) {
+    std::vector<std::wstring> vms;
+    RunCapture(Join(v.dir, L"vmrun.exe"), L"-T ws list", {}, [&](const std::wstring& l) {
+        const std::wstring p = upd::Trimmed(l);
+        if (p.size() > 4 && _wcsicmp(p.c_str() + p.size() - 4, L".vmx") == 0) vms.push_back(p);
+    });
+    return vms;
+}
+
+std::wstring VmName(const std::wstring& vmx) {
+    char name[512];
+    if (vmxhost::VmxValue(vmx.c_str(), "displayName", name, sizeof name) && name[0]) return Decode(name);
+    const size_t slash = vmx.find_last_of(L'\\'), from = slash == std::wstring::npos ? 0 : slash + 1;
+    return vmx.substr(from, vmx.find_last_of(L'.') - from);
+}
+
+namespace {
+
+// vmware.exe 的顶层窗口里有标题、能点的（开着模态对话框时只有那个对话框能点）
+std::vector<HWND> VmwareWindows() {
+    std::vector<DWORD> pids;
+    const HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) return {};
+    PROCESSENTRY32W pe{};
+    pe.dwSize = sizeof pe;
+    for (BOOL ok = Process32FirstW(snap, &pe); ok; ok = Process32NextW(snap, &pe)) {
+        if (_wcsicmp(pe.szExeFile, L"vmware.exe") == 0) pids.push_back(pe.th32ProcessID);
+    }
+    CloseHandle(snap);
+    struct Find {
+        const std::vector<DWORD>& pids;
+        std::vector<HWND> windows;
+    } find{pids, {}};
+    EnumWindows(
+        [](HWND w, LPARAM p) -> BOOL {
+            Find& f = *reinterpret_cast<Find*>(p);
+            DWORD pid = 0;
+            GetWindowThreadProcessId(w, &pid);
+            if (std::find(f.pids.begin(), f.pids.end(), pid) != f.pids.end() && IsWindowVisible(w) && IsWindowEnabled(w) &&
+                GetWindowTextLengthW(w) > 0) {
+                f.windows.push_back(w);
+            }
+            return TRUE;
+        },
+        reinterpret_cast<LPARAM>(&find));
+    return find.windows;
+}
+
+}  // namespace
+
+bool VmwareWindowOpen() { return !VmwareWindows().empty(); }
+
+bool CloseVmwareWindow() {
+    const std::vector<HWND> windows = VmwareWindows();
+    for (const HWND w : windows) PostMessageW(w, WM_CLOSE, 0, 0);
+    return !windows.empty();
+}
+
+bool StartVm(const Vmware& v, const std::wstring& vmx, bool window, const Reporter& r) {
+    if (window) {
+        const std::wstring exe = Join(v.dir, L"vmware.exe"), args = L"-x " + Quote(vmx);
+        if (reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", exe.c_str(), args.c_str(), v.dir.c_str(), SW_SHOWNORMAL)) > 32) return true;
+        r(Level::Error, exe + L"：" + upd::ErrorText(GetLastError()));
+        return false;
+    }
+    std::wstring last;
+    const int code = RunCapture(Join(v.dir, L"vmrun.exe"), L"-T ws start " + Quote(vmx) + L" nogui", {}, [&](const std::wstring& l) {
+        if (!upd::Trimmed(l).empty()) last = upd::Trimmed(l);
+    });
+    if (code == 0) return true;
+    r(Level::Error, L"vmrun start：" + (last.empty() ? std::to_wstring(code) : last));
+    return false;
 }
 
 std::wstring UnlockerDir(const std::wstring& pkg) {
@@ -506,7 +589,7 @@ bool RunUnlocker(const std::wstring& pkg, const wchar_t* tool, bool wantUnlocked
     const int after = UnlockState(v, err);
     if ((after == 1) != wantUnlocked) {
         r(Level::Error, std::wstring(tool) + (zh ? L" 没做成（退出码 " : L" did not finish (exit code ") + std::to_wstring(code) +
-                            (zh ? L"）：见上面它的输出" : L"): see its output above"));
+                            (zh ? L"）：看它的输出" : L"): see its output"));
         return false;
     }
     r(Level::Info, wantUnlocked ? (zh ? L"VMware 已解锁" : L"VMware is unlocked") : (zh ? L"VMware 已还原" : L"VMware is restored"));
@@ -818,14 +901,24 @@ bool RegistrationCurrent(const std::wstring& pkg, std::vector<std::wstring>& dif
         }
     }
     const Options o = ReadOptions();
-    if (o.shortcuts) {
+    {
         Com com;
         const std::wstring menu = MenuDir();
+        std::vector<std::wstring> want;
         for (const Shortcut& s : kShortcuts) {
             const std::wstring exe = Join(pkg, s.exe);
-            if (!Exists(exe)) continue;
+            if (!o.shortcuts || !Exists(exe)) continue;
             const std::wstring lnk = Join(menu, ShortcutName(s));
+            want.push_back(upd::Lower(lnk));
             if (!Exists(lnk) || !SamePath(ShortcutTarget(lnk), exe)) diffs.push_back((zh ? L"开始菜单：" : L"Start menu: ") + lnk);
+        }
+        // 不该有的：旧版有、这版没有的程序（v0.4.1 及以前的「VMware-vGPU 更新」），或另一种语言的名字。
+        if (!menu.empty()) {
+            for (const std::wstring& lnk : ListFiles(menu, L"*.lnk")) {
+                if (std::find(want.begin(), want.end(), upd::Lower(lnk)) == want.end()) {
+                    diffs.push_back((zh ? L"开始菜单多出：" : L"extra in the Start menu: ") + lnk);
+                }
+            }
         }
     }
     const std::wstring run = ReadReg(HKEY_LOCAL_MACHINE, kRunKey, kProduct, RRF_SUBKEY_WOW6464KEY);

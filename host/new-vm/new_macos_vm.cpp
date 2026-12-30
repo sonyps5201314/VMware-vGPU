@@ -36,8 +36,8 @@
 
 #include "../setup/setup_core.h"
 #include "../setup/wizard_ui.h"
-#include "../vgpu-update/json.h"
-#include "../vgpu-update/update_core.h"
+#include "../update/json.h"
+#include "../update/update_core.h"
 
 #pragma comment(lib, "comctl32.lib")
 #pragma comment(lib, "shell32.lib")
@@ -45,6 +45,7 @@
 
 namespace {
 
+using setup::Fill;
 using wui::Checked;
 using wui::Item;
 using wui::SetChecked;
@@ -61,20 +62,6 @@ const wchar_t* Z(const wchar_t* c, const wchar_t* e) { return zh ? c : e; }
 
 // ---------------------------------------------------------------------------------------------
 // 小工具
-
-std::wstring Fill(const wchar_t* fmt, std::initializer_list<std::wstring> args) {
-    std::wstring out;
-    auto it = args.begin();
-    for (const wchar_t* p = fmt; *p; ++p) {
-        if (p[0] == L'{' && p[1] == L'}' && it != args.end()) {
-            out += *it++;
-            ++p;
-        } else {
-            out += *p;
-        }
-    }
-    return out;
-}
 
 std::wstring Num(long long v) { return std::to_wstring(v); }
 

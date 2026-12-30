@@ -69,8 +69,8 @@ A VM made with VMware's own New Virtual Machine Wizard does not get GPU accelera
 recognizes a macOS installer, VMware-vGPU offers to open its own wizard instead.
 
 When a macOS VM starts, VMware-vGPU checks for a new version in the background and, unless you chose
-otherwise in the installer, asks before installing it. **VMware-vGPU Updates** in the Start menu checks
-right away, and **VMware-vGPU Settings** changes the choices you made in the installer, or uninstalls.
+otherwise in the installer, asks before installing it. **VMware-vGPU Settings** in the Start menu also
+checks for one, changes the choices you made in the installer, and uninstalls.
 
 <details>
 <summary>Without the installer: the portable package and the command line</summary>
@@ -91,7 +91,7 @@ it (in cmd, `start /wait`):
 ```powershell
 .\vgpu-setup.exe --register --shortcuts --watcher --unpark | Out-Host  # register this folder: Start menu, reminder, core parking
 .\vgpu-setup.exe --status | Out-Host                                   # version, registration, VMware and core parking
-.\vgpu-setup.exe --help | Out-Host                                     # every command, such as --unlock and --unregister
+.\vgpu-setup.exe --help | Out-Host                                     # every command, such as --update, --unlock and --unregister
 .\VMware-vGPU-<version>-setup.exe --install --policy prompt | Out-Host # install without the wizard
 ```
 
@@ -142,8 +142,10 @@ An integrated GPU, whose memory is the PC's own, is slower than a discrete one.
   "vmware-tools-daemon" may access files on a network volume: click **Allow**. Until then, a `vmrun`
   guest command that reads or writes a shared folder waits. A Terminal or ssh session may need the same
   permission for network volumes; Finder doesn't.
-- **VMware updates** overwrite the files unlocker patched. After one, click **Unlock VMware** in
-  **VMware-vGPU Settings**; creating a macOS VM also unlocks VMware when it needs to.
+- **VMware updates** overwrite the files unlocker patched, and macOS VMs then crash and restart over and
+  over. The next time you start one, VMware-vGPU offers to unlock VMware first: if you agree, it closes
+  VMware's window, unlocks it and starts the VM. **Unlock VMware** in **VMware-vGPU Settings** does the
+  same on its own, and creating a macOS VM unlocks VMware when it needs to.
 - **Logs.** The launcher and the GPU backend write `vmx-launcher.log`, `vmx-loader.log` and
   `reims-vmware-host.log` beside themselves, or in `%TEMP%` where that folder is not writable, as in an
   installed copy. The New macOS VM wizard keeps its logs in `%LOCALAPPDATA%\VMware-vGPU\logs`.
@@ -202,9 +204,9 @@ VMware cannot add a custom PCI device to a VM, so the device's BARs live in the 
 |---|---|
 | `host/reims-vmware-host/` | The host backend: `reims_vmx.dll` inside vmx, and the standalone `reims-vmware-host.exe` |
 | `host/vmx-launcher/`, `host/vmx-loader/`, `host/vmx-shim/`, `host/vmx-common/` | Putting the backend into vmware-vmx: the launcher, the loader inside vmx, a side-loading shim for machines that block Image File Execution Options, and their shared code |
-| `host/setup/` | The installer and VMware-vGPU Settings (`vgpu-setup.exe`), which also does registering, unlocking and uninstalling from the command line |
+| `host/setup/` | The installer and VMware-vGPU Settings (`vgpu-setup.exe`), which also does updating, registering, unlocking and uninstalling from the command line |
 | `host/new-vm/` | The New macOS VM wizard, and the reminder in VMware's own wizard (`new-macos-vm.exe`) |
-| `host/vgpu-update/` | Updates (`vgpu-update.exe`) |
+| `host/update/` | Finding, checking and putting in place a new version, for `vgpu-setup.exe` |
 | `host/gpu-select/` | GPU Selection in the Start menu (`gpu-select.exe`) |
 | `guest/vmware-pci/` | The guest nub kext |
 | `guest/opencore/`, `guest/vmware-setup/` | The OpenCore settings merged into the boot disk, and the scripts the unattended install runs in the guest |

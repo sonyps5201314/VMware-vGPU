@@ -6,6 +6,7 @@
 #include <commctrl.h>
 
 #include <algorithm>
+#include <utility>
 
 namespace wui {
 
@@ -149,10 +150,19 @@ int Form::Layout(int p, bool apply) {
     }
     labelW = std::min(labelW, inner * 2 / 5);
 
+    const int bh = Px(28);
     int x0 = m, w0 = inner, y = m, groupTop = 0;
+    int inlineX = 0;  // 这一行靠左的按钮排到哪了；0 = 不在排按钮
+    const auto endInline = [&] {
+        if (inlineX) y += bh + Px(10);
+        inlineX = 0;
+    };
+    Item::Kind last = Item::Head;
     for (const Item& it : items[static_cast<size_t>(p)]) {
         if (!it.show) continue;
         const int x = x0 + Px(it.indent), w = w0 - Px(it.indent);
+        const Item::Kind prev = std::exchange(last, it.kind);
+        if (it.kind != Item::Inline) endInline();
         switch (it.kind) {
             case Item::Head: {
                 SelectObject(dc, bold);
@@ -164,6 +174,7 @@ int Form::Layout(int p, bool apply) {
             }
             case Item::Text: {
                 const int h = TextHeight(dc, WindowText(it.h), w);
+                if (h && prev == Item::Radio) y += Px(6);
                 place(it.h, x, y, w, h);
                 if (h) y += h + Px(10);
                 break;
@@ -225,7 +236,7 @@ int Form::Layout(int p, bool apply) {
             case Item::GroupEnd:
                 x0 -= Px(12);
                 w0 += Px(24);
-                y += Px(8);
+                if (prev != Item::Inline && prev != Item::Bar) y += Px(8);  // 按钮、进度条自己下面就空着
                 place(it.h, x0, groupTop, w0, y - groupTop);
                 y += Px(10);
                 break;
@@ -237,9 +248,19 @@ int Form::Layout(int p, bool apply) {
                 place(it.h, x, y, w, Px(it.size));
                 y += Px(it.size) + Px(10);
                 break;
+            case Item::Inline: {
+                const int bw = buttonWidth(it.h);
+                if (inlineX && inlineX + bw > w) {
+                    y += bh + Px(6);
+                    inlineX = 0;
+                }
+                place(it.h, x + inlineX, y, bw, bh);
+                inlineX += bw + Px(8);
+                break;
+            }
         }
     }
-    const int bh = Px(28);
+    endInline();
     const int need = y + Px(14) + bh + m;
     if (apply) {
         const int bottom = std::max(need, clientH) - m - bh;

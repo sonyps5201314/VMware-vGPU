@@ -17,8 +17,9 @@
 //    库加载进 vmx 进程内起服务。注入不成（Detours 会结束那个 vmx）就不注入重建一次，退回独立进程宿主。
 //  - 独立进程（backend=remote）：解除调试后起一个只服务这个 vmx 的 reims-vmware-host.exe（host_spawn.h）。
 // 两种都随 vmx 退出（虚拟机关机）而收尾；别的虚拟机只原样启动 vmx。
-// macOS 客体开机时另有两件事：建 vmx 之前，发布包更新过而这台虚拟机的引导盘还是旧包做的，就按本包重做
-// （RefreshBootDisk，客体驱动跟上宿主）；vmx 起来之后在后台拉起 vgpu-update.exe 检查新版本（SpawnUpdater）。
+// macOS 客体开机时另有三件事：建 vmx 之前，VMware 没解锁（升级、重装之后）就先问用户要不要解锁（UnlockInstead）；
+// 发布包更新过而这台虚拟机的引导盘还是旧包做的，就按本包重做（RefreshBootDisk，客体驱动跟上宿主）；vmx 起来之后在后台
+// 检查新版本。问、解锁与检查更新都由本程序旁的 vgpu-setup.exe 做（SpawnSetup）。
 #include <windows.h>
 #include <winternl.h>
 
@@ -243,32 +244,72 @@ void RefreshBootDisk(const wchar_t *self_dir, const wchar_t *vmx) {
 	    code == 0 ? L"完成" : L"失败，照常开机", code, GetTickCount() - t0);
 }
 
-// macOS 虚拟机开机时在后台检查更新：拉起本程序旁的 vgpu-update.exe（发布包才真的去查），不等它。
-void SpawnUpdater(const wchar_t *self_dir, const wchar_t *vmx) {
+// 起本程序旁的 vgpu-setup.exe，参数是 args；返回它的进程句柄与 pid，起不来返回 nullptr。
+HANDLE SpawnSetup(const wchar_t *self_dir, const wchar_t *args, DWORD *pid) {
 	wchar_t exe[MAX_PATH];
-	vmxhost::Resolve(exe, MAX_PATH, self_dir, L"vgpu-update.exe");
+	vmxhost::Resolve(exe, MAX_PATH, self_dir, L"vgpu-setup.exe");
 	if (!exe[0] || !vmxhost::Exists(exe)) {
-		return;
+		return nullptr;
 	}
 	wchar_t cmd[MAX_PATH * 3];
-	swprintf_s(cmd, L"\"%s\" --background \"%s\"", exe, vmx);
+	swprintf_s(cmd, L"\"%s\" %s", exe, args);
 	STARTUPINFOW si{};
 	si.cb = sizeof(si);
 	PROCESS_INFORMATION pi{};
-	// 脱离启动方可能设的 Job：虚拟机关机时更新程序可能还在装。
-	DWORD flags = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB;
+	// 脱离启动方可能设的 Job：虚拟机关机、启动方退出时它可能还在忙。
+	DWORD flags = CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB;
 	BOOL ok = CreateProcessW(exe, cmd, nullptr, nullptr, FALSE, flags, nullptr, self_dir, &si, &pi);
 	if (!ok && GetLastError() == ERROR_ACCESS_DENIED) {
 		flags &= ~static_cast<DWORD>(CREATE_BREAKAWAY_FROM_JOB);
 		ok = CreateProcessW(exe, cmd, nullptr, nullptr, FALSE, flags, nullptr, self_dir, &si, &pi);
 	}
-	if (ok) {
-		Log(L"已在后台拉起更新检查（pid %lu）", pi.dwProcessId);
-		CloseHandle(pi.hThread);
-		CloseHandle(pi.hProcess);
-	} else {
-		Log(L"拉不起 %s：%lu", exe, GetLastError());
+	if (!ok) {
+		Log(L"起不来 %s：%lu", exe, GetLastError());
+		return nullptr;
 	}
+	CloseHandle(pi.hThread);
+	*pid = pi.dwProcessId;
+	return pi.hProcess;
+}
+
+// macOS 虚拟机开机时在后台检查更新（发布包才真的去查），不等它。
+void SpawnUpdater(const wchar_t *self_dir, const wchar_t *vmx) {
+	wchar_t args[MAX_PATH + 32];
+	swprintf_s(args, L"--background \"%s\"", vmx);
+	DWORD pid = 0;
+	if (HANDLE process = SpawnSetup(self_dir, args, &pid)) {
+		Log(L"已在后台拉起更新检查（pid %lu）", pid);
+		CloseHandle(process);
+	}
+}
+
+// VMware 升级或重装以后 unlocker 的补丁就没了，macOS 客体启动不了。app（要启动的 vmware-vmx）没解锁时先问用户：同意解锁
+// 就返回 true，这次不建 vmx——vgpu-setup 另起一个窗口关掉 VMware、解锁、再重新启动这台虚拟机；不同意、问不成就返回
+// false，照常启动。虚拟机自己不用 VMware 的 SMC（smc.present = FALSE，客体里有 VirtualSMC 之类）时不需要解锁，不问。
+bool UnlockInstead(const wchar_t *self_dir, const wchar_t *app, const wchar_t *vmx) {
+	if (vmxhost::VmxUnlocked(app) != 0) {
+		return false;
+	}
+	char smc[8];
+	if (vmxhost::VmxValue(vmx, "smc.present", smc, sizeof smc) && _stricmp(smc, "FALSE") == 0) {
+		Log(L"VMware 没解锁；这台虚拟机不用 VMware 的 SMC，照常启动");
+		return false;
+	}
+	wchar_t args[MAX_PATH + 64];
+	swprintf_s(args, L"--ask-unlock \"%s\" --launcher %lu", vmx, GetCurrentProcessId());
+	DWORD pid = 0;
+	HANDLE process = SpawnSetup(self_dir, args, &pid);
+	if (!process) {
+		Log(L"VMware 没解锁，问不了用户（没有 vgpu-setup.exe）：照常启动");
+		return false;
+	}
+	Log(L"VMware 没解锁：问用户要不要先解锁（vgpu-setup pid %lu）", pid);
+	WaitForSingleObject(process, INFINITE);
+	DWORD code = static_cast<DWORD>(-1);
+	GetExitCodeProcess(process, &code);
+	CloseHandle(process);
+	Log(code == 0 ? L"先解锁：这次不启动 vmx，解锁后由 vgpu-setup 重新启动这台虚拟机" : L"不解锁（%lu）：照常启动", code);
+	return code == 0;
 }
 
 // 脱离调试后 PEB.BeingDebugged 应已清零；还在就清掉，免得 ntdll 初始化时按被调试给它开调试堆。
@@ -392,6 +433,9 @@ int wmain() {
 	wchar_t vmx[MAX_PATH] = L"";
 	bool isMac = vmxhost::VmxPath(rest, vmx, MAX_PATH) && vmxhost::IsMacGuest(vmx);
 	if (isMac) {
+		if (UnlockInstead(self_dir, app, vmx)) {
+			return 0;
+		}
 		RefreshBootDisk(self_dir, vmx);
 	}
 	bool wantInproc = isMac && cfg.start && cfg.backend == vmxhost::Backend::InProcess;

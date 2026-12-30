@@ -44,13 +44,14 @@
     <ClCompile Include="new_macos_vm.cpp" />
     <ClCompile Include="..\setup\setup_core.cpp" />
     <ClCompile Include="..\setup\wizard_ui.cpp" />
-    <ClCompile Include="..\vgpu-update\update_core.cpp" />
+    <ClCompile Include="..\update\update_core.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\setup\setup_core.h" />
     <ClInclude Include="..\setup\wizard_ui.h" />
-    <ClInclude Include="..\vgpu-update\json.h" />
-    <ClInclude Include="..\vgpu-update\update_core.h" />
+    <ClInclude Include="..\update\json.h" />
+    <ClInclude Include="..\update\update_core.h" />
+    <ClInclude Include="..\vmx-common\vmx_info.h" />
   </ItemGroup>
   <ItemGroup>
     <None Include="new-macos-vm.manifest" />

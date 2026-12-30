@@ -1,5 +1,5 @@
 ﻿# 按本包的客体驱动重做一台虚拟机的 OpenCore 引导盘（OpenCore.vmdk，客体 kext 由它注入）。
-# 发布包经 vgpu-update 更新后，启动器（vmx-launcher）在这台虚拟机开机前、看到 OpenCore.stamp 记的包版本与本包的
+# 发布包更新后，启动器（vmx-launcher）在这台虚拟机开机前、看到 OpenCore.stamp 记的包版本与本包的
 # VERSION 不同时调用本脚本；也可在虚拟机关着时手动运行。
 #
 # 用法：scripts\refresh-bootdisk.ps1 -VmDir <虚拟机目录> [-Force] [-Guest <客体包的 guest 目录>]

@@ -1,5 +1,5 @@
 // setup_core.h：VMware-vGPU 的安装、配置与卸载（与界面无关）。vgpu_setup.cpp 的安装向导与命令行都只调这里；
-// 更新程序（vgpu-update）装完新版后经 `vgpu-setup --register` 重新登记，scripts\new-vm.ps1 经 `vgpu-setup --unlock` 解锁。
+// 更新（updater.h）装完新版后经 `vgpu-setup --register` 重新登记，scripts\new-vm.ps1 经 `vgpu-setup --unlock` 解锁。
 //
 // 「一个包目录」指放着 vmx-launcher.exe 等程序的目录：安装版是安装目录（缺省 %ProgramFiles%\VMware-vGPU），
 // 绿色版是解开 zip 的目录，开发时是构建树的 target\vmx-launcher。
@@ -16,10 +16,11 @@
 
 #include <cstdint>
 #include <functional>
+#include <initializer_list>
 #include <string>
 #include <vector>
 
-#include "../vgpu-update/update_core.h"
+#include "../update/update_core.h"
 
 namespace setup {
 
@@ -44,6 +45,13 @@ int UnlockState(const Vmware& v, std::wstring& err);
 std::wstring VmwareBusy();
 // 有没有虚拟机在运行（vmware-vmx*.exe），与 VMware 的窗口开没开无关。
 bool VmRunning();
+std::vector<std::wstring> RunningVms(const Vmware& v);  // 在运行的虚拟机的 .vmx（vmrun list）
+std::wstring VmName(const std::wstring& vmx);            // 虚拟机的名字（displayName，没有就用文件名）
+// 请 VMware Workstation 关掉它的窗口（WM_CLOSE，等于点右上角的 ×，不强行结束）；没有窗口开着返回 false。
+bool CloseVmwareWindow();
+bool VmwareWindowOpen();  // VMware Workstation 的窗口开着（最小化的也算）
+// 启动虚拟机：window 为真时在 VMware Workstation 的窗口里（vmware.exe -x），否则在后台（vmrun start … nogui，等它开起来）。
+bool StartVm(const Vmware& v, const std::wstring& vmx, bool window, const Reporter& r);
 // unlock.exe、relock.exe 所在的目录（<dir>\windows\unlock.exe、<dir>\iso\）：包里的 scripts\unlocker，源码树里 target\unlocker
 std::wstring UnlockerDir(const std::wstring& pkg);
 bool Unlock(const std::wstring& pkg, const Reporter& r);  // 没解锁才运行 unlock.exe；要管理员
@@ -117,5 +125,6 @@ int RunCapture(const std::wstring& exe, const std::wstring& args, const std::vec
                const std::function<void(const std::wstring&)>& line);
 std::wstring DecodeOutput(const std::string& bytes);  // 程序输出的一行：按 UTF-8，不是 UTF-8 时按 OEM 代码页
 std::wstring Quote(const std::wstring& arg);  // 按 CommandLineToArgvW 的规则加引号
+std::wstring Fill(const wchar_t* fmt, std::initializer_list<std::wstring> args);  // 把 fmt 里的 {} 依次换成 args
 
 }  // namespace setup

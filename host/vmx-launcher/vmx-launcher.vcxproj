@@ -38,6 +38,7 @@
   <ItemGroup>
     <ClCompile Include="vmx_launcher.cpp" />
     <ClInclude Include="..\vmx-common\host_spawn.h" />
+    <ClInclude Include="..\vmx-common\vmx_info.h" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\vmx-common\detours.vcxproj">

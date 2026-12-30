@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   target\vmx-launcher\vgpu-setup.exe：VMware-vGPU 的安装程序与设置（见 vgpu_setup.cpp）。发布时它后面接上发布包就是
-  VMware-vGPU-<版本>-setup.exe（scripts\build.ps1 -Dist、CI 的发布作业）；包里的这一份是开始菜单的「VMware-vGPU 设置」与
-  卸载程序。与更新程序共用 update_core.cpp（校验与就地替换）。
+  VMware-vGPU-<版本>-setup.exe（scripts\build.ps1 -Dist、CI 的发布作业）；包里的这一份是开始菜单的「VMware-vGPU 设置」、
+  后台检查更新（updater.cpp）与卸载程序。
 -->
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup Label="ProjectConfigurations">
@@ -43,13 +43,19 @@
   <ItemGroup>
     <ClCompile Include="vgpu_setup.cpp" />
     <ClCompile Include="setup_core.cpp" />
+    <ClCompile Include="updater.cpp" />
     <ClCompile Include="wizard_ui.cpp" />
-    <ClCompile Include="..\vgpu-update\update_core.cpp" />
+    <ClCompile Include="..\update\toast.cpp" />
+    <ClCompile Include="..\update\update_core.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="setup_core.h" />
+    <ClInclude Include="updater.h" />
     <ClInclude Include="wizard_ui.h" />
-    <ClInclude Include="..\vgpu-update\update_core.h" />
+    <ClInclude Include="..\update\json.h" />
+    <ClInclude Include="..\update\toast.h" />
+    <ClInclude Include="..\update\update_core.h" />
+    <ClInclude Include="..\vmx-common\vmx_info.h" />
   </ItemGroup>
   <ItemGroup>
     <None Include="vgpu-setup.manifest" />

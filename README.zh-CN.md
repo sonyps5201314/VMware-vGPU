@@ -57,7 +57,7 @@ Intel 版 macOS Tahoe 26.7。
 改用它的向导。
 
 macOS 虚拟机启动时，VMware-vGPU 在后台检查新版本；除非你在安装程序里另选了，有新版本时它先问你再安装。开始菜单的
-**VMware-vGPU 更新** 马上检查，**VMware-vGPU 设置** 改安装时做的选择或卸载。
+**VMware-vGPU 设置** 也能检查更新，还能改安装时做的选择、卸载。
 
 <details>
 <summary>不用安装程序：绿色版与命令行</summary>
@@ -76,7 +76,7 @@ macOS 虚拟机启动时，VMware-vGPU 在后台检查新版本；除非你在�
 ```powershell
 .\vgpu-setup.exe --register --shortcuts --watcher --unpark | Out-Host  # 登记本目录：开始菜单、提醒、核心停放
 .\vgpu-setup.exe --status | Out-Host                                   # 版本、登记、VMware 与核心停放的状态
-.\vgpu-setup.exe --help | Out-Host                                     # 全部命令，例如 --unlock、--unregister
+.\vgpu-setup.exe --help | Out-Host                                     # 全部命令，例如 --update、--unlock、--unregister
 .\VMware-vGPU-<版本>-setup.exe --install --policy prompt | Out-Host    # 不经向导直接安装
 ```
 
@@ -118,8 +118,9 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-macos-vm.ps1 -Path D:
   新虚拟机的共享文件夹和 VMware 里一样默认关着，在虚拟机设置里打开。第一次用时 macOS 会问“vmware-tools-daemon”
   能否访问网络宗卷上的文件，点“允许”；点之前，读写共享文件夹的 `vmrun` 客体命令会一直等着。终端或 ssh 打开共享
   文件夹可能也要这个“网络宗卷”权限，访达不用。
-- **VMware 升级**会覆盖 unlocker 打过补丁的文件。升级后在 **VMware-vGPU 设置** 里点“解锁 VMware”；新建 macOS
-  虚拟机时，需要的话也会自动解锁。
+- **VMware 升级**会覆盖 unlocker 打过补丁的文件，之后 macOS 虚拟机一启动就崩溃、不停重启。升级后第一次启动 macOS
+  虚拟机时，VMware-vGPU 会问你要不要先解锁 VMware：同意的话，它关掉 VMware 的窗口、解锁，再启动这台虚拟机。
+  **VMware-vGPU 设置** 里的“解锁 VMware”可以单独解锁；新建 macOS 虚拟机时，需要的话也会自动解锁。
 - **日志。** 启动器与 GPU 后端把 `vmx-launcher.log`、`vmx-loader.log`、`reims-vmware-host.log` 写在自己旁边，该目录
   不可写时（如安装版）写到 `%TEMP%`。“新建 macOS 虚拟机”向导的日志在 `%LOCALAPPDATA%\VMware-vGPU\logs`。
 - Metal 里显卡名为 `AMD - <你的显卡名>`，这是上游 Reims 给 Intel 版 macOS 的名字；“关于本机”里显示显卡自己的名字。
@@ -168,9 +169,9 @@ VMware 不能给虚拟机加自定义 PCI 设备，所以设备的 BAR 放在客
 |---|---|
 | `host/reims-vmware-host/` | 宿主后端：vmx 里的 `reims_vmx.dll` 与独立进程的 `reims-vmware-host.exe` |
 | `host/vmx-launcher/`、`host/vmx-loader/`、`host/vmx-shim/`、`host/vmx-common/` | 把后端放进 vmware-vmx：启动器、vmx 里的加载器、拦截映像劫持的机器上用的侧载壳，及共用代码 |
-| `host/setup/` | 安装程序与“VMware-vGPU 设置”（`vgpu-setup.exe`），登记、解锁、卸载也能在命令行里做 |
+| `host/setup/` | 安装程序与“VMware-vGPU 设置”（`vgpu-setup.exe`），更新、登记、解锁、卸载也能在命令行里做 |
 | `host/new-vm/` | “新建 macOS 虚拟机”向导，以及 VMware 自带向导里的提醒（`new-macos-vm.exe`） |
-| `host/vgpu-update/` | 更新（`vgpu-update.exe`） |
+| `host/update/` | 查找、核对新版本并换上，供 `vgpu-setup.exe` 用 |
 | `host/gpu-select/` | 开始菜单里的“显卡切换”（`gpu-select.exe`） |
 | `guest/vmware-pci/` | 客体 nub kext |
 | `guest/opencore/`、`guest/vmware-setup/` | 合进引导盘的 OpenCore 设置，以及无人值守安装在客体里运行的脚本 |
