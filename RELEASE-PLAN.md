@@ -288,7 +288,7 @@
          客体 kext 只有 RgfxGate 变了。
        - CI run 52732804716 自己出包（这次 macOS 作业排上了机器）；覆盖安装、两块显卡、不认识的 VMware 构建都用这个包测过
          （evidence/2026-12-30/release-v0.4.1）。
-- [x] 19. v0.4.1 之后，还没有发版（12-31，用户要求）：
+- [x] 19. v0.4.2（12-31 公开，用户要求）：
        - 启动 macOS 虚拟机时 VMware 没解锁（升级、重装之后），先问用户要不要解锁；同意就关掉 VMware 的窗口、解锁、再启动这台
          虚拟机，不同意就照常启动（evidence/2026-12-31/unlock-prompt）。用没解锁的原版 VMware 真跑过，包括开着 UAC 的普通
          账户；从中修了五处：解锁撞上还被占用的文件而失败、失败后 VMware 的服务没开回来、多下载 126 MB、窗口里启动的虚拟机
@@ -296,6 +296,7 @@
        - 更新程序并进「VMware-vGPU 设置」，开始菜单从四项减到三项（evidence/2026-12-31/one-settings-program）。
        - 同步上游（evidence/2026-12-31/upstream-sync/master-80f07ab.txt）：reims-vgpu 80f07abc2、metal2vulkan 0cc00d61a、
          reims-util 18fa104（我方的 #16 已合进去）。客体 kext 只有 RgfxGate 变了。
+       - CI run 52905708863 自己出包；覆盖安装、没解锁的 VMware、两块显卡都用这个包测过（evidence/2026-12-31/release-v0.4.2）。
 - [ ] 20. 以后（没定版本）：
        - 客体关机时偶发内核 panic（pmap_recycle_page @pmap.c:1511）已查明：是 macOS 26 内核在 x86 上的 pmap 竞争
          （只读页并发缺页撞上写时复制断链，留下孤立 PV 登记，释放时 pmap_recycle_page 发现页还被登记就 panic），与本
