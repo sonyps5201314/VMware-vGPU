@@ -5,6 +5,7 @@
 
 #include <objbase.h>
 #include <powrprof.h>
+#include <restartmanager.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shobjidl.h>
@@ -18,6 +19,7 @@
 
 #pragma comment(lib, "version.lib")
 #pragma comment(lib, "powrprof.lib")
+#pragma comment(lib, "rstrtmgr.lib")
 #pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "advapi32.lib")
@@ -552,6 +554,142 @@ std::wstring UnlockerDir(const std::wstring& pkg) {
 
 namespace {
 
+// unlocker 要改的文件（相对 VMware 的安装目录）；老版本没有的不算。
+constexpr const wchar_t* kPatched[] = {L"vmwarebase.dll", L"vmwarecui.dll", L"x64\\vmware-vmx.exe", L"x64\\vmware-vmx-debug.exe",
+                                       L"x64\\vmware-vmx-stats.exe", L"Resources\\storePwd.exe", L"Resources\\unattend.txt",
+                                       L"Resources\\unattend.cmd"};
+
+// 正被别的程序占着、写不了的第一个文件；都空着时为空。
+std::wstring BusyFile(const Vmware& v) {
+    for (const wchar_t* name : kPatched) {
+        const std::wstring path = Join(v.dir, name);
+        const HANDLE f = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+        if (f != INVALID_HANDLE_VALUE) CloseHandle(f);
+        else if (GetLastError() == ERROR_SHARING_VIOLATION) return path;
+    }
+    return {};
+}
+
+// 占着 path 的程序的名字（重启管理器查的）。
+std::wstring Holders(const std::wstring& path) {
+    DWORD session = 0;
+    wchar_t key[CCH_RM_SESSION_KEY + 1]{};
+    if (RmStartSession(&session, 0, key) != ERROR_SUCCESS) return {};
+    std::wstring names;
+    LPCWSTR file = path.c_str();
+    RM_PROCESS_INFO info[16];
+    UINT need = 0, n = ARRAYSIZE(info);
+    DWORD reasons = 0;
+    if (RmRegisterResources(session, 1, &file, 0, nullptr, 0, nullptr) == ERROR_SUCCESS &&
+        RmGetList(session, &need, &n, info, &reasons) == ERROR_SUCCESS) {
+        for (UINT i = 0; i < n; ++i) {
+            names += (names.empty() ? L"" : Chinese() ? L"、" : L", ") + std::wstring(info[i].strAppName) + L" (" +
+                     std::to_wstring(info[i].Process.dwProcessId) + L")";
+        }
+    }
+    RmEndSession(session);
+    return names;
+}
+
+// 打补丁时停掉 VMware 的服务与托盘程序（它们都加载着 vmwarebase.dll），析构时把原来开着的再开起来。unlocker 自己也停、也开，
+// 但它停服务只等 3 秒，中途失败就退出、不再开回来。
+class VmwarePause {
+public:
+    explicit VmwarePause(const Vmware& v) : vm(v), scm(OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT)) {
+        for (const wchar_t* name : {L"VMwareHostd", L"VMUSBArbService", L"VMAuthdService", L"VmwareAutostartService"}) {
+            const SC_HANDLE s = scm ? OpenServiceW(scm, name, SERVICE_QUERY_STATUS | SERVICE_START | SERVICE_STOP) : nullptr;
+            if (!s) continue;
+            SERVICE_STATUS_PROCESS st{};
+            SERVICE_STATUS ignored{};
+            if (Query(s, st) && st.dwCurrentState == SERVICE_RUNNING) {
+                // 服务报告停了以后进程还要一会儿才退出，等的是进程。
+                const HANDLE process = OpenProcess(SYNCHRONIZE, FALSE, st.dwProcessId);
+                if (ControlService(s, SERVICE_CONTROL_STOP, &ignored)) {
+                    if (process) WaitForSingleObject(process, 15000);
+                    services.push_back(s);
+                }
+                if (process) CloseHandle(process);
+            }
+            if (services.empty() || services.back() != s) CloseServiceHandle(s);
+        }
+        for (const wchar_t* name : {L"vmware-tray.exe", L"vmware-shell-ext-thunker.exe"}) {
+            if (KillAll(name) && _wcsicmp(name, L"vmware-tray.exe") == 0) tray = true;
+        }
+    }
+    ~VmwarePause() {
+        for (auto s = services.rbegin(); s != services.rend(); ++s) {
+            SERVICE_STATUS_PROCESS st{};
+            if (Query(*s, st) && st.dwCurrentState == SERVICE_STOPPED) StartServiceW(*s, 0, nullptr);
+            CloseServiceHandle(*s);
+        }
+        if (scm) CloseServiceHandle(scm);
+        if (tray && !Running(L"vmware-tray.exe")) {
+            ShellExecuteW(nullptr, L"open", Join(vm.dir, L"vmware-tray.exe").c_str(), nullptr, vm.dir.c_str(), SW_SHOWNORMAL);
+        }
+    }
+    VmwarePause(const VmwarePause&) = delete;
+    VmwarePause& operator=(const VmwarePause&) = delete;
+
+private:
+    static bool Query(SC_HANDLE s, SERVICE_STATUS_PROCESS& st) {
+        DWORD need = 0;
+        return QueryServiceStatusEx(s, SC_STATUS_PROCESS_INFO, reinterpret_cast<BYTE*>(&st), sizeof st, &need) != FALSE;
+    }
+    static std::vector<DWORD> Find(const wchar_t* exe) {
+        std::vector<DWORD> pids;
+        const HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if (snap == INVALID_HANDLE_VALUE) return pids;
+        PROCESSENTRY32W pe{};
+        pe.dwSize = sizeof pe;
+        for (BOOL ok = Process32FirstW(snap, &pe); ok; ok = Process32NextW(snap, &pe)) {
+            if (_wcsicmp(pe.szExeFile, exe) == 0) pids.push_back(pe.th32ProcessID);
+        }
+        CloseHandle(snap);
+        return pids;
+    }
+    static bool Running(const wchar_t* exe) { return !Find(exe).empty(); }
+    static bool KillAll(const wchar_t* exe) {
+        const std::vector<DWORD> pids = Find(exe);
+        for (const DWORD pid : pids) {
+            const HANDLE process = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, pid);
+            if (!process) continue;
+            TerminateProcess(process, 0);
+            WaitForSingleObject(process, 5000);
+            CloseHandle(process);
+        }
+        return !pids.empty();
+    }
+
+    const Vmware& vm;
+    SC_HANDLE scm;
+    std::vector<SC_HANDLE> services;  // 停掉的，按停的次序
+    bool tray = false;
+};
+
+// 等 unlocker 要改的文件都空出来（最多 30 秒）。VMware 的窗口关掉以后，它带起来的 COM Surrogate（dllhost.exe）还要占着
+// vmwarebase.dll 几秒；刚换过的文件也可能正被杀毒软件扫描。
+bool WaitFilesFree(const Vmware& v, const Reporter& r) {
+    const bool zh = Chinese();
+    const ULONGLONG start = GetTickCount64();
+    std::wstring told;
+    while (true) {
+        const std::wstring busy = BusyFile(v);
+        if (busy.empty()) return true;
+        const std::wstring who = Holders(busy);
+        const ULONGLONG waited = GetTickCount64() - start;
+        if (waited >= 30000) {
+            r(Level::Error, busy + (zh ? L" 一直被占用" : L" stays in use") + (who.empty() ? L"" : (zh ? L"：" : L" by ") + who));
+            return false;
+        }
+        if (waited >= 500 && who != told) {
+            r(Level::Info, (zh ? L"  等 " : L"  Waiting for ") + (who.empty() ? (zh ? L"别的程序" : L"another program") : who) +
+                               (zh ? L" 放开 " : L" to release ") + busy);
+            told = who;
+        }
+        Sleep(250);
+    }
+}
+
 bool RunUnlocker(const std::wstring& pkg, const wchar_t* tool, bool wantUnlocked, const Reporter& r) {
     const bool zh = Chinese();
     const Vmware v = FindVmware();
@@ -583,10 +721,21 @@ bool RunUnlocker(const std::wstring& pkg, const wchar_t* tool, bool wantUnlocked
     }
     r(Level::Step, wantUnlocked ? (zh ? L"解锁 VMware 的 macOS 支持（unlocker）……" : L"Unlocking macOS support in VMware (unlocker)…")
                                 : (zh ? L"还原 VMware（去掉 unlocker 的补丁）……" : L"Restoring VMware (removing the unlocker patches)…"));
-    const int code = RunCapture(exe, L"", {L"UNLOCK_QUIET=1"}, [&](const std::wstring& l) {
-        if (!upd::Trimmed(l).empty() && l.find_first_not_of(L"=") != std::wstring::npos) r(Level::Info, L"  " + l);
-    });
-    const int after = UnlockState(v, err);
+    // UNLOCK_NO_DOWNLOAD：缺 winPreVista.iso、windows-x86.iso（给旧版 Windows 客体的 VMware Tools，共 126 MB）时 unlocker 会去下载，
+    // macOS 用不着，不为它们等。
+    int code = -1, after = state;
+    {
+        const VmwarePause pause(v);
+        // 改到一半遇上文件又被占用时再来一次：改过的 unlock 会跳过。
+        for (int attempt = 0; attempt < 2; ++attempt) {
+            if (!WaitFilesFree(v, r)) return false;
+            code = RunCapture(exe, L"", {L"UNLOCK_QUIET=1", L"UNLOCK_NO_DOWNLOAD=1"}, [&](const std::wstring& l) {
+                if (!upd::Trimmed(l).empty() && l.find_first_not_of(L"=") != std::wstring::npos) r(Level::Info, L"  " + l);
+            });
+            after = UnlockState(v, err);
+            if ((after == 1) == wantUnlocked && (code == 0 || !wantUnlocked)) break;
+        }
+    }
     if ((after == 1) != wantUnlocked) {
         r(Level::Error, std::wstring(tool) + (zh ? L" 没做成（退出码 " : L" did not finish (exit code ") + std::to_wstring(code) +
                             (zh ? L"）：看它的输出" : L"): see its output"));

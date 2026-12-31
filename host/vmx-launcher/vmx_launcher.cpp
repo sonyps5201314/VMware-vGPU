@@ -286,7 +286,10 @@ void SpawnUpdater(const wchar_t *self_dir, const wchar_t *vmx) {
 // VMware 升级或重装以后 unlocker 的补丁就没了，macOS 客体启动不了。app（要启动的 vmware-vmx）没解锁时先问用户：同意解锁
 // 就返回 true，这次不建 vmx——vgpu-setup 另起一个窗口关掉 VMware、解锁、再重新启动这台虚拟机；不同意、问不成就返回
 // false，照常启动。虚拟机自己不用 VMware 的 SMC（smc.present = FALSE，客体里有 VirtualSMC 之类）时不需要解锁，不问。
-bool UnlockInstead(const wchar_t *self_dir, const wchar_t *app, const wchar_t *vmx) {
+// VMware 的窗口等 vmx 约 20 秒就报「cannot connect to the virtual machine」放弃了；那以后才回答不解锁的，也返回 true：
+// 再启动的话没有人接管，那个 vmx 一直留着、占着虚拟机。vmrun（命令行里有 vmx.noUIBuildNumberCheck）会一直等。
+constexpr ULONGLONG kWindowWaitMs = 18000;
+bool UnlockInstead(const wchar_t *self_dir, const wchar_t *app, const wchar_t *vmx, const wchar_t *command) {
 	if (vmxhost::VmxUnlocked(app) != 0) {
 		return false;
 	}
@@ -304,12 +307,17 @@ bool UnlockInstead(const wchar_t *self_dir, const wchar_t *app, const wchar_t *v
 		return false;
 	}
 	Log(L"VMware 没解锁：问用户要不要先解锁（vgpu-setup pid %lu）", pid);
+	const ULONGLONG asked = GetTickCount64();
 	WaitForSingleObject(process, INFINITE);
 	DWORD code = static_cast<DWORD>(-1);
 	GetExitCodeProcess(process, &code);
 	CloseHandle(process);
-	Log(code == 0 ? L"先解锁：这次不启动 vmx，解锁后由 vgpu-setup 重新启动这台虚拟机" : L"不解锁（%lu）：照常启动", code);
-	return code == 0;
+	const bool late = GetTickCount64() - asked > kWindowWaitMs && !wcsstr(command, L"vmx.noUIBuildNumberCheck=TRUE");
+	Log(code == 0 ? L"先解锁：这次不启动 vmx，解锁后由 vgpu-setup 重新启动这台虚拟机"
+	    : late    ? L"不解锁（%lu），但 VMware 已经不等了：不启动"
+	              : L"不解锁（%lu）：照常启动",
+	    code);
+	return code == 0 || late;
 }
 
 // 脱离调试后 PEB.BeingDebugged 应已清零；还在就清掉，免得 ntdll 初始化时按被调试给它开调试堆。
@@ -433,7 +441,7 @@ int wmain() {
 	wchar_t vmx[MAX_PATH] = L"";
 	bool isMac = vmxhost::VmxPath(rest, vmx, MAX_PATH) && vmxhost::IsMacGuest(vmx);
 	if (isMac) {
-		if (UnlockInstead(self_dir, app, vmx)) {
+		if (UnlockInstead(self_dir, app, vmx, rest)) {
 			return 0;
 		}
 		RefreshBootDisk(self_dir, vmx);

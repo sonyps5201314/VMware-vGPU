@@ -9,14 +9,14 @@
       不解锁（或关掉对话框、问不成）  照常启动，下次再问；
       解锁                            这次不建 vmx，由 vgpu-setup 的窗口接手。
   - 接手的窗口（`--unlock-and-start`）：还有虚拟机开着就列出名字，等用户关（一台也不替他关）；请 VMware 关掉窗口（WM_CLOSE，不强行
-    结束）；请求一次管理员权限运行 unlocker；再把这台虚拟机开起来，原来从 VMware 窗口里启动的就回到窗口里，经 vmrun 启动的仍在后台，
-    那时 VMware 的窗口本来开着就重新打开。等的时候可以关掉不做；失败了显示原因，可以重试。
+    结束）；请求一次管理员权限运行 unlocker；再把这台虚拟机开起来：启动时 VMware 的窗口开着就在窗口里启动，否则在后台。
+    等的时候可以关掉不做；失败了显示原因，可以重试。
   - 不问的情形：.vmx 里 smc.present = FALSE（客体不用 VMware 的 SMC）；服务里起的虚拟机（没有人看得见对话框）；没有 vgpu-setup.exe。
   - 没有做成运行时补丁：VMware 的界面（vmwarebase.dll 里的系统列表）和 darwin.iso 也要改，还是直接用 unlocker（用户定的）。
 
 二、测试（VMware Workstation 26.5.0；一台没有硬盘的 darwin24-64 虚拟机，测完已删）
   本机已经解锁，而且不能撤销，所以用一份改过的 vmx-launcher.exe 测试：把它要找的那半个字符串改掉，它就总认为没解锁。
-  真正给没解锁的 VMware 打补丁这一步没有在这条路上跑过；它用的是「设置」和安装程序里原有的同一个 --unlock。
+  真正给没解锁的 VMware 打补丁，见第三节。
   - 经 vmrun 启动：1.7 秒出对话框，置顶；用户正在别的窗口里打字时不抢焦点。放着不理 240 秒，vmrun 一直等着，之后选「不解锁」照常启动。
   - 选「解锁」、另一台虚拟机开着：窗口写着它的名字等着；把它关机后，VMware 的窗口关掉、虚拟机在后台启动、VMware 的窗口重新打开，
     解锁窗口自己关掉。vmrun 那边得到 -1（Error: Unknown error）。
@@ -25,3 +25,29 @@
   - 对话框开着时启动器没了（VMware 不等了）：208 毫秒后自己收掉。等待时点「关闭」：不解锁、不启动，别的虚拟机不受影响。
   - smc.present = FALSE、没有 vgpu-setup.exe：不问，照常启动，日志里写明。会话 0（计划任务以 SYSTEM 运行）：118 毫秒返回，不等。
   - 解锁失败（用 where.exe 的拷贝顶替测试目录里的 unlock.exe）：显示退出码，「重试」再跑一遍；vmware-vmx.exe 的哈希没变。
+
+三、真的解锁一遍（同日）
+  用 unlocker 当初的备份把 VMware 换回 Broadcom 签名的原版，再启动 macOS 虚拟机。两处：
+    本机                Windows 11，登录账户是内置管理员，没有 UAC；主测试机（macOS 26）。
+    Windows 10 虚拟机   普通管理员账户、UAC 默认设置、原版 VMware 26.5.0，用本项目的安装程序装上。里面没有嵌套虚拟化，macOS 虚拟机
+                        启动后停在 VMware 自己的 vmx86 报错，所以那里只看到「重新启动了」为止。
+  1. 找到并修好的
+     - 从 VMware 窗口启动时，解锁第一次失败：窗口关掉以后，它带起来的 COM Surrogate（dllhost.exe）还占着 vmwarebase.dll 约 4 秒，
+       unlock.exe 写不进去就崩溃退出（退出码 2），而且它停掉的 VMware 服务不再开回来。现在 vgpu-setup 自己先停服务、等 unlocker
+       要改的 8 个文件都空出来（最多 30 秒，写明在等哪个程序），再运行它；不管成不成，原来开着的服务都开回来。
+     - 没有 winPreVista.iso、windows-x86.iso（给旧版 Windows 客体的 VMware Tools，共 126 MB）时 unlock.exe 会去 GitHub 下载，启动
+       虚拟机要等它。macOS 用不着，改成不下载（UNLOCK_NO_DOWNLOAD=1）；已经有的不动。
+     - 账户没有提权时，VMware 窗口里启动的虚拟机由 vmware-authd 服务拉起来，启动器的父进程不是 vmware.exe；原来靠父进程判断，解锁后
+       跑到后台启动去了。改成看 VMware 的窗口开没开。
+     - VMware 的窗口等 vmx 约 20 秒就报「cannot connect to the virtual machine」。那以后才点「不解锁」，会留下一个没有人接管的
+       vmware-vmx，占着虚拟机。现在超过 18 秒就不再启动；vmrun 会一直等，仍照常启动。
+  2. 修好以后
+     本机，从 VMware 窗口启动          从点「解锁」到 vmware-vmx 起来约 10 秒，其中等 dllhost 3 秒；一次成功，客体里显卡加速正常。
+     本机，经 vmrun、文件一直被占用    报出占用的程序，服务都回来了；放开以后「重试」成功，虚拟机在后台启动。
+     本机，经 vmrun、放 22 秒再不解锁  照常启动。
+     Windows 10，安装程序              点「安装」后弹 UAC，点「是」装好。
+     Windows 10，点「解锁」            提示见 1-prompt.png；UAC 直接弹在最前面（2-uac.png）；点「否」写明什么也没改
+                                       （3-declined-uac.png），「重试」再点「是」，2.5 秒解锁完；修正后在 VMware 的窗口里重新启动。
+     Windows 10，放 25 秒再不解锁      VMware 已经报错；不留下 vmware-vmx。约 2 秒就点不解锁：照常启动。
+     Windows 10，还原（--relock）      走同一段停服务、等文件的代码：6 个程序的签名都恢复有效，服务都在。
+  3. 解锁出来的 8 个文件，除 vmwarebase.dll 外都与本机原来的逐字节相同；那个是用户另外打的汉化补丁，测完放回。

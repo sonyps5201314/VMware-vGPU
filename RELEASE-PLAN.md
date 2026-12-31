@@ -290,7 +290,9 @@
          （evidence/2026-12-30/release-v0.4.1）。
 - [x] 19. v0.4.1 之后，还没有发版（12-31，用户要求）：
        - 启动 macOS 虚拟机时 VMware 没解锁（升级、重装之后），先问用户要不要解锁；同意就关掉 VMware 的窗口、解锁、再启动这台
-         虚拟机，不同意就照常启动（evidence/2026-12-31/unlock-prompt）。
+         虚拟机，不同意就照常启动（evidence/2026-12-31/unlock-prompt）。用没解锁的原版 VMware 真跑过，包括开着 UAC 的普通
+         账户；从中修了五处：解锁撞上还被占用的文件而失败、失败后 VMware 的服务没开回来、多下载 126 MB、窗口里启动的虚拟机
+         解锁后跑到后台、很晚才点不解锁会留下没人管的 vmware-vmx。
        - 更新程序并进「VMware-vGPU 设置」，开始菜单从四项减到三项（evidence/2026-12-31/one-settings-program）。
        - 同步上游（evidence/2026-12-31/upstream-sync/master-80f07ab.txt）：reims-vgpu 80f07abc2、metal2vulkan 0cc00d61a、
          reims-util 18fa104（我方的 #16 已合进去）。客体 kext 只有 RgfxGate 变了。

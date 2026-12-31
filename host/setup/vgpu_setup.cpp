@@ -22,7 +22,6 @@
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shobjidl.h>
-#include <tlhelp32.h>
 
 #include <algorithm>
 #include <atomic>
@@ -1075,8 +1074,7 @@ struct Ui {
     bool updated = false;   // 刚更新完，由旧版起来的
     // 解锁后启动
     std::wstring vmx;
-    bool vmWindow = false;       // 虚拟机是从 VMware 的窗口里启动的
-    bool reopenVmware = false;   // 解锁前 VMware 的窗口开着
+    bool vmWindow = false;       // 启动虚拟机时 VMware 的窗口开着：解锁后也在窗口里启动
     bool waiting = false;        // 在等用户关掉虚拟机、VMware：这时可以关窗口
     std::atomic<bool> cancel{false};
     // 更新
@@ -1447,7 +1445,7 @@ void StartUpdate() {
 }
 
 // 解锁 VMware，再把 vmx 这台虚拟机开起来（工作线程）。虚拟机一台也不替用户关，VMware 的窗口只请它关、不强行结束。
-int UnlockAndStart(const std::wstring& vmx, bool window, bool reopen, HWND owner) {
+int UnlockAndStart(const std::wstring& vmx, bool window, HWND owner) {
     const auto step = [](const std::wstring& t) { Enqueue(Rec{L'S', t}); };
     const setup::Vmware vm = setup::FindVmware();
     std::wstring shown;
@@ -1483,16 +1481,11 @@ int UnlockAndStart(const std::wstring& vmx, bool window, bool reopen, HWND owner
     }
     step(Fill(T->unlockStarting, {setup::VmName(vmx)}));
     const setup::Reporter r = [](Level l, const std::wstring& t) { Enqueue(Rec{KindOf(l), t}); };
-    const bool ok = setup::StartVm(vm, vmx, window, r);
-    // 虚拟机是在后台启动的（vmrun … nogui），而 VMware 的窗口刚才开着：窗口也还给用户。
-    if (!window && reopen) ShellExecuteW(nullptr, L"open", upd::Join(vm.dir, L"vmware.exe").c_str(), nullptr, vm.dir.c_str(), SW_SHOWNOACTIVATE);
-    return ok ? kExitOk : kExitFail;
+    return setup::StartVm(vm, vmx, window, r) ? kExitOk : kExitFail;
 }
 
 void StartUnlock() {
-    Run(Action::Unlock, [vmx = g.vmx, window = g.vmWindow, reopen = g.reopenVmware](HWND owner) {
-        return UnlockAndStart(vmx, window, reopen, owner);
-    });
+    Run(Action::Unlock, [vmx = g.vmx, window = g.vmWindow](HWND owner) { return UnlockAndStart(vmx, window, owner); });
 }
 
 void Browse() {
@@ -1898,10 +1891,7 @@ int Gui(Mode mode, HINSTANCE instance, int show) {
     ShowWindow(g.wnd, show);
     // 打开设置就看看有没有新版本；选了「不检查更新」的只在点「检查更新」时查。
     if (mode == Mode::Configure && !g.updated && upd::ReadPolicy() != upd::Policy::Off) CheckUpdate();
-    if (mode == Mode::Unlock) {
-        g.reopenVmware = setup::VmwareWindowOpen();
-        StartUnlock();
-    }
+    if (mode == Mode::Unlock) StartUnlock();
 
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
@@ -1959,24 +1949,6 @@ int UninstallGui(const Args& a, HINSTANCE instance, int show) {
 // ---------------------------------------------------------------------------------------------
 // 启动 macOS 虚拟机时 VMware 没解锁：启动器停下来，等这里的回答
 
-// pid 这个进程的父进程的程序名（小写），查不到为空。
-std::wstring ParentName(DWORD pid) {
-    const HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-    if (snap == INVALID_HANDLE_VALUE) return {};
-    std::vector<PROCESSENTRY32W> all;
-    PROCESSENTRY32W pe{};
-    pe.dwSize = sizeof pe;
-    for (BOOL ok = Process32FirstW(snap, &pe); ok; ok = Process32NextW(snap, &pe)) all.push_back(pe);
-    CloseHandle(snap);
-    for (const PROCESSENTRY32W& p : all) {
-        if (p.th32ProcessID != pid) continue;
-        for (const PROCESSENTRY32W& q : all) {
-            if (q.th32ProcessID == p.th32ParentProcessID) return upd::Lower(q.szExeFile);
-        }
-    }
-    return {};
-}
-
 // 对话框置顶、到前台；启动器没了（VMware 不等了、用户在 VMware 里取消了启动）就自己收掉。
 HRESULT CALLBACK AskCallback(HWND h, UINT n, WPARAM, LPARAM, LONG_PTR launcher) {
     if (n == TDN_CREATED) {
@@ -1999,6 +1971,9 @@ int AskUnlock(const Args& a) {
 
     const DWORD pid = wcstoul(a.Value(L"--launcher").c_str(), nullptr, 10);
     const HANDLE launcher = pid ? OpenProcess(SYNCHRONIZE, FALSE, pid) : nullptr;
+    // VMware 的窗口开着时，解锁后也在窗口里启动（不能看启动器的父进程：账户没有提权时，窗口里启动的虚拟机也是
+    // vmware-authd 服务拉起来的）。
+    const bool window = setup::VmwareWindowOpen();
     const setup::Vmware vm = setup::FindVmware();
     std::vector<std::wstring> others;
     if (setup::VmRunning()) {
@@ -2025,8 +2000,7 @@ int AskUnlock(const Args& a) {
     c.lpCallbackData = reinterpret_cast<LONG_PTR>(launcher);
     int button = 0;
     if (FAILED(TaskDialogIndirect(&c, &button, nullptr, nullptr)) || button != 1001) return kExitCancelled;
-    // 从 VMware 的窗口里启动的，解锁后也回到窗口里启动。
-    const std::wstring args = L"--unlock-and-start " + setup::Quote(vmx) + (ParentName(pid) == L"vmware.exe" ? L" --window" : L"");
+    const std::wstring args = L"--unlock-and-start " + setup::Quote(vmx) + (window ? L" --window" : L"");
     const HINSTANCE started = ShellExecuteW(nullptr, L"open", setup::SelfPath().c_str(), args.c_str(), nullptr, SW_SHOWNORMAL);
     return reinterpret_cast<INT_PTR>(started) > 32 ? kExitOk : kExitFail;
 }
