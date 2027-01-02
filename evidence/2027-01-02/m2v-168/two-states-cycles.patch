@@ -1,0 +1,72 @@
+diff --git a/crates/metal2vulkan-runtime/src/device.rs b/crates/metal2vulkan-runtime/src/device.rs
+index af1979a62..d0915ab3b 100644
+--- a/crates/metal2vulkan-runtime/src/device.rs
++++ b/crates/metal2vulkan-runtime/src/device.rs
+@@ -2334,7 +2334,7 @@ unsafe fn description(
+                 (capabilities.driver_bugs).contains(&DriverBug::IntegerBounds);
+             description.loop_bools_misread =
+                 (capabilities.driver_bugs).contains(&DriverBug::LoopBools);
+-            description.vertex_buffers_across_bus = !unified_memory;
++            description.vertex_buffers_across_bus = !unified_memory && std::env::var_os("X_INPUT").is_none();
+             description
+         })
+         .map_err(Error::translation)
+diff --git a/crates/metal2vulkan-runtime/src/tests/small_draws.rs b/crates/metal2vulkan-runtime/src/tests/small_draws.rs
+index e8338da34..0b42895fc 100644
+--- a/crates/metal2vulkan-runtime/src/tests/small_draws.rs
++++ b/crates/metal2vulkan-runtime/src/tests/small_draws.rs
+@@ -1730,8 +1730,15 @@ declare {{ <4 x float>, i8 }} @air.read_texture_2d.v4f32(ptr addrspace(1), ptr a
+         let name = name.as_str();
+         let device = Device::new(physical, DeviceOptions::default())
+             .unwrap_or_else(|error| panic!("{name}: {error}"));
+-        let Some(mut counter) = crate::tests::budget::counter(name) else {
+-            return;
++        #[link(name = "kernel32")]
++        unsafe extern "system" {
++            fn GetCurrentThread() -> isize;
++            fn QueryThreadCycleTime(thread: isize, cycles: *mut u64) -> i32;
++        }
++        let cycles = || {
++            let mut c = 0;
++            unsafe { QueryThreadCycleTime(GetCurrentThread(), &mut c) };
++            c
+         };
+         let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+         (device.grant_indices(IndexClass::Texture, 4096, 16)).expect("a grant");
+@@ -1765,26 +1772,29 @@ declare {{ <4 x float>, i8 }} @air.read_texture_2d.v4f32(ptr addrspace(1), ptr a
+                 d.color_attachments[0] = Some(c);
+                 state(name, &device, &d)
+             });
+-            let mut counted = 0;
+-            for _ in 0..2 {
++            let mut counted = Vec::new();
++            for _ in 0..120 {
+                 let command_buffer = queue.command_buffer().expect("a command buffer");
+                 let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                     .unwrap_or_else(|error| panic!("{name}: {error}"));
+                 for (slot, texture) in (0u32..).zip(&textures[..count]) {
+                     ok(encoder.set_fragment_texture(Some(texture), slot));
+                 }
+-                let ((), all) = (counter.measure(|| {
++                let (before, began) = (cycles(), std::time::Instant::now());
++                {
+                     for at in 0..DRAWS as usize {
+                         ok(encoder.set_render_pipeline_state(&states[at % 2]));
+                         ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                     }
+-                }))
+-                .expect("a count");
+-                counted = all / DRAWS;
++                }
++                let (ns, all) = (began.elapsed().as_nanos() as u64, cycles() - before);
++                counted.push((all / DRAWS, ns / DRAWS));
+                 encoder.end_encoding();
+                 ran(name, &command_buffer);
+             }
+-            counts.push(counted);
++            counted.sort_unstable();
++            println!("TWO-STATES {count} textures: cycles least {} median {}, ns {}", counted[0].0, counted[60].0, counted[60].1);
++            counts.push(counted[0].0);
+         }
+         crate::tests::budget::report_rows(&counts);
+     }

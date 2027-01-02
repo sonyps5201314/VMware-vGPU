@@ -1,0 +1,232 @@
+
+running 1 test
+test tests::vertex_fetch_time::on_device::time_draws_by_what_fetches_their_attributes ... M2V-UNVALIDATED unvalidated run: METAL2VULKAN_TEST_UNVALIDATED=1, the device tests run without VK_LAYER_KHRONOS_validation and check no layer message
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: OneMesh, Shared: 238 ns a draw by vertex input, 328 in the shader, ratio 1.378; encoding 43 and 38
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: OwnMeshes, Shared: 258 ns a draw by vertex input, 353 in the shader, ratio 1.367; encoding 43 and 42
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: StatesAlike, Shared: 335 ns a draw by vertex input, 397 in the shader, ratio 1.186; encoding 214 and 211
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: StatesUnlike, Shared: 328 ns a draw by vertex input, 327 in the shader, ratio 0.994; encoding 250 and 301
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: Strip, Shared: 3782 us by vertex input, 4997 in the shader, ratio 1.321; encoding 15 and 31
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: OneMesh, Imported: 237 ns a draw by vertex input, 328 in the shader, ratio 1.383; encoding 40 and 39
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: OwnMeshes, Imported: 253 ns a draw by vertex input, 354 in the shader, ratio 1.397; encoding 39 and 40
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: StatesAlike, Imported: 334 ns a draw by vertex input, 397 in the shader, ratio 1.186; encoding 213 and 212
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: StatesUnlike, Imported: 332 ns a draw by vertex input, 326 in the shader, ratio 0.983; encoding 244 and 300
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: Strip, Imported: 3765 us by vertex input, 4976 in the shader, ratio 1.322; encoding 39 and 33
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: OneMesh, Private: 241 ns a draw by vertex input, 331 in the shader, ratio 1.374; encoding 41 and 40
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: OwnMeshes, Private: 254 ns a draw by vertex input, 352 in the shader, ratio 1.386; encoding 40 and 40
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: StatesAlike, Private: 335 ns a draw by vertex input, 400 in the shader, ratio 1.193; encoding 211 and 209
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: StatesUnlike, Private: 334 ns a draw by vertex input, 325 in the shader, ratio 0.973; encoding 253 and 294
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: Strip, Private: 3793 us by vertex input, 4955 in the shader, ratio 1.306; encoding 20 and 30
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: OneMesh, Shared: 240 ns a draw by vertex input, 328 in the shader, ratio 1.370; encoding 41 and 41
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: OwnMeshes, Shared: 254 ns a draw by vertex input, 354 in the shader, ratio 1.395; encoding 39 and 41
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: StatesAlike, Shared: 335 ns a draw by vertex input, 396 in the shader, ratio 1.183; encoding 214 and 213
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: StatesUnlike, Shared: 330 ns a draw by vertex input, 327 in the shader, ratio 0.989; encoding 245 and 299
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: Strip, Shared: 3706 us by vertex input, 4987 in the shader, ratio 1.346; encoding 12 and 28
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: OneMesh, Imported: 240 ns a draw by vertex input, 328 in the shader, ratio 1.369; encoding 41 and 44
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: OwnMeshes, Imported: 252 ns a draw by vertex input, 354 in the shader, ratio 1.407; encoding 39 and 39
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: StatesAlike, Imported: 335 ns a draw by vertex input, 396 in the shader, ratio 1.184; encoding 215 and 215
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: StatesUnlike, Imported: 331 ns a draw by vertex input, 326 in the shader, ratio 0.985; encoding 245 and 295
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: Strip, Imported: 3671 us by vertex input, 4970 in the shader, ratio 1.354; encoding 33 and 31
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: OneMesh, Private: 240 ns a draw by vertex input, 331 in the shader, ratio 1.379; encoding 40 and 39
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: OwnMeshes, Private: 265 ns a draw by vertex input, 353 in the shader, ratio 1.334; encoding 40 and 41
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: StatesAlike, Private: 335 ns a draw by vertex input, 399 in the shader, ratio 1.192; encoding 212 and 209
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: StatesUnlike, Private: 331 ns a draw by vertex input, 323 in the shader, ratio 0.977; encoding 246 and 302
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: Strip, Private: 3721 us by vertex input, 4993 in the shader, ratio 1.342; encoding 16 and 35
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: OneMesh, Shared: 240 ns a draw by vertex input, 329 in the shader, ratio 1.366; encoding 42 and 39
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: OwnMeshes, Shared: 259 ns a draw by vertex input, 354 in the shader, ratio 1.364; encoding 39 and 42
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: StatesAlike, Shared: 335 ns a draw by vertex input, 397 in the shader, ratio 1.185; encoding 211 and 210
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: StatesUnlike, Shared: 333 ns a draw by vertex input, 327 in the shader, ratio 0.980; encoding 243 and 298
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: Strip, Shared: 3673 us by vertex input, 4954 in the shader, ratio 1.349; encoding 20 and 30
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: OneMesh, Imported: 236 ns a draw by vertex input, 328 in the shader, ratio 1.392; encoding 41 and 41
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: OwnMeshes, Imported: 256 ns a draw by vertex input, 352 in the shader, ratio 1.375; encoding 43 and 41
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: StatesAlike, Imported: 335 ns a draw by vertex input, 396 in the shader, ratio 1.182; encoding 216 and 213
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: StatesUnlike, Imported: 331 ns a draw by vertex input, 326 in the shader, ratio 0.987; encoding 244 and 302
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: Strip, Imported: 3789 us by vertex input, 4991 in the shader, ratio 1.317; encoding 13 and 30
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: OneMesh, Private: 238 ns a draw by vertex input, 331 in the shader, ratio 1.393; encoding 41 and 40
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: OwnMeshes, Private: 260 ns a draw by vertex input, 354 in the shader, ratio 1.361; encoding 39 and 40
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: StatesAlike, Private: 335 ns a draw by vertex input, 400 in the shader, ratio 1.194; encoding 211 and 211
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: StatesUnlike, Private: 334 ns a draw by vertex input, 323 in the shader, ratio 0.969; encoding 250 and 298
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: Strip, Private: 3971 us by vertex input, 4995 in the shader, ratio 1.258; encoding 13 and 47
+NVIDIA GeForce RTX 4060 Laptop GPU: round 0: OneMesh, Shared: 12 ns a draw by vertex input, 12 in the shader, ratio 1.008; encoding 24 and 25
+NVIDIA GeForce RTX 4060 Laptop GPU: round 0: OwnMeshes, Shared: 470 ns a draw by vertex input, 367 in the shader, ratio 0.782; encoding 25 and 24
+NVIDIA GeForce RTX 4060 Laptop GPU: round 0: StatesAlike, Shared: 298 ns a draw by vertex input, 293 in the shader, ratio 0.984; encoding 278 and 278
+NVIDIA GeForce RTX 4060 Laptop GPU: round 0: StatesUnlike, Shared: 319 ns a draw by vertex input, 321 in the shader, ratio 1.006; encoding 331 and 410
+NVIDIA GeForce RTX 4060 Laptop GPU: round 0: Strip, Shared: 6745 us by vertex input, 5269 in the shader, ratio 0.781; encoding 16 and 12
+NVIDIA GeForce RTX 4060 Laptop GPU: round 0: OneMesh, Imported: 1664 ns a draw by vertex input, 13 in the shader, ratio 0.008; encoding 24 and 24
+NVIDIA GeForce RTX 4060 Laptop GPU: round 0: OwnMeshes, Imported: 469 ns a draw by vertex input, 366 in the shader, ratio 0.780; encoding 24 and 24
+NVIDIA GeForce RTX 4060 Laptop GPU: round 0: StatesAlike, Imported: 724 ns a draw by vertex input, 293 in the shader, ratio 0.405; encoding 278 and 272
+NVIDIA GeForce RTX 4060 Laptop GPU: round 0: StatesUnlike, Imported: 655 ns a draw by vertex input, 320 in the shader, ratio 0.489; encoding 333 and 410
+NVIDIA GeForce RTX 4060 Laptop GPU: round 0: Strip, Imported: 7205 us by vertex input, 5594 in the shader, ratio 0.776; encoding 12 and 16
+NVIDIA GeForce RTX 4060 Laptop GPU: round 0: OneMesh, Private: 15 ns a draw by vertex input, 12 in the shader, ratio 0.787; encoding 25 and 24
+NVIDIA GeForce RTX 4060 Laptop GPU: round 0: OwnMeshes, Private: 19 ns a draw by vertex input, 18 in the shader, ratio 0.968; encoding 24 and 24
+NVIDIA GeForce RTX 4060 Laptop GPU: round 0: StatesAlike, Private: 299 ns a draw by vertex input, 293 in the shader, ratio 0.980; encoding 277 and 277
+NVIDIA GeForce RTX 4060 Laptop GPU: round 0: StatesUnlike, Private: 320 ns a draw by vertex input, 321 in the shader, ratio 1.002; encoding 335 and 410
+NVIDIA GeForce RTX 4060 Laptop GPU: round 0: Strip, Private: 269 us by vertex input, 263 in the shader, ratio 0.977; encoding 39 and 15
+NVIDIA GeForce RTX 4060 Laptop GPU: round 1: OneMesh, Shared: 12 ns a draw by vertex input, 12 in the shader, ratio 1.008; encoding 26 and 26
+NVIDIA GeForce RTX 4060 Laptop GPU: round 1: OwnMeshes, Shared: 469 ns a draw by vertex input, 366 in the shader, ratio 0.780; encoding 24 and 25
+NVIDIA GeForce RTX 4060 Laptop GPU: round 1: StatesAlike, Shared: 298 ns a draw by vertex input, 294 in the shader, ratio 0.986; encoding 274 and 278
+NVIDIA GeForce RTX 4060 Laptop GPU: round 1: StatesUnlike, Shared: 320 ns a draw by vertex input, 320 in the shader, ratio 1.001; encoding 330 and 404
+NVIDIA GeForce RTX 4060 Laptop GPU: round 1: Strip, Shared: 6762 us by vertex input, 5260 in the shader, ratio 0.778; encoding 20 and 18
+NVIDIA GeForce RTX 4060 Laptop GPU: round 1: OneMesh, Imported: 1660 ns a draw by vertex input, 13 in the shader, ratio 0.008; encoding 26 and 27
+NVIDIA GeForce RTX 4060 Laptop GPU: round 1: OwnMeshes, Imported: 470 ns a draw by vertex input, 366 in the shader, ratio 0.779; encoding 24 and 25
+NVIDIA GeForce RTX 4060 Laptop GPU: round 1: StatesAlike, Imported: 722 ns a draw by vertex input, 293 in the shader, ratio 0.407; encoding 272 and 271
+NVIDIA GeForce RTX 4060 Laptop GPU: round 1: StatesUnlike, Imported: 653 ns a draw by vertex input, 321 in the shader, ratio 0.491; encoding 335 and 412
+NVIDIA GeForce RTX 4060 Laptop GPU: round 1: Strip, Imported: 7211 us by vertex input, 5598 in the shader, ratio 0.776; encoding 15 and 13
+NVIDIA GeForce RTX 4060 Laptop GPU: round 1: OneMesh, Private: 15 ns a draw by vertex input, 12 in the shader, ratio 0.787; encoding 24 and 25
+NVIDIA GeForce RTX 4060 Laptop GPU: round 1: OwnMeshes, Private: 19 ns a draw by vertex input, 18 in the shader, ratio 0.963; encoding 24 and 25
+NVIDIA GeForce RTX 4060 Laptop GPU: round 1: StatesAlike, Private: 299 ns a draw by vertex input, 294 in the shader, ratio 0.984; encoding 277 and 274
+NVIDIA GeForce RTX 4060 Laptop GPU: round 1: StatesUnlike, Private: 320 ns a draw by vertex input, 321 in the shader, ratio 1.004; encoding 328 and 413
+NVIDIA GeForce RTX 4060 Laptop GPU: round 1: Strip, Private: 270 us by vertex input, 263 in the shader, ratio 0.973; encoding 21 and 21
+NVIDIA GeForce RTX 4060 Laptop GPU: round 2: OneMesh, Shared: 12 ns a draw by vertex input, 12 in the shader, ratio 1.008; encoding 25 and 25
+NVIDIA GeForce RTX 4060 Laptop GPU: round 2: OwnMeshes, Shared: 471 ns a draw by vertex input, 366 in the shader, ratio 0.777; encoding 24 and 25
+NVIDIA GeForce RTX 4060 Laptop GPU: round 2: StatesAlike, Shared: 298 ns a draw by vertex input, 294 in the shader, ratio 0.986; encoding 275 and 274
+NVIDIA GeForce RTX 4060 Laptop GPU: round 2: StatesUnlike, Shared: 319 ns a draw by vertex input, 321 in the shader, ratio 1.005; encoding 337 and 408
+NVIDIA GeForce RTX 4060 Laptop GPU: round 2: Strip, Shared: 6750 us by vertex input, 5256 in the shader, ratio 0.779; encoding 11 and 13
+NVIDIA GeForce RTX 4060 Laptop GPU: round 2: OneMesh, Imported: 1648 ns a draw by vertex input, 13 in the shader, ratio 0.008; encoding 25 and 25
+NVIDIA GeForce RTX 4060 Laptop GPU: round 2: OwnMeshes, Imported: 470 ns a draw by vertex input, 366 in the shader, ratio 0.780; encoding 27 and 25
+NVIDIA GeForce RTX 4060 Laptop GPU: round 2: StatesAlike, Imported: 718 ns a draw by vertex input, 293 in the shader, ratio 0.408; encoding 279 and 276
+NVIDIA GeForce RTX 4060 Laptop GPU: round 2: StatesUnlike, Imported: 649 ns a draw by vertex input, 320 in the shader, ratio 0.494; encoding 338 and 408
+NVIDIA GeForce RTX 4060 Laptop GPU: round 2: Strip, Imported: 7213 us by vertex input, 5592 in the shader, ratio 0.775; encoding 10 and 12
+NVIDIA GeForce RTX 4060 Laptop GPU: round 2: OneMesh, Private: 15 ns a draw by vertex input, 12 in the shader, ratio 0.787; encoding 24 and 24
+NVIDIA GeForce RTX 4060 Laptop GPU: round 2: OwnMeshes, Private: 19 ns a draw by vertex input, 18 in the shader, ratio 0.963; encoding 25 and 25
+NVIDIA GeForce RTX 4060 Laptop GPU: round 2: StatesAlike, Private: 299 ns a draw by vertex input, 294 in the shader, ratio 0.984; encoding 278 and 275
+NVIDIA GeForce RTX 4060 Laptop GPU: round 2: StatesUnlike, Private: 321 ns a draw by vertex input, 320 in the shader, ratio 0.999; encoding 333 and 413
+NVIDIA GeForce RTX 4060 Laptop GPU: round 2: Strip, Private: 270 us by vertex input, 263 in the shader, ratio 0.973; encoding 11 and 12
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: OneMesh, Shared: 240 ns a draw by vertex input, 328 in the shader, ratio 1.368; encoding 42 and 43
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: OwnMeshes, Shared: 256 ns a draw by vertex input, 354 in the shader, ratio 1.383; encoding 42 and 41
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: StatesAlike, Shared: 334 ns a draw by vertex input, 396 in the shader, ratio 1.184; encoding 214 and 207
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: StatesUnlike, Shared: 333 ns a draw by vertex input, 326 in the shader, ratio 0.980; encoding 247 and 301
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: Strip, Shared: 3802 us by vertex input, 4960 in the shader, ratio 1.305; encoding 17 and 29
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: OneMesh, Imported: 238 ns a draw by vertex input, 328 in the shader, ratio 1.380; encoding 40 and 38
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: OwnMeshes, Imported: 253 ns a draw by vertex input, 353 in the shader, ratio 1.396; encoding 39 and 42
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: StatesAlike, Imported: 335 ns a draw by vertex input, 396 in the shader, ratio 1.184; encoding 214 and 209
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: StatesUnlike, Imported: 332 ns a draw by vertex input, 327 in the shader, ratio 0.985; encoding 250 and 297
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: Strip, Imported: 3695 us by vertex input, 4988 in the shader, ratio 1.350; encoding 22 and 28
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: OneMesh, Private: 236 ns a draw by vertex input, 331 in the shader, ratio 1.404; encoding 41 and 39
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: OwnMeshes, Private: 255 ns a draw by vertex input, 353 in the shader, ratio 1.382; encoding 40 and 40
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: StatesAlike, Private: 334 ns a draw by vertex input, 400 in the shader, ratio 1.196; encoding 213 and 217
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: StatesUnlike, Private: 335 ns a draw by vertex input, 324 in the shader, ratio 0.966; encoding 244 and 301
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: Strip, Private: 3658 us by vertex input, 4931 in the shader, ratio 1.348; encoding 38 and 29
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: OneMesh, Shared: 237 ns a draw by vertex input, 328 in the shader, ratio 1.383; encoding 42 and 41
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: OwnMeshes, Shared: 261 ns a draw by vertex input, 353 in the shader, ratio 1.349; encoding 41 and 38
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: StatesAlike, Shared: 334 ns a draw by vertex input, 396 in the shader, ratio 1.185; encoding 209 and 207
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: StatesUnlike, Shared: 333 ns a draw by vertex input, 326 in the shader, ratio 0.981; encoding 251 and 293
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: Strip, Shared: 3595 us by vertex input, 4986 in the shader, ratio 1.387; encoding 14 and 30
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: OneMesh, Imported: 239 ns a draw by vertex input, 328 in the shader, ratio 1.370; encoding 39 and 43
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: OwnMeshes, Imported: 249 ns a draw by vertex input, 353 in the shader, ratio 1.414; encoding 39 and 41
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: StatesAlike, Imported: 334 ns a draw by vertex input, 397 in the shader, ratio 1.187; encoding 214 and 208
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: StatesUnlike, Imported: 334 ns a draw by vertex input, 326 in the shader, ratio 0.977; encoding 249 and 298
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: Strip, Imported: 3753 us by vertex input, 4970 in the shader, ratio 1.324; encoding 29 and 45
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: OneMesh, Private: 240 ns a draw by vertex input, 332 in the shader, ratio 1.380; encoding 42 and 42
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: OwnMeshes, Private: 256 ns a draw by vertex input, 353 in the shader, ratio 1.375; encoding 39 and 41
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: StatesAlike, Private: 334 ns a draw by vertex input, 400 in the shader, ratio 1.197; encoding 211 and 214
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: StatesUnlike, Private: 333 ns a draw by vertex input, 323 in the shader, ratio 0.971; encoding 246 and 300
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: Strip, Private: 3766 us by vertex input, 4967 in the shader, ratio 1.319; encoding 13 and 29
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: OneMesh, Shared: 238 ns a draw by vertex input, 328 in the shader, ratio 1.380; encoding 39 and 39
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: OwnMeshes, Shared: 251 ns a draw by vertex input, 353 in the shader, ratio 1.406; encoding 41 and 38
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: StatesAlike, Shared: 334 ns a draw by vertex input, 396 in the shader, ratio 1.184; encoding 213 and 209
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: StatesUnlike, Shared: 333 ns a draw by vertex input, 328 in the shader, ratio 0.983; encoding 247 and 298
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: Strip, Shared: 3780 us by vertex input, 4999 in the shader, ratio 1.322; encoding 32 and 40
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: OneMesh, Imported: 239 ns a draw by vertex input, 329 in the shader, ratio 1.375; encoding 41 and 38
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: OwnMeshes, Imported: 253 ns a draw by vertex input, 352 in the shader, ratio 1.390; encoding 39 and 41
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: StatesAlike, Imported: 334 ns a draw by vertex input, 397 in the shader, ratio 1.186; encoding 209 and 215
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: StatesUnlike, Imported: 332 ns a draw by vertex input, 326 in the shader, ratio 0.983; encoding 245 and 298
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: Strip, Imported: 3691 us by vertex input, 4968 in the shader, ratio 1.346; encoding 13 and 31
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: OneMesh, Private: 236 ns a draw by vertex input, 332 in the shader, ratio 1.403; encoding 41 and 37
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: OwnMeshes, Private: 251 ns a draw by vertex input, 352 in the shader, ratio 1.399; encoding 42 and 41
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: StatesAlike, Private: 335 ns a draw by vertex input, 400 in the shader, ratio 1.193; encoding 213 and 212
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: StatesUnlike, Private: 335 ns a draw by vertex input, 323 in the shader, ratio 0.965; encoding 249 and 304
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: Strip, Private: 3688 us by vertex input, 4936 in the shader, ratio 1.338; encoding 43 and 30
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: OneMesh, Shared: 238 ns a draw by vertex input, 329 in the shader, ratio 1.377; encoding 39 and 44
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: OwnMeshes, Shared: 252 ns a draw by vertex input, 354 in the shader, ratio 1.402; encoding 38 and 39
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: StatesAlike, Shared: 334 ns a draw by vertex input, 396 in the shader, ratio 1.187; encoding 211 and 209
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: StatesUnlike, Shared: 335 ns a draw by vertex input, 326 in the shader, ratio 0.973; encoding 247 and 299
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: Strip, Shared: 3780 us by vertex input, 4973 in the shader, ratio 1.315; encoding 30 and 30
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: OneMesh, Imported: 239 ns a draw by vertex input, 328 in the shader, ratio 1.370; encoding 40 and 40
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: OwnMeshes, Imported: 254 ns a draw by vertex input, 355 in the shader, ratio 1.393; encoding 39 and 40
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: StatesAlike, Imported: 334 ns a draw by vertex input, 397 in the shader, ratio 1.186; encoding 208 and 210
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: StatesUnlike, Imported: 339 ns a draw by vertex input, 326 in the shader, ratio 0.962; encoding 250 and 302
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: Strip, Imported: 3792 us by vertex input, 4985 in the shader, ratio 1.315; encoding 32 and 31
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: OneMesh, Private: 241 ns a draw by vertex input, 331 in the shader, ratio 1.375; encoding 43 and 43
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: OwnMeshes, Private: 258 ns a draw by vertex input, 354 in the shader, ratio 1.372; encoding 43 and 41
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: StatesAlike, Private: 334 ns a draw by vertex input, 400 in the shader, ratio 1.195; encoding 217 and 213
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: StatesUnlike, Private: 339 ns a draw by vertex input, 324 in the shader, ratio 0.954; encoding 245 and 302
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: Strip, Private: 3690 us by vertex input, 4976 in the shader, ratio 1.348; encoding 13 and 52
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: OneMesh, Shared: 241 ns a draw by vertex input, 328 in the shader, ratio 1.361; encoding 41 and 40
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: OwnMeshes, Shared: 260 ns a draw by vertex input, 356 in the shader, ratio 1.366; encoding 40 and 39
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: StatesAlike, Shared: 334 ns a draw by vertex input, 396 in the shader, ratio 1.186; encoding 214 and 213
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: StatesUnlike, Shared: 333 ns a draw by vertex input, 326 in the shader, ratio 0.980; encoding 250 and 294
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: Strip, Shared: 3785 us by vertex input, 4974 in the shader, ratio 1.314; encoding 21 and 29
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: OneMesh, Imported: 238 ns a draw by vertex input, 328 in the shader, ratio 1.377; encoding 40 and 42
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: OwnMeshes, Imported: 258 ns a draw by vertex input, 352 in the shader, ratio 1.362; encoding 41 and 39
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: StatesAlike, Imported: 334 ns a draw by vertex input, 396 in the shader, ratio 1.185; encoding 214 and 207
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: StatesUnlike, Imported: 340 ns a draw by vertex input, 327 in the shader, ratio 0.960; encoding 250 and 299
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: Strip, Imported: 3605 us by vertex input, 4949 in the shader, ratio 1.373; encoding 15 and 30
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: OneMesh, Private: 239 ns a draw by vertex input, 332 in the shader, ratio 1.388; encoding 40 and 42
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: OwnMeshes, Private: 265 ns a draw by vertex input, 352 in the shader, ratio 1.331; encoding 40 and 39
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: StatesAlike, Private: 334 ns a draw by vertex input, 401 in the shader, ratio 1.200; encoding 212 and 215
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: StatesUnlike, Private: 337 ns a draw by vertex input, 324 in the shader, ratio 0.960; encoding 243 and 298
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: Strip, Private: 3742 us by vertex input, 4962 in the shader, ratio 1.326; encoding 16 and 33
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: OneMesh, Shared: 231 ns a draw by vertex input, 328 in the shader, ratio 1.418; encoding 41 and 38
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: OwnMeshes, Shared: 239 ns a draw by vertex input, 350 in the shader, ratio 1.462; encoding 38 and 41
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: StatesAlike, Shared: 335 ns a draw by vertex input, 396 in the shader, ratio 1.184; encoding 209 and 206
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: StatesUnlike, Shared: 328 ns a draw by vertex input, 327 in the shader, ratio 0.997; encoding 242 and 304
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: Strip, Shared: 3461 us by vertex input, 4920 in the shader, ratio 1.421; encoding 14 and 29
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: OneMesh, Imported: 231 ns a draw by vertex input, 328 in the shader, ratio 1.419; encoding 40 and 39
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: OwnMeshes, Imported: 239 ns a draw by vertex input, 349 in the shader, ratio 1.459; encoding 40 and 41
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: StatesAlike, Imported: 334 ns a draw by vertex input, 396 in the shader, ratio 1.186; encoding 208 and 214
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: StatesUnlike, Imported: 327 ns a draw by vertex input, 327 in the shader, ratio 1.000; encoding 247 and 293
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: Strip, Imported: 3464 us by vertex input, 4907 in the shader, ratio 1.417; encoding 18 and 30
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: OneMesh, Private: 231 ns a draw by vertex input, 332 in the shader, ratio 1.437; encoding 42 and 39
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: OwnMeshes, Private: 241 ns a draw by vertex input, 348 in the shader, ratio 1.446; encoding 38 and 41
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: StatesAlike, Private: 334 ns a draw by vertex input, 400 in the shader, ratio 1.196; encoding 207 and 211
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: StatesUnlike, Private: 326 ns a draw by vertex input, 324 in the shader, ratio 0.992; encoding 250 and 299
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: Strip, Private: 3462 us by vertex input, 4912 in the shader, ratio 1.419; encoding 12 and 30
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: OneMesh, Shared: 236 ns a draw by vertex input, 328 in the shader, ratio 1.386; encoding 42 and 39
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: OwnMeshes, Shared: 247 ns a draw by vertex input, 351 in the shader, ratio 1.421; encoding 40 and 41
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: StatesAlike, Shared: 334 ns a draw by vertex input, 396 in the shader, ratio 1.186; encoding 218 and 211
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: StatesUnlike, Shared: 328 ns a draw by vertex input, 327 in the shader, ratio 0.996; encoding 254 and 304
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: Strip, Shared: 3659 us by vertex input, 4962 in the shader, ratio 1.356; encoding 13 and 30
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: OneMesh, Imported: 234 ns a draw by vertex input, 328 in the shader, ratio 1.402; encoding 41 and 42
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: OwnMeshes, Imported: 242 ns a draw by vertex input, 351 in the shader, ratio 1.450; encoding 39 and 41
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: StatesAlike, Imported: 334 ns a draw by vertex input, 396 in the shader, ratio 1.186; encoding 211 and 210
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: StatesUnlike, Imported: 329 ns a draw by vertex input, 327 in the shader, ratio 0.992; encoding 252 and 298
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: Strip, Imported: 3702 us by vertex input, 4929 in the shader, ratio 1.331; encoding 14 and 33
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: OneMesh, Private: 235 ns a draw by vertex input, 331 in the shader, ratio 1.406; encoding 41 and 45
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: OwnMeshes, Private: 240 ns a draw by vertex input, 353 in the shader, ratio 1.469; encoding 39 and 41
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: StatesAlike, Private: 334 ns a draw by vertex input, 400 in the shader, ratio 1.196; encoding 215 and 209
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: StatesUnlike, Private: 327 ns a draw by vertex input, 325 in the shader, ratio 0.992; encoding 251 and 304
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 0: Strip, Private: 3632 us by vertex input, 4934 in the shader, ratio 1.358; encoding 13 and 30
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: OneMesh, Shared: 231 ns a draw by vertex input, 329 in the shader, ratio 1.420; encoding 41 and 39
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: OwnMeshes, Shared: 242 ns a draw by vertex input, 350 in the shader, ratio 1.446; encoding 39 and 41
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: StatesAlike, Shared: 334 ns a draw by vertex input, 396 in the shader, ratio 1.184; encoding 210 and 212
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: StatesUnlike, Shared: 324 ns a draw by vertex input, 327 in the shader, ratio 1.008; encoding 249 and 303
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: Strip, Shared: 3449 us by vertex input, 4925 in the shader, ratio 1.428; encoding 16 and 30
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: OneMesh, Imported: 231 ns a draw by vertex input, 328 in the shader, ratio 1.418; encoding 42 and 39
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: OwnMeshes, Imported: 260 ns a draw by vertex input, 349 in the shader, ratio 1.341; encoding 40 and 41
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: StatesAlike, Imported: 334 ns a draw by vertex input, 396 in the shader, ratio 1.186; encoding 213 and 208
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: StatesUnlike, Imported: 325 ns a draw by vertex input, 327 in the shader, ratio 1.005; encoding 245 and 297
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: Strip, Imported: 3528 us by vertex input, 4933 in the shader, ratio 1.398; encoding 14 and 32
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: OneMesh, Private: 231 ns a draw by vertex input, 331 in the shader, ratio 1.435; encoding 41 and 38
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: OwnMeshes, Private: 250 ns a draw by vertex input, 351 in the shader, ratio 1.405; encoding 41 and 40
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: StatesAlike, Private: 334 ns a draw by vertex input, 400 in the shader, ratio 1.197; encoding 209 and 213
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: StatesUnlike, Private: 325 ns a draw by vertex input, 324 in the shader, ratio 0.997; encoding 248 and 301
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 1: Strip, Private: 3461 us by vertex input, 4916 in the shader, ratio 1.420; encoding 15 and 30
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: OneMesh, Shared: 240 ns a draw by vertex input, 328 in the shader, ratio 1.368; encoding 41 and 40
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: OwnMeshes, Shared: 268 ns a draw by vertex input, 355 in the shader, ratio 1.326; encoding 42 and 44
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: StatesAlike, Shared: 334 ns a draw by vertex input, 397 in the shader, ratio 1.188; encoding 214 and 212
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: StatesUnlike, Shared: 334 ns a draw by vertex input, 327 in the shader, ratio 0.980; encoding 248 and 297
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: Strip, Shared: 3663 us by vertex input, 4991 in the shader, ratio 1.362; encoding 12 and 31
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: OneMesh, Imported: 237 ns a draw by vertex input, 329 in the shader, ratio 1.387; encoding 41 and 40
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: OwnMeshes, Imported: 266 ns a draw by vertex input, 353 in the shader, ratio 1.324; encoding 40 and 42
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: StatesAlike, Imported: 334 ns a draw by vertex input, 397 in the shader, ratio 1.186; encoding 209 and 211
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: StatesUnlike, Imported: 333 ns a draw by vertex input, 327 in the shader, ratio 0.980; encoding 248 and 302
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: Strip, Imported: 3783 us by vertex input, 4966 in the shader, ratio 1.313; encoding 17 and 33
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: OneMesh, Private: 235 ns a draw by vertex input, 331 in the shader, ratio 1.410; encoding 42 and 44
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: OwnMeshes, Private: 255 ns a draw by vertex input, 354 in the shader, ratio 1.388; encoding 40 and 40
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: StatesAlike, Private: 334 ns a draw by vertex input, 400 in the shader, ratio 1.197; encoding 208 and 214
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: StatesUnlike, Private: 332 ns a draw by vertex input, 324 in the shader, ratio 0.976; encoding 251 and 300
+Intel(R) RaptorLake-S Mobile Graphics Controller: round 2: Strip, Private: 3744 us by vertex input, 5001 in the shader, ratio 1.336; encoding 38 and 35
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2630 filtered out; finished in 33.89s
+

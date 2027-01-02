@@ -1,0 +1,31 @@
+== icd-without
+
+> test tests::small_draws::on_device::two_states_child ... TWO-STATES 1 textures: cycles least 157 median 187, ns 77
+> TWO-STATES 16 textures: cycles least 238 median 265, ns 109
+  CHILD-COUNT 157 238
+== icd-with
+> test tests::small_draws::on_device::two_states_child ... TWO-STATES 1 textures: cycles least 74 median 91, ns 37
+> TWO-STATES 16 textures: cycles least 74 median 90, ns 37
+  CHILD-COUNT 74 74
+== icd-without
+> test tests::small_draws::on_device::two_states_child ... TWO-STATES 1 textures: cycles least 156 median 189, ns 78
+> TWO-STATES 16 textures: cycles least 243 median 274, ns 113
+  CHILD-COUNT 156 243
+== icd-with
+> test tests::small_draws::on_device::two_states_child ... TWO-STATES 1 textures: cycles least 74 median 96, ns 40
+> TWO-STATES 16 textures: cycles least 75 median 88, ns 36
+  CHILD-COUNT 74 75
+== icd-without
+> test tests::small_draws::on_device::two_states_child ... TWO-STATES 1 textures: cycles least 160 median 189, ns 78
+> TWO-STATES 16 textures: cycles least 244 median 271, ns 112
+  CHILD-COUNT 160 244
+== icd-with
+> test tests::small_draws::on_device::two_states_child ... TWO-STATES 1 textures: cycles least 78 median 94, ns 39
+> TWO-STATES 16 textures: cycles least 76 median 92, ns 38
+  CHILD-COUNT 78 76
+== why
+test tests::small_draws::on_device::two_states_child ... CONTENT plain true slots_alone true asks false const 0 past false handles None unbound false early false mesh false | stored 0 encodes true ru false wu false us false wm false cc false hfi false hfw false htr false hs false
+CONTENT plain true slots_alone true asks false const 0 past false handles None unbound false early false mesh false | stored 0 encodes true ru false wu false us false wm false cc false hfi false hfw false htr false hs false
+CONTENT plain true slots_alone true asks false const 0 past false handles None unbound false early false mesh false | stored 0 encodes true ru false wu false us false wm false cc false hfi false hfw false htr false hs false
+CONTENT plain true slots_alone true asks false const 0 past false handles None unbound false early false mesh false | stored 0 encodes true ru false wu false us false wm false cc false hfi false hfw false htr false hs false
+
